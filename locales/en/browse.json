@@ -432,6 +432,10 @@
     "value": "NR",
     "description": "Not rated: compact fallback for a missing content age rating"
   },
+  "browse.detail.version": {
+    "value": "Version",
+    "description": "browse detail version"
+  },
   "browse.diagnostics.acquisition_behind": {
     "value": "acquisition behind",
     "description": "Diagnostics panel: acquisition behind"

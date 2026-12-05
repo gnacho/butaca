@@ -904,7 +904,7 @@ pub(crate) enum ContentReq {
 pub(crate) enum ContentPanel {
     /// *Also available* (`screens::alt_sources`), anchored to the drawn rect of the pill that
     /// opened it — bit-preserving, so a canonical argument holds it without float equality.
-    AltSources { anchor: [u32; 4] },
+    AltSources { anchor: [u32; 4], versions: bool },
     /// *Track information* (`screens::tracks_panel`), opened at 1-based `page`. Every interactive
     /// opening passes 1; `/tmp/butaca-tracks=<n>` is the only caller that does not, and it is
     /// what makes a headless capture of page 2 possible at all.
@@ -959,7 +959,7 @@ impl ContentPanel {
     ) -> Option<(crate::ui::containers::modal::Style, AppArg)> {
         use crate::ui::containers::modal::Style;
         Some(match self {
-            Self::AltSources { anchor } => {
+            Self::AltSources { anchor, versions } => {
                 let (sid, rk) = subject?;
                 (
                     Style::Compact,
@@ -968,6 +968,7 @@ impl ContentPanel {
                         sid,
                         rk: rk.to_string(),
                         anchor,
+                        versions,
                     }),
                 )
             }
@@ -1121,6 +1122,9 @@ pub(crate) enum AppMsg {
     /// the destination and the PAGE navigates, which is `LibraryMenu`'s shape (`LibrarySelect`) and
     /// what keeps "what a press means on the Detail page" in one place instead of two.
     AltSourceOpen(ContentArg),
+    /// **The versions picker committed a row**: start the item's `MediaSource` with this id. The
+    /// page owns the resume point and the start ritual, so the surface names the version only.
+    DetailPlayVersion(String),
     /// **The hero's track picker committed a row** (the owner's pass): the stream ids the page's
     /// next Play starts with. `None` means "this half was not the one being chosen", so a picker
     /// for audio never clears a subtitle the viewer set from the other disc.
@@ -2042,6 +2046,7 @@ pub(crate) fn every_surface_arg() -> Vec<AppArg> {
             sid: crate::registry::ServerId::UNSET,
             rk: "1".into(),
             anchor: [0; 4],
+            versions: false,
         }),
         AppArg::TracksPanel(crate::screens::tracks_panel::TracksPanelArg { page: 1 }),
         AppArg::AboutPanel,

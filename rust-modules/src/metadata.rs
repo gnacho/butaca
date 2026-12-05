@@ -864,7 +864,7 @@ pub(crate) fn prewarm_dv_latches() {
 
 // `Default` is for TESTS: every field is a zero/empty that means "the server did not say", so a fixture
 // can name the two or three fields its case is about instead of the fifteen it is not.
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default)]
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct Stream {
     pub(crate) id: i64,      // media stream id (for &audioStreamID / &subtitleStreamID)
@@ -1395,6 +1395,46 @@ pub(crate) struct Rating {
     pub(crate) critic: bool,
 }
 
+/// One `MediaSources[]` entry of a Jellyfin item, as the playback path needs it: identity, the
+/// container the demuxer tests, the frame size and fps the Load payload carries, and the track
+/// lists the pickers and the gates read. An item with one source has exactly one of these, and the
+/// plan behaves as it always did.
+///
+/// **Why this is not `Detail` flattened.** `Detail` describes the PRIMARY version (source 0) and
+/// the UI reads it as one item. This is the per-version record a picker walks, so a version that
+/// is not the first still answers with its own codecs, size and tracks.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub(crate) struct SourceVersion {
+    pub(crate) id: String,
+    /// The server's own label ("1080p", "4K HDR"); empty when it sent none.
+    pub(crate) name: String,
+    pub(crate) container: String,
+    pub(crate) width: i64,
+    pub(crate) height: i64,
+    pub(crate) video_fps: f64,
+    /// kbps, whole file.
+    pub(crate) bitrate: i64,
+    pub(crate) vcodec: String,
+    pub(crate) acodec: String,
+    pub(crate) dovi: Dovi,
+    pub(crate) audio: Vec<Stream>,
+    pub(crate) subs: Vec<Stream>,
+}
+
+impl SourceVersion {
+    /// The resolution class the picker's badge speaks ("4k" | "1080" | "720" | "sd"), from this
+    /// version's own frame size. `None` when the server sent no size.
+    pub(crate) fn resolution(&self) -> Option<&'static str> {
+        match (self.width, self.height) {
+            (0, _) | (_, 0) => None,
+            (w, h) if w >= 3000 || h >= 1600 => Some("4k"),
+            (w, h) if w >= 1700 || h >= 900 => Some("1080"),
+            (w, h) if w >= 1100 || h >= 600 => Some("720"),
+            _ => Some("sd"),
+        }
+    }
+}
+
 #[derive(Default, Clone)]
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct Detail {
@@ -1526,6 +1566,15 @@ pub(crate) struct Detail {
     pub(crate) crew: Vec<Cast>,
     pub(crate) audio: Vec<Stream>,
     pub(crate) subs: Vec<Stream>,
+    /// Every MediaSource this item carries, primary first (see [`SourceVersion`]). Empty on old
+    /// cache records and on rows that never asked for `MediaSources`; a single entry means no
+    /// picker, and the plan reads the primary fields above exactly as before.
+    ///
+    /// **Not serialized**: the replay fixtures describe the primary version and must stay
+    /// byte-identical, and a restored record simply falls back to today's behaviour until the
+    /// page fetches the item again.
+    #[serde(skip)]
+    pub(crate) versions: Vec<SourceVersion>,
     pub(crate) seasons: Vec<Season>,   // shows only
     pub(crate) episodes: Vec<Episode>, // the currently-selected season
     /// SHOWS: the episode the SERVER says is next to watch (`OnDeck`, one request, no extra round
@@ -2008,6 +2057,10 @@ pub(crate) struct PlayingItem {
     pub(crate) show_rk: String,
     pub(crate) audio: Vec<Stream>,
     pub(crate) subs: Vec<Stream>,
+    /// Every MediaSource the item carries, primary first (see [`SourceVersion`]). Empty when the
+    /// record predates version tracking or the fetch did not ask for `MediaSources`; the plan then
+    /// behaves exactly as it did before this field existed.
+    pub(crate) versions: Vec<SourceVersion>,
     pub(crate) video_fps: f64, // the played leaf's video fps (0 = unknown) — feeds the Load esInfo
     /// The source's stored frame size, `Media[0]` (0 = unknown). `route.rs`'s local direct-play
     /// gate tests it against the device table's bound before MDE (`!video_dp` → `skip_mde`). An
@@ -2052,6 +2105,7 @@ impl PlayingItem {
             show_rk: String::new(),
             audio: Vec::new(),
             subs,
+            versions: Vec::new(),
             video_fps: 0.0,
             width: 0,
             height: 0,
@@ -2095,6 +2149,7 @@ fn cached_playing(state: &MetadataState, sid: crate::registry::ServerId, rk: &st
             show_rk: d.show_rk.clone(),
             audio: d.audio.clone(),
             subs: d.subs.clone(),
+            versions: d.versions.clone(),
             video_fps: d.video_fps,
             width: d.width,
             height: d.height,
