@@ -140,45 +140,26 @@ pub(crate) fn playing_item_from_dto(
     rk: &str,
     markers: Vec<crate::metadata::Marker>,
 ) -> crate::metadata::PlayingItem {
-    let src = it
-        .media_sources
-        .as_ref()
-        .and_then(|ss| ss.iter().find(|s| !s.streams.is_empty()).or(ss.first()));
-    let mut audio = Vec::new();
-    let mut subs = Vec::new();
-    let mut video_fps = 0.0;
-    let (mut width, mut height) = (0, 0);
-    let mut dovi = Dovi::NONE;
-    for st in src.map(|s| s.streams.as_slice()).unwrap_or(&[]) {
-        match st.kind.as_str() {
-            "Video" if width == 0 => {
-                width = st.width.unwrap_or(0) as i64;
-                height = st.height.unwrap_or(0) as i64;
-                video_fps = st.real_frame_rate.unwrap_or(0.0) as f64;
-                dovi = dovi_from_range(st.video_range_type.as_deref());
-            }
-            "Audio" => audio.push(convert_stream(st)),
-            "Subtitle" => subs.push(convert_stream(st)),
-            _ => {}
-        }
-    }
+    let versions = versions_from_dto(it);
+    let primary = versions.first().cloned().unwrap_or_default();
     crate::metadata::PlayingItem {
         sid,
         rk: rk.to_string(),
-        audio,
-        subs,
-        video_fps,
-        width,
+        audio: primary.audio.clone(),
+        subs: primary.subs.clone(),
+        versions,
+        video_fps: primary.video_fps,
+        width: primary.width,
+        height: primary.height,
         blur: None,
         show_rk: it.series_id.clone().unwrap_or_default(),
         // the MediaSource's own container word: a GUID id has no extension, so this field IS
         // the demuxer test on this backend
-        container: src.and_then(|s| s.container.clone()).unwrap_or_default(),
-        height,
-        bitrate: src.and_then(|s| s.bitrate).unwrap_or(0) / 1_000,
+        container: primary.container.clone(),
+        bitrate: primary.bitrate,
         // Derived from `VideoRangeType` (see `dovi_from_range`): DV present, base layer named
         // when the string names one, and bare `DOVI` read as Profile 5 (single-layer IPT-PQ).
-        dovi,
+        dovi: primary.dovi,
         markers,
         chapters: chapters_from_dto(&it.chapters),
     }
@@ -342,6 +323,7 @@ fn detail_from_dto(it: &BaseItemDto, sid: ServerId) -> Detail {
         crew: crew_credits(&it.people),
         audio: Vec::new(),
         subs: Vec::new(),
+        versions: Vec::new(),
         seasons: Vec::new(),
         episodes: Vec::new(),
         on_deck: None,
@@ -377,10 +359,54 @@ fn detail_from_dto(it: &BaseItemDto, sid: ServerId) -> Detail {
     d
 }
 
+/// Every playable `MediaSources[]` entry of an item, primary first (see
+/// [`crate::metadata::SourceVersion`]). A source with no streams is skipped: it names no codec and
+/// no track, so neither the gate nor a picker could do anything with it.
+pub(crate) fn versions_from_dto(it: &BaseItemDto) -> Vec<crate::metadata::SourceVersion> {
+    it.media_sources
+        .as_ref()
+        .map(|sources| sources.iter().filter_map(source_version_from_dto).collect())
+        .unwrap_or_default()
+}
+
+fn source_version_from_dto(src: &super::dto::MediaSourceDto) -> Option<crate::metadata::SourceVersion> {
+    if src.streams.is_empty() {
+        return None;
+    }
+    let mut v = crate::metadata::SourceVersion {
+        id: src.id.clone(),
+        name: src.name.clone().unwrap_or_default(),
+        container: src.container.clone().unwrap_or_default(),
+        bitrate: src.bitrate.unwrap_or(0) / 1_000,
+        ..Default::default()
+    };
+    for st in &src.streams {
+        match st.kind.as_str() {
+            "Video" if v.vcodec.is_empty() => {
+                v.vcodec = st.codec.clone().unwrap_or_default();
+                v.width = st.width.unwrap_or(0) as i64;
+                v.height = st.height.unwrap_or(0) as i64;
+                v.video_fps = st.real_frame_rate.unwrap_or(0.0) as f64;
+                v.dovi = dovi_from_range(st.video_range_type.as_deref());
+            }
+            "Audio" => {
+                if v.acodec.is_empty() {
+                    v.acodec = st.codec.clone().unwrap_or_default();
+                }
+                v.audio.push(convert_stream(st));
+            }
+            "Subtitle" => v.subs.push(convert_stream(st)),
+            _ => {}
+        }
+    }
+    Some(v)
+}
+
 /// The `Media[0].Part[0].Stream[]` block of [`Detail`], filled from the first MediaSource that
 /// carries streams. `part`/`vcodec`/`acodec` move ONLY here — for a leaf this is the item's own
 /// record, and a show deliberately never gets them (see [`fetch_full`]).
 fn fill_streams(it: &BaseItemDto, d: &mut Detail) {
+    d.versions = versions_from_dto(it);
     let Some(src) = it
         .media_sources
         .as_ref()
@@ -770,6 +796,44 @@ mod tests {
 
     /// The extras shelf reads Jellyfin's own kind names into the app's subtypes, and an extra with
     /// no media source still plays by its item id.
+    /// Every `MediaSources[]` entry is carried, primary first, with its own codecs and tracks
+    /// (issue #453). A source with no streams is skipped: it has nothing a gate could read.
+    #[test]
+    fn versions_carry_each_media_source() {
+        let it: BaseItemDto = serde_json::from_str(
+            r#"{
+                "Id": "m1", "Name": "Film", "Type": "Movie",
+                "MediaSources": [
+                    {"Id": "ms-4k", "Name": "4K HDR", "Container": "mkv", "Bitrate": 80000000,
+                     "MediaStreams": [
+                        {"Type": "Video", "Codec": "hevc", "Width": 3840, "Height": 2160,
+                         "RealFrameRate": 23.976, "VideoRangeType": "DOVIWithHDR10"},
+                        {"Type": "Audio", "Codec": "truehd", "Channels": 8},
+                        {"Type": "Subtitle", "Codec": "pgs"}]},
+                    {"Id": "ms-1080", "Container": "mp4", "Bitrate": 8000000,
+                     "MediaStreams": [
+                        {"Type": "Video", "Codec": "h264", "Width": 1920, "Height": 1080},
+                        {"Type": "Audio", "Codec": "aac", "Channels": 2}]},
+                    {"Id": "ms-empty", "MediaStreams": []}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let versions = versions_from_dto(&it);
+        assert_eq!(versions.len(), 2, "the empty source names no codec and no track");
+        assert_eq!(versions[0].id, "ms-4k");
+        assert_eq!(versions[0].name, "4K HDR");
+        assert_eq!(versions[0].vcodec, "hevc");
+        assert_eq!(versions[0].acodec, "truehd");
+        assert_eq!(versions[0].audio.len(), 1);
+        assert_eq!(versions[0].subs.len(), 1);
+        assert!(versions[0].dovi.present, "DOVIWithHDR10 carries Dolby Vision");
+        assert_eq!(versions[0].bitrate, 80_000, "wire bps to kbps");
+        assert_eq!(versions[1].id, "ms-1080");
+        assert_eq!(versions[1].vcodec, "h264");
+        assert_eq!(versions[1].container, "mp4");
+    }
+
     #[test]
     fn extras_carry_their_subtype_part_length_and_rate() {
         let items: Vec<BaseItemDto> = serde_json::from_str(

@@ -1390,6 +1390,43 @@ pub(crate) fn playback_preview_of(
 /// anything else asks the server's transcoder with this set's pinned profile (H264/AAC in
 /// MPEG-TS HLS), and the PlaybackInfo answer carries the transcode URL, the kill handle and
 /// the progress quote.
+/// **Which version of the item this play uses.** An explicit `part` that names one of the item's
+/// MediaSources wins: the viewer picked it, and the picker is allowed to choose a version this set
+/// cannot direct-play (the server then converts it, exactly as the track pickers may name a track
+/// the set cannot decode). Otherwise the first version this set can direct-play wins: video codec
+/// and frame size, Dolby Vision layering, a container the demuxer streams, and at least one audio
+/// track that direct-plays. With none, the primary version is the honest fallback and the play
+/// transcodes as it always did.
+///
+/// Pure, so the whole rule is graded without a server or an engine. `part.is_empty()` means "no
+/// explicit pick": a URL-override play and a row that never named a MediaSource both land here.
+pub(super) fn pick_version<'a>(
+    versions: &'a [crate::metadata::SourceVersion],
+    part: &str,
+    mode: DirectPlayMode,
+    caps: &crate::devcaps::Caps,
+) -> Option<&'a crate::metadata::SourceVersion> {
+    if versions.is_empty() {
+        return None;
+    }
+    if !part.is_empty() {
+        if let Some(picked) = versions.iter().find(|v| v.id == part) {
+            return Some(picked);
+        }
+    }
+    versions
+        .iter()
+        .find(|v| {
+            let dv = v.dovi.presentation_now(v.vcodec == "hevc");
+            video_direct_plays(&v.vcodec, v.width, v.height, dv, caps)
+                && streamable_container(&v.container, &v.id)
+                && v.audio
+                    .iter()
+                    .any(|a| audio_direct_plays(mode, &a.codec, a.channels))
+        })
+        .or_else(|| versions.first())
+}
+
 fn build_stream_jellyfin(
     rk: &str,
     part: &str,
@@ -1434,27 +1471,81 @@ fn build_stream_jellyfin(
             .filter(|show| !show.is_empty())
             .and_then(|show| jellyfin_up_next(c, show));
     }
-    let (src_w, src_h) = plan
+    // **Which version this play uses** (issue #453). An explicit pick travels as `part`; without
+    // one, the first version this set can direct-play wins, so a 4K source the set cannot decode
+    // no longer hides a 1080p copy that it can. Everything below reads the chosen version's own
+    // facts: its tracks, frame size, container, codecs and URL.
+    let chosen = plan
         .playing
         .as_ref()
-        .map(|p| (p.width, p.height))
+        .and_then(|p| pick_version(&p.versions, part, env.direct_play_mode, crate::devcaps::caps()))
+        .cloned();
+    // The player's track menu and info panel read the item INSTALLED at play time, so a version
+    // that is not the primary must replace those fields too. `cached_playing` builds the record
+    // from `Detail`'s primary fields, and nothing downstream knows an id was chosen.
+    if let (Some(item), Some(version)) = (plan.playing.as_mut(), chosen.as_ref()) {
+        item.audio = version.audio.clone();
+        item.subs = version.subs.clone();
+        item.video_fps = version.video_fps;
+        item.width = version.width;
+        item.height = version.height;
+        item.bitrate = version.bitrate;
+        item.container = version.container.clone();
+        item.dovi = version.dovi;
+    }
+    let part = chosen
+        .as_ref()
+        .map(|v| v.id.clone())
+        .filter(|id| !id.is_empty())
+        .unwrap_or_else(|| part.to_string());
+    let vcodec = chosen
+        .as_ref()
+        .map(|v| v.vcodec.clone())
+        .filter(|c| !c.is_empty())
+        .unwrap_or_else(|| vcodec.to_string());
+    let acodec = chosen
+        .as_ref()
+        .map(|v| v.acodec.clone())
+        .filter(|c| !c.is_empty())
+        .unwrap_or_else(|| acodec.to_string());
+    plan.src_vcodec = vcodec.clone();
+    plan.src_acodec = acodec.clone();
+    let (src_w, src_h) = chosen
+        .as_ref()
+        .map(|v| (v.width, v.height))
+        .or_else(|| plan.playing.as_ref().map(|p| (p.width, p.height)))
         .unwrap_or((0, 0));
-    plan.src_measure = (env.src_kbps, src_w, src_h);
-    plan.transport_kbps = plan
-        .playing
+    let src_kbps = chosen
         .as_ref()
-        .map(|p| p.bitrate)
+        .map(|v| v.bitrate)
+        .filter(|b| *b > 0)
+        .unwrap_or(env.src_kbps);
+    plan.src_measure = (src_kbps, src_w, src_h);
+    plan.transport_kbps = chosen
+        .as_ref()
+        .map(|v| v.bitrate)
+        .filter(|&v| v > 0)
+        .or_else(|| plan.playing.as_ref().map(|p| p.bitrate))
         .filter(|&v| v > 0)
         .unwrap_or(env.src_kbps);
     plan.contract.ceiling = env.quality.ceiling();
-    let dovi = plan.playing.as_ref().map(|p| p.dovi).unwrap_or_default();
-    let dv = dovi.presentation_now(vcodec == "hevc");
-    let video_dp = video_direct_plays(vcodec, src_w, src_h, dv, crate::devcaps::caps());
-    plan.source_decodable = video_dp;
-    let tracks = plan
-        .playing
+    let dovi = chosen
         .as_ref()
-        .map(|p| p.audio.as_slice())
+        .map(|v| v.dovi)
+        .or_else(|| plan.playing.as_ref().map(|p| p.dovi))
+        .unwrap_or_default();
+    let dv = dovi.presentation_now(vcodec == "hevc");
+    let video_dp = video_direct_plays(&vcodec, src_w, src_h, dv, crate::devcaps::caps());
+    plan.source_decodable = video_dp;
+    let tracks: &[crate::metadata::Stream] = chosen
+        .as_ref()
+        .map(|v| v.audio.as_slice())
+        .or_else(|| plan.playing.as_ref().map(|p| p.audio.as_slice()))
+        .unwrap_or(&[]);
+    let subs: &[crate::metadata::Stream] = chosen
+        .as_ref()
+        .map(|v| v.subs.as_slice())
+        .or_else(|| plan.playing.as_ref().map(|p| p.subs.as_slice()))
         .unwrap_or(&[]);
     // What this series was last watched with, when the viewer chose from the track menu. It
     // outranks the backend's language ladder below, and a show nobody has picked a track for
@@ -1479,20 +1570,20 @@ fn build_stream_jellyfin(
         None => remembered
             .as_ref()
             .and_then(|m| remembered_audio(tracks, m))
-            .or_else(|| pick_dp_audio_pref(tracks, acodec, AudioLangPrefs::default())),
+            .or_else(|| pick_dp_audio_pref(tracks, &acodec, AudioLangPrefs::default())),
     };
     // The demuxer's own container list: the DTO's container name is the same fact the old lane
     // read off a part-key extension (`streamable_container` owns the one list, so the two
     // backends cannot disagree).
-    let container = plan
-        .playing
+    let container = chosen
         .as_ref()
-        .map(|p| p.container.as_str())
+        .map(|v| v.container.as_str())
+        .or_else(|| plan.playing.as_ref().map(|p| p.container.as_str()))
         .unwrap_or("");
-    let streamable = streamable_container(container, part);
+    let streamable = streamable_container(container, &part);
     // A fixed quality rung denies direct play exactly as on the retired branch, the user's ceiling
     // is an ask, and the only way to honour it is the branch where the server applies the bound.
-    let quality = quality_policy(env.quality, true, env.src_kbps, src_w, src_h);
+    let quality = quality_policy(env.quality, true, src_kbps, src_w, src_h);
     let directplay = quality.direct_play && video_dp && streamable && audio_sel.is_some();
     crate::player::log(&format!(
         "route(jellyfin): {vcodec}/{acodec} {src_w}x{src_h} {container} — video_dp={video_dp} audio_dp={} streamable={streamable} quality_dp={} → {}",
@@ -1507,29 +1598,26 @@ fn build_stream_jellyfin(
         // play never asks for — the file's own default embedded subtitle is the read-back half
         // of the contract (the track menu's writes are the other).
         let (aidx, achosen, asid) = audio_sel.unwrap_or((-1, acodec.to_string(), 0));
-        plan.fps = plan.playing.as_ref().map(|p| p.video_fps).unwrap_or(0.0);
-        plan.vcodec = vcodec.to_string();
-        plan.acodec = audio_declaration(aidx, &achosen, acodec);
-        plan.dovi = dovi;
-        plan.immersive = plan
-            .playing
+        plan.fps = chosen
             .as_ref()
-            .and_then(|p| {
-                if aidx >= 0 {
-                    p.audio.get(aidx as usize)
-                } else {
-                    p.audio.iter().find(|a| a.selected)
-                }
-            })
-            .is_some_and(|a| a.has_atmos());
+            .map(|v| v.video_fps)
+            .or_else(|| plan.playing.as_ref().map(|p| p.video_fps))
+            .unwrap_or(0.0);
+        plan.vcodec = vcodec.clone();
+        plan.acodec = audio_declaration(aidx, &achosen, &acodec);
+        plan.dovi = dovi;
+        plan.immersive = if aidx >= 0 {
+            tracks.get(aidx as usize)
+        } else {
+            tracks.iter().find(|a| a.selected)
+        }
+        .is_some_and(|a| a.has_atmos());
         plan.audio = Some(crate::route::CarriedAudio::named(asid, -1));
         if aidx >= 0 {
-            plan.feed_audio_ordinal = Some(
-                plan.playing
-                    .as_ref()
-                    .map(|p| crate::metadata::audio_ordinal(&p.audio, aidx as usize))
-                    .unwrap_or(aidx),
-            );
+            plan.feed_audio_ordinal = Some(crate::metadata::audio_ordinal(
+                tracks,
+                aidx as usize,
+            ));
         }
         // The read-back half of the subtitle contract, Jellyfin flavour: the file's default
         // subtitle comes up on a direct play exactly as it did on the wire backend (which read
@@ -1540,12 +1628,12 @@ fn build_stream_jellyfin(
         // answer is final in both directions: a named track wins, and an explicit Off is not
         // overruled by the series memory or the file's own default — the viewer said no on the
         // frame before the picture.
-        let sub_pick = plan.playing.as_ref().and_then(|p| match env.start_tracks.subtitle() {
-            Some(sid) => chosen_subtitle(&p.subs, sid),
+        let sub_pick = match env.start_tracks.subtitle() {
+            Some(sid) => chosen_subtitle(subs, sid),
             None => {
                 let fallback = || {
                     pick_dp_subtitle_account(
-                        &p.subs,
+                        subs,
                         &crate::media::ShowLangPrefs::default(),
                         "",
                     )
@@ -1554,18 +1642,18 @@ fn build_stream_jellyfin(
                     // Subtitles off is a choice as much as a language is: this show was watched
                     // with them off, so the file's default does not get to bring them back.
                     Some(m) if m.sub_index == 0 && m.sub_lang.is_empty() => None,
-                    Some(m) => remembered_subtitle(&p.subs, m).or_else(fallback),
+                    Some(m) => remembered_subtitle(subs, m).or_else(fallback),
                     None => fallback(),
                 }
             }
-        });
+        };
         if let Some((ssid, ord)) = sub_pick {
             plan.sub_sid = ssid;
             plan.sub_render_ordinal = Some(ord);
         }
         // `part` carries the MediaSource id — but `convert` falls back to the ITEM id when a row
         // has no MediaSources, and passing that back as MediaSourceId would 404 the stream.
-        let msid = if part == rk { "" } else { part };
+        let msid = if part == rk { "" } else { part.as_str() };
         match c.direct_stream_url(rk, msid) {
             Some(url) => plan.url = url,
             None => return plan, // no token — the url-less plan fails like any unresolvable one
@@ -1573,7 +1661,7 @@ fn build_stream_jellyfin(
         return plan;
     }
     // ---- transcode: ask the server to decide with this set's profile -------------------------
-    let msid = if part == rk { "" } else { part };
+    let msid = if part == rk { "" } else { part.as_str() };
     // the client fills UserId itself — it owns the token state
     //
     // **A pre-playback pick is named in the BODY** (#367), the same `MediaSourceId` +
@@ -1599,7 +1687,12 @@ fn build_stream_jellyfin(
             crate::i18n::msg::browse_jellyfin_verdict_refused(code).into()));
         return plan;
     }
-    let Some(source) = info.media_sources.first() else {
+    let source = info
+        .media_sources
+        .iter()
+        .find(|s| s.id == part)
+        .or_else(|| info.media_sources.first());
+    let Some(source) = source else {
         return plan;
     };
     match source.transcoding_url.as_deref().and_then(|t| c.transcode_url(t)) {
@@ -1707,3 +1800,7 @@ mod up_next_tests;
 #[cfg(test)]
 #[path = "plan_audio_declaration_tests.rs"]
 mod audio_declaration_tests;
+
+#[cfg(test)]
+#[path = "plan_version_tests.rs"]
+mod version_tests;

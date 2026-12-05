@@ -465,6 +465,10 @@ pub(crate) struct PlaybackMediaSource {
 pub(crate) struct MediaSourceDto {
     #[serde(rename = "Id")]
     pub(crate) id: String,
+    /// The server's own label for this version ("1080p", "4K HDR", "Director's cut"). Optional
+    /// and often empty; the version picker derives a label from the streams when it is.
+    #[serde(rename = "Name")]
+    pub(crate) name: Option<String>,
     /// Container short name ("mkv", "mp4", "mov,mp4,m4a,…") — informational; the direct-play
     /// decision is taken on STREAMS, matching how the retired path trusted `Stream` over `Part`.
     #[serde(rename = "Container")]
