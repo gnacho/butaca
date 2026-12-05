@@ -121,12 +121,24 @@ pub(crate) fn playing_item(
     sid: ServerId,
     rk: &str,
 ) -> Option<crate::metadata::PlayingItem> {
+    playing_item_source(c, sid, rk, None)
+}
+
+pub(crate) fn playing_item_source(
+    c: &JfClient,
+    sid: ServerId,
+    rk: &str,
+    source_id: Option<&str>,
+) -> Option<crate::metadata::PlayingItem> {
     let it = c.item_detail(rk)?;
-    let markers = c
-        .media_segments(rk)
-        .map(|s| convert_segments(&s))
-        .unwrap_or_default();
-    Some(playing_item_from_dto(&it, sid, rk, markers))
+    let markers = media_markers(c, rk);
+    playing_item_from_dto_source(&it, sid, rk, markers, source_id)
+}
+
+pub(crate) fn media_markers(c: &JfClient, rk: &str) -> Vec<crate::metadata::Marker> {
+    c.media_segments(rk)
+        .map(|segments| convert_segments(&segments))
+        .unwrap_or_default()
 }
 
 /// The mapping half of [`playing_item`], split from the two requests it needs so a test can pin
@@ -140,9 +152,27 @@ pub(crate) fn playing_item_from_dto(
     rk: &str,
     markers: Vec<crate::metadata::Marker>,
 ) -> crate::metadata::PlayingItem {
+    playing_item_from_dto_source(it, sid, rk, markers, None)
+        .expect("the default source selection is always representable")
+}
+
+/// The same record for one named `MediaSource` — Play On's prepare step asks for the version the
+/// server told it to play, while a plain play asks for the primary. `None` when the id is not one
+/// of the item's sources. Both paths read the same [`crate::metadata::SourceVersion`] list, so the
+/// version picker and the receiver cannot disagree about what a source contains.
+pub(crate) fn playing_item_from_dto_source(
+    it: &BaseItemDto,
+    sid: ServerId,
+    rk: &str,
+    markers: Vec<crate::metadata::Marker>,
+    source_id: Option<&str>,
+) -> Option<crate::metadata::PlayingItem> {
     let versions = versions_from_dto(it);
-    let primary = versions.first().cloned().unwrap_or_default();
-    crate::metadata::PlayingItem {
+    let primary = match source_id {
+        Some(id) => versions.iter().find(|v| v.id == id)?.clone(),
+        None => versions.first().cloned().unwrap_or_default(),
+    };
+    Some(crate::metadata::PlayingItem {
         sid,
         rk: rk.to_string(),
         audio: primary.audio.clone(),
@@ -162,7 +192,7 @@ pub(crate) fn playing_item_from_dto(
         dovi: primary.dovi,
         markers,
         chapters: chapters_from_dto(&it.chapters),
-    }
+    })
 }
 
 /// `ChapterDto[]` → the strip's `Chapter[]` — 1-based index, ticks to ms. Jellyfin HAS chapter
