@@ -49,8 +49,8 @@ fn the_root_is_the_mockups_one_page_of_three_groups() {
     assert_eq!(headers.len(), 3, "servidor, reproducción, audio y subtítulos");
     assert_eq!(root.table.sections[0].rows.len(), 3, "server, add another, disconnect");
     assert_eq!(root.table.sections[2].rows.len(), 3, "the three subtitle rows");
-    assert!(root.table.sections[1].rows.len() >= 7,
-        "quality, direct play, audio sync, next episode, skip, recently added, screensaver");
+    assert!(root.table.sections[1].rows.len() >= 6,
+        "quality, direct play, audio sync, next episode, skip, recently added");
     assert_eq!(root.table.cols(), 2, "the mockup's two-column grid");
 }
 

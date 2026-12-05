@@ -771,9 +771,9 @@ pub(crate) unsafe fn construct(
     // Relaunch-while-running deep links are lost until there is a conflict-free way to subscribe
     // to registerApp.
     crate::webos::lifecycle::start();
-    // The platform's own saver would blank the panel under a UI that is still painting, and Butaca
-    // draws its own idle screen — so the platform's is turned off for as long as this app is up.
-    // Best effort: a firmware that refuses the setting changes nothing else (issue #413).
+    // The platform's own saver would blank the panel under a UI that is still painting, so it is
+    // turned off for as long as this app is up. Best effort: a firmware that refuses the setting
+    // changes nothing else (issue #413).
     crate::webos::suppress_platform_screensaver();
     // vsync on → the frame rate locks to the panel refresh. `/tmp/butaca-novsync` uncaps it so
     // `fps=` reports the true GPU render rate. WSLg's X11/GLX swap accepts interval 1 without
@@ -925,7 +925,6 @@ pub(crate) unsafe fn construct(
     crate::route::restore_up_next_window_s(session.up_next_window_s());
     crate::route::restore_marker_policy(session.marker_policy());
     crate::route::restore_show_recently_added(session.show_recently_added());
-    crate::route::restore_idle_screen(session.idle_screen());
     crate::route::restore_series_tracks(session.series_tracks.as_slice());
     restore_subtitle_appearance(&session);
     // The subtitle tone rides the same file and the same moment: a preference, restored once.
@@ -1398,7 +1397,6 @@ pub(crate) unsafe fn construct(
     if !controlled { crate::lab::start_control(); }
     let mut app = App {
         last_input,
-        idle_pos: None,
         loop_t,
         iters_ct,
         loop_shown,
