@@ -692,9 +692,16 @@ impl<H: AppLike> Screen<H> for JfLoginScreen {
         let nar = layout.narrative;
         let mut y = nar.y;
         if self.logo_tex != 0 {
-            // The asset is 981x293; drawn ~300px wide it sits over the narrative column's start.
+            // Drawn ~300px wide over the narrative column's start, at the asset's OWN aspect:
+            // the wordmark master is replaced as branding changes, and a hardcoded ratio would
+            // stretch the next one. The fallback covers a texture whose dimensions came back
+            // zero, which `prepare_logo` already treats as a failed load.
             let w = 300.0f32;
-            let h = w * 293.0 / 981.0;
+            let h = if self.logo_px.0 > 0 {
+                w * self.logo_px.1 as f32 / self.logo_px.0 as f32
+            } else {
+                w * 293.0 / 981.0
+            };
             // Identity tint (pure white, full alpha) — the asset carries its own colour.
             p.tex(self.logo_tex, Rect::new(nar.x, y, w, h), 0.0, theme::CONTROL_IDLE_INK);
             y += h + theme::space::XL;
