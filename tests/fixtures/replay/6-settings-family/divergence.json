@@ -1,0 +1,9 @@
+{
+  "expected": "0xf6cd4b7ade947306",
+  "first_frame": 36,
+  "from_state_fp": 1470084041052239662,
+  "got": "0xee883046ab686bc9",
+  "preceding_event_kinds": [],
+  "reason": "the Screensaver row is gone",
+  "to_state_fp": 1470084041052239662
+}
