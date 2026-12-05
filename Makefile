@@ -812,7 +812,7 @@ ICONS     = $(if $(filter stable,$(FLAVOR)),pkg/icon.png pkg/largeIcon.png,$(ICO
 # a Cloud Test Lab set has no ssh and the package is the only channel into it. GITIGNORED, 0600,
 # and in `.claude/hooks/outbound-guard.py`'s PRIVATE_FILES — it carries a live credential.
 LAB_FILES = $(if $(LAB),pkg/lab.json,)
-APP_FILES = pkg/butaca $(APPINFO) $(ICONS) pkg/splash.png \
+APP_FILES = pkg/butaca $(APPINFO) $(ICONS) pkg/splash.png pkg/butaca-name.png \
             pkg/appfont.ttf pkg/appfont-bold.ttf pkg/appfont-cjk.ttf \
             pkg/appfont-manrope-400.ttf pkg/appfont-manrope-600.ttf pkg/appfont-manrope-700.ttf \
             pkg/appfont-brand-700.ttf pkg/appfont-clock-700.ttf pkg/appfont-manrope-800.ttf pkg/appfont-manrope-500.ttf \
