@@ -1082,10 +1082,11 @@ impl BrowseState {
             .cur_state()
             .map(|state| state.letters_done)
             .unwrap_or(true);
-        // The Jellyfin lane: the per-letter counts come from 26 cheap Limit=0 probes (the rail
-        // is this fork's issue #31 feature, ported onto the new store's directory mailbox). The
-        // probes carry the ACTIVE filter (issue #37) — IsPlayed and GenreIds ride NameStartsWith
-        // — so `done` is only true when the landed table describes the current filter state;
+        // The Jellyfin lane: the per-letter runs are read off the listing's own SortName order
+        // (`JfClient::letter_counts`; the rail is this fork's issue #31 feature, ported onto the
+        // new store's directory mailbox). The read carries the ACTIVE filter (issue #37) —
+        // IsPlayed and GenreIds ride every page — so `done` is only true when the landed table
+        // describes the current filter state;
         // changing unwatched/genre makes the next frame kick a fresh combination.
         if self.cur_is_jellyfin() {
             let state = self.cur_state();
