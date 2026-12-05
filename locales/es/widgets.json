@@ -75,7 +75,6 @@
   "widgets.menu.quality": "Calidad",
   "widgets.menu.stats": "Estadísticas",
   "widgets.next.caption": "A continuación · {episode}",
-  "widgets.next.credits": "Ver créditos",
   "widgets.next.episode": "Siguiente episodio",
   "widgets.panel.audio_only": "el servidor solo envió audio: no encontró un formato de vídeo compatible para convertirlo",
   "widgets.panel.forced_playback": "Forzar reproducción directa no pudo usar el flujo original; la alternativa automática está desactivada",

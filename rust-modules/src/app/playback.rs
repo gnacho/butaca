@@ -757,7 +757,7 @@ pub(crate) fn activate_ctrl_row(
     match slot {
         // The row's two items, off the cursor the caller already parked (a click sets it
         // from the hit-test, a key press moved it). *Next Episode* starts the successor;
-        // *Watch Credits* does nothing beyond the cancel the frame block below performs
+        // *Cancel* does nothing beyond the cancel the frame block below performs
         // for it — the button exists so that "let it run" is a THING YOU CAN PRESS rather
         // than an absence, which on a countdown is the difference between choosing and
         // being caught out.

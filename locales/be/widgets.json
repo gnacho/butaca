@@ -75,7 +75,6 @@
   "widgets.menu.quality": "Якасць",
   "widgets.menu.stats": "Статыстыка",
   "widgets.next.caption": "Далей · {episode}",
-  "widgets.next.credits": "Глядзець тытры",
   "widgets.next.episode": "Наступная серыя",
   "widgets.panel.audio_only": "сервер адправіў толькі аўдыя: не знойдзены прыдатны фармат для пераўтварэння відэа",
   "widgets.panel.forced_playback": "Прымусовае прамое прайграванне не змагло выкарыстаць арыгінальны паток; аўтаматычны пераход да запаснога варыянта выключаны",
