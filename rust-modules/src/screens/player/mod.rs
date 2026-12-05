@@ -249,7 +249,6 @@ impl PlayerScreen {
         now: u32,
         measure: &dyn crate::ui::machine::Measure,
         meta: crate::metadata::MetadataView<'_>,
-        back_focused: bool,
     ) {
         crate::ui::player_hud::draw_hud(
             ps,
@@ -264,7 +263,6 @@ impl PlayerScreen {
             self.transport,
             measure,
             meta,
-            back_focused,
         );
     }
 
@@ -276,7 +274,7 @@ impl PlayerScreen {
     /// as it drew, in PAINT order, and the hit map resolves the LAST stop under the pointer. The
     /// scrubber's grab band (160 px tall) was pushed after the control row it overlaps, so a click
     /// on the middle of any disc resolved to the scrubber and seeked instead; and a stand-in
-    /// (Skip / Up Next) got one floor-width region, so *Watch Credits* had no stop at all and a
+    /// (Skip / Up Next) got one floor-width region, so *Cancel* had no stop at all and a
     /// click on *Next Episode* activated item 0. Here the ORDER of [`Focusable::groups`] is the
     /// z-order — the scrubber's band first, underneath every control it overlaps — and every item
     /// of every group is registered, so neither can recur without the census test in this module
@@ -315,9 +313,8 @@ impl PlayerScreen {
                 );
             }
         }
-        if hud_drawn && !player_hud::readout_owns_frame(self.busy) {
-            crate::ui::widgets::back_control_stop(f, self.entry, crate::screens::registry::HEADER_CRUMB);
-        }
+        // The visible Back chip is gone: the owner leaves playback with Stop, and BACK only
+        // closes a surface. `HEADER_CRUMB` is still the detail/settings chip, not ours.
     }
 
     /// Is group `g` on screen this frame — the same gates `player_hud::draw_hud`/`draw_readout`
@@ -733,10 +730,6 @@ impl PlayerScreen {
         self.hud.extend(now, input::HUD_LINGER_MS);
         self.publish();
         match elem {
-            e if e == crate::screens::registry::HEADER_CRUMB => {
-                Self::ask(fx, PlayerReq::Exit);
-                Handled::Yes
-            }
             e if (ELEM_FAILURE_BASE..ELEM_FAILURE_END).contains(&e) => {
                 // the same gate `group_drawn` registers the row behind: a row that is not drawn
                 // is not clickable
@@ -901,9 +894,9 @@ impl PlayerScreen {
                 Handled::Yes
             }
             Key::Back => {
-                if edge == Edge::Down && self.hud_policy == HudPolicy::Normal {
-                    Self::ask(fx, PlayerReq::Exit);
-                }
+                // BACK only closes a surface (the overlay answers it before this screen sees
+                // the press). With nothing on top it is NOT an exit: the visible Back chip is
+                // gone and Stop is the way out, which is the owner's call.
                 Handled::Yes
             }
             Key::Up | Key::Down => {
@@ -1364,13 +1357,6 @@ impl<H: PlayerLike + crate::screens::registry::MetadataLike> Screen<H> for Playe
     fn crumb(&self, _cx: &Cx<'_, H>) -> Option<Cow<'_, str>> {
         None
     }
-    fn back_control(&self, cx: &Cx<'_, H>) -> Option<crate::ui::Rect> {
-        // The disc is drawn with the transport's scrim, so it is a stop on exactly the frames the
-        // HUD is up and no failure read-out owns the picture - the same gate `record_stops` uses.
-        let ps = H::session(cx);
-        (self.hud_drawn(ps, cx.tick.ms) && !crate::ui::player_hud::readout_owns_frame(self.busy))
-            .then(crate::ui::widgets::back_control_frame)
-    }
     fn prepare(&mut self, _b: &mut Budget, _cx: &Cx<'_, H>) {}
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, H>) {
         // The frame's publication of the playback session (spec §2.3) — see `AppViews::session`.
@@ -1404,8 +1390,7 @@ impl<H: PlayerLike + crate::screens::registry::MetadataLike> Screen<H> for Playe
         // and so cannot be carried by a bare `ScreenEvent::Activate` at all.
         let hud_drawn = self.hud_drawn(ps, now);
         if hud_drawn {
-            let back_focused = crate::ui::widgets::back_control_focused(f);
-            self.draw_hud(ps, now, f.measure, H::metadata(f.cx), back_focused);
+            self.draw_hud(ps, now, f.measure, H::metadata(f.cx));
         }
         // The read-out is NOT transport chrome — it is drawn whether or not the HUD is up, so a
         // terminal `Error` (which is not `is_busy()`, so it does not pin the HUD) keeps its message
@@ -1783,7 +1768,7 @@ mod step_ladder_tests {
         for (transport, hud_drawn, want) in [
             (true, false, vec![]),
             (false, false, vec![]),
-            (false, true, vec![ELEM_TAB_BASE, crate::screens::registry::HEADER_CRUMB]),
+            (false, true, vec![ELEM_TAB_BASE]),
         ] {
             let mut page = PlayerScreen::new(ENTRY);
             page.transport = transport;
@@ -1872,7 +1857,7 @@ mod step_ladder_tests {
     /// list. Each is clicked on a grid (`ui::hit::pointer_gaps`) against the map the real
     /// `record_stops` filled — which is what caught the scrubber's grab band registered ABOVE the
     /// control row (every disc's middle seeked) and the stand-ins' single floor-width region
-    /// (*Watch Credits* unclickable, *Next Episode* activating item 0). The scrubber itself is
+    /// (*Cancel* unclickable, *Next Episode* activating item 0). The scrubber itself is
     /// judged at a point no control covers, since controls sit on top of its band by design.
     #[test]
     fn every_control_the_dpad_reaches_is_clickable_with_the_pointer_and_acts() {
@@ -1967,10 +1952,10 @@ mod step_ladder_tests {
         }
     }
 
-    /// The visible Back control sits in the same top-left frame as the root account chip, uses the
-    /// existing player exit request, and hovers like every other stop the arrows can land on.
+    /// The player no longer draws a visible Back control. BACK only closes a surface and Stop is
+    /// the way out, so the old chip frame registers no stop at all.
     #[test]
-    fn the_visible_back_control_is_clickable_and_exits() {
+    fn the_player_registers_no_visible_back_control() {
         use crate::ui::screen::DrawFrame;
         let _g = crate::testlock::serial();
         let mut page = PlayerScreen::new(ENTRY);
@@ -1978,28 +1963,29 @@ mod step_ladder_tests {
         let cx = cx();
         let mut f = DrawFrame::new(&cx, crate::ui::Painter::root());
         page.record_stops(&mut f, true);
-        let stop = f.stops().iter().find(|stop| stop.key.elem == crate::screens::registry::HEADER_CRUMB)
-            .expect("the visible Back control registers a pointer stop");
-        let frame = crate::ui::widgets::CHIP_FRAME;
-        assert_eq!([stop.rect.x, stop.rect.y, stop.rect.w, stop.rect.h], [frame.x, frame.y, frame.w, frame.h]);
-        assert!(matches!(stop.hover, crate::ui::screen::Hover::Focus));
-        let (handled, reqs) = click(&mut page, crate::screens::registry::HEADER_CRUMB);
-        assert_eq!(handled, Handled::Yes);
-        assert_eq!(reqs, vec![PlayerReq::Exit]);
+        assert!(
+            !f.stops().iter().any(|stop| stop.key.elem == crate::screens::registry::HEADER_CRUMB),
+            "the player must not register the shared Back chip"
+        );
     }
 
-    /// STOP and a plain BACK both ask to leave the player — port of the Stop arm and `key_back`'s
-    /// Route::Player arm (`exit_player`, unreachable from a host test directly since it pulls in
-    /// the Starfish/ACB seam — this is the request it is now reached through).
+    /// STOP asks to leave; BACK does not, because it only closes a surface. The owner's exit is
+    /// Stop now that the visible Back chip is gone.
     #[test]
-    fn stop_and_back_both_ask_to_exit() {
+    fn stop_exits_and_back_does_not() {
         let _g = crate::testlock::serial();
-        for wcode in [WCODE_STOP, WCODE_BACK] {
-            let mut page = PlayerScreen::new(ENTRY);
-            let (handled, reqs) = press(&mut page, 0, wcode, Edge::Down);
-            assert_eq!(handled, Handled::Yes);
-            assert_eq!(reqs, vec![PlayerReq::Exit], "wcode {wcode}");
-        }
+        let mut page = PlayerScreen::new(ENTRY);
+        let (handled, reqs) = press(&mut page, 0, WCODE_STOP, Edge::Down);
+        assert_eq!(handled, Handled::Yes);
+        assert_eq!(reqs, vec![PlayerReq::Exit]);
+
+        let mut page = PlayerScreen::new(ENTRY);
+        let (handled, reqs) = press(&mut page, 0, WCODE_BACK, Edge::Down);
+        assert_eq!(handled, Handled::Yes);
+        assert!(
+            !reqs.iter().any(|r| matches!(r, PlayerReq::Exit)),
+            "BACK without a surface is not an exit: {reqs:?}"
+        );
     }
 
     /// #357: with a surface over the page, BACK dismisses that surface and the film keeps

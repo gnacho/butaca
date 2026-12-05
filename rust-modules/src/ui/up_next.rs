@@ -13,7 +13,7 @@
 //!
 //! **Two buttons, and they are deliberately not equals** (the design's own note): *Next Episode*
 //! takes the [`ctrl_slot`](crate::ui::player_hud::ctrl_slot) width — the floor that keeps the row
-//! from visibly shrinking when it appears — while *Watch Credits* takes only its own label's, since
+//! from visibly shrinking when it appears — while *Cancel* takes only its own label's, since
 //! a second full-width capsule would read as a pair of equals when one continues watching and the
 //! other does nothing at all. They are laid out in that spatial order, so LEFT reaches Watch
 //! Credits and RIGHT returns.
@@ -106,7 +106,7 @@ pub(crate) fn tick(&mut self, slot: crate::ui::player_hud::ControlSlot, now: u32
 ///
 /// ONE rule for every way a user can take hold of the transport, and it is a STEADY STATE rather
 /// than an edge on purpose: focus off the control row means they are driving something else, and
-/// focus on *Watch Credits* means they have reached for the alternative. Either way, engaging the
+/// focus on *Cancel* means they have reached for the alternative. Either way, engaging the
 /// transport is not consent to be pulled into the next episode. Arrowing back to *Next Episode*
 /// does not re-arm — [`cancel`] latches — so a countdown, once refused, stays refused for the
 /// segment.
@@ -247,14 +247,14 @@ pub(crate) fn layout_of(next_w: f32, credits_w: f32) -> Layout {
 
 /// [`layout_of`] over the two measured widths. The primary takes the same control-row slot the
 /// Subtitles/Audio pair occupies — never narrower than the pair it replaces, so the row does not
-/// visibly shrink when it appears — while *Watch Credits* takes only its own label's width:
+/// visibly shrink when it appears — while *Cancel* takes only its own label's width:
 /// deliberately NOT a second `ctrl_slot`, because that floor exists to hold the row's right edge
 /// steady, which is the primary's job, and two equal capsules would say the two choices are
 /// equivalent.
 pub(crate) fn layout(row: &mut crate::ui::player_hud::TransportRow, measure: &dyn crate::ui::machine::Measure) -> Layout {
     layout_of(
         crate::ui::player_hud::ctrl_slot(row, crate::i18n::msg::widgets_next_episode(), measure).w,
-        crate::ui::widgets::Button::pill_w_measured(crate::i18n::msg::widgets_next_credits_c(), theme::size::BODY, false, false, measure),
+        crate::ui::widgets::Button::pill_w_measured(crate::i18n::msg::settings_cancel_c(), theme::size::BODY, false, false, measure),
     )
 }
 
@@ -265,7 +265,7 @@ pub(crate) fn layout(row: &mut crate::ui::player_hud::TransportRow, measure: &dy
 pub(crate) fn layout_peek(row: &crate::ui::player_hud::TransportRow, measure: &dyn crate::ui::machine::Measure) -> Layout {
     layout_of(
         crate::ui::player_hud::ctrl_slot_w(row, crate::i18n::msg::widgets_next_episode(), measure),
-        crate::ui::widgets::Button::pill_w_measured(crate::i18n::msg::widgets_next_credits_c(), theme::size::BODY, false, false, measure),
+        crate::ui::widgets::Button::pill_w_measured(crate::i18n::msg::settings_cancel_c(), theme::size::BODY, false, false, measure),
     )
 }
 
@@ -325,7 +325,7 @@ pub(crate) fn draw(
     let e = Env::inert();
     // The focus pop is the CONTROL ROW's, not this card's: these two stand in the transport's own
     // slot and share its cursor, so they share its springs (`TransportRow::scale`).
-    Button::new(crate::i18n::msg::widgets_next_credits_c().as_ptr(), theme::size::BODY, l.credits)
+    Button::new(crate::i18n::msg::settings_cancel_c().as_ptr(), theme::size::BODY, l.credits)
         .focused(focused && btn == BTN_CREDITS)
         // Both buttons on this card stand on LIVE CREDITS — the video plane, under this card's own
         // scrim — so both take the unkeyed ground (`ControlGround`). It is what the app's
@@ -375,7 +375,7 @@ mod tests {
         );
         assert!(
             !countdown_may_run(true, true, BTN_CREDITS),
-            "reaching for Watch Credits is reaching for the alternative"
+            "reaching for Cancel is reaching for the alternative"
         );
         for b in [BTN_CREDITS, BTN_NEXT] {
             assert!(
@@ -434,13 +434,13 @@ mod tests {
     }
 
     /// Geometry, from the design's own column: the two pills share a baseline and the control row's
-    /// right edge, Watch Credits sits `space::SM` to the LEFT of the primary (so LEFT reaches it),
+    /// right edge, Cancel sits `space::SM` to the LEFT of the primary (so LEFT reaches it),
     /// and the still shares the primary's width and edge in a 16:9 frame. Driven through the PURE
     /// half with the two widths supplied, because the impure one measures with `TTF_SizeUTF8` and
     /// the host suite cannot link SDL2_ttf at all.
     #[test]
     fn the_column_is_right_anchored_on_one_edge() {
-        // the real orders of magnitude: `ctrl_slot`'s floor is 236, and "Watch Credits" measures a
+        // the real orders of magnitude: `ctrl_slot`'s floor is 236, and "Cancel" measures a
         // little under it — which is the asymmetry the design is making a point of
         let l = layout_of(243.0, 226.0);
         let (n, c, t, cap) = (l.next, l.credits, l.still, l.caption);
@@ -460,7 +460,7 @@ mod tests {
         );
         assert!(
             c.x + c.w < n.x,
-            "Watch Credits is drawn LEFT of the primary, so LEFT reaches it"
+            "Cancel is drawn LEFT of the primary, so LEFT reaches it"
         );
         assert_eq!(n.x - (c.x + c.w), PILL_GAP);
         assert_eq!(c.y, n.y, "the pair shares a baseline");

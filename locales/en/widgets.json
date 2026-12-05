@@ -329,10 +329,6 @@
       "episode": "str"
     }
   },
-  "widgets.next.credits": {
-    "value": "Watch Credits",
-    "description": "Up-next episode card over the player; keep the supplied episode title intact."
-  },
   "widgets.next.episode": {
     "value": "Next Episode",
     "description": "Up-next episode card over the player; keep the supplied episode title intact."
