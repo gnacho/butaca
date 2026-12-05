@@ -165,8 +165,6 @@ enum Action {
     Pick(Value),
     /// Flip the Library's Recently Added shelf in place (#297).
     ToggleRecentlyAdded,
-    /// Flip the idle screen in place.
-    ToggleIdleScreen,
     /// Walk to the server picker page.
     Servers,
     /// Start the quick-connect add-server flow.
@@ -239,9 +237,6 @@ pub(crate) struct RootPage {
     /// outside [`State`] on purpose: this page's logical state is a recorded shape, and the
     /// setting is an install-wide preference with a process copy of its own.
     pending_recent: Option<(bool, crate::storage_worker::TypedTicket<bool>)>,
-    /// The "Screensaver" switch's optimistic value until its write lands, `pending_recent`'s twin
-    /// and outside [`State`] for the same reason.
-    pending_idle: Option<(bool, crate::storage_worker::TypedTicket<bool>)>,
     alert: DecisionPrompt,
 }
 
@@ -271,7 +266,6 @@ impl RootPage {
             root_copy: String::new(),
             pending: None,
             pending_recent: None,
-            pending_idle: None,
             alert: DecisionPrompt::new(
                 ALERT_GROUP,
                 ALERT,
@@ -686,23 +680,6 @@ impl RootPage {
             }
             .into(),
         ));
-        let idle = self
-            .pending_idle
-            .as_ref()
-            .map_or_else(crate::route::idle_screen, |(on, _)| *on);
-        triples.push((
-            Row::new(crate::i18n::msg::settings_playback_idle_screen())
-                .detail(crate::i18n::msg::settings_playback_idle_screen_detail())
-                .toggle(idle)
-                .dim(self.state.busy),
-            Action::ToggleIdleScreen,
-            if idle {
-                crate::i18n::msg::widgets_toggle_on()
-            } else {
-                crate::i18n::msg::widgets_toggle_off()
-            }
-            .into(),
-        ));
 
         // Audio y subtítulos: the look of a track the app composes.
         triples.push(self.field_row(Field::SubtitleSize));
@@ -809,20 +786,6 @@ impl RootPage {
                     (current.show_recently_added() != on).then(|| current.with_show_recently_added(on))
                 }) {
                     self.pending_recent = Some((on, ticket));
-                    self.state.busy = true;
-                }
-                self.rebuild(self.active().sel);
-            }
-            Action::ToggleIdleScreen => {
-                let current = self
-                    .pending_idle
-                    .as_ref()
-                    .map_or_else(crate::route::idle_screen, |(on, _)| *on);
-                let on = !current;
-                if let Ok(ticket) = crate::server::session::queue_update_ticket(move |current| {
-                    (current.idle_screen() != on).then(|| current.with_idle_screen(on))
-                }) {
-                    self.pending_idle = Some((on, ticket));
                     self.state.busy = true;
                 }
                 self.rebuild(self.active().sel);
@@ -997,24 +960,6 @@ impl Machine<InnerHost> for RootPage {
                         crate::route::restore_show_recently_added(snapshot.show_recently_added());
                     }
                     self.pending_recent = None;
-                    self.state.busy = false;
-                    if !saved {
-                        self.state.status = crate::i18n::msg::settings_playback_save_failed().into();
-                    }
-                    landed = true;
-                }
-                let idle_receipt = self.pending_idle.as_ref().and_then(|(_, ticket)| {
-                    match ticket.try_recv() {
-                        Ok(saved) => Some(saved),
-                        Err(mpsc::TryRecvError::Disconnected) => Some(false),
-                        Err(mpsc::TryRecvError::Empty) => None,
-                    }
-                });
-                if let Some(saved) = idle_receipt {
-                    if let Some(snapshot) = crate::server::session::peek_settled() {
-                        crate::route::restore_idle_screen(snapshot.idle_screen());
-                    }
-                    self.pending_idle = None;
                     self.state.busy = false;
                     if !saved {
                         self.state.status = crate::i18n::msg::settings_playback_save_failed().into();
@@ -1463,11 +1408,6 @@ mod tests {
                     crate::i18n::msg::settings_library_recently_added(),
                     "row {i} is not the switch its action toggles"
                 ),
-                Action::ToggleIdleScreen => assert_eq!(
-                    row.label,
-                    crate::i18n::msg::settings_playback_idle_screen(),
-                    "row {i} is not the switch its action toggles"
-                ),
                 Action::Servers => assert_eq!(row.label, crate::i18n::msg::settings_servers_current()),
                 Action::AddServer => assert_eq!(row.label, crate::i18n::msg::settings_servers_add()),
                 Action::SignOut => {
@@ -1495,7 +1435,7 @@ mod tests {
             "OK on the subtitle-size row opens the subtitle-size picker"
         );
         assert!(
-            page.pending_recent.is_none() && page.pending_idle.is_none(),
+            page.pending_recent.is_none(),
             "…and moves no switch"
         );
         with_fx(|fx| page.close_picker(fx));

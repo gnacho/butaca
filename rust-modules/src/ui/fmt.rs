@@ -82,8 +82,7 @@ pub(crate) fn wall_minutes() -> Option<i32> {
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     // SAFETY: `localtime_r` fills the caller-owned `tm` from `now`.
     if unsafe { libc::localtime_r(&now, &mut tm) }.is_null() {
-        // No zone data: the epoch's own UTC hour and minute are the honest fallback, the same one
-        // `ui::idle_screen` takes.
+        // No zone data: the epoch's own UTC hour and minute are the honest fallback.
         return Some((now.rem_euclid(86_400) / 60) as i32);
     }
     Some(tm.tm_hour as i32 * 60 + tm.tm_min as i32)

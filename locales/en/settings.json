@@ -337,14 +337,6 @@
   "value": "Lead Movies and TV Shows with new arrivals.",
   "description": "Settings, consent or sign-in UI: the show-recently-added switch's detail line."
  },
- "settings.playback.idle_screen": {
-  "value": "Screensaver",
-  "description": "Settings, consent or sign-in UI: the switch that lets the OLED idle screen appear when nothing is playing."
- },
- "settings.playback.idle_screen.detail": {
-  "value": "Dim clock when nothing plays.",
-  "description": "Settings, consent or sign-in UI: the screensaver row's detail line."
- },
  "settings.playback.title": {
   "value": "Video & playback",
   "description": "Settings, consent or sign-in UI: settings.playback.title"
