@@ -1302,8 +1302,11 @@ class Handler(BaseHTTPRequestHandler):
         kinds = [k for k in include.split(",") if k] or ["Movie", "Series"]
         start = int((query.get("StartIndex") or ["0"])[0] or 0)
         limit = int((query.get("Limit") or ["50"])[0] or 50)
-        sort_by = (query.get("SortBy") or ["SortName"])[0]
-        descending = (query.get("SortOrder") or ["Ascending"])[0] == "Descending"
+        # Both are comma lists on the wire (`SortBy=CommunityRating,SortName`, the client's
+        # tie-break); the primary key and its order are the first entries, and the mock's own
+        # sort already breaks ties by name.
+        sort_by = (query.get("SortBy") or ["SortName"])[0].split(",")[0]
+        descending = (query.get("SortOrder") or ["Ascending"])[0].split(",")[0] == "Descending"
         unwatched_only = any(v.lower() == "false" for v in query.get("IsPlayed", []))
         genre_ids = [g for v in query.get("GenreIds", []) for g in v.split(",") if g]
         starts = (query.get("NameStartsWith") or [None])[0]

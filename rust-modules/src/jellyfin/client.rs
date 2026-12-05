@@ -775,11 +775,7 @@ impl JfClient {
         // SortBy/SortOrder ALWAYS go out (unlike the retired wire's "empty until the menus land"):
         // Jellyfin's server default is an implementation detail, while the toolbar's first chip
         // says "Title", so the listing must already be what the chip claims.
-        path.push_str(&format!(
-            "&SortBy={}&SortOrder={}",
-            q.sort_by,
-            if q.sort_desc { "Descending" } else { "Ascending" }
-        ));
+        path.push_str(&sort_clause(q.sort_by, q.sort_desc));
         if q.unwatched {
             path.push_str("&IsPlayed=false");
         }
@@ -837,13 +833,26 @@ impl JfClient {
         ))
     }
 
-    /// Per-letter item counts of one library for the A-Z rail — the Jellyfin counterpart of
-    /// the retired wire's `firstCharacter` directory. Jellyfin has no per-letter counts call, but
-    /// `NameStartsWith` (verified to filter on `SortName`, the field the listing's
-    /// `SortBy=SortName` order rides) with `Limit=0` yields `TotalRecordCount` without
-    /// transferring a single item, so 27 lightweight queries replace the one call. The
-    /// non-alphabetic bucket is the unfiltered total minus the A-Z sum: digits and punctuation
-    /// sort before letters, so it leads the rail, exactly like the retired wire's "#".
+    /// The A-Z rail's letter table of one library — the Jellyfin counterpart of the retired
+    /// wire's `firstCharacter` directory, as `(label, count)` runs in LISTING order.
+    ///
+    /// The table is read off the listing itself rather than counted letter by letter. Jellyfin
+    /// has no per-letter counts call, and the earlier lane asked `NameStartsWith=A` … `Z` at
+    /// `Limit=0` and put the remainder in a leading "#". That cost 27 round trips per filter
+    /// change, and it assumed every title outside A-Z sorts BEFORE "A". Jellyfin folds Latin
+    /// accents in `SortName` (`Adú` arrives as `adu`), so accents are not the case this guards.
+    /// A `SortName` outside A-Z — a title in Japanese, or punctuation — can still sort after "z"
+    /// under the server's collation, and the leading "#" then pushed every letter's start forward
+    /// by its count. Here the titles arrive in the very order the grid pages in
+    /// (`SortBy=SortName&SortOrder=Ascending`, the only ordering the rail exists for — see
+    /// `ListingView::rail_available`), so each label's start IS its first row, whatever the
+    /// server's collation. The listing is read in pages of [`LETTER_PAGE`] rows carrying only
+    /// `SortName` (no images, no user data) and folded as it arrives, so a library of a few
+    /// thousand titles is a few requests without holding the listing in memory.
+    ///
+    /// With a filter active (issue #37) every page carries it, so the rail stays honest under
+    /// unwatched-only or a genre. Any failed page fails the whole table (`None`): a partial
+    /// table would index the wrong rows.
     pub(crate) fn letter_counts(
         &self,
         view_id: &str,
@@ -851,9 +860,6 @@ impl JfClient {
         filter: &crate::browse::LettersFilter,
     ) -> Option<Vec<(String, i64)>> {
         let user_id = self.user_id()?;
-        // The counts MUST describe exactly the listing the rail rides on — with a filter active
-        // (issue #37) the probe carries it, which is what makes the rail stay honest under one:
-        // `NameStartsWith` accepts `IsPlayed` and `GenreIds` alongside `ParentId`.
         let mut scope = String::new();
         if filter.unwatched {
             scope.push_str("&IsPlayed=false");
@@ -861,38 +867,28 @@ impl JfClient {
         if let Some(genre) = &filter.genre {
             scope.push_str(&format!("&GenreIds={genre}"));
         }
-        let total = self.count_query(&user_id, view_id, include_types, &scope)?;
-        let mut counts = Vec::new();
-        for b in b'A'..=b'Z' {
-            let letter = (b as char).to_string();
-            let n = self
-                .count_query(
-                    &user_id,
-                    view_id,
-                    include_types,
-                    &format!("{scope}&NameStartsWith={letter}"),
-                )
-                .unwrap_or(0);
-            if n > 0 {
-                counts.push((letter, n));
+        let mut runs = LetterRuns::default();
+        let mut start = 0i64;
+        loop {
+            let page: SortNamePage = self.get_json(&format!(
+                "/Users/{user_id}/Items?ParentId={view_id}&Recursive=true\
+                 &IncludeItemTypes={include_types}&SortBy=SortName&SortOrder=Ascending\
+                 &Fields=SortName&EnableImages=false&EnableUserData=false\
+                 &StartIndex={start}&Limit={LETTER_PAGE}{scope}"
+            ))?;
+            let landed = page.items.len() as i64;
+            for row in page.items {
+                let key = row.sort_name.unwrap_or(row.name);
+                runs.push(&key);
+            }
+            start += landed;
+            // An empty page ends the read even short of the total: the listing shrank under it,
+            // and asking the same offset again would never finish.
+            if landed == 0 || start >= page.total {
+                break;
             }
         }
-        Some(build_letters(total, counts))
-    }
-
-    /// One `Limit=0` count query: `TotalRecordCount` rides the envelope, no items transfer.
-    fn count_query(
-        &self,
-        user_id: &str,
-        view_id: &str,
-        include_types: &str,
-        extra: &str,
-    ) -> Option<i64> {
-        let res: ItemsResult = self.get_json(&format!(
-            "/Users/{user_id}/Items?ParentId={view_id}&Recursive=true\
-             &IncludeItemTypes={include_types}&Limit=0{extra}"
-        ))?;
-        Some(res.total)
+        Some(runs.finish())
     }
 
     /// The genre value list of one library (`GET /Genres?ParentId=…`) — the filter menu's rows.
@@ -1497,18 +1493,123 @@ impl JfClient {
     }
 }
 
-/// The rail's letter table from an unfiltered total and the per-letter A-Z counts (letters
-/// absent from `counts` have zero items): "#" first when the non-alphabetic remainder is
-/// non-empty (digits sort before letters in `SortName` ascending), then the letters in order.
-/// Pure so both the wire path and the tests share ONE derivation.
-pub(crate) fn build_letters(total: i64, counts: Vec<(String, i64)>) -> Vec<(String, i64)> {
-    let mut out = Vec::with_capacity(counts.len() + 1);
-    let sum: i64 = counts.iter().map(|(_, n)| *n).sum();
-    if total - sum > 0 {
-        out.push(("#".into(), total - sum));
+/// The `&SortBy=…&SortOrder=…` tail of a paged listing.
+///
+/// A listing is fetched page by page (`StartIndex`/`Limit`), so its order must be TOTAL: when the
+/// chosen key ties (two films with the same `CommunityRating`, the same `DateCreated`, or no
+/// `PremiereDate` at all) the server is free to order the tied rows differently on each request,
+/// and a row can then appear on two pages or on none. `SortName` breaks the tie, always ascending
+/// so ties read A to Z whichever way the chosen key runs. Jellyfin pairs `SortOrder` with `SortBy`
+/// position by position and gives an unpaired key the FIRST order, so the second order is spelled
+/// out rather than left to that default.
+fn sort_clause(sort_by: &str, desc: bool) -> String {
+    let order = if desc { "Descending" } else { "Ascending" };
+    if sort_by == "SortName" {
+        format!("&SortBy=SortName&SortOrder={order}")
+    } else {
+        format!("&SortBy={sort_by},SortName&SortOrder={order},Ascending")
     }
-    out.extend(counts);
-    out
+}
+
+/// Rows per page of the A-Z rail's title read ([`JfClient::letter_counts`]). Each row is a few
+/// hundred bytes with images and user data off, so a page is about half a megabyte.
+const LETTER_PAGE: usize = 2000;
+
+/// One page of the A-Z rail's title read: just the names, in listing order.
+#[derive(serde::Deserialize)]
+struct SortNamePage {
+    #[serde(rename = "Items", default)]
+    items: Vec<SortNameRow>,
+    #[serde(rename = "TotalRecordCount", default)]
+    total: i64,
+}
+
+#[derive(serde::Deserialize)]
+struct SortNameRow {
+    #[serde(rename = "Name", default)]
+    name: String,
+    /// Present because the read asks `Fields=SortName`; `Name` stands in when a server omits it.
+    #[serde(rename = "SortName", default)]
+    sort_name: Option<String>,
+}
+
+/// The rail label of one sort key: its first letter folded to A-Z, anything else "#". Jellyfin
+/// already folds Latin accents in `SortName` (`Adú` arrives as `adu`), so the accent table covers
+/// a server that leaves them in place rather than this one.
+fn rail_label(key: &str) -> char {
+    let Some(c) = key.trim_start().chars().next() else {
+        return '#';
+    };
+    match c {
+        'a'..='z' | 'A'..='Z' => c.to_ascii_uppercase(),
+        'à'..='æ' | 'À'..='Æ' | 'ā' | 'Ā' | 'ă' | 'Ă' | 'ą' | 'Ą' => 'A',
+        'ç' | 'Ç' | 'ć' | 'Ć' | 'č' | 'Č' => 'C',
+        'ď' | 'Ď' | 'đ' | 'Đ' => 'D',
+        'è'..='ë' | 'È'..='Ë' | 'ē' | 'Ē' | 'ę' | 'Ę' | 'ě' | 'Ě' => 'E',
+        'ğ' | 'Ğ' => 'G',
+        'ì'..='ï' | 'Ì'..='Ï' | 'ī' | 'Ī' | 'ı' | 'İ' => 'I',
+        'ł' | 'Ł' | 'ľ' | 'Ľ' => 'L',
+        'ñ' | 'Ñ' | 'ń' | 'Ń' | 'ň' | 'Ň' => 'N',
+        'ò'..='ö' | 'Ò'..='Ö' | 'ø' | 'Ø' | 'ō' | 'Ō' | 'ő' | 'Ő' | 'œ' | 'Œ' => 'O',
+        'ř' | 'Ř' => 'R',
+        'ś' | 'Ś' | 'š' | 'Š' | 'ş' | 'Ş' => 'S',
+        'ť' | 'Ť' | 'ţ' | 'Ţ' => 'T',
+        'ù'..='ü' | 'Ù'..='Ü' | 'ū' | 'Ū' | 'ů' | 'Ů' | 'ű' | 'Ű' => 'U',
+        'ý' | 'ÿ' | 'Ý' | 'Ÿ' => 'Y',
+        'ź' | 'Ź' | 'ż' | 'Ż' | 'ž' | 'Ž' => 'Z',
+        _ => '#',
+    }
+}
+
+/// The rail table of a listing's sort keys, IN LISTING ORDER: `(label, count)` runs whose prefix
+/// sums (`ListingView::letter_start`) land on each label's first row.
+///
+/// The rail only moves forward ("#" < "A" < … < "Z"). A row whose label is not past the last one
+/// — a `SortName` outside A-Z that the server collates after "z" — joins the run in front of it
+/// instead of opening an entry out of order or a second one. Every label's start stays exact
+/// under any server collation, the rail reads in order with no label twice, and the stragglers
+/// sit at the end of the range they physically follow.
+///
+/// Folded page by page: [`Self::push`] takes one key at a time, so the read never holds the whole
+/// listing in memory. An identical consecutive key is counted once: a page whose first row repeats
+/// the previous page's last row is an unstable boundary, and Jellyfin disambiguates two real items
+/// with the same title through their `SortName` suffix.
+#[derive(Default)]
+struct LetterRuns {
+    runs: Vec<(String, i64)>,
+    last_label: Option<char>,
+    last_key: Option<String>,
+}
+
+impl LetterRuns {
+    fn push(&mut self, key: &str) {
+        if self.last_key.as_deref() == Some(key) {
+            return;
+        }
+        self.last_key = Some(key.to_string());
+        let label = rail_label(key);
+        if matches!(self.last_label, Some(last) if label <= last) {
+            if let Some(run) = self.runs.last_mut() {
+                run.1 += 1;
+            }
+        } else {
+            self.last_label = Some(label);
+            self.runs.push((label.to_string(), 1));
+        }
+    }
+
+    fn finish(self) -> Vec<(String, i64)> {
+        self.runs
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn letter_runs<'a>(keys: impl IntoIterator<Item = &'a str>) -> Vec<(String, i64)> {
+    let mut runs = LetterRuns::default();
+    for key in keys {
+        runs.push(key);
+    }
+    runs.finish()
 }
 
 /// `http::Method`'s token is private to the transport; the log line wants the same spelling.
@@ -2053,14 +2154,31 @@ mod tests {
             "IncludeItemTypes=Series",
             "StartIndex=60",
             "Limit=60",
-            "SortBy=PremiereDate",
-            "SortOrder=Descending",
+            "SortBy=PremiereDate,SortName&",
+            "SortOrder=Descending,Ascending&",
             "IsPlayed=false",
             "GenreIds=g-1,g-2",
         ] {
             assert!(head.contains(want), "missing {want} in {head}");
         }
         assert!(reqs[1].contains("Authorization: MediaBrowser Token=\"tok-1\", "));
+    }
+
+    /// A paged listing's order must be total, or rows that tie on the chosen key can land on two
+    /// pages or on none: every key but `SortName` itself carries `SortName` as an ascending
+    /// tie-break, and the Title sort is not doubled.
+    #[test]
+    fn sort_clause_breaks_ties_by_name() {
+        assert_eq!(sort_clause("SortName", false), "&SortBy=SortName&SortOrder=Ascending");
+        assert_eq!(sort_clause("SortName", true), "&SortBy=SortName&SortOrder=Descending");
+        assert_eq!(
+            sort_clause("CommunityRating", true),
+            "&SortBy=CommunityRating,SortName&SortOrder=Descending,Ascending"
+        );
+        assert_eq!(
+            sort_clause("DateCreated", false),
+            "&SortBy=DateCreated,SortName&SortOrder=Ascending,Ascending"
+        );
     }
 
     /// The Collections type's page query: BoxSets scoped to the view, no filter, fixed name order.
@@ -2187,40 +2305,97 @@ mod tests {
             .starts_with("DELETE /Videos/ActiveEncodings?playSessionId=ps-9&deviceId=dev-1 HTTP/1.1"));
     }
 
-    /// The rail's letter table: "#" leads when the non-alphabetic remainder is non-zero, zero
-    /// letters are absent, and the input order (A-Z) is preserved.
+    /// The rail's letter table follows LISTING order: "#" leads when non-letters sort first,
+    /// each label is entered at its first row, and the counts are contiguous runs.
     #[test]
-    fn build_letters_derives_the_hash_bucket_and_keeps_alphabetical_order() {
-        let none = build_letters(10, vec![("A".into(), 10)]);
-        assert_eq!(none, vec![("A".into(), 10)]); // exact sum: no "#"
-        let with_hash = build_letters(12, vec![("A".into(), 10), ("Z".into(), 1)]);
+    fn letter_runs_follow_listing_order() {
+        let runs = letter_runs(["12 monkeys", "2001", "alien", "amelie", "zodiac"]);
         assert_eq!(
-            with_hash,
-            vec!["#".to_string(), "A".to_string(), "Z".to_string()]
-                .into_iter()
-                .zip([1i64, 10, 1])
-                .collect::<Vec<_>>()
+            runs,
+            vec![("#".to_string(), 2), ("A".to_string(), 2), ("Z".to_string(), 1)]
         );
-        let empty = build_letters(0, vec![]);
-        assert!(empty.is_empty());
+        assert!(letter_runs(std::iter::empty()).is_empty());
     }
 
-    /// The Jellyfin letter fetch: one unfiltered count plus one `NameStartsWith` count per
-    /// letter, every query at `Limit=0` (counts only, no items transferred), and the counts
-    /// wired into the rail table.
-    /// Issue #37: with a filter active, every probe (the total and each letter) carries it —
-    /// `NameStartsWith` accepts `IsPlayed` and `GenreIds` alongside `ParentId`, which is what
-    /// makes the A-Z rail able to stay honest under unwatched-only or a genre.
+    /// A page whose first row repeats the previous page's last row contributes that row once: the
+    /// fold is stateful across pages and a repeated boundary key is not a second item.
     #[test]
-    fn letter_counts_carry_the_active_filter_on_every_probe() {
-        let total = r#"{"Items":[],"TotalRecordCount":3}"#;
-        let a = r#"{"Items":[],"TotalRecordCount":3}"#;
-        let zero = r#"{"Items":[],"TotalRecordCount":0}"#;
-        let mut responses = vec![(200, AUTH_OK), (200, total)];
-        for l in 'A'..='Z' {
-            responses.push((200, if l == 'A' { a } else { zero }));
+    fn a_repeated_boundary_row_is_counted_once() {
+        let mut runs = LetterRuns::default();
+        for key in ["alien", "bravo", "bravo", "charlie"] {
+            runs.push(key);
         }
-        let server = MockServer::start(responses);
+        assert_eq!(
+            runs.finish(),
+            vec![
+                ("A".to_string(), 1),
+                ("B".to_string(), 1),
+                ("C".to_string(), 1),
+            ]
+        );
+    }
+
+    /// A `SortName` outside A-Z can sort after "z" under the server's collation. The old table
+    /// counted it into a LEADING "#", which pushed every letter's start forward by that count.
+    /// Each label must start at its own first row, the rail must stay in order, and the straggler
+    /// joins the run in front of it. (Jellyfin folds Latin accents itself; these inputs stand for
+    /// a server that leaves them in `SortName`.)
+    #[test]
+    fn letter_runs_keep_starts_exact_when_a_title_sorts_after_z() {
+        let listing = ["2001", "alien", "brazil", "zodiac", "érase una vez", "ñu", "東京物語"];
+        let runs = letter_runs(listing);
+        assert_eq!(
+            runs,
+            vec![
+                ("#".to_string(), 1),
+                ("A".to_string(), 1),
+                ("B".to_string(), 1),
+                ("Z".to_string(), 4),
+            ]
+        );
+        // `ListingView::letter_start` is the prefix sum; B must open row 1, where "brazil" is.
+        let start_of = |label: &str| -> i64 {
+            runs.iter().take_while(|(l, _)| l != label).map(|(_, n)| n).sum()
+        };
+        assert_eq!(listing[start_of("B") as usize], "brazil");
+        assert_eq!(listing[start_of("Z") as usize], "zodiac");
+        assert_eq!(listing[start_of("A") as usize], "alien");
+        // A collation that files accents among their letter keeps them there.
+        assert_eq!(
+            letter_runs(["ágora", "alien", "érase", "eva"]),
+            vec![("A".to_string(), 2), ("E".to_string(), 2)]
+        );
+    }
+
+    /// Accents and case fold to the letter a Spanish (or French, Polish, …) title is filed under.
+    #[test]
+    fn rail_label_folds_case_and_latin_accents() {
+        for (key, want) in [
+            ("alien", 'A'),
+            ("Ágora", 'A'),
+            ("érase", 'E'),
+            ("Ñu", 'N'),
+            ("ölüm", 'O'),
+            ("Łódź", 'L'),
+            ("  zodiac", 'Z'),
+            ("2001", '#'),
+            ("東京", '#'),
+            ("", '#'),
+        ] {
+            assert_eq!(rail_label(key), want, "{key:?}");
+        }
+    }
+
+    /// The A-Z rail's title read: pages of `SortName` only, in the grid's own order, with images
+    /// and user data off, and the active filter on every page (issue #37).
+    #[test]
+    fn letter_counts_carry_the_active_filter_on_every_page() {
+        let page = r#"{"Items":[
+            {"Id":"1","Name":"Alien","SortName":"alien","Type":"Series"},
+            {"Id":"2","Name":"The Abyss","SortName":"abyss","Type":"Series"},
+            {"Id":"3","Name":"Ñu","SortName":"ñu","Type":"Series"}
+        ],"TotalRecordCount":3}"#;
+        let server = MockServer::start(vec![(200, AUTH_OK), (200, page)]);
         let client = JfClient::new(Origin::http("127.0.0.1", server.port as i32), "dev-1".into());
         client.authenticate_by_name("demo", "").unwrap();
 
@@ -2230,58 +2405,80 @@ mod tests {
                 "Series",
                 &crate::browse::LettersFilter { unwatched: true, genre: Some("g-7".into()) },
             )
-            .expect("letter counts parse");
-        assert_eq!(letters, vec![("A".to_string(), 3)]);
+            .expect("letter table parses");
+        assert_eq!(letters, vec![("A".to_string(), 2), ("N".to_string(), 1)]);
         let reqs = server.finish();
-        assert_eq!(reqs.len(), 28);
-        for (i, req) in reqs.iter().enumerate().skip(1) {
-            let q = req.lines().next().unwrap();
-            assert!(q.contains("IsPlayed=false"), "probe {i} misses IsPlayed: {q}");
-            assert!(q.contains("GenreIds=g-7"), "probe {i} misses GenreIds: {q}");
+        assert_eq!(reqs.len(), 2, "one page covers the whole listing");
+        let q = reqs[1].lines().next().unwrap();
+        for want in [
+            "GET /Users/u-1/Items?",
+            "ParentId=view-1",
+            "IncludeItemTypes=Series",
+            "SortBy=SortName&SortOrder=Ascending",
+            "Fields=SortName",
+            "EnableImages=false",
+            "EnableUserData=false",
+            "StartIndex=0",
+            "IsPlayed=false",
+            "GenreIds=g-7",
+        ] {
+            assert!(q.contains(want), "missing {want} in {q}");
         }
+        assert!(!q.contains("NameStartsWith"), "no per-letter probes: {q}");
     }
 
+    /// A listing longer than one page is read on from where the last page ended, until the
+    /// total is covered; a server that omits `SortName` falls back to `Name`.
     #[test]
-    fn letter_counts_query_limit_zero_for_the_total_and_every_letter() {
-        // total 12: A=10, Z=1, other=1 -> "#" bucket
-        let total = r#"{"Items":[],"TotalRecordCount":12}"#;
-        let a = r#"{"Items":[],"TotalRecordCount":10}"#;
-        let z = r#"{"Items":[],"TotalRecordCount":1}"#;
-        let zero = r#"{"Items":[],"TotalRecordCount":0}"#;
-        let mut responses = vec![(200, AUTH_OK), (200, total)];
-        for l in 'A'..='Z' {
-            responses.push((200, if l == 'A' { a } else if l == 'Z' { z } else { zero }));
-        }
-        let server = MockServer::start(responses);
+    fn letter_counts_page_until_the_total_and_fall_back_to_name() {
+        let first = format!(
+            r#"{{"Items":[{}],"TotalRecordCount":{}}}"#,
+            (0..LETTER_PAGE)
+                .map(|i| format!(r#"{{"Id":"a{i}","Name":"Alien {i}","Type":"Movie"}}"#))
+                .collect::<Vec<_>>()
+                .join(","),
+            LETTER_PAGE + 1
+        );
+        let second = r#"{"Items":[{"Id":"z","Name":"Zodiac","Type":"Movie"}],"TotalRecordCount":2001}"#;
+        let server = MockServer::start(vec![
+            (200, AUTH_OK.to_string()),
+            (200, first),
+            (200, second.to_string()),
+        ]);
         let client = JfClient::new(Origin::http("127.0.0.1", server.port as i32), "dev-1".into());
         client.authenticate_by_name("demo", "").unwrap();
 
         let letters = client
             .letter_counts("view-1", "Movie", &crate::browse::LettersFilter::default())
-            .expect("letter counts parse");
+            .expect("letter table parses");
         assert_eq!(
             letters,
-            vec!["#".to_string(), "A".to_string(), "Z".to_string()]
-                .into_iter()
-                .zip([1i64, 10, 1])
-                .collect::<Vec<_>>()
+            vec![("A".to_string(), LETTER_PAGE as i64), ("Z".to_string(), 1)]
         );
         let reqs = server.finish();
-        assert_eq!(reqs.len(), 28); // auth + total + 26 letters
+        assert_eq!(reqs.len(), 3); // auth + two pages
+        assert!(reqs[1].lines().next().unwrap().contains("StartIndex=0&"));
+        assert!(reqs[2]
+            .lines()
+            .next()
+            .unwrap()
+            .contains(&format!("StartIndex={LETTER_PAGE}&")));
         assert!(
             reqs.iter().all(|r| !r.contains("IsPlayed=") && !r.contains("GenreIds=")),
-            "an unfiltered probe carries no filter: {reqs:?}"
+            "an unfiltered read carries no filter"
         );
-        let total_q = reqs[1].lines().next().unwrap();
-        assert!(total_q.starts_with("GET /Users/u-1/Items?"));
-        assert!(total_q.contains("ParentId=view-1"));
-        assert!(total_q.contains("IncludeItemTypes=Movie"));
-        assert!(total_q.contains("Limit=0"));
-        assert!(!total_q.contains("NameStartsWith"));
-        let a_q = reqs[2].lines().next().unwrap();
-        assert!(a_q.contains("NameStartsWith=A"));
-        assert!(a_q.contains("Limit=0"));
-        assert!(reqs[27].lines().next().unwrap().contains("NameStartsWith=Z"));
+    }
+
+    /// A failed page fails the whole table: a partial table would index the wrong rows.
+    #[test]
+    fn letter_counts_fail_whole_on_a_failed_page() {
+        let server = MockServer::start(vec![(200, AUTH_OK), (500, "{}")]);
+        let client = JfClient::new(Origin::http("127.0.0.1", server.port as i32), "dev-1".into());
+        client.authenticate_by_name("demo", "").unwrap();
+        assert!(client
+            .letter_counts("view-1", "Movie", &crate::browse::LettersFilter::default())
+            .is_none());
+        server.finish();
     }
 
     /// Quick Connect: Initiate is an unauthenticated POST carrying only the device identity, and
