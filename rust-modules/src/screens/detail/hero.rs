@@ -52,6 +52,10 @@ pub(crate) const ELEM_SYNOPSIS_MORE: u32 = 9;
 /// pre-playback window's three-dot menu carried ("Cambiar imagen"), and the owner asked for it to
 /// survive that window's retirement.
 pub(crate) const ELEM_ARTWORK: u32 = 10;
+/// **The versions disc**: the same film held by more than one `MediaSource` on this server, so the
+/// viewer picks which file plays (a 4K copy the set would transcode, or the 1080p copy it can
+/// direct-play). Present only when there is a choice to make.
+pub(crate) const ELEM_VERSION: u32 = 11;
 
 /// The hero's one focus group. Local to this screen — nothing outside `screens::detail` ever names
 /// it — so, like `screens::profiles`'s `ROSTER_GROUP`/`FOOTER_GROUP`, any small integer would do;
@@ -130,6 +134,8 @@ pub(crate) enum HeroCtl {
     Subtitles,
     /// the artwork disc: the provider pictures this item may wear instead of the one it has.
     Artwork,
+    /// the versions disc: which file of a multi-version item plays.
+    Version,
 }
 
 impl HeroCtl {
@@ -146,6 +152,7 @@ impl HeroCtl {
             HeroCtl::Audio => ELEM_AUDIO,
             HeroCtl::Subtitles => ELEM_SUBTITLES,
             HeroCtl::Artwork => ELEM_ARTWORK,
+            HeroCtl::Version => ELEM_VERSION,
         }
     }
     /// The inverse of [`elem`](Self::elem) — `None` for any `u32` outside the six identities
@@ -163,6 +170,7 @@ impl HeroCtl {
             ELEM_AUDIO => Some(HeroCtl::Audio),
             ELEM_SUBTITLES => Some(HeroCtl::Subtitles),
             ELEM_ARTWORK => Some(HeroCtl::Artwork),
+            ELEM_VERSION => Some(HeroCtl::Version),
             _ => None,
         }
     }
@@ -190,13 +198,15 @@ pub(crate) struct HeroSet {
     pub(crate) subs: bool,
     /// The server can offer other pictures for this item, so there is artwork to change.
     pub(crate) artwork: bool,
+    /// The item has more than one `MediaSource`, so there is a version to choose.
+    pub(crate) version: bool,
 }
 
 /// The row's controls, in drawn order, for a given set. A fixed 9-slot array (Play + Restart +
 /// Trailer + Alt + one watch face + the heart + the two language discs + the artwork disc is the
 /// widest the row ever gets) plus a live count, so no per-frame allocation.
-pub(crate) fn hero_ctls(set: HeroSet) -> ([HeroCtl; 9], usize) {
-    let mut v = [HeroCtl::Play; 9];
+pub(crate) fn hero_ctls(set: HeroSet) -> ([HeroCtl; 10], usize) {
+    let mut v = [HeroCtl::Play; 10];
     let mut n = 1;
     // The owner's 2026-11-10 order: play, trailer, language, subtitles, mark-watched, favourite,
     // image. The discs are reordered where the row is BUILT, so focus, hit-testing and drawing all
@@ -211,6 +221,10 @@ pub(crate) fn hero_ctls(set: HeroSet) -> ([HeroCtl; 9], usize) {
     }
     if set.alt {
         v[n] = HeroCtl::Alt;
+        n += 1;
+    }
+    if set.version {
+        v[n] = HeroCtl::Version;
         n += 1;
     }
     v[n] = if set.mark == PosterMark::Watched {
@@ -267,12 +281,12 @@ pub(crate) fn focusable(ctl: HeroCtl, full_trailer: bool) -> bool {
 /// presentation mode. Every call site that enumerates the row for focus/hit-testing extent must go
 /// through this rather than `hero_ctls` directly, or the two can disagree about which controls
 /// exist right now.
-pub(crate) fn visible_ctls(set: HeroSet, full_trailer: bool) -> ([HeroCtl; 9], usize) {
+pub(crate) fn visible_ctls(set: HeroSet, full_trailer: bool) -> ([HeroCtl; 10], usize) {
     let (all, n) = hero_ctls(set);
     if !full_trailer {
         return (all, n);
     }
-    let mut v = [HeroCtl::Play; 9];
+    let mut v = [HeroCtl::Play; 10];
     let mut count = 0;
     for &c in &all[..n] {
         if focusable(c, full_trailer) {
@@ -380,6 +394,7 @@ pub(crate) fn disc_verb(ctl: HeroCtl, name_show: bool, favorited: bool) -> Optio
         (HeroCtl::Audio, _) => Some((4, audio_label())),
         (HeroCtl::Subtitles, _) => Some((5, subtitles_label())),
         (HeroCtl::Artwork, _) => Some((6, artwork_label())),
+        (HeroCtl::Version, _) => Some((7, version_label())),
         _ => None,
     }
 }
@@ -390,6 +405,7 @@ fn unfavorite_label() -> &'static CStr { crate::i18n::msg::browse_detail_unfavor
 fn audio_label() -> &'static CStr { crate::i18n::msg::browse_detail_audio_c() }
 fn subtitles_label() -> &'static CStr { crate::i18n::msg::settings_audio_subtitles_c() }
 fn artwork_label() -> &'static CStr { crate::i18n::msg::widgets_preplay_menu_edit_images_c() }
+fn version_label() -> &'static CStr { crate::i18n::msg::browse_detail_version_c() }
 
 /// The Trailer disc's play fields — extra identity and HUD title, always from start.
 /// `None` when the loaded item has no playable trailer (no button, no-op activate).
@@ -449,7 +465,7 @@ pub(crate) struct HeroWidths {
     pub(crate) pill: f32,
     pub(crate) alt: f32,
     /// the discs, in [`disc_verb`]'s slot order, each already unfurled
-    pub(crate) disc: [f32; 7],
+    pub(crate) disc: [f32; 8],
 }
 
 /// The accumulation itself, PURE: the drawn frame of control `i` in `set`, given both pills'
@@ -469,6 +485,7 @@ pub(crate) fn hero_btn_rect_at(set: HeroSet, i: usize, y: f32, cw: HeroWidths) -
         HeroCtl::Audio => cw.disc[4],
         HeroCtl::Subtitles => cw.disc[5],
         HeroCtl::Artwork => cw.disc[6],
+        HeroCtl::Version => cw.disc[7],
     };
     // Justified to the RIGHT margin (the owner's 2026-11-10 pass: "justificados a derecha"): the
     // row's own total width decides its left edge, so the last control ends on the safe edge.
@@ -495,8 +512,8 @@ pub(crate) fn hero_btn_rect_at(set: HeroSet, i: usize, y: f32, cw: HeroWidths) -
 /// [`CD`]-wide discs and the answer cannot depend on focus at all. The verb is still NAMED - the
 /// row's right end carries the focused disc's own word (see [`disc_verb`]) - it just is not part of
 /// the control.
-pub(crate) fn disc_caps() -> [f32; 7] {
-    [CD; 7]
+pub(crate) fn disc_caps() -> [f32; 8] {
+    [CD; 8]
 }
 
 /// The live widths, combining [`hero_pill_w`]/[`alt_pill_w`]/[`disc_caps`] — the one function
@@ -684,6 +701,7 @@ mod tests {
             audio: false,
             subs: false,
             artwork: false,
+            version: false,
         }
     }
 
@@ -876,7 +894,7 @@ mod tests {
         let cw = HeroWidths {
             pill: 200.0,
             alt: 260.0,
-            disc: [CD; 7],
+            disc: [CD; 8],
         };
         for restart in [false, true] {
             for alt in [false, true] {
@@ -965,11 +983,27 @@ mod tests {
         audio: false,
         subs: false,
         artwork: false,
+        version: false,
     };
         let (controls, n) = hero_ctls(set);
         assert_eq!(
             &controls[..n],
             &[HeroCtl::Play, HeroCtl::Restart, HeroCtl::MarkUnwatched]
+        );
+    }
+
+    #[test]
+    fn the_versions_disc_appears_only_when_the_item_has_a_choice() {
+        let without = set_full(false, false, PosterMark::None, false);
+        let with = HeroSet {
+            version: true,
+            ..without
+        };
+        assert!(index_of(without, HeroCtl::Version).is_none());
+        assert!(index_of(with, HeroCtl::Version).is_some());
+        assert!(
+            disc_verb(HeroCtl::Version, false, false).is_some(),
+            "the disc names its verb at the row's right end"
         );
     }
 
@@ -984,6 +1018,7 @@ mod tests {
         audio: false,
         subs: false,
         artwork: false,
+        version: false,
     };
         let with = HeroSet {
             alt: true,
@@ -1006,6 +1041,7 @@ mod tests {
         audio: false,
         subs: false,
         artwork: false,
+        version: false,
     };
                 let (controls, n) = hero_ctls(set);
                 assert!(controls[..n].iter().all(|ctl| matches!(
@@ -1130,6 +1166,7 @@ mod tests {
         audio: false,
         subs: false,
         artwork: false,
+        version: false,
     };
         let wide = HeroSet {
             restart: true,
@@ -1140,6 +1177,7 @@ mod tests {
         audio: false,
         subs: false,
         artwork: false,
+        version: false,
     };
         assert_eq!(ctl_at(compact, 1), Some(HeroCtl::MarkWatched));
         assert_eq!(ctl_at(wide, 1), Some(HeroCtl::Restart));
@@ -1157,11 +1195,12 @@ mod tests {
         audio: false,
         subs: false,
         artwork: false,
+        version: false,
     };
         let widths = HeroWidths {
             pill: 210.0,
             alt: 300.0,
-            disc: [90.0, 120.0, 120.0, 120.0, CD, CD, CD],
+            disc: [90.0, 120.0, 120.0, 120.0, CD, CD, CD, CD],
         };
         let (controls, n) = hero_ctls(set);
         for i in 1..n {
@@ -1190,7 +1229,7 @@ mod tests {
                         for audio in [false, true] {
                             for subs in [false, true] {
                                 for artwork in [false, true] {
-                                    let set = HeroSet { restart, trailer, alt, mark, favorite: Some(false), audio, subs, artwork };
+                                    let set = HeroSet { restart, trailer, alt, mark, favorite: Some(false), audio, subs, artwork, version: true };
                                     let (_, n) = hero_ctls(set);
                                     let widths = hero_widths(&measure, if restart { 2_760_000 } else { 0 });
                                     let last = hero_btn_rect_at(set, n - 1, 0.0, widths);
@@ -1199,7 +1238,7 @@ mod tests {
                                         "{set:?} ends at {}",
                                         last.x + last.w
                                     );
-                                    assert_eq!(widths.disc, [CD; 7], "a disc is its own diameter");
+                                    assert_eq!(widths.disc, [CD; 8], "a disc is its own diameter");
                                 }
                             }
                         }
@@ -1242,6 +1281,7 @@ mod tests {
         audio: false,
         subs: false,
         artwork: false,
+        version: false,
     };
         let (_, n) = hero_ctls(set);
         let last = hero_btn_rect_at(
@@ -1251,7 +1291,7 @@ mod tests {
             HeroWidths {
                 pill: PW + 62.0,
                 alt: 340.0,
-                disc: [CD; 7],
+                disc: [CD; 8],
             },
         );
         assert!(last.x + last.w <= crate::ui::consts::SCR_W - crate::ui::consts::MARGIN_X + 0.01);

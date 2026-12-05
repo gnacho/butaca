@@ -1421,6 +1421,20 @@ pub(crate) struct SourceVersion {
     pub(crate) subs: Vec<Stream>,
 }
 
+impl SourceVersion {
+    /// The resolution class the picker's badge speaks ("4k" | "1080" | "720" | "sd"), from this
+    /// version's own frame size. `None` when the server sent no size.
+    pub(crate) fn resolution(&self) -> Option<&'static str> {
+        match (self.width, self.height) {
+            (0, _) | (_, 0) => None,
+            (w, h) if w >= 3000 || h >= 1600 => Some("4k"),
+            (w, h) if w >= 1700 || h >= 900 => Some("1080"),
+            (w, h) if w >= 1100 || h >= 600 => Some("720"),
+            _ => Some("sd"),
+        }
+    }
+}
+
 #[derive(Default, Clone)]
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct Detail {

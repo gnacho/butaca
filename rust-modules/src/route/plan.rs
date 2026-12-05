@@ -1400,7 +1400,7 @@ pub(crate) fn playback_preview_of(
 ///
 /// Pure, so the whole rule is graded without a server or an engine. `part.is_empty()` means "no
 /// explicit pick": a URL-override play and a row that never named a MediaSource both land here.
-pub(super) fn pick_version<'a>(
+pub(crate) fn pick_version<'a>(
     versions: &'a [crate::metadata::SourceVersion],
     part: &str,
     mode: DirectPlayMode,

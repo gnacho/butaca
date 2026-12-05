@@ -1963,6 +1963,28 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Machine<H> for Det
                 self.content(fx, ContentReq::Present(arg.clone()));
                 Handled::Yes
             }
+            // **The versions picker committed a row**: start that MediaSource as this page's Play
+            // would, from the same resume point. The pre-playback track ids are dropped: they name
+            // streams of the version the page was showing, and a stream id means nothing on another
+            // version. The plan picks that version's own defaults.
+            ScreenEvent::App(AppMsg::DetailPlayVersion(part)) => {
+                let Some(d) = self.detail(meta) else { return Handled::Yes };
+                let Some(v) = d.versions.iter().find(|v| &v.id == part) else {
+                    return Handled::Yes;
+                };
+                let play = PlayIntent::Item {
+                    sid: crate::route::item_sid(d.sid),
+                    rk: d.rk.clone(),
+                    part: v.id.clone(),
+                    vcodec: v.vcodec.clone(),
+                    acodec: v.acodec.clone(),
+                    title: d.title.clone(),
+                    context: String::new(),
+                };
+                let resume_ns = play_resume_ns(false, d.resume_ms, d.dur_ms);
+                self.content(fx, ContentReq::Play { play, resume_ns, tracks: crate::route::StartTracks::NONE });
+                Handled::Yes
+            }
             ScreenEvent::WillLeave(Leave::ForGood) | ScreenEvent::Unmount => {
                 self.pending_season = None;
                 self.season_settle = 0.0;
@@ -2766,6 +2788,7 @@ impl DetailScreen {
                         // The artwork disc: the picture frame the item menu's own *Edit images*
                         // row wears, so the two entries read as one action.
                         hero::HeroCtl::Artwork => crate::ui::icons::Icon::Image,
+                        hero::HeroCtl::Version => crate::ui::icons::Icon::Collection,
                         _ => unreachable!(),
                     };
                     CircleButton::new(c"".as_ptr())
@@ -3753,6 +3776,9 @@ impl DetailScreen {
             // write. It is absent while the item has not landed, because there is nothing yet to
             // name.
             artwork: self.detail(meta).is_some_and(|d| !d.rk.is_empty()),
+            // **The versions disc rides on the item's own MediaSources**: one version means no
+            // choice, and the row does not grow a control that would open a list of one.
+            version: self.detail(meta).is_some_and(|d| d.versions.len() > 1),
         }
     }
 
@@ -3893,7 +3919,8 @@ impl DetailScreen {
                 };
                 self.content(fx, ContentReq::Play { play, resume_ns: 0, tracks: crate::route::StartTracks::NONE });
             }
-            hero::HeroCtl::Alt => {
+            hero::HeroCtl::Alt | hero::HeroCtl::Version => {
+                let versions = ctl == hero::HeroCtl::Version;
                 let set = self.hero_set(meta);
                 if let Some(i) = hero::index_of(set, ctl) {
                     let widths = hero::hero_widths(cx.measure, self.resume_ms(meta));
@@ -3905,6 +3932,7 @@ impl DetailScreen {
                         fx,
                         ContentReq::Panel(ContentPanel::AltSources {
                             anchor: [rect.x, rect.y, rect.w, rect.h].map(f32::to_bits),
+                            versions,
                         }),
                     );
                 }

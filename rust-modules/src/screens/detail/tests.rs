@@ -918,6 +918,7 @@ fn hero_focus_survives_a_control_appearing_in_the_middle_of_the_row() {
         audio: false,
         subs: false,
         artwork: false,
+        version: false,
     };
     let after = hero::HeroSet {
         alt: true,
