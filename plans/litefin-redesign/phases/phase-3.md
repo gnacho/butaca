@@ -16,10 +16,13 @@ Reference: `../reference/pages/02-library.png`, `03-genre.png`, `07-search.png`.
 
 ## Notes
 
-- Favoritos and Buscar become destinations of their own in the bar, so this phase also wires the
-  routes the bar promises.
+- Favoritos and Buscar are already destinations with routes of their own; this phase adds nothing
+  to the bar.
 - The genre filter is combinable in the mockup: several genres at once. Confirm the intended
   semantics before implementing the query.
+- The mockup draws a six-column keyboard. Today search uses the system text input
+  (`textinput.rs`), so this is new input code, not a skin. Decide whether the drawn keyboard
+  replaces the system one or only appears where the system one is unavailable.
 
 ## Acceptance
 

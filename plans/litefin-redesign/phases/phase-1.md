@@ -43,9 +43,13 @@ draws absolute boxes, the pill group is centred on 960 and the right group is an
 
 ## Destinations
 
-- The pill group carries Inicio, Peliculas, Series, Favoritos and Buscar. Favoritos stops being a
-  library filter and Buscar stops being an icon: both become destinations with their own route.
-- The random disc keeps its current behaviour. Settings, profile and clock keep theirs.
+- The five pills already exist and already route: `Pill::{Home, Section(Movies), Section(TV),
+  Favorites, Search}` in `app/chrome.rs`. Favoritos is a real destination backed by
+  `ContentArg::Collection` with `is_favorites()`. This phase changes the bar's shape and type, not
+  its alphabet.
+- Open question carried from the issue: the mockup note says Series opens the series screen, but a
+  pill cannot choose a series. Today it opens the library filtered to TV. Keep that until the owner
+  decides.
 
 ## Gates for this phase
 

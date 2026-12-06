@@ -38,6 +38,22 @@ capture gates green on the committed tree.
 - `plans/litefin-redesign/reference/pages/01..08.png`, the pages rendered at 1920x1080 with their
   sample data. `04-detail`, `05-series` and `06-player` render without a bar by design.
 
+## What already exists (verified in `main` `50d43d08c`)
+
+- Five pill destinations already routed: `app/chrome.rs`'s `Pill::{Home, Section(Movies),
+  Section(TV), Favorites, Search}`. Favoritos is `ContentArg::Collection` with `is_favorites()`.
+- Settings is one page with three groups (`screens/settings/page.rs`, `Field`/`Group`). The
+  mockup's seven-entry rail is new structure.
+- Genre is a filter inside the library menu plus a chip on the detail, with no screen of its own.
+- One `DetailScreen` serves films and series (`screens/detail/`), with seasons in `season.rs` and
+  episodes in `episodes.rs`.
+- The bar is `Bridge::draw_chrome`; the strip is `TabContainer` at `GroupId(0xFFFF_0001)`.
+- `ui/theme.rs` holds compile-time tokens, and `text.rs` the `FontRole` faces. There is no runtime
+  theme switch.
+- Search draws no keyboard: it uses the system text input (`textinput.rs`).
+- Gates: `make check` (host suite plus lint, machine-wide lock) and `make check-replay` (sim build
+  plus `tests/replay_fixtures.py`). Captures come from `make screenshots` on the simulator.
+
 ## Guiding Decisions & Constraints
 
 - The Litefin export is the only visual reference. The accent is violet `#AA5CC3`; the mockup's
@@ -46,8 +62,12 @@ capture gates green on the committed tree.
   (nav), 600 (buttons, section titles), 700.
 - The bar is 112 px, sticky, with a pill group (radius 22, items 60 px tall, radius 16, 24 px
   label, 26 px icon) and three 56 px discs plus a 52 px profile and the clock.
-- Five destinations in the pill group: Inicio, Peliculas, Series, Favoritos, Buscar. Favoritos and
-  Buscar stop being a library filter and an icon and become destinations.
+- Five destinations in the pill group: Inicio, Peliculas, Series, Favoritos, Buscar. They already
+  exist and already route (`app/chrome.rs`, `Pill`), so this is the bar's shape and nothing else.
+  Favoritos is a real destination today, not a library filter.
+- The bar is drawn by `Bridge::draw_chrome` in `app/bridge.rs` and the strip is the `TabContainer`
+  at `GroupId(0xFFFF_0001)`. The geometry pin lives in
+  `ui/widgets_tab_strip_geometry_tests.rs`.
 - Hero: 470 px tall, radius 22, 4 px accent border, gradient wash, title 64 px / 300 with .32em
   tracking, meta row 24 px with chips, synopsis 24 px capped at 1180 px, primary button 64 px,
   info disc 64 px, carousel dots at the bottom right in the accent.
