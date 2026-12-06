@@ -5673,7 +5673,7 @@ pub(crate) const TAB_TEXT_SZ: std::os::raw::c_int = 24;
 /// …and the face it is set in: the mockup's `font: 600 17px Manrope`. Manrope 700 (the interface
 /// bold) is a notch too heavy and ~1.5px wider per label, which walks the pill row and the track
 /// that encloses it off the reference, so the 600 cut has a role of its own.
-pub(crate) const TAB_TEXT_ROLE: crate::text::FontRole = crate::text::FontRole::InterfaceMedium;
+pub(crate) const TAB_TEXT_ROLE: crate::text::FontRole = crate::text::FontRole::InterfaceSub;
 const TAB_PILL_PAD: f32 = 26.0;
 /// UNIFORM inset from the tab-bar track to the pills inside it, on every side: the pill (r=30) and
 /// the track (r=38) stay CONCENTRIC (outer radius = inner radius + gap), so an end pill's corner
@@ -6528,7 +6528,15 @@ const GLASS_TRACK_BUDGET_MAX: f32 = 2.0
 /// The track's geometry budget and the explicit flat-material experiment are the only material
 /// refusals. Occlusion and source eligibility are handled by the frame's layer walk.
 fn tab_glass_on(track_w: f32) -> bool {
-    !flat_tabs_armed() && track_w <= GLASS_TRACK_MAX
+    // **The Litefin bar is a PLATE, not a lens** (owner decision, 2026-12-06). The reference draws
+    // `rgba(16,16,16,.88)` across the whole 112px header with a `rgba(255,255,255,.06)` fill on
+    // the pill track: at 88% opacity there is nothing left worth blurring, and the blur of a
+    // 1920-wide band costs the Mali more per frame than anything else on this screen. The track
+    // therefore never takes the material again. `GLASS_TRACK_MAX` and the band arithmetic below
+    // stay for the gear, which is still glass, and for the day the owner wants the A/B back:
+    // `/tmp/butaca-flattabs` already toggles it without a second binary.
+    let _ = track_w;
+    false
 }
 
 /// Trigger probes are latched; paint must not perform a filesystem stat per surface.

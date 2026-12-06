@@ -80,6 +80,7 @@ fn table(role: FontRole) -> Option<&'static Kern> {
         for role in [
             FontRole::Interface,
             FontRole::InterfaceMedium,
+            FontRole::InterfaceSub,
             FontRole::Brand,
             FontRole::Clock,
         ] {
