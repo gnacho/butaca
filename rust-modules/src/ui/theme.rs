@@ -49,6 +49,8 @@ const WARM_950: [f32; 4] = rgb8(0x16, 0x12, 0x21);
 const WARM_1000: [f32; 4] = rgb8(0x0e, 0x0b, 0x16);
 const WARM_ACCENT: [f32; 4] = rgb8(0xed, 0x3e, 0x35);
 const WARM_GOLD: [f32; 4] = rgb8(0xe8, 0xa0, 0x4c);
+const JELLYFIN_VIOLET: [f32; 4] = rgb8(0xaa, 0x5c, 0xc3);
+const JELLYFIN_BLUE: [f32; 4] = rgb8(0x00, 0xa4, 0xdc);
 
 // Cool — blue-leaning: everything that is text, and artwork that has not loaded.
 const COOL_0: [f32; 4] = rgb8(0xf7, 0xfa, 0xfc);
@@ -112,7 +114,7 @@ const GREEN_500: [f32; 4] = rgb8(0x2f, 0xae, 0x5b);
 /// Primary reading text / high-emphasis title. Collapses the 3-4 near-whites.
 /// The hero's kicker ink: the mockup's gold, one job only. Not [`ACCENT`], which is the focus
 /// fill and the control plate — a label painted in the fill colour would read as a control.
-pub const KICKER_INK: [f32; 4] = WARM_GOLD;
+pub const KICKER_INK: [f32; 4] = JELLYFIN_BLUE;
 pub const TEXT_PRIMARY: [f32; 4] = WARM_0;
 /// Section headings ("Related", "Cast & Crew", About headings) — a touch below primary.
 pub const TEXT_HEADING: [f32; 4] = WARM_0;
@@ -308,15 +310,15 @@ pub mod logo {
 /// The ONE hover/focus tone of the chromeless chrome (the owner's 2026-11-10 pass: "el tono del
 /// hover y del botón back los unificamos a #7373CB"). It is the Jellyfin violet, a step lighter than
 /// the page ground so a lit control separates from it without going white.
-pub const CHROME_LIT: [f32; 4] = rgb8(0x73, 0x73, 0xcb);
-pub const ACCENT: [f32; 4] = WARM_100;
+pub const CHROME_LIT: [f32; 4] = JELLYFIN_VIOLET;
+pub const ACCENT: [f32; 4] = JELLYFIN_VIOLET;
 /// **The focus plate a table row wears** — the second comp's `rgba(255,255,255,.16)`, which is what
 /// its server cards and its settings cards both light with. White rather than a hue: the comp keeps
 /// its violet and its blue for MARKS (the avatar's gradient, the `ACTIVO` tag) and lights every
 /// surface it can focus the same way.
 pub const ROW_FOCUS_FILL: [f32; 4] = [1.0, 1.0, 1.0, 0.16];
 /// Near-black ink/glyphs drawn over [`ACCENT`].
-pub const ACCENT_INK: [f32; 4] = rgb8(0x2a, 0x16, 0x0c);
+pub const ACCENT_INK: [f32; 4] = rgb8(0xff, 0xf3, 0xe4);
 /// Alias for [`ACCENT_INK`] read from the "ink over accent" intent. The one legitimate alias in this
 /// file: it is the same ROLE under a second name, not a second role that happens to share a stop.
 pub const INK_ON_ACCENT: [f32; 4] = ACCENT_INK;
