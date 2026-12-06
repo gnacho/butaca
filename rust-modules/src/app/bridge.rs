@@ -695,8 +695,16 @@ impl Bridge {
         // Detail also wears the bar (mockup fidelity phase 1): the same strip, with no pill
         // selected — it is not a tab destination, so `strip_fallback` stays `None`.
         let detail = matches!(route, AppArg::Content(ContentArg::Detail { .. }));
-        if matches!(route, AppArg::Home | AppArg::Library) || search || favorites || detail {
-            if !detail {
+        // **Settings wears the bar too, and its strip must be published or its pills are dead.**
+        // The surface is opaque, so the bar the viewer sees is the one the dispatcher draws OVER it
+        // (`draw_chrome`), while the rects a click is tested against are these members. The route
+        // match used to end at Detail, so every frame with Settings open CLEARED them
+        // (`d.nav.tabs.strip.clear()` below) and the bar was drawn but unclickable: the owner's
+        // "the top menu inside Settings does not navigate" (2026-12-06). No `strip_fallback` —
+        // Settings is not a tab destination, exactly like Detail.
+        let settings = matches!(route, AppArg::Settings(_));
+        if matches!(route, AppArg::Home | AppArg::Library) || search || favorites || detail || settings {
+            if !detail && !settings {
                 d.nav.tabs.strip_fallback = Some(if search {
                     crate::ui::dispatch::STRIP_BASE + 3
                 } else if favorites {

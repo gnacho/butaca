@@ -1280,3 +1280,35 @@ fn a_second_open_of_the_pending_detail_page_leaves_no_seed_behind() {
     assert_eq!(d.nav.tabs.stack.depth(), 2, "one detail page, not two");
     assert!(rig.mounter.seed.is_none(), "no unspent seed is left for a later mount");
 }
+
+/// **The shared bar's pills are published while Settings is open.** The surface is opaque and the
+/// bar over it is drawn by the dispatcher (`draw_chrome`), but the rects a click is tested against
+/// are `nav.tabs.strip`'s members, which `Bridge::capture_chrome` publishes. Its route match used
+/// to stop at Detail, so every frame with Settings open ran `d.nav.tabs.strip.clear()`: the bar
+/// rendered and its pills were dead (owner's report, 2026-12-06). The click itself is graded on the
+/// simulator, where a presented frame fills the hit map (no GL here, so `front()` is empty in
+/// tests); what this pins is the publication the click needs, keyed to the element the surface
+/// already answers with `LoopReq::ChromeTab`.
+#[test]
+fn the_settings_surface_publishes_the_bars_pills() {
+    let _g = crate::testlock::serial();
+    let mut d = Dispatcher::<AppHost>::new();
+    let mut rig = Bridge::for_test(|| 0);
+    rig.stores.browse.borrow_mut().seed_two_source_table_for_test();
+    rig.refresh_browse_directory();
+    frame(&mut d, &mut rig, AppArg::Home, tick(0), vec![]);
+    for i in 1..10u32 { frame(&mut d, &mut rig, AppArg::Home, tick(i), vec![]); }
+    let from_home = d.nav.tabs.strip.len();
+    assert!(from_home > 0, "premise: Home publishes the bar");
+    open_settings(&mut d);
+    for i in 10..20u32 { frame(&mut d, &mut rig, AppArg::Home, tick(i), vec![]); }
+    assert_eq!(overlay_word(&d), Some("settings"), "premise: the surface is open");
+    assert_eq!(d.nav.tabs.strip.len(), from_home, "the surface publishes the same destinations");
+    let shows = crate::ui::dispatch::STRIP_BASE + 2;
+    let member = d.nav.tabs.strip.iter().find(|m| m.elem == shows).copied()
+        .expect("the Settings surface publishes the shared bar's pills");
+    assert!(member.drawn.w > 0.0 && member.drawn.h > 0.0, "the published rect is the drawn one");
+    assert_eq!(crate::screens::registry::chrome_element_request(shows),
+        Some(crate::screens::registry::LoopReq::ChromeTab(crate::screens::registry::HomeTab::Shows)),
+        "…and the element it publishes is the one the surface already answers");
+}
