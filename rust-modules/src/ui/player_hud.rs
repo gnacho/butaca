@@ -623,7 +623,7 @@ impl ControlSlot {
     pub(crate) fn items(self) -> c_int {
         match self {
             ControlSlot::Discs { next } => disc_count(next),
-            // Cancel + Next Episode — the one stand-in with a pair
+            // Watch Credits + Next Episode — the one stand-in with a pair
             ControlSlot::UpNext(_) => 2,
             ControlSlot::Skip(_) => 1,
         }
@@ -1209,8 +1209,8 @@ pub(crate) fn disc_hit_rect(idx: i32) -> Rect {
 /// It is not any item's hit region: every item of whatever occupies the row — a disc, the Skip
 /// pill, either Up Next button — is placed and registered at its own drawn rect by
 /// [`ControlSlot::item_rect`]. This one region used to BE the stand-ins' registered stop, which
-/// left *Cancel* (drawn left of it) unclickable and made a click on *Next Episode* land on
-/// item 0, *Cancel* (issue #162's audit).
+/// left *Watch Credits* (drawn left of it) unclickable and made a click on *Next Episode* land on
+/// item 0, *Watch Credits* (issue #162's audit).
 pub(crate) fn ctrl_row_hit_rect() -> Rect {
     Rect::new(CTRL_RIGHT - CTRL_ROW_W, CTRL_Y, CTRL_ROW_W, CTRL_H)
 }
@@ -1423,7 +1423,7 @@ pub(crate) fn scrub_clamp_target(ns: i64, duration_ns: i64) -> i64 {
 
 /// The transport's dark ground: transparent at its top edge, `theme::scrim_black(0.86)` at the
 /// panel bottom, [`SCRIM_H`] tall. Drawn under every transport, the player's and the trailer's.
-pub(crate) fn draw_scrim(p: Painter, back_focused: bool, show_back: bool) {
+pub(crate) fn draw_scrim(p: Painter, back_focused: bool) {
     p.rect(
         Rect::new(0.0, SCR_H - SCRIM_H, SCR_W, SCRIM_H),
         0.0,
@@ -1431,9 +1431,7 @@ pub(crate) fn draw_scrim(p: Painter, back_focused: bool, show_back: bool) {
         theme::scrim_black(0.86),
         0.0,
     );
-    if show_back {
-        crate::ui::widgets::draw_back_control(p, back_focused);
-    }
+    crate::ui::widgets::draw_back_control(p, back_focused);
 }
 
 /// The line over a transport's display title. Non-owning `*const c_char`, the `Label` rule
@@ -1752,6 +1750,7 @@ pub(crate) fn draw_hud(
     transport: bool,
     measure: &dyn crate::ui::machine::Measure,
     meta: crate::metadata::MetadataView<'_>,
+    back_focused: bool,
 ) {
     // A FAILURE owns the frame, and it outranks every branch below — including the Up Next card,
     // which cannot coexist with one but must not be the arm that decides so. `Player Screen.dc.html`
@@ -1775,7 +1774,7 @@ pub(crate) fn draw_hud(
     let p = Painter::root();
     let e = hud_env();
 
-    draw_scrim(p, false, false);
+    draw_scrim(p, back_focused);
 
     if transport {
         // title block under the playbar: for an episode, "S1, E1 · Episode Name" (white) sits above the
@@ -2178,9 +2177,9 @@ mod tests {
         assert!(matches!(up, ControlSlot::UpNext(_)));
         // …and it is the ONE stand-in with a pair, whose primary is the RIGHT-hand item. Asserted
         // together because they are one fact: an `items()` of 2 with a `primary_btn()` of 0 would
-        // park the ring on Cancel, and `up_next::countdown_may_run` would then disarm the
+        // park the ring on Watch Credits, and `up_next::countdown_may_run` would then disarm the
         // countdown on the frame after it armed — a timer that visibly never runs.
-        assert_eq!(up.items(), 2, "Cancel + Next Episode");
+        assert_eq!(up.items(), 2, "Watch Credits + Next Episode");
         assert_eq!(up.primary_btn(), crate::ui::up_next::BTN_NEXT);
         // …and WITHOUT (a show's last episode) it stays Skip Credits, which is the whole reason
         // both still exist
