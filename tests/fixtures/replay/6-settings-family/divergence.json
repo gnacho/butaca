@@ -1,9 +1,9 @@
 {
-  "expected": "0xf6cd4b7ade947306",
-  "first_frame": 36,
+  "expected": "0x7fbd2b9fe7cb1155",
+  "first_frame": 1,
   "from_state_fp": 1470084041052239662,
-  "got": "0xee883046ab686bc9",
+  "got": "0x026068c89d720127",
   "preceding_event_kinds": [],
-  "reason": "the Screensaver row is gone",
+  "reason": "The shared bar is redrawn to the Litefin reference (#449): Poppins faces, one more strip member (the random disc) and the centred pill group change the container tree's shape, so every frame's state hash moves. The flow, its presses and every result are unchanged.",
   "to_state_fp": 1470084041052239662
 }
