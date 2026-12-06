@@ -364,7 +364,7 @@ mod activate_card_tests {
     /// still visible: without the grader, a press that forgot to arm it would look exactly like one
     /// whose window nobody had opened yet.
     #[test]
-    fn a_film_card_arms_the_pre_playback_window_and_a_show_does_not() {
+    fn a_card_press_never_arms_the_pre_playback_window() {
         let _guard = crate::testlock::serial();
         let mut ps = crate::route::PlaybackSession::default();
         let mt = unsafe { crate::task::MainThread::assume() };
@@ -393,9 +393,9 @@ mod activate_card_tests {
                 &mut pages, &mut bridge, &mut menu_play_await, 0);
         }
         assert_eq!(
-            bridge.poster_preplay_armed().map(|(sid, rk)| (sid, rk.to_string())),
-            Some((sid, "film-1".to_string())),
-            "a film's poster asks for the page AND the window"
+            bridge.poster_preplay_armed(),
+            None,
+            "a card press opens the page and nothing else; the owner removed the window"
         );
 
         // **A resume tile arms nothing**: it is already in progress, so the decision to watch was
@@ -411,9 +411,9 @@ mod activate_card_tests {
                 &mut pages, &mut bridge, &mut menu_play_await, 0);
         }
         assert_eq!(
-            bridge.poster_preplay_armed().map(|(sid, rk)| (sid, rk.to_string())),
-            Some((sid, "film-1".to_string())),
-            "an in-progress film asks for its page and nothing else"
+            bridge.poster_preplay_armed(),
+            None,
+            "an in-progress film arms nothing either"
         );
 
         let mut pages = crate::ui::dispatch::Dispatcher::<super::bridge::AppHost>::new();
@@ -426,9 +426,9 @@ mod activate_card_tests {
         // show's press must not have replaced it: a show's page plays its on-deck episode, so there
         // is no file for a window to describe.
         assert_eq!(
-            bridge.poster_preplay_armed().map(|(sid, rk)| (sid, rk.to_string())),
-            Some((sid, "film-1".to_string())),
-            "a show's card asks for its page and nothing else"
+            bridge.poster_preplay_armed(),
+            None,
+            "a show's card arms nothing either"
         );
     }
 
