@@ -88,16 +88,20 @@ fn tab_geometry_is_shared_by_paint_members_and_clipping() {
 /// control family draws its icons in. The owner's 2026-11-10 pass made Inicio and Favoritos marks
 /// too, so this is no longer "the last pill is the Search icon".
 #[test]
-fn captured_tab_labels_measure_words_and_give_every_mark_a_square_pill() {
+fn captured_tab_labels_measure_words_and_a_mark_widens_its_pill_by_the_glyph() {
     use super::*;
-    let labels = vec![String::new(), "Фильмы".into(), "Movies".into(), String::new()];
+    let labels = vec!["Inicio".to_string(), "Фильмы".into(), "Movies".into(), "Buscar".to_string()];
     let icons = [Some(crate::ui::icons::Icon::Home), None, None, Some(crate::ui::icons::Icon::Search)];
     let (words, widths) = tab_metrics_from(&labels, &icons, |s| s.to_bytes().len() as f32 * 7.0);
     assert_eq!(words.len(), labels.len());
-    assert_eq!(widths[0], TAB_ICON_PILL_W, "the house is a mark");
+    // **Litefin gives every destination a mark AND its word** (the previous comp drew the mark
+    // alone), so a marked pill is the glyph, the 12px air and the label, plus the same padding as
+    // an unmarked one.
+    let marked = |n: usize| TAB_ICON_D + TAB_ICON_GAP + n as f32 * 7.0 + 2.0 * TAB_PILL_PAD;
+    assert_eq!(widths[0], marked(6), "Inicio: house + word");
     assert_eq!(widths[1], "Фильмы".len() as f32 * 7.0 + 2.0 * TAB_PILL_PAD);
     assert_eq!(widths[2], 6.0 * 7.0 + 2.0 * TAB_PILL_PAD);
-    assert_eq!(widths[3], TAB_ICON_PILL_W, "the magnifier is a mark");
+    assert_eq!(widths[3], marked(6), "Buscar: magnifier + word");
     assert_eq!(words[1].to_bytes(), "Фильмы".as_bytes());
 }
 
