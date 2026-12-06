@@ -35,8 +35,8 @@ use crate::ui::containers::transition::Immediate;
 use crate::ui::containers::{Life, Minter};
 use crate::ui::frame::Budget;
 use crate::ui::machine::{
-    Canon, Cx, Delivery, Edge, Effects, EntryId, FocusKey, Fx, GroupId, Handled, InputEvent,
-    InputKind, InstanceId, Key, LogicalState, Machine, MachineId, NavOp, PresentHandle, Source,
+    Canon, Cx, Delivery, Effects, EntryId, FocusKey, Fx, GroupId, Handled, InstanceId, Key,
+    LogicalState, Machine, MachineId, NavOp, PresentHandle,
     Stamped, Tick,
 };
 use crate::ui::present::Provenance;
@@ -107,29 +107,6 @@ impl Push {
     fn child(&self, p: Painter) -> Painter {
         self.route.child(p)
     }
-}
-
-/// The BACK the header's Back control stands for.
-///
-/// One press, one question: a page answers the disc with the same `Key::Back` arm it answers the
-/// remote with, so a page that owns an inner level of its own (the playback page's picker) closes
-/// that level before the surface walks its stack. It is the synthetic event the dispatcher builds
-/// for an `EdgeRule::Nav(NavOpKind::Back)` edge, down to the flags: `Edge::Down` (never the edge
-/// that produced the click) and `at_edge: true`, and `sym`/`wcode` 0 because no hardware key
-/// produced this event and inventing a code would let a screen match on one that never came off
-/// the remote.
-fn back_press<H: DirectoryLike>(cx: &Cx<'_, H>) -> ScreenEvent<InnerHost> {
-    ScreenEvent::Input(InputEvent {
-        at: cx.tick,
-        source: Source::Sdl,
-        kind: InputKind::Key {
-            key: Key::Back,
-            sym: 0,
-            wcode: 0,
-            edge: Edge::Down,
-            at_edge: true,
-        },
-    })
 }
 
 pub(crate) struct RouteSurface {
@@ -695,12 +672,6 @@ impl<H: DirectoryLike> Machine<H> for RouteSurface {
             // nothing**: every page's `Activate` arm answers `Handled::Yes` for an element it does
             // not know (its row lookup misses and it returns anyway), so the press died inside the
             // root page and never reached the container that would have dismissed the surface.
-            ScreenEvent::Activate(e) if *e == crate::screens::registry::HEADER_CRUMB => {
-                if self.step_top(back_press(cx), cx, fx) == Handled::No {
-                    self.request(NavOp::Pop, cx, fx);
-                }
-                Handled::Yes
-            }
             ScreenEvent::Activate(e) if *e == crate::screens::registry::HEADER_HOME => {
                 fx.push(Fx::App(AppFx::Loop(crate::screens::registry::LoopReq::GoHome)));
                 Handled::Yes
@@ -850,12 +821,6 @@ impl<H: DirectoryLike> Screen<H> for RouteSurface {
     }
     fn crumb(&self, _cx: &Cx<'_, H>) -> Option<Cow<'_, str>> {
         None
-    }
-    fn back_control(&self, cx: &Cx<'_, H>) -> Option<crate::ui::Rect> {
-        // The surface IS its top page to the outside: the crumb on screen is that page's, drawn
-        // through the surface's entrance cascade, so the box the arrows land on is the same one.
-        let icx = inner_cx(cx);
-        self.top()?.screen.back_control(&icx)
     }
     fn back_chrome(&self) -> crate::ui::screen::BackChrome {
         crate::ui::screen::BackChrome::Existing

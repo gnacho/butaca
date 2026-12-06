@@ -1088,9 +1088,6 @@ impl Screen<InnerHost> for RootPage {
     fn crumb(&self, _cx: &Cx<'_, InnerHost>) -> Option<Cow<'_, str>> {
         None
     }
-    fn back_control(&self, cx: &Cx<'_, InnerHost>) -> Option<Rect> {
-        self.view().crumb_rect(cx.measure)
-    }
     fn prepare(&mut self, _b: &mut Budget, _cx: &Cx<'_, InnerHost>) {}
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, InnerHost>) {
         // The root stays on screen under every picker, as the mockup does.
