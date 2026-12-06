@@ -2878,7 +2878,7 @@ pub(crate) fn draw_settings_gear(p: Painter, frame: Rect, focused: bool) {
         p.rrect(r, rad, rad, theme::CHROME_TEXT);
         crate::ui::icons::draw(p, crate::ui::icons::Icon::Settings, glyph, theme::CHROME_GROUND);
     } else {
-        let ground = theme::scrim_black(theme::CHROME_GROUND_A);
+        let ground = theme::SETTINGS_GROUND;
         p.rect_rimmed(r, rad, ground, ground, theme::CHROME_GEAR_RIM, 0.0);
         crate::ui::icons::draw(p, crate::ui::icons::Icon::Settings, glyph, theme::CHROME_MUTED);
     }

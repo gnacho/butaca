@@ -2071,11 +2071,9 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Screen<H> for Deta
     }
 
     fn back_control(&self, _cx: &Cx<'_, H>) -> Option<crate::ui::Rect> {
-        // The union of the two sites that DRAW it - this page's own disc, and the full-trailer
-        // transport's scrim - the same condition its pointer stop uses. `full_trailer` is the one
-        // predicate every site that enumerates or resolves hero focus agrees on; the disc's paint
-        // fading with `preview_chrome` is a different question.
-        (!self.full_trailer() || self.trailer_ctl.visible())
+        // The shared top bar is the page's way back now; only a full trailer, which hides the bar,
+        // keeps a Back control.
+        (self.full_trailer() && self.trailer_ctl.visible())
             .then(crate::ui::widgets::back_control_frame)
     }
 
@@ -2219,13 +2217,6 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Screen<H> for Deta
             measure,
             crate::ui::widgets::back_control_focused(f),
         );
-        if !self.full_trailer() {
-            crate::ui::widgets::draw_back_control_at(
-                p.alpha(self.preview_chrome),
-                crate::ui::widgets::back_control_focused(f),
-                crate::ui::widgets::detail_back_frame(),
-            );
-        }
 
         self.record_stops(f);
         // **This page draws no panel at all any more.** All three of its own — *Also available*,
@@ -2802,24 +2793,6 @@ impl DetailScreen {
                 }
             }
         }
-        // **The focused disc's verb, at the row's RIGHT END** - where the label went when the
-        // unfurl ended (owner, 2026-11-10: "los iconos ... que no se expandan con texto"). It is a
-        // fixed slot at the row's own vertical centre, so naming a control never moves one: the
-        // word appears where there was air, and the row's geometry is the same in every focus
-        // state. A pill already carries its own word, so it contributes none.
-        let a = self.disc_verb_a.pos.clamp(0.0, 1.0);
-        if a > 0.004 {
-            if let Some(Located::Hero(ctl)) = cx.focus.current.and_then(|k| self.locate(k.elem, meta)) {
-                let favorited = self.detail(meta).map(|d| d.is_favorite).unwrap_or(false);
-                if let Some((_, verb)) = hero::disc_verb(ctl, self.named_show(meta), favorited) {
-                    let ink = theme::TEXT_SECONDARY;
-                    crate::ui::label::Label::new(verb.as_ptr(), theme::size::CAPTION, ink)
-                        .h(crate::ui::label::HAlign::Right)
-                        .v(crate::ui::label::VAlign::CapTop)
-                        .draw(p.alpha(a), disc_verb_rect(y - self.scroll.pos));
-                }
-            }
-        }
     }
 
     fn draw_compact_title(&self, p: Painter, d: &Detail, hero_visible: f32, measure: &dyn crate::ui::machine::Measure) {
@@ -2940,7 +2913,7 @@ impl DetailScreen {
         }
         // The union of the two sites that DRAW it: this page's own disc, and the full-trailer
         // transport's scrim (`player_hud::draw_scrim`, under `trailer_ctl`).
-        if !self.full_trailer() || self.trailer_ctl.visible() {
+        if self.full_trailer() && self.trailer_ctl.visible() {
             crate::ui::widgets::back_control_stop_at(
                 f,
                 self.entry,
