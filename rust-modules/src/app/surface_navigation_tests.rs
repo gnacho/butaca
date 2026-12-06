@@ -1280,3 +1280,84 @@ fn a_second_open_of_the_pending_detail_page_leaves_no_seed_behind() {
     assert_eq!(d.nav.tabs.stack.depth(), 2, "one detail page, not two");
     assert!(rig.mounter.seed.is_none(), "no unspent seed is left for a later mount");
 }
+
+/// **The shared bar's pills are published while Settings is open.** The surface is opaque and the
+/// bar over it is drawn by the dispatcher (`draw_chrome`), but the rects a click is tested against
+/// are `nav.tabs.strip`'s members, which `Bridge::capture_chrome` publishes. Its route match used
+/// to stop at Detail, so every frame with Settings open ran `d.nav.tabs.strip.clear()`: the bar
+/// rendered and its pills were dead (owner's report, 2026-12-06). The click itself is graded on the
+/// simulator, where a presented frame fills the hit map (no GL here, so `front()` is empty in
+/// tests); what this pins is the publication the click needs, keyed to the element the surface
+/// already answers with `LoopReq::ChromeTab`.
+#[test]
+fn the_settings_surface_publishes_the_bars_pills() {
+    let _g = crate::testlock::serial();
+    let mut d = Dispatcher::<AppHost>::new();
+    let mut rig = Bridge::for_test(|| 0);
+    rig.stores.browse.borrow_mut().seed_two_source_table_for_test();
+    rig.refresh_browse_directory();
+    frame(&mut d, &mut rig, AppArg::Home, tick(0), vec![]);
+    for i in 1..10u32 { frame(&mut d, &mut rig, AppArg::Home, tick(i), vec![]); }
+    let from_home = d.nav.tabs.strip.len();
+    assert!(from_home > 0, "premise: Home publishes the bar");
+    open_settings(&mut d);
+    for i in 10..20u32 { frame(&mut d, &mut rig, AppArg::Home, tick(i), vec![]); }
+    assert_eq!(overlay_word(&d), Some("settings"), "premise: the surface is open");
+    assert_eq!(d.nav.tabs.strip.len(), from_home, "the surface publishes the same destinations");
+    let shows = crate::ui::dispatch::STRIP_BASE + 2;
+    let member = d.nav.tabs.strip.iter().find(|m| m.elem == shows).copied()
+        .expect("the Settings surface publishes the shared bar's pills");
+    assert!(member.drawn.w > 0.0 && member.drawn.h > 0.0, "the published rect is the drawn one");
+    assert_eq!(crate::screens::registry::chrome_element_request(shows),
+        Some(crate::screens::registry::LoopReq::ChromeTab(crate::screens::registry::HomeTab::Shows)),
+        "…and the element it publishes is the one the surface already answers");
+}
+
+/// **The arrow keys reach the shared bar on a bar-wearing SURFACE.** Settings is not a page, so the
+/// strip was composed only for the top PAGE and its group never joined the focus model: the bar was
+/// drawn and the remote could not stand on it (owner, 2026-12-06). The page declares the same pair
+/// of `Link`s Home declares — UP from its rows to the strip, DOWN back — and the surface forwards
+/// them, answers the bar's `PressCommit` itself, and the pill's request dismisses the surface before
+/// the destination is selected.
+#[test]
+fn the_remote_reaches_the_shared_bar_from_settings() {
+    let _g = crate::testlock::serial();
+    let mut d = Dispatcher::<AppHost>::new();
+    let mut rig = Bridge::for_test(|| 0);
+    rig.stores.browse.borrow_mut().seed_two_source_table_for_test();
+    rig.refresh_browse_directory();
+    frame(&mut d, &mut rig, AppArg::Home, tick(0), vec![]);
+    let mut t = 16u32;
+    open_settings(&mut d);
+    for _ in 0..10 { frame(&mut d, &mut rig, AppArg::Home, tick(t), vec![]); t += 16; }
+    assert_eq!(overlay_word(&d), Some("settings"), "premise: the surface is open");
+    let row = d.focus().expect("Settings seats a row");
+    assert!(row.elem < crate::ui::dispatch::STRIP_BASE, "premise: focus starts on a row");
+
+    frame(&mut d, &mut rig, AppArg::Home, tick(t), script_key(Key::Up, tick(t)));
+    t += 16;
+    frame(&mut d, &mut rig, AppArg::Home, tick(t), vec![]);
+    t += 16;
+    let bar = d.focus().expect("the bar takes the focus");
+    assert!(
+        bar.elem >= crate::ui::dispatch::STRIP_BASE,
+        "UP from the rows lands on the shared bar, got elem {}",
+        bar.elem
+    );
+    assert!(
+        bar.elem != crate::ui::dispatch::STRIP_BASE + 7,
+        "and on a destination, not the gear that opened this page"
+    );
+
+    // OK: a strip control is a `Control`, so the engine arms it on the down edge and commits a
+    // `PressCommit`, which the surface answers with the pill's `LoopReq` (`run.rs`'s loop is what
+    // performs it — this harness stops at the request, and the simulator grades the landing).
+    frame(&mut d, &mut rig, AppArg::Home, tick(t), script_key(Key::Ok, tick(t)));
+    t += 16;
+    for _ in 0..40 { frame(&mut d, &mut rig, AppArg::Home, tick(t), vec![]); t += 16; }
+    assert!(
+        rig.take_reqs().iter().any(|r| matches!(
+            r, crate::screens::registry::LoopReq::ChromeTab(_))),
+        "OK on the pill asks for its destination"
+    );
+}

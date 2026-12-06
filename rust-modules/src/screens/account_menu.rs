@@ -79,42 +79,44 @@ impl Action {
 /// 10px `.dot`, a `600 16px` name over a `500 13.5px` line, and a right-hand `.tag` in
 /// `700 12px` with `.1em` tracking. The type is the reference's, not the app's couch ladder — the
 /// same call this bar already makes, recorded in the plan.
-const PANEL_W: f32 = 560.0;
-const PANEL_PAD: f32 = 34.0;
+///
+/// **Every number below is that reference scaled by 1.15** (owner, 2026-12-06: the dialog read small
+/// on the TV next to the new top bar). The DOM figures stay in the comments as the provenance: 560
+/// becomes 644, 34 becomes 39, 82 becomes 94, and the type takes the same step.
+const PANEL_W: f32 = 644.0;
+const PANEL_PAD: f32 = 39.0;
 /// `.sm-panel`'s corner, and the row's.
-const PANEL_RAD: f32 = 24.0;
-const ROW_RAD: f32 = 16.0;
-const ROW_H: f32 = 82.0;
-/// **The add card is 84, not 82.** The reference's `.who span` rule does not reach that row, so its
-/// subtitle renders at the button's own 16px instead of 13.5 — a taller line box, a taller card. It
-/// is the whole of why the mockup's three-row panel measures 453 and two-thirds of why ours used to
-/// measure 451.
-const ROW_H_ADD: f32 = 84.0;
+const PANEL_RAD: f32 = 28.0;
+const ROW_RAD: f32 = 18.0;
+const ROW_H: f32 = 94.0;
+/// **The add card is 97, not 94** (84 vs 82 in the reference). The reference's `.who span` rule does not reach that row, so its
+/// subtitle renders at the button's own 16px instead of 13.5 — a taller line box, a taller card.
+const ROW_H_ADD: f32 = 97.0;
 /// And its subtitle's size, for the same reason: 16, not the server rows' 13.5.
-const DETAIL_SZ_ADD: std::os::raw::c_int = 16;
-const ROW_GAP: f32 = 10.0;
+const DETAIL_SZ_ADD: std::os::raw::c_int = 18;
+const ROW_GAP: f32 = 11.5;
 /// `.sm-panel` and `.sm-server` both carry a 1px border, and the reference's padding is measured
 /// INSIDE it: its content starts 35 from the panel's outer edge (`.sm-panel` x 680, its `h2` 715)
 /// and 21 from the card's (`x 715`, its `.dot` 736). The row's own box is 490 wide, not 492.
 const PANEL_BORDER: f32 = 1.0;
-const ROW_PAD_X: f32 = 20.0 + PANEL_BORDER;
+const ROW_PAD_X: f32 = 23.0 + PANEL_BORDER;
 /// The row's `.who` block, from the card's top edge: the name's line box, then 3.06, then the
-/// detail's — 44.88 tall in all, centred in the 82px card.
-const NAME_Y: f32 = 22.0;
-const DETAIL_Y: f32 = 44.0;
-const DOT_D: f32 = 10.0;
-const DOT_GAP: f32 = 16.0;
-const TITLE_SZ: std::os::raw::c_int = 30;
-const SUB_SZ: std::os::raw::c_int = 15;
-const NAME_SZ: std::os::raw::c_int = 16;
-const DETAIL_SZ: std::os::raw::c_int = 14;
-const TAG_SZ: std::os::raw::c_int = 12;
+/// detail's — 44.88 tall in the reference's 82px card, so 51.6 in the scaled 94px one.
+const NAME_Y: f32 = 25.0;
+const DETAIL_Y: f32 = 50.0;
+const DOT_D: f32 = 11.5;
+const DOT_GAP: f32 = 18.0;
+const TITLE_SZ: std::os::raw::c_int = 34;
+const SUB_SZ: std::os::raw::c_int = 17;
+const NAME_SZ: std::os::raw::c_int = 18;
+const DETAIL_SZ: std::os::raw::c_int = 16;
+const TAG_SZ: std::os::raw::c_int = 14;
 /// `.sm-server .tag { letter-spacing: .1em }` at 12px.
-const TAG_TRACK: f32 = 1.2;
-const TITLE_H: f32 = 37.0;
-const TITLE_GAP: f32 = 6.0;
-const SUB_H: f32 = 38.0;
-const SUB_GAP: f32 = 24.0;
+const TAG_TRACK: f32 = 1.4;
+const TITLE_H: f32 = 42.0;
+const TITLE_GAP: f32 = 7.0;
+const SUB_H: f32 = 44.0;
+const SUB_GAP: f32 = 28.0;
 /// The subtitle's LINE BOX is the reference's (its top is 78 from the panel, and the rows start off
 /// that number), but this cut's ascent sits 2px higher inside an equal box than Chrome's does — the
 /// prescaled 500 carries the reference's size, not its baseline. The ink is what is matched here.
@@ -286,8 +288,7 @@ fn panel_rect(heights: &[f32]) -> Rect {
 
 /// The dialog's own height: title, subtitle and the row stack inside the reference's padding.
 fn rows_height(heights: &[f32]) -> f32 {
-    // Every row carries its own 10px foot, the last one included — that is why the reference's
-    // 3-row panel measures 453 and not 443.
+    // Every row carries its own 11.5px foot (the reference's 10, scaled), the last one included.
     let n = heights.len().max(1) as f32;
     2.0 * (PANEL_BORDER + PANEL_PAD)
         + TITLE_H
@@ -684,7 +685,7 @@ impl<H: AppLike> Screen<H> for AccountMenuScreen {
             crate::ui::label::Label::new(name_cs.as_ptr(), NAME_SZ, crate::ui::theme::CHROME_INK)
                 .face(crate::text::FontRole::Avatar)
                 .h(crate::ui::label::HAlign::Left)
-                .draw(p, Rect::new(x, q.y + NAME_Y, q.x + q.w - ROW_PAD_X - x, 22.0));
+                .draw(p, Rect::new(x, q.y + NAME_Y, q.x + q.w - ROW_PAD_X - x, 25.0));
             if let Some(detail) = detail.filter(|d| !d.is_empty()) {
                 let dcs = std::ffi::CString::new(detail).unwrap_or_default();
                 let detail_sz = match &face {
@@ -702,7 +703,7 @@ impl<H: AppLike> Screen<H> for AccountMenuScreen {
                 crate::ui::label::Label::new(dcs.as_ptr(), detail_sz, crate::ui::theme::CHROME_MUTED)
                     .face(detail_face)
                     .h(crate::ui::label::HAlign::Left)
-                    .draw(p, Rect::new(x, q.y + detail_y, q.x + q.w - ROW_PAD_X - x, 20.0));
+                    .draw(p, Rect::new(x, q.y + detail_y, q.x + q.w - ROW_PAD_X - x, 23.0));
             }
             if tag {
                 let t = crate::i18n::msg::settings_servers_active_tag().to_uppercase();
@@ -797,23 +798,23 @@ mod tests {
         let _ = server.finish();
     }
 
-    /// **The reference's own panel arithmetic**, from its DOM at 1920x1080: `.sm-panel` is
-    /// `2*1px border + 2*34 padding + 37 h2 + 6 + 38 sub + 24` = 175, then every card is 82 tall and
-    /// carries a 10px foot — the last one included — which is why the mockup's three-row dialog
-    /// measures **453** and not 439.
+    /// **The reference's panel arithmetic**, from its DOM at 1920x1080, at the owner's +15% size:
+    /// `2*1px border + 2*39 padding + 42 title + 7 + 44 sub + 28` = 201, then every card is 94 tall
+    /// (97 the add card) and carries an 11.5px foot — the last one included — which is why the
+    /// dialog measures **520.5**, not the reference's 453.
     #[test]
     fn the_dialog_is_the_references_measured_panel() {
         let heights = [ROW_H, ROW_H, ROW_H_ADD];
-        assert_eq!(rows_height(&heights), 453.0);
-        // Centred: the mockup's own panel lands at x 680, y 313.5 on the 1920x1080 canvas.
+        assert_eq!(rows_height(&heights), 520.5);
+        // Centred on the 1920x1080 canvas, at the owner's +15% dialog size.
         let three = panel_rect(&heights);
-        assert_eq!((three.x, three.y, three.w, three.h), (680.0, 313.5, 560.0, 453.0));
-        // Rows start 35 in from the panel's outer edge (1px border + 34 padding) and are 490 wide,
-        // and the first one begins directly under the subtitle's 24px foot.
+        assert_eq!((three.x, three.y, three.w, three.h), (638.0, 279.75, 644.0, 520.5));
+        // Rows start 40 in from the panel's outer edge (1px border + 39 padding) and are 564 wide,
+        // and the first one begins directly under the subtitle's 28px foot.
         let first = row_rect_in(three, &heights, 0);
-        assert_eq!((first.x, first.y, first.w, first.h), (715.0, 453.5, 490.0, 82.0));
+        assert_eq!((first.x, first.y, first.w, first.h), (678.0, 440.75, 564.0, 94.0));
         let third = row_rect_in(three, &heights, 2);
-        assert_eq!((third.y, third.h), (453.5 + 2.0 * (82.0 + 10.0), 84.0));
+        assert_eq!((third.y, third.h), (440.75 + 2.0 * (94.0 + 11.5), 97.0));
     }
 
     /// A server's row says its address and the server's own version, the way the reference's do

@@ -20,8 +20,8 @@ fn the_top_bar_is_the_supplied_mockups_own_geometry() {
     assert_eq!(TOP_BAR_H, 79.0);
     assert_eq!(TOP_BAR_LINE_Y, 16.0);
     assert_eq!(TAB_ROW_X, 114.0);
-    assert_eq!(TAB_PILL_Y, 17.5);
-    assert_eq!(TAB_PILL_H, 43.0);
+    assert_eq!(TAB_PILL_Y, 20.0);
+    assert_eq!(TAB_PILL_H, 49.0);
     assert_eq!(TAB_TRACK_PAD, 0.0);
     assert_eq!(TAB_GAP, 4.0);
     assert_eq!(CHIP_D, 46.0);
@@ -45,7 +45,7 @@ fn the_top_bar_is_the_supplied_mockups_own_geometry() {
     let widths = [91.72, 121.09, 99.41, 122.09, 104.0];
     let g = tab_geometry(&widths, 0.0);
     assert!((g.clip.x - 114.0).abs() < 0.01, "row x {}", g.clip.x);
-    assert!((g.clip.y - 17.5).abs() < 0.01);
+    assert!((g.clip.y - 20.0).abs() < 0.01);
     assert!((g.track.x - g.clip.x).abs() < 0.01, "no inset left of the row any more");
     assert!((g.track.w - g.clip.w).abs() < 0.01, "and none around it");
 }

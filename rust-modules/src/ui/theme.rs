@@ -115,6 +115,8 @@ const GREEN_500: [f32; 4] = rgb8(0x2f, 0xae, 0x5b);
 /// The hero's kicker ink: the mockup's gold, one job only. Not [`ACCENT`], which is the focus
 /// fill and the control plate — a label painted in the fill colour would read as a control.
 pub const KICKER_INK: [f32; 4] = JELLYFIN_BLUE;
+/// The Settings surface's own ground, supplied by the owner (`#53395D`).
+pub const SETTINGS_GROUND: [f32; 4] = rgb8(0x53, 0x39, 0x5d);
 pub const TEXT_PRIMARY: [f32; 4] = WARM_0;
 /// Section headings ("Related", "Cast & Crew", About headings) — a touch below primary.
 pub const TEXT_HEADING: [f32; 4] = WARM_0;

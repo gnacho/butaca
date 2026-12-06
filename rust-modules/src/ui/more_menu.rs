@@ -324,7 +324,7 @@ where
                         rect: row,
                         rest_rect: row,
                         clip: r,
-                        hover: Hover::Focus,
+                        hover: Hover::Ignore,
                         activate: Activate::Direct,
                     },
                 );

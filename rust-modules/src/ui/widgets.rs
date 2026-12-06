@@ -2878,7 +2878,7 @@ pub(crate) fn draw_settings_gear(p: Painter, frame: Rect, focused: bool) {
         p.rrect(r, rad, rad, theme::CHROME_TEXT);
         crate::ui::icons::draw(p, crate::ui::icons::Icon::Settings, glyph, theme::CHROME_GROUND);
     } else {
-        let ground = theme::scrim_black(theme::CHROME_GROUND_A);
+        let ground = theme::SETTINGS_GROUND;
         p.rect_rimmed(r, rad, ground, ground, theme::CHROME_GEAR_RIM, 0.0);
         crate::ui::icons::draw(p, crate::ui::icons::Icon::Settings, glyph, theme::CHROME_MUTED);
     }
@@ -5613,12 +5613,12 @@ impl TabStrip {
 /// The second comp's icon buttons are 45 wide in a 39px-tall box inside the 43px row
 /// (`#mainnav button.icon-only { padding: 10px 13px }`), and that 45 is what puts the labelled
 /// items where its DOM has them.
-const TAB_ICON_PILL_W: f32 = 45.0;
+const TAB_ICON_PILL_W: f32 = 51.0;
 /// The mark inside it, at 1.15× the strip's own type rung (BODY 28 → 32) — the design system's
 /// `--btn-icon-ratio`, the same ratio every icon-and-label control in the app uses.
 /// The mark's own box: the comp draws a 24px viewBox at 18px inside that button (its ink measures
 /// 17x15 on the capture), not the 32 the app's icon ratio would give a 60px pill.
-const TAB_ICON_D: f32 = 18.0;
+const TAB_ICON_D: f32 = 21.0;
 /// The top chrome band's y — the chip and the pills sit on it (Home and Library alike).
 ///
 /// **Derived from the overscan safe area, not chosen.** It was a bare `44.0` until 2026-08-23, which
@@ -5666,16 +5666,16 @@ pub(crate) const GEAR_X: f32 = 1760.0;
 /// (the 60px circle-button CD family) and the season tabs' ±18 label padding — the two rows
 /// must be indistinguishable as a control.
 /// The mockup's `#mainnav button`: `padding: 11px 24px` around a 17px/600 label, i.e. 45 tall.
-pub(crate) const TAB_PILL_H: f32 = 43.0;
+pub(crate) const TAB_PILL_H: f32 = 49.0;
 /// The mockup's button row begins inside the track's 6px padding and 1px border.
-pub(crate) const TAB_PILL_Y: f32 = 17.5;
+pub(crate) const TAB_PILL_Y: f32 = 20.0;
 /// The supplied mockup's own navigation type rung and control padding.
-pub(crate) const TAB_TEXT_SZ: std::os::raw::c_int = 17;
+pub(crate) const TAB_TEXT_SZ: std::os::raw::c_int = 20;
 /// …and the face it is set in: the mockup's `font: 600 17px Manrope`. Manrope 700 (the interface
 /// bold) is a notch too heavy and ~1.5px wider per label, which walks the pill row and the track
 /// that encloses it off the reference, so the 600 cut has a role of its own.
 pub(crate) const TAB_TEXT_ROLE: crate::text::FontRole = crate::text::FontRole::InterfaceMedium;
-const TAB_PILL_PAD: f32 = 18.0;
+const TAB_PILL_PAD: f32 = 21.0;
 /// UNIFORM inset from the tab-bar track to the pills inside it, on every side: the pill (r=30) and
 /// the track (r=38) stay CONCENTRIC (outer radius = inner radius + gap), so an end pill's corner
 /// gap reads even all the way around — 16px ends against 8px verticals looked lopsided on the
@@ -5685,7 +5685,7 @@ const TAB_PILL_PAD: f32 = 18.0;
 pub(crate) const TAB_TRACK_PAD: f32 = 0.0;
 /// `#mainnav button { border-radius: 10px }` — the second comp's tab plates are rounded squares, and
 /// this is the radius the tracked strip draws them at (the season strip keeps its capsule).
-pub(crate) const TAB_PILL_RAD: f32 = 10.0;
+pub(crate) const TAB_PILL_RAD: f32 = 11.5;
 /// `#mainnav button.is-focused { transform: scale(1.07) }`.
 const TAB_FOCUS_SCALE: f32 = 1.07;
 /// …and its `box-shadow: 0 6px 24px -6px rgba(170,92,195,.6)`, as one soft violet penumbra.

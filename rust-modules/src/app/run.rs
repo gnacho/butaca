@@ -1993,7 +1993,14 @@ fn loop_requests(app: &mut App) {
             }
             // A bar-wearing surface's textual destination (Detail, Settings): the same door the
             // top pages use, so a pill from Detail teleports exactly as one from Home does.
+            //
+            // **The surface goes first.** A pill pressed ON a surface means "take me to that
+            // page", and a `SelectTab` only changes the page stack: without this dismissal the
+            // destination was mounted UNDER the surface that was still on screen, which is how the
+            // bar's pills "did nothing" from Settings (owner, 2026-12-06). Harmless for Detail —
+            // there is no surface to dismiss — and right for the account sheet over it.
             crate::screens::registry::LoopReq::ChromeTab(tab) => {
+                super::bridge::dismiss_surfaces(&mut app.pages);
                 super::bridge::nav_tab(&mut app.pages, &mut app.bridge, tab, None, None);
             }
             // A bar-wearing surface's profile chip: open the account menu over it.
@@ -2123,7 +2130,8 @@ pub(crate) unsafe fn update(app: &mut App, fr: &mut Frame) {
                 app.bridge.update_home_chrome(&mut app.pages, &mut app.glass, fr.dt);
             });
             fr.underlay_moving |= moving;
-        } else if !super::bridge::host_frozen(&app.pages)
+        } else if (!super::bridge::host_frozen(&app.pages)
+            || super::bridge::bar_surface_open(&app.pages))
             && crate::ui::screen::ScreenArg::chrome(&app.route()) == crate::ui::machine::Chrome::TabBar
         {
             // **Every other page that wears the shared bar** — today the favourites collection,

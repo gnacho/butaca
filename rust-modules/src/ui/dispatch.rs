@@ -845,7 +845,12 @@ where
         let inst = e.inst.as_ref()?;
         let page: &dyn Screen<H> = &*inst.screen;
         let is_top_page = nav.top_page().map(|t| t.id) == Some(entry);
-        let strip = (is_top_page && page.strip_reachable() && !nav.tabs.strip.is_empty())
+        // **The strip belongs to the entry that OWNS INPUT, which is not always the top page.** An
+        // opaque surface (Settings) is not a page, so `is_top_page` was false while it held the
+        // remote: its bar was drawn, its stops published, and its group left out of the focus
+        // model — the arrows could not reach a control that was plainly on screen (owner, 2026-12-06).
+        let owns_input = nav.input_owner() == Some(InputOwner::Entry(entry));
+        let strip = ((is_top_page || owns_input) && page.strip_reachable() && !nav.tabs.strip.is_empty())
             .then(|| (nav.tabs.strip_group(), nav.tabs.strip.as_slice()));
         let back = page.back_control(cx).or_else(|| {
             (page.back_chrome() == super::screen::BackChrome::Shared && nav.is_surface(entry))
@@ -1593,30 +1598,6 @@ where
                     }
                 }
             }
-            // The strip is the container's control, not a page-local pointer ladder. Publish
-            // its stops above the page and below surfaces, from the same keyed geometry the
-            // engine queries. A folded page disables hover seating, but its visible controls
-            // retain direct clicks (the legacy Home bar allowed clicks from the grid too).
-            //
-            // Keyed to the strip OWNER (the input owner), not the top page: a bar-wearing SURFACE
-            // (Settings) owns the strip while it is open, so its stops must resolve inside that
-            // surface's entry or the pills would be dead behind the opaque panel.
-            if let Some(owner_id) = strip_owner {
-                if let Some(entry) = nav.entry(owner_id) {
-                    let wearing = entry.arg.chrome() == super::machine::Chrome::TabBar;
-                    let engine = entry.inst.as_ref().is_some_and(|i| i.screen.hit_source() == HitSource::Engine);
-                    if wearing && engine {
-                        let hover = if entry.inst.as_ref().is_some_and(|i| i.screen.strip_reachable()) {
-                            super::screen::Hover::Focus
-                        } else { super::screen::Hover::Ignore };
-                        stops.extend(nav.tabs.strip.iter().map(|member| Stop {
-                            key: FocusKey { entry: owner_id, elem: member.elem },
-                            rect: member.drawn, rest_rect: member.target, clip: member.clip,
-                            hover, activate: Activate::Direct,
-                        }));
-                    }
-                }
-            }
             // **The surfaces' modal dim, last thing in the page pass** (§6.2, §8.3). It is here
             // and not with each panel because the dim has to be on the framebuffer BEFORE any
             // surface's glass grabs its backdrop — see `ModalStack::draw_scrims`, which owns the
@@ -1632,6 +1613,37 @@ where
                 backdrop::draw_span("scrims", || nav.modals.draw_scrims(navigation.page_alpha, read));
             }
         }
+        // The strip is the container's control, not a page-local pointer ladder. Publish
+        // its stops above the page and below surfaces, from the same keyed geometry the
+        // engine queries. A folded page disables hover seating, but its visible controls
+        // retain direct clicks (the legacy Home bar allowed clicks from the grid too).
+        //
+        // Keyed to the strip OWNER (the input owner), not the top page: a bar-wearing SURFACE
+        // (Settings) owns the strip while it is open, so its stops must resolve inside that
+        // surface's entry or the pills would be dead behind the opaque panel.
+        //
+        // **OUTSIDE the page pass on purpose.** It used to sit inside `if pages && …`, and a
+        // chrome/surface-only draw (`pages == false`) then filled the hit map WITHOUT the bar's
+        // pills and swapped it in — so with Settings open the pills were drawn, published and
+        // unclickable at once (owner's report, 2026-12-06). The map's contents must not depend on
+        // which layers a given pass repainted.
+        if let Some(owner_id) = strip_owner {
+            if let Some(entry) = nav.entry(owner_id) {
+                let wearing = entry.arg.chrome() == super::machine::Chrome::TabBar;
+                let engine = entry.inst.as_ref().is_some_and(|i| i.screen.hit_source() == HitSource::Engine);
+                if wearing && engine {
+                    let hover = if entry.inst.as_ref().is_some_and(|i| i.screen.strip_reachable()) {
+                        super::screen::Hover::Focus
+                    } else { super::screen::Hover::Ignore };
+                    stops.extend(nav.tabs.strip.iter().map(|member| Stop {
+                        key: FocusKey { entry: owner_id, elem: member.elem },
+                        rect: member.drawn, rest_rect: member.target, clip: member.clip,
+                        hover, activate: Activate::Direct,
+                    }));
+                }
+            }
+        }
+
         if warm.is_some() {
             crate::text::drain_prewarm(
                 super::containers::transition::TEXT_PREWARM_BUDGET_US,
@@ -3487,5 +3499,39 @@ mod prewarm_pass_tests {
         assert_eq!(prewarm_text_target(false, true, false), Some(PrewarmTarget::HeldTop));
         // OUT shows the OUTGOING page's image: its text is resident; the destination is not.
         assert_eq!(prewarm_text_target(true, true, false), Some(PrewarmTarget::Pending));
+    }
+}
+
+#[cfg(test)]
+mod strip_stops_in_every_pass_tests {
+    use super::*;
+    use crate::ui::fixture::{tick, FixtureArg, FixtureHost, FixtureRig};
+    use crate::ui::machine::MachineId;
+
+    /// **The bar's pills survive a pass that repaints no page.** A chrome/surface-only draw
+    /// (`pages == false`) still ends with `hit.fill` + `hit.swap`, so anything it does not publish
+    /// leaves the map: the strip's stops used to live INSIDE the page pass, and a partial pass then
+    /// made the pills unclickable while they were on screen — reproduced with Settings open on the
+    /// simulator, 2026-12-06 ("the top menu inside Settings does not navigate").
+    #[test]
+    fn a_pass_that_repaints_no_page_still_publishes_the_bars_pills() {
+        use crate::ui::containers::tabs::StripMember;
+        let _g = crate::testlock::serial();
+        let mut d: Dispatcher<FixtureHost> = Dispatcher::new();
+        let mut rig = FixtureRig::new();
+        d.request(MachineId::Nav, NavOp::Root(FixtureArg::Home));
+        let _ = d.frame(&mut rig, tick(0), vec![], vec![], &mut NoTap);
+
+        let elem = crate::ui::dispatch::STRIP_BASE + 2;
+        let rect = Rect::new(300.0, 16.0, 120.0, 49.0);
+        d.nav.tabs.strip.clear();
+        d.nav.tabs.strip.push(StripMember { elem, drawn: rect, target: rect, clip: Rect::FULL });
+
+        let mut glass = crate::ui::frame::glass::GlassPlan::new();
+        let _ = d.draw_with_glass_below(&mut rig, &mut glass, false, super::super::frame::backdrop::Z::ALL);
+        assert!(
+            d.last_stops().iter().any(|s| s.key.elem == elem),
+            "a pass that repaints no page must still publish the bar's pills"
+        );
     }
 }

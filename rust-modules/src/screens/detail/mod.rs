@@ -38,8 +38,8 @@ use crate::ui::machine::{
 use crate::ui::present::{PresentEvent, Provenance};
 use crate::ui::screen::{
     Activate, At, AxisMask, By, Dir, DrawFrame, EdgeRule, ElemKind, Enter, FocusSource, Focusable,
-    GroupKind, GroupSpec, HitSource, Hover, Placed, RenderStrategy, Screen, ScreenEvent, Seat,
-    Step, Stop,
+    GroupKind, GroupSpec, HitSource, Hover, Link, Placed, RenderStrategy, Screen, ScreenEvent,
+    Seat, Step, Stop,
 };
 use crate::ui::widgets::{
     AmbientWash, Button, CircleButton, ControlGround, ControlPalette, CtlPop, PosterMark, TabStrip,
@@ -2070,12 +2070,27 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Screen<H> for Deta
         None
     }
 
+    /// **The shared bar is a control of this page too.** The arrows go UP from the hero — the
+    /// first thing on the page — into the strip, and DOWN comes back to it. Only while the bar is
+    /// on screen: a full trailer hides it, and reaching an invisible bar would be a trap.
+    fn strip_reachable(&self) -> bool {
+        !self.full_trailer()
+    }
+
+    /// The pair of `Link`s Home declares for its own strip, over this page's hero group.
+    fn links(&self, out: &mut Vec<Link>) {
+        if self.full_trailer() {
+            return;
+        }
+        let strip = crate::ui::containers::tabs::STRIP;
+        out.push(Link { from: hero::HERO_GROUP, dir: Dir::Up, to: strip });
+        out.push(Link { from: strip, dir: Dir::Down, to: hero::HERO_GROUP });
+    }
+
     fn back_control(&self, _cx: &Cx<'_, H>) -> Option<crate::ui::Rect> {
-        // The union of the two sites that DRAW it - this page's own disc, and the full-trailer
-        // transport's scrim - the same condition its pointer stop uses. `full_trailer` is the one
-        // predicate every site that enumerates or resolves hero focus agrees on; the disc's paint
-        // fading with `preview_chrome` is a different question.
-        (!self.full_trailer() || self.trailer_ctl.visible())
+        // The shared top bar is the page's way back now; only a full trailer, which hides the bar,
+        // keeps a Back control.
+        (self.full_trailer() && self.trailer_ctl.visible())
             .then(crate::ui::widgets::back_control_frame)
     }
 
@@ -2219,13 +2234,6 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Screen<H> for Deta
             measure,
             crate::ui::widgets::back_control_focused(f),
         );
-        if !self.full_trailer() {
-            crate::ui::widgets::draw_back_control_at(
-                p.alpha(self.preview_chrome),
-                crate::ui::widgets::back_control_focused(f),
-                crate::ui::widgets::detail_back_frame(),
-            );
-        }
 
         self.record_stops(f);
         // **This page draws no panel at all any more.** All three of its own — *Also available*,
@@ -2802,24 +2810,6 @@ impl DetailScreen {
                 }
             }
         }
-        // **The focused disc's verb, at the row's RIGHT END** - where the label went when the
-        // unfurl ended (owner, 2026-11-10: "los iconos ... que no se expandan con texto"). It is a
-        // fixed slot at the row's own vertical centre, so naming a control never moves one: the
-        // word appears where there was air, and the row's geometry is the same in every focus
-        // state. A pill already carries its own word, so it contributes none.
-        let a = self.disc_verb_a.pos.clamp(0.0, 1.0);
-        if a > 0.004 {
-            if let Some(Located::Hero(ctl)) = cx.focus.current.and_then(|k| self.locate(k.elem, meta)) {
-                let favorited = self.detail(meta).map(|d| d.is_favorite).unwrap_or(false);
-                if let Some((_, verb)) = hero::disc_verb(ctl, self.named_show(meta), favorited) {
-                    let ink = theme::TEXT_SECONDARY;
-                    crate::ui::label::Label::new(verb.as_ptr(), theme::size::CAPTION, ink)
-                        .h(crate::ui::label::HAlign::Right)
-                        .v(crate::ui::label::VAlign::CapTop)
-                        .draw(p.alpha(a), disc_verb_rect(y - self.scroll.pos));
-                }
-            }
-        }
     }
 
     fn draw_compact_title(&self, p: Painter, d: &Detail, hero_visible: f32, measure: &dyn crate::ui::machine::Measure) {
@@ -2940,7 +2930,7 @@ impl DetailScreen {
         }
         // The union of the two sites that DRAW it: this page's own disc, and the full-trailer
         // transport's scrim (`player_hud::draw_scrim`, under `trailer_ctl`).
-        if !self.full_trailer() || self.trailer_ctl.visible() {
+        if self.full_trailer() && self.trailer_ctl.visible() {
             crate::ui::widgets::back_control_stop_at(
                 f,
                 self.entry,
@@ -2990,11 +2980,6 @@ fn play_resume_ns(from_start: bool, resume_ms: i64, duration_ms: i64) -> i64 {
 ///
 /// The vertical offset centres one CAPTION cap band on the row, so the word sits on the discs'
 /// optical line rather than on their box's.
-fn disc_verb_rect(y: f32) -> Rect {
-    let x = crate::ui::detail_layout::HERO_TEXT_X;
-    let cap = crate::text::text_cap_band(theme::size::CAPTION, 0).0;
-    Rect::new(x, y + (hero::CD - cap) * 0.5, crate::ui::consts::SCR_W - crate::ui::consts::MARGIN_X - x, hero::CD)
-}
 
 /// Is it safe to sample the panel behind the hero buttons for the ambient control palette this
 /// frame (spec §14 phase 8)? Only once BOTH the route-level nav dip (`nav_page_alpha`,
@@ -3012,27 +2997,6 @@ fn ease(value: &mut f32, target: f32, dt: f32) -> bool {
     let moved = (next - *value).abs() > 0.001;
     *value = next;
     moved
-}
-
-#[cfg(test)]
-mod disc_verb_rect_tests {
-    use super::disc_verb_rect;
-    use crate::ui::consts::{MARGIN_X, SCR_W};
-
-    /// The caption's right edge is the CONTENT margin, not the control row's end - the defect this
-    /// pins was measured on the simulator (the verb painted over the discs).
-    #[test]
-    fn the_verb_caption_is_right_aligned_to_the_page_and_not_to_the_row() {
-        let r = disc_verb_rect(800.0);
-        assert_eq!(r.x, crate::ui::detail_layout::HERO_TEXT_X);
-        assert_eq!(r.x + r.w, SCR_W - MARGIN_X, "the page's right margin");
-        assert!(r.w > 3.0 * MARGIN_X, "the air it is meant to occupy, not a row's width");
-        // …and the box is the row's height, centred on it, so the word sits on the discs' line
-        assert_eq!(r.h, super::hero::CD);
-        let a = disc_verb_rect(800.0);
-        let b = disc_verb_rect(900.0);
-        assert_eq!(b.y - a.y, 100.0, "it travels with the row, one for one");
-    }
 }
 
 #[cfg(test)]
@@ -3803,6 +3767,17 @@ impl DetailScreen {
     }
 
     fn activate<H: ContentLike + crate::screens::registry::MetadataLike>(&mut self, elem: u32, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) {
+        // **A shared-bar element is the bar's press, whatever delivered it.** The pointer answers
+        // it through `ScreenEvent::Activate` directly; the remote's OK commits a `PressCommit`,
+        // which lands in this function via the current focus. Without this arm an OK on a pill
+        // from the couch asked the page's own locator about an element it has never had, and the
+        // press died (`LoopReq` never emitted) — found on the simulator, 2026-12-06.
+        if elem >= crate::ui::dispatch::STRIP_BASE {
+            if let Some(req) = crate::screens::registry::chrome_element_request(elem) {
+                fx.push(Fx::App(AppFx::Loop(req)));
+            }
+            return;
+        }
         let meta = H::metadata(cx);
         let local = self.locate(elem, meta).and_then(Located::local_key).unwrap_or(elem);
         match self.locate(elem, meta) {

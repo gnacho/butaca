@@ -1906,20 +1906,15 @@ fn back_falls_through_to_navigation_when_no_background_preview_is_up() {
 fn the_visible_back_control_registers_and_navigates() {
     let sid = ServerId::UNSET;
     let _guard = install(detail(sid, "show"));
-    let mut screen = bare(&_guard, sid, "show");
+    let screen = bare(&_guard, sid, "show");
     let context = cx(&crate::ui::fixture::FixtureMeasure, None);
     let mut frame = crate::ui::screen::DrawFrame::new(&context, crate::ui::Painter::root());
     screen.record_stops(&mut frame);
-    // The detail page draws its Back at the top of the safe area, not in the shared chip box.
-    let frame_origin = crate::ui::widgets::detail_back_frame();
-    let stop = frame.stops().iter().find(|stop| stop.key.elem == crate::screens::registry::HEADER_CRUMB)
-        .expect("Detail publishes its visible Back control");
-    assert_eq!([stop.rect.x, stop.rect.y, stop.rect.w, stop.rect.h],
-        [frame_origin.x, frame_origin.y, frame_origin.w, frame_origin.h]);
-
-    let (handled, effects) = step(&mut screen, &ScreenEvent::Activate(crate::screens::registry::HEADER_CRUMB), None);
-    assert_eq!(handled, Handled::Yes);
-    assert!(effects.iter().any(|effect| matches!(effect.fx, Fx::App(AppFx::Content(ContentReq::Back)))));
+    // The shared top bar is the way back on a normal detail page: it publishes no Back control.
+    assert!(
+        !frame.stops().iter().any(|stop| stop.key.elem == crate::screens::registry::HEADER_CRUMB),
+        "Detail must not draw or register a Back control while the top bar is up"
+    );
     clear();
 }
 
@@ -3266,4 +3261,38 @@ fn pressing_more_opens_the_synopsis_in_place() {
         "the whole blurb is on the page, so the mark is gone"
     );
     clear();
+}
+
+/// **The arrows reach the shared bar from the hero, and only while the bar is on screen.** The bar
+/// is drawn above this page, so UP from the hero is where the remote goes (the dispatcher composes
+/// the strip's group only when the page answers `strip_reachable`); DOWN is the way back. Full
+/// trailer mode hides the bar, and a control nobody can see must not take the press.
+#[test]
+fn the_arrows_reach_the_shared_bar_from_the_hero() {
+    let sid = ServerId::UNSET;
+    let _guard = install(detail(sid, "show"));
+    let mut screen = bare(&_guard, sid, "show");
+    let strip = crate::ui::containers::tabs::STRIP;
+
+    let mut links = Vec::new();
+    crate::ui::screen::Screen::<TestHost>::links(&screen, &mut links);
+    assert!(
+        links.iter().any(|l| l.from == hero::HERO_GROUP && l.dir == crate::ui::screen::Dir::Up && l.to == strip),
+        "UP from the hero is the bar",
+    );
+    assert!(
+        links.iter().any(|l| l.from == strip && l.dir == crate::ui::screen::Dir::Down && l.to == hero::HERO_GROUP),
+        "DOWN from the bar is the hero",
+    );
+    assert!(crate::ui::screen::Screen::<TestHost>::strip_reachable(&screen),
+        "the bar is on screen, so the remote can stand on it");
+
+    screen.preview_promoted = true;
+    crate::player::preview::force_playing_for_test();
+    assert!(screen.full_trailer(), "premise: full-trailer mode");
+    let mut links = Vec::new();
+    crate::ui::screen::Screen::<TestHost>::links(&screen, &mut links);
+    assert!(links.is_empty(), "the bar is hidden by a full trailer, so nothing links to it");
+    assert!(!crate::ui::screen::Screen::<TestHost>::strip_reachable(&screen),
+        "…and it is not reachable either");
 }

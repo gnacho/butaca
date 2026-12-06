@@ -446,6 +446,10 @@ pub struct TableView {
     /// It no longer affects HEADERS: those are CAPS at CAPTION in both classes, because the caps
     /// are what make a header a label and a size that varied could tie with its own rows.
     pub compact: bool,
+    /// **A row-label size override** — `None` keeps the class ladder ([`Self::compact`] chooses
+    /// BODY or HEADLINE). Settings asks for TITLE: its rows are the page's only content and the
+    /// owner wants them a step up.
+    label_size: Option<std::os::raw::c_int>,
     /// see [`TableView::tall_rows`]
     tall: bool,
     /// How many cells one VISUAL row holds — 1 (the default) is the classic list every other
@@ -476,7 +480,7 @@ impl TableView {
     /// The owner records its row data separately. These fields determine layout, the selected
     /// face and subsequent motion; no text/texture cache or renderer pointer is traversed.
     pub(crate) fn write_motion(&self, c: &mut crate::ui::machine::Canon) {
-        let Self { sections: _, sel, list_focused, compact, tall, cols: _, cards: _, grid: _, header_ink, hl_top, hl_bot, scroll } = self;
+        let Self { sections: _, sel, list_focused, compact, label_size: _, tall, cols: _, cards: _, grid: _, header_ink, hl_top, hl_bot, scroll } = self;
         c.u32(*sel as u32).bool(*list_focused).bool(*compact).bool(*tall);
         for component in header_ink { c.f32(*component); }
         for spring in [hl_top, hl_bot, scroll] { c.f32(spring.pos).f32(spring.vel); }
@@ -612,6 +616,7 @@ impl TableView {
             sel: 0,
             list_focused: true,
             compact: false,
+            label_size: None,
             tall: false,
             cols: 1,
             cards: false,
@@ -826,7 +831,13 @@ impl TableView {
     }
 
     fn label_style(&self) -> (std::os::raw::c_int, bool) {
-        if self.compact { (theme::size::BODY, false) } else { (theme::size::HEADLINE, true) }
+        if let Some(size) = self.label_size { (size, true) }
+        else if self.compact { (theme::size::BODY, false) } else { (theme::size::HEADLINE, true) }
+    }
+
+    /// Set the row-label size class. `None` goes back to the table's own ladder.
+    pub(crate) fn label_size(&mut self, size: Option<std::os::raw::c_int>) {
+        self.label_size = size;
     }
 
     fn trailing_width(row: &Row, measure: &dyn crate::ui::machine::Measure) -> f32 {
