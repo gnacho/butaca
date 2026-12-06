@@ -845,7 +845,12 @@ where
         let inst = e.inst.as_ref()?;
         let page: &dyn Screen<H> = &*inst.screen;
         let is_top_page = nav.top_page().map(|t| t.id) == Some(entry);
-        let strip = (is_top_page && page.strip_reachable() && !nav.tabs.strip.is_empty())
+        // **The strip belongs to the entry that OWNS INPUT, which is not always the top page.** An
+        // opaque surface (Settings) is not a page, so `is_top_page` was false while it held the
+        // remote: its bar was drawn, its stops published, and its group left out of the focus
+        // model — the arrows could not reach a control that was plainly on screen (owner, 2026-12-06).
+        let owns_input = nav.input_owner() == Some(InputOwner::Entry(entry));
+        let strip = ((is_top_page || owns_input) && page.strip_reachable() && !nav.tabs.strip.is_empty())
             .then(|| (nav.tabs.strip_group(), nav.tabs.strip.as_slice()));
         let back = page.back_control(cx).or_else(|| {
             (page.back_chrome() == super::screen::BackChrome::Shared && nav.is_surface(entry))

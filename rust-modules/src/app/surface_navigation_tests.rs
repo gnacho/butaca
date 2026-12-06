@@ -1312,3 +1312,52 @@ fn the_settings_surface_publishes_the_bars_pills() {
         Some(crate::screens::registry::LoopReq::ChromeTab(crate::screens::registry::HomeTab::Shows)),
         "…and the element it publishes is the one the surface already answers");
 }
+
+/// **The arrow keys reach the shared bar on a bar-wearing SURFACE.** Settings is not a page, so the
+/// strip was composed only for the top PAGE and its group never joined the focus model: the bar was
+/// drawn and the remote could not stand on it (owner, 2026-12-06). The page declares the same pair
+/// of `Link`s Home declares — UP from its rows to the strip, DOWN back — and the surface forwards
+/// them, answers the bar's `PressCommit` itself, and the pill's request dismisses the surface before
+/// the destination is selected.
+#[test]
+fn the_remote_reaches_the_shared_bar_from_settings() {
+    let _g = crate::testlock::serial();
+    let mut d = Dispatcher::<AppHost>::new();
+    let mut rig = Bridge::for_test(|| 0);
+    rig.stores.browse.borrow_mut().seed_two_source_table_for_test();
+    rig.refresh_browse_directory();
+    frame(&mut d, &mut rig, AppArg::Home, tick(0), vec![]);
+    let mut t = 16u32;
+    open_settings(&mut d);
+    for _ in 0..10 { frame(&mut d, &mut rig, AppArg::Home, tick(t), vec![]); t += 16; }
+    assert_eq!(overlay_word(&d), Some("settings"), "premise: the surface is open");
+    let row = d.focus().expect("Settings seats a row");
+    assert!(row.elem < crate::ui::dispatch::STRIP_BASE, "premise: focus starts on a row");
+
+    frame(&mut d, &mut rig, AppArg::Home, tick(t), script_key(Key::Up, tick(t)));
+    t += 16;
+    frame(&mut d, &mut rig, AppArg::Home, tick(t), vec![]);
+    t += 16;
+    let bar = d.focus().expect("the bar takes the focus");
+    assert!(
+        bar.elem >= crate::ui::dispatch::STRIP_BASE,
+        "UP from the rows lands on the shared bar, got elem {}",
+        bar.elem
+    );
+    assert!(
+        bar.elem != crate::ui::dispatch::STRIP_BASE + 7,
+        "and on a destination, not the gear that opened this page"
+    );
+
+    // OK: a strip control is a `Control`, so the engine arms it on the down edge and commits a
+    // `PressCommit`, which the surface answers with the pill's `LoopReq` (`run.rs`'s loop is what
+    // performs it — this harness stops at the request, and the simulator grades the landing).
+    frame(&mut d, &mut rig, AppArg::Home, tick(t), script_key(Key::Ok, tick(t)));
+    t += 16;
+    for _ in 0..40 { frame(&mut d, &mut rig, AppArg::Home, tick(t), vec![]); t += 16; }
+    assert!(
+        rig.take_reqs().iter().any(|r| matches!(
+            r, crate::screens::registry::LoopReq::ChromeTab(_))),
+        "OK on the pill asks for its destination"
+    );
+}

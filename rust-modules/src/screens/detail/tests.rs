@@ -3262,3 +3262,37 @@ fn pressing_more_opens_the_synopsis_in_place() {
     );
     clear();
 }
+
+/// **The arrows reach the shared bar from the hero, and only while the bar is on screen.** The bar
+/// is drawn above this page, so UP from the hero is where the remote goes (the dispatcher composes
+/// the strip's group only when the page answers `strip_reachable`); DOWN is the way back. Full
+/// trailer mode hides the bar, and a control nobody can see must not take the press.
+#[test]
+fn the_arrows_reach_the_shared_bar_from_the_hero() {
+    let sid = ServerId::UNSET;
+    let _guard = install(detail(sid, "show"));
+    let mut screen = bare(&_guard, sid, "show");
+    let strip = crate::ui::containers::tabs::STRIP;
+
+    let mut links = Vec::new();
+    crate::ui::screen::Screen::<TestHost>::links(&screen, &mut links);
+    assert!(
+        links.iter().any(|l| l.from == hero::HERO_GROUP && l.dir == crate::ui::screen::Dir::Up && l.to == strip),
+        "UP from the hero is the bar",
+    );
+    assert!(
+        links.iter().any(|l| l.from == strip && l.dir == crate::ui::screen::Dir::Down && l.to == hero::HERO_GROUP),
+        "DOWN from the bar is the hero",
+    );
+    assert!(crate::ui::screen::Screen::<TestHost>::strip_reachable(&screen),
+        "the bar is on screen, so the remote can stand on it");
+
+    screen.preview_promoted = true;
+    crate::player::preview::force_playing_for_test();
+    assert!(screen.full_trailer(), "premise: full-trailer mode");
+    let mut links = Vec::new();
+    crate::ui::screen::Screen::<TestHost>::links(&screen, &mut links);
+    assert!(links.is_empty(), "the bar is hidden by a full trailer, so nothing links to it");
+    assert!(!crate::ui::screen::Screen::<TestHost>::strip_reachable(&screen),
+        "…and it is not reachable either");
+}

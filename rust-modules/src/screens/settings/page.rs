@@ -31,8 +31,8 @@ use crate::ui::machine::{
 };
 use crate::ui::route_screen::{RouteLayout, RoutePush};
 use crate::ui::screen::{
-    At, Dir, DrawFrame, Enter, FocusSource, FocusTarget, Focusable, GroupSpec, HitSource, Placed,
-    RenderStrategy, Screen, ScreenEvent, Step,
+    At, Dir, DrawFrame, Enter, FocusSource, FocusTarget, Focusable, GroupSpec, HitSource, Link,
+    Placed, RenderStrategy, Screen, ScreenEvent, Step,
 };
 use crate::ui::table::{CardGrid, Row, Section, TableView};
 use crate::ui::table_screen::{Header, TableScreen};
@@ -1090,6 +1090,18 @@ impl Screen<InnerHost> for RootPage {
     }
     fn crumb(&self, _cx: &Cx<'_, InnerHost>) -> Option<Cow<'_, str>> {
         None
+    }
+    /// **UP from the rows is the shared bar, and DOWN comes back.** The same pair Home declares
+    /// for its own strip: the bar is drawn above this page, so it is where UP goes, and a viewer
+    /// with only a remote can reach the destinations and the avatar from here. Not while a picker
+    /// or the decision alert is open — those own the press.
+    fn links(&self, out: &mut Vec<Link>) {
+        if self.state.picker.is_some() || self.alert.is_open() {
+            return;
+        }
+        const ROWS: GroupId = GroupId(0);
+        out.push(Link { from: ROWS, dir: Dir::Up, to: crate::ui::containers::tabs::STRIP });
+        out.push(Link { from: crate::ui::containers::tabs::STRIP, dir: Dir::Down, to: ROWS });
     }
     fn prepare(&mut self, _b: &mut Budget, _cx: &Cx<'_, InnerHost>) {}
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, InnerHost>) {

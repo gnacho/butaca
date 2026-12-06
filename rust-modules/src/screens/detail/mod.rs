@@ -38,8 +38,8 @@ use crate::ui::machine::{
 use crate::ui::present::{PresentEvent, Provenance};
 use crate::ui::screen::{
     Activate, At, AxisMask, By, Dir, DrawFrame, EdgeRule, ElemKind, Enter, FocusSource, Focusable,
-    GroupKind, GroupSpec, HitSource, Hover, Placed, RenderStrategy, Screen, ScreenEvent, Seat,
-    Step, Stop,
+    GroupKind, GroupSpec, HitSource, Hover, Link, Placed, RenderStrategy, Screen, ScreenEvent,
+    Seat, Step, Stop,
 };
 use crate::ui::widgets::{
     AmbientWash, Button, CircleButton, ControlGround, ControlPalette, CtlPop, PosterMark, TabStrip,
@@ -2070,6 +2070,23 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Screen<H> for Deta
         None
     }
 
+    /// **The shared bar is a control of this page too.** The arrows go UP from the hero — the
+    /// first thing on the page — into the strip, and DOWN comes back to it. Only while the bar is
+    /// on screen: a full trailer hides it, and reaching an invisible bar would be a trap.
+    fn strip_reachable(&self) -> bool {
+        !self.full_trailer()
+    }
+
+    /// The pair of `Link`s Home declares for its own strip, over this page's hero group.
+    fn links(&self, out: &mut Vec<Link>) {
+        if self.full_trailer() {
+            return;
+        }
+        let strip = crate::ui::containers::tabs::STRIP;
+        out.push(Link { from: hero::HERO_GROUP, dir: Dir::Up, to: strip });
+        out.push(Link { from: strip, dir: Dir::Down, to: hero::HERO_GROUP });
+    }
+
     fn back_control(&self, _cx: &Cx<'_, H>) -> Option<crate::ui::Rect> {
         // The shared top bar is the page's way back now; only a full trailer, which hides the bar,
         // keeps a Back control.
@@ -3750,6 +3767,17 @@ impl DetailScreen {
     }
 
     fn activate<H: ContentLike + crate::screens::registry::MetadataLike>(&mut self, elem: u32, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) {
+        // **A shared-bar element is the bar's press, whatever delivered it.** The pointer answers
+        // it through `ScreenEvent::Activate` directly; the remote's OK commits a `PressCommit`,
+        // which lands in this function via the current focus. Without this arm an OK on a pill
+        // from the couch asked the page's own locator about an element it has never had, and the
+        // press died (`LoopReq` never emitted) — found on the simulator, 2026-12-06.
+        if elem >= crate::ui::dispatch::STRIP_BASE {
+            if let Some(req) = crate::screens::registry::chrome_element_request(elem) {
+                fx.push(Fx::App(AppFx::Loop(req)));
+            }
+            return;
+        }
         let meta = H::metadata(cx);
         let local = self.locate(elem, meta).and_then(Located::local_key).unwrap_or(elem);
         match self.locate(elem, meta) {

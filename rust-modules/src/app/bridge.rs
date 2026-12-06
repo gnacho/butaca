@@ -649,6 +649,17 @@ impl Bridge {
         d.input.engine.current(InputOwner::Entry(entry))
     }
 
+    /// **The bar's focus: the INPUT OWNER's, which is not always the top page's.** On Home, Library,
+    /// Search and Detail the two are the same entry, so this is `home_focus` there. With Settings
+    /// open they are not — the surface holds the remote and the page underneath is frozen — and
+    /// reading the page's focus left the strip unlit while the arrows stood on it.
+    fn bar_focus(d: &Dispatcher<AppHost>) -> Option<FocusKey<u32>> {
+        match d.nav.input_owner() {
+            Some(owner @ InputOwner::Entry(_)) => d.input.engine.current(owner),
+            _ => Self::home_focus(d),
+        }
+    }
+
     fn with_home<R>(&self, d: &Dispatcher<AppHost>, f: impl for<'a> FnOnce(&crate::screens::home::HomeScreen,
         &'a Cx<'a, AppHost>, Option<FocusKey<u32>>) -> R) -> Option<R> {
         let entry = d.nav.top_page()?;
@@ -728,7 +739,7 @@ impl Bridge {
                     .unwrap_or(0) as u32
             } else { 0 };
             let selected = self.navigation_presentation().view_tab.unwrap_or(self.chrome_selection) as i32;
-            self.chrome.members(selected, Self::home_focus(d), self.strip.scroll_pos(), &mut d.nav.tabs.strip);
+            self.chrome.members(selected, Self::bar_focus(d), self.strip.scroll_pos(), &mut d.nav.tabs.strip);
         } else {
             d.nav.tabs.strip.clear();
             d.nav.tabs.strip_fallback = None;
@@ -806,7 +817,7 @@ impl Bridge {
     pub(crate) fn update_home_chrome(&mut self, d: &mut Dispatcher<AppHost>,
         glass: &mut crate::ui::frame::glass::GlassPlan, dt: f32) {
         let selected = self.selection_now(d);
-        let focus = Self::home_focus(d);
+        let focus = Self::bar_focus(d);
         let labels = self.chrome.labels();
         let chrome_focus = self.chrome.focus(focus);
         self.strip.update(labels, selected, chrome_focus, dt);
@@ -2962,6 +2973,20 @@ pub(crate) fn owns_input(d: &Dispatcher<AppHost>) -> bool {
 /// The host page under the surfaces is FROZEN (§8.3): the loop skips its update.
 pub(crate) fn host_frozen(d: &Dispatcher<AppHost>) -> bool {
     d.host_policy().0 == HostUpdate::Frozen
+}
+
+/// **Is the frame's top surface one that WEARS the shared bar?** Settings is opaque, so the host
+/// page underneath is frozen and the loop skips its chrome — but the bar the viewer sees is drawn
+/// by the dispatcher OVER the surface, and its capsule/chip springs are `Bridge::strip`'s. The
+/// frame loop asks this to keep stepping them: without it the bar drew a stale capsule and a
+/// remote focus standing on it lit nothing (owner, 2026-12-06).
+pub(crate) fn bar_surface_open(d: &Dispatcher<AppHost>) -> bool {
+    use crate::ui::screen::ScreenArg;
+    d.nav.modals.surfaces.iter().rev().any(|s| {
+        matches!(s.phase, crate::ui::containers::modal::Phase::Opening
+            | crate::ui::containers::modal::Phase::Open)
+            && s.entry.arg.chrome() == crate::ui::machine::Chrome::TabBar
+    })
 }
 
 /// The host page is REPLACED: the loop skips drawing it.
