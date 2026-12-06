@@ -1288,12 +1288,6 @@ impl Rig<AppHost> for Bridge {
             hair,
             0.0,
         );
-        if let Some(instance) = self.chrome.instance().map(|label| label.as_ptr()) {
-            let badge = crate::ui::widgets::CircleButton::new(instance)
-                .frame(crate::ui::widgets::INSTANCE_FRAME)
-                .focused(self.strip.instance_focused());
-            crate::ui::View::draw(&badge, &crate::ui::Env::inert(), p);
-        }
         let chrome = self.chrome.read(self.strip.chip_expand_pos());
         self.strip.draw(chrome.labels, p, glass.tab_band_mut());
         let bar_face = glass.tab_face();
@@ -1964,9 +1958,7 @@ fn page_probe(d: &Dispatcher<AppHost>, rig: &Bridge) -> String {
         let position = home.grid_position::<AppHost>(focus, &cx);
         let (row, col) = position.map(|(r, c)| (r as i64, c as i64)).unwrap_or((-1, -1));
         let hf = match rig.chrome.focus(focus) {
-            crate::ui::widgets::TopFocus::Chip
-            | crate::ui::widgets::TopFocus::Gear
-            | crate::ui::widgets::TopFocus::Instance => -1,
+            crate::ui::widgets::TopFocus::Chip | crate::ui::widgets::TopFocus::Gear => -1,
             crate::ui::widgets::TopFocus::Pill(i) => -(i as i64 + 2),
             crate::ui::widgets::TopFocus::Away => focus.filter(|key| key.elem < 2).map_or(-1, |key| key.elem as i64),
         };
@@ -2007,7 +1999,6 @@ fn page_probe(d: &Dispatcher<AppHost>, rig: &Bridge) -> String {
         let (zone, row, col, recent, card) = match top {
             crate::ui::widgets::TopFocus::Chip => ("Chip", -1i64, -1i64, -1i64, false),
             crate::ui::widgets::TopFocus::Gear => ("Gear", -1i64, -1i64, -1i64, false),
-            crate::ui::widgets::TopFocus::Instance => ("Instance", -1i64, -1i64, -1i64, false),
             crate::ui::widgets::TopFocus::Pill(_) => ("Strip", -1i64, -1i64, -1i64, false),
             crate::ui::widgets::TopFocus::Away => search.probe(focus),
         };
