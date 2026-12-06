@@ -2349,7 +2349,7 @@ pub(crate) fn hero_ground(
 /// The profile chip's diameter: ONE control height with the tab pills and the circle-button
 /// family, so the focused chip's capsule — the avatar plus [`TAB_TRACK_PAD`] all round — is
 /// exactly the tab-bar track's band, and the two sit concentric on the top chrome line.
-pub(crate) const CHIP_D: f32 = 46.0;
+pub(crate) const CHIP_D: f32 = 56.0;
 /// Avatar → name air inside the expanded chip, and the capsule's tail past the name. The tail is
 /// bigger so the name isn't crowded against the round end (the tab track reads the same: its own
 /// 8px inset plus the end pill's 18px label padding).
@@ -2372,7 +2372,7 @@ const CHIP_NAME_MAX: f32 = 320.0;
 /// its pills. Written as `MARGIN_X` flat until 2026-08-23, which put the focused capsule's left edge
 /// at 88, i.e. 8px into the overscan exclusion zone, on the three screens that wear this bar.
 pub(crate) const CHIP_FRAME: Rect = Rect::new(
-    CHROME_MARGIN_X,
+    crate::ui::consts::SCR_W - CHROME_MARGIN_X - CLOCK_W - CLOCK_GAP - CHIP_D,
     TOP_BAR_LINE_Y,
     CHIP_D,
     CHIP_D,
@@ -5618,7 +5618,7 @@ const TAB_ICON_PILL_W: f32 = 51.0;
 /// `--btn-icon-ratio`, the same ratio every icon-and-label control in the app uses.
 /// The mark's own box: the comp draws a 24px viewBox at 18px inside that button (its ink measures
 /// 17x15 on the capture), not the 32 the app's icon ratio would give a 60px pill.
-const TAB_ICON_D: f32 = 21.0;
+const TAB_ICON_D: f32 = 26.0;
 /// The top chrome band's y — the chip and the pills sit on it (Home and Library alike).
 ///
 /// **Derived from the overscan safe area, not chosen.** It was a bare `44.0` until 2026-08-23, which
@@ -5633,7 +5633,7 @@ pub(crate) const TOP_BAR_Y: f32 = 28.0;
 /// It is NOT the page's [`crate::ui::consts::MARGIN_X`] (96): the reference pulls the chrome out to
 /// 56 while its page copy keeps the wider gutter, and reading the page margin here put the avatar
 /// 40px inboard of the reference and the clock over its own gear.
-pub(crate) const CHROME_MARGIN_X: f32 = 48.0;
+pub(crate) const CHROME_MARGIN_X: f32 = 72.0;
 /// **The bar's own plate height** — the mockup's `#topbar` is 109 tall (`28 + 59 + 22`) and wears a
 /// full-width `linear-gradient(180deg, rgba(19,11,7,.85), transparent)` behind everything in it, the
 /// nav track included. That plate is what makes the reference's chrome read as a band over the
@@ -5644,48 +5644,47 @@ pub(crate) const TOP_BAR_BAND_H: f32 = 109.0;
 /// **The line the bar's 46px controls stand on**, centred in the mockup's 59px content band
 /// (`#topbar` is 109 tall, 28 top + 22 bottom): 28 + (59 - 46)/2. The avatar, the wordmark's box and
 /// the gear all sit on it; the pills sit [`TAB_PILL_Y`] down because they live inside the track.
-pub(crate) const TOP_BAR_LINE_Y: f32 = 16.0;
+pub(crate) const TOP_BAR_LINE_Y: f32 = 28.0;
 /// **The second comp's bar height** — `#topbar { height: 79px }`, one slab with a 1px hairline under
 /// it. The first comp's 109px gradient band is gone.
-pub(crate) const TOP_BAR_H: f32 = 79.0;
+pub(crate) const TOP_BAR_H: f32 = 112.0;
 /// **The mockup's `#mainnav` content box, left edge** — measured off its DOM at 1920x1080
 /// (`nav.x` 700.84 + 1px border + 6px padding). The reference places the row with
 /// `justify-content: space-between`, so this number IS the brand group's width against the clock
 /// group's; it is written down rather than re-derived because the app's two sides are measured at
 /// draw and a 0.5px drift there would move the whole row.
-pub(crate) const TAB_ROW_X: f32 = 114.0;
 /// The mockup's `#clock` box — 48 wide (its `21:34` at 17px/700 with tabular figures) and
 /// right-aligned on the 56px margin, 18px left of the gear.
-pub(crate) const CLOCK_W: f32 = 48.0;
+pub(crate) const CLOCK_W: f32 = 86.0;
 /// `#topbar`'s right group `gap: 18px`, between the gear and the clock.
-pub(crate) const CLOCK_GAP: f32 = 18.0;
+pub(crate) const CLOCK_GAP: f32 = 16.0;
 /// **The gear's left edge** — the mockup's `.iconbtn` at `x 1752.02`: the clock's right edge is the
 /// `56px` margin (`1864`), the clock is 48 wide, then the right group's 18px gap.
-pub(crate) const GEAR_X: f32 = 1760.0;
+pub(crate) const GEAR_X: f32 = 1618.0;
 /// SAME element, SAME geometry as the detail season tabs (user directive): one control height
 /// (the 60px circle-button CD family) and the season tabs' ±18 label padding — the two rows
 /// must be indistinguishable as a control.
 /// The mockup's `#mainnav button`: `padding: 11px 24px` around a 17px/600 label, i.e. 45 tall.
-pub(crate) const TAB_PILL_H: f32 = 49.0;
+pub(crate) const TAB_PILL_H: f32 = 60.0;
 /// The mockup's button row begins inside the track's 6px padding and 1px border.
-pub(crate) const TAB_PILL_Y: f32 = 20.0;
+pub(crate) const TAB_PILL_Y: f32 = 26.0;
 /// The supplied mockup's own navigation type rung and control padding.
-pub(crate) const TAB_TEXT_SZ: std::os::raw::c_int = 20;
+pub(crate) const TAB_TEXT_SZ: std::os::raw::c_int = 24;
 /// …and the face it is set in: the mockup's `font: 600 17px Manrope`. Manrope 700 (the interface
 /// bold) is a notch too heavy and ~1.5px wider per label, which walks the pill row and the track
 /// that encloses it off the reference, so the 600 cut has a role of its own.
 pub(crate) const TAB_TEXT_ROLE: crate::text::FontRole = crate::text::FontRole::InterfaceMedium;
-const TAB_PILL_PAD: f32 = 21.0;
+const TAB_PILL_PAD: f32 = 26.0;
 /// UNIFORM inset from the tab-bar track to the pills inside it, on every side: the pill (r=30) and
 /// the track (r=38) stay CONCENTRIC (outer radius = inner radius + gap), so an end pill's corner
 /// gap reads even all the way around — 16px ends against 8px verticals looked lopsided on the
 /// selected Home pill. The focused [`profile_chip_with`] wraps itself in the same inset, which is what
 /// makes its capsule and this track one band.
 /// 6px of `#mainnav` padding plus its 1px border: the track's outer edge sits 7px from a pill.
-pub(crate) const TAB_TRACK_PAD: f32 = 0.0;
+pub(crate) const TAB_TRACK_PAD: f32 = 6.0;
 /// `#mainnav button { border-radius: 10px }` — the second comp's tab plates are rounded squares, and
 /// this is the radius the tracked strip draws them at (the season strip keeps its capsule).
-pub(crate) const TAB_PILL_RAD: f32 = 11.5;
+pub(crate) const TAB_PILL_RAD: f32 = 16.0;
 /// `#mainnav button.is-focused { transform: scale(1.07) }`.
 const TAB_FOCUS_SCALE: f32 = 1.07;
 /// …and its `box-shadow: 0 6px 24px -6px rgba(170,92,195,.6)`, as one soft violet penumbra.
@@ -5734,12 +5733,16 @@ pub(crate) fn brand_alpha(scroll: f32) -> f32 {
 /// here already carry — pill edge to pill edge reads the same). Doubles as the scroll-into-view
 /// context margin, exactly as the season tabs use their advance.
 /// The second comp's `#mainnav { gap: 4px }`.
-const TAB_GAP: f32 = 4.0;
+const TAB_GAP: f32 = 6.0;
 /// How wide the pill strip may grow before it starts scrolling. The row stays CENTERED, but it
 /// must never reach the profile chip (a focus stop of its own at `MARGIN_X`), so the viewport is
 /// the screen less a symmetric chip-clearing margin, less the track's own inset on both ends.
-const TAB_SIDE_CLEAR: f32 = crate::ui::consts::MARGIN_X + CHIP_D + theme::space::MD;
-const TAB_VIEW_MAX: f32 = crate::ui::consts::SCR_W - 2.0 * (TAB_SIDE_CLEAR + TAB_TRACK_PAD);
+/// The two flex slots the pill group lives between: the wordmark's 260 plus the header's 40px gap
+/// on the left, and the clock plus the three discs on the right, both on the 72px margin.
+const TAB_SLOT_LEFT: f32 = CHROME_MARGIN_X + 260.0 + 40.0;
+const TAB_SLOT_RIGHT: f32 =
+    CHROME_MARGIN_X + CLOCK_W + 3.0 * CHIP_D + 3.0 * CLOCK_GAP;
+const TAB_VIEW_MAX: f32 = crate::ui::consts::SCR_W - TAB_SLOT_LEFT - TAB_SLOT_RIGHT - 2.0 * TAB_TRACK_PAD;
 /// **The shared top bar's outermost drawn chrome, for the overscan audit**
 /// ([`crate::ui::consts::SAFE`]) — the one band Home, the Library and Search all wear, i.e. the
 /// "main page" LG's checklist item #2 is about.
@@ -6713,7 +6716,11 @@ impl TabGeometry<'_> {
 /// The one geometry expression consumed by both paint and the container's keyed members.
 fn tab_geometry(widths: &[f32], scroll: f32) -> TabGeometry<'_> {
     let view_w = tab_view_w(widths);
-    let x0 = TAB_ROW_X;
+    // **The pill group is CENTRED, not anchored** (Litefin, 2026-12-06): the reference lays the
+    // wordmark, the nav and the right-hand discs out as three flex slots with `justify-content:
+    // center` on the middle one, so the group sits on the screen's axis whatever its width is.
+    let track_w = view_w + 2.0 * TAB_TRACK_PAD;
+    let x0 = (crate::ui::consts::SCR_W - track_w) * 0.5 + TAB_TRACK_PAD;
     let clip = Rect::new(x0, TAB_PILL_Y, view_w, TAB_PILL_H);
     TabGeometry {
         widths,
