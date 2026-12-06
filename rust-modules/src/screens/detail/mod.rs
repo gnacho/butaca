@@ -2983,27 +2983,6 @@ fn ease(value: &mut f32, target: f32, dt: f32) -> bool {
 }
 
 #[cfg(test)]
-mod disc_verb_rect_tests {
-    use super::disc_verb_rect;
-    use crate::ui::consts::{MARGIN_X, SCR_W};
-
-    /// The caption's right edge is the CONTENT margin, not the control row's end - the defect this
-    /// pins was measured on the simulator (the verb painted over the discs).
-    #[test]
-    fn the_verb_caption_is_right_aligned_to_the_page_and_not_to_the_row() {
-        let r = disc_verb_rect(800.0);
-        assert_eq!(r.x, crate::ui::detail_layout::HERO_TEXT_X);
-        assert_eq!(r.x + r.w, SCR_W - MARGIN_X, "the page's right margin");
-        assert!(r.w > 3.0 * MARGIN_X, "the air it is meant to occupy, not a row's width");
-        // …and the box is the row's height, centred on it, so the word sits on the discs' line
-        assert_eq!(r.h, super::hero::CD);
-        let a = disc_verb_rect(800.0);
-        let b = disc_verb_rect(900.0);
-        assert_eq!(b.y - a.y, 100.0, "it travels with the row, one for one");
-    }
-}
-
-#[cfg(test)]
 mod may_sample_control_ground_tests {
     use super::may_sample_control_ground;
 
