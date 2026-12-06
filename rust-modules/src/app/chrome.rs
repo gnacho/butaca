@@ -172,6 +172,7 @@ impl ChromeSnapshot {
         match focus.map(|focus| focus.elem) {
             Some(key) if key == STRIP_BASE + 4 => TopFocus::Chip,
             Some(key) if key == STRIP_BASE + 7 => TopFocus::Gear,
+            Some(key) if key == STRIP_BASE + 9 => TopFocus::Random,
             Some(key) => self.keys.iter().position(|&id| id == key).map(TopFocus::Pill).unwrap_or(TopFocus::Away),
             None => TopFocus::Away,
         }
@@ -184,6 +185,7 @@ impl ChromeSnapshot {
         out.clear();
         out.push(StripMember::new(STRIP_BASE + 4, widgets::CHIP_FRAME));
         widgets::tab_members(&self.widths, &self.keys, selected, self.focus(focus), scroll, out);
+        out.push(StripMember::new(STRIP_BASE + 9, widgets::RANDOM_FRAME));
         out.push(StripMember::new(STRIP_BASE + 7, widgets::SETTINGS_GEAR_FRAME));
     }
 
@@ -294,11 +296,11 @@ mod tests {
         snapshot.members(0, None, 0.0, &mut members);
         assert_eq!(members.iter().map(|member| member.elem).collect::<Vec<_>>(),
             vec![STRIP_BASE + 4, STRIP_BASE, STRIP_BASE + 1, STRIP_BASE + 2,
-                STRIP_BASE + 6, STRIP_BASE + 3, STRIP_BASE + 7]);
+                STRIP_BASE + 6, STRIP_BASE + 3, STRIP_BASE + 9, STRIP_BASE + 7]);
         let chip = members[0].target;
         assert_eq!((chip.x, chip.y, chip.w, chip.h),
             (widgets::CHIP_FRAME.x, widgets::CHIP_FRAME.y, widgets::CHIP_FRAME.w, widgets::CHIP_FRAME.h),
-            "the real profile chip is the bar's leftmost stop");
+            "the profile chip is the member the click test reads, at its own frame");
     }
 
     #[test]

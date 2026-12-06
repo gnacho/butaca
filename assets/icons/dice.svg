@@ -1,0 +1,18 @@
+<!-- The Litefin bar's random disc: a die face, five pips. ONE FILLED path under
+     `fill-rule="evenodd"` rather than a stroked frame with stroked dots: the reference draws the
+     pips as zero-length subpaths with round caps, and this rasterizer skips a subpath with no
+     extent, so the dots vanished at every size (observed in the simulator, 2026-12-06). Evenodd
+     gives the same picture from pure fills — the band between the outer and inner rounded squares
+     crosses one boundary, the pips' interiors cross three — with no second element to
+     alpha-composite against the frame (ui/icons.rs's rule 1).
+     Geometry: outer 3..21 (r 4), frame 2 wide, pips r 1.35 at the corners' inset and the centre —
+     the reference's own five-pip die, at the reference's own stroke weight. -->
+<svg viewBox="0 0 24 24" fill="#ffffff" fill-rule="evenodd">
+  <path d="M7 3 H17 A4 4 0 0 1 21 7 V17 A4 4 0 0 1 17 21 H7 A4 4 0 0 1 3 17 V7 A4 4 0 0 1 7 3 Z
+           M7.6 5 H16.4 A2.6 2.6 0 0 1 19 7.6 V16.4 A2.6 2.6 0 0 1 16.4 19 H7.6 A2.6 2.6 0 0 1 5 16.4 V7.6 A2.6 2.6 0 0 1 7.6 5 Z
+           M10.15 8.8 a1.35 1.35 0 1 0 -2.7 0 a1.35 1.35 0 1 0 2.7 0 Z
+           M16.55 8.8 a1.35 1.35 0 1 0 -2.7 0 a1.35 1.35 0 1 0 2.7 0 Z
+           M13.35 12 a1.35 1.35 0 1 0 -2.7 0 a1.35 1.35 0 1 0 2.7 0 Z
+           M10.15 15.2 a1.35 1.35 0 1 0 -2.7 0 a1.35 1.35 0 1 0 2.7 0 Z
+           M16.55 15.2 a1.35 1.35 0 1 0 -2.7 0 a1.35 1.35 0 1 0 2.7 0 Z"/>
+</svg>

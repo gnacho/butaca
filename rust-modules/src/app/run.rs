@@ -2007,6 +2007,20 @@ fn loop_requests(app: &mut App) {
             crate::screens::registry::LoopReq::ChromeAccount => {
                 super::bridge::open_account_menu(&mut app.pages);
             }
+            // **The bar's random disc**: open the detail page of a title drawn from what is on
+            // screen. The Library's own listing is the pool when the Library is the page up (the
+            // section being browsed); everywhere else the Home catalog is, so the disc never dies
+            // on a page that holds no grid. A PUSH, not a root: BACK returns to where the press
+            // happened, exactly as opening a card does.
+            crate::screens::registry::LoopReq::ChromeRandom => {
+                let library = matches!(app.route(), AppArg::Library);
+                if let Some((sid, rk)) = app.bridge.random_title(library) {
+                    super::bridge::nav_push(
+                        &mut app.pages,
+                        AppArg::Content(crate::screens::registry::ContentArg::Detail { sid, rk }),
+                    );
+                }
+            }
         }
     }
 }

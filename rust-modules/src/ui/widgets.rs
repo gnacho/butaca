@@ -2472,6 +2472,8 @@ pub(crate) enum TopFocus {
     Chip,
     /// the Settings gear at the bar's right edge
     Gear,
+    /// the random disc, one control left of the gear
+    Random,
     /// a pill of the strip, by index (0 = Home)
     Pill(usize),
 }
@@ -2914,9 +2916,34 @@ pub(crate) fn draw_settings_gear(p: Painter, frame: Rect, focused: bool) {
         p.rrect(r, rad, rad, theme::CHROME_TEXT);
         crate::ui::icons::draw(p, crate::ui::icons::Icon::Settings, glyph, theme::CHROME_GROUND);
     } else {
-        let ground = theme::SETTINGS_GROUND;
+        // **The Litefin bar's two discs are ONE object**: `rgba(255,255,255,.08)` under a white
+        // glyph, the random die beside it included, and the accent reaches this control only when
+        // Settings is the active destination (`setBg`). It used to be `SETTINGS_GROUND`, a violet
+        // plate — a colour story the bar's right group no longer tells, and one that read as
+        // "this is lit" while the pointer was nowhere near it. The Settings PAGE keeps
+        // `SETTINGS_GROUND` for its own controls; only the bar's disc changes here.
+        let ground = theme::with_a(theme::CHROME_TEXT, 0.08);
         p.rect_rimmed(r, rad, ground, ground, theme::CHROME_GEAR_RIM, 0.0);
-        crate::ui::icons::draw(p, crate::ui::icons::Icon::Settings, glyph, theme::CHROME_MUTED);
+        crate::ui::icons::draw(p, crate::ui::icons::Icon::Settings, glyph, theme::CHROME_TEXT);
+    }
+}
+
+/// **The bar's random disc** — the Litefin die at [`RANDOM_FRAME`]. Idle it is the reference's
+/// `rgba(255,255,255,.08)` disc under a white glyph; focused it takes the same WHITE plate and
+/// dark ink the Settings gear does, so the right group's two discs answer one focus language.
+pub(crate) fn draw_random_disc(p: Painter, frame: Rect, focused: bool) {
+    /// (disc 56 - the reference's 26px glyph) / 2.
+    const DICE_INSET: f32 = 15.0;
+    let r = if focused { frame.scaled(1.1) } else { frame };
+    let rad = r.h * 0.5;
+    let glyph = r.inset(DICE_INSET);
+    if focused {
+        p.rrect(r, rad, rad, theme::CHROME_TEXT);
+        crate::ui::icons::draw(p, crate::ui::icons::Icon::Dice, glyph, theme::CHROME_GROUND);
+    } else {
+        let ground = theme::with_a(theme::CHROME_TEXT, 0.08);
+        p.rrect(r, rad, rad, ground);
+        crate::ui::icons::draw(p, crate::ui::icons::Icon::Dice, glyph, theme::CHROME_TEXT);
     }
 }
 
@@ -5703,6 +5730,17 @@ pub(crate) const CLOCK_GAP: f32 = 16.0;
 /// **The gear's left edge** — the mockup's `.iconbtn` at `x 1752.02`: the clock's right edge is the
 /// `56px` margin (`1864`), the clock is 48 wide, then the right group's 18px gap.
 pub(crate) const GEAR_X: f32 = 1618.0;
+/// **The random disc's left edge** — the Litefin bar's die, one `CLOCK_GAP` left of the gear and
+/// the same control height as every other stop in the right group (56). Written as the gear's own
+/// expression minus one control and one gap rather than as a number, so the three right-group
+/// discs, the clock and the 72px margin cannot drift apart: the mockup lays them out with
+/// `justify-content: flex-end; gap: 16px` and this is that layout solved once.
+pub(crate) const RANDOM_FRAME: Rect = Rect::new(
+    GEAR_X - CLOCK_GAP - CHIP_D,
+    TOP_BAR_LINE_Y,
+    CHIP_D,
+    CHIP_D,
+);
 /// SAME element, SAME geometry as the detail season tabs (user directive): one control height
 /// (the 60px circle-button CD family) and the season tabs' ±18 label padding — the two rows
 /// must be indistinguishable as a control.
@@ -5850,6 +5888,8 @@ pub(crate) struct StripRender {
     chip_expand: crate::ui::Spring,
     /// Whether the Settings gear owns the remote this frame. Presentation only, never logical state.
     gear_focused: bool,
+    /// Whether the random disc does — the same kind of bit, for the right group's other disc.
+    random_focused: bool,
 }
 
 impl StripRender {
@@ -5859,6 +5899,7 @@ impl StripRender {
             top_strip: TabStrip::new(),
             chip_expand: crate::ui::Spring::at(0.0),
             gear_focused: false,
+            random_focused: false,
         }
     }
 
@@ -5876,6 +5917,10 @@ impl StripRender {
 
     pub(crate) fn gear_focused(&self) -> bool {
         self.gear_focused
+    }
+
+    pub(crate) fn random_focused(&self) -> bool {
+        self.random_focused
     }
 
 }
@@ -6822,6 +6867,7 @@ fn tab_scroll_target(widths: &[f32], idx: usize, cur: f32) -> f32 {
 impl StripRender {
     pub(crate) fn update(&mut self, data: TabLabels<'_>, selected: c_int, focus: TopFocus, dt: f32) {
         self.gear_focused = matches!(focus, TopFocus::Gear);
+        self.random_focused = matches!(focus, TopFocus::Random);
         let focused = focus.pill();
         // The chip is the bar's other stop, so its unfurl is stepped here rather than by whichever
         // screen happens to own the focus this frame — the same reason the capsules and the track's

@@ -280,7 +280,89 @@ pub(crate) struct Bridge {
     now_us: fn() -> u64,
 }
 
+/// **One uniform draw over every card of every shelf.** Two walks of the shelf lengths rather
+/// than a flattened copy: a shelf view borrows the publication, so the copy would be the one
+/// allocation this needs and it would happen on the frame a key arrived. The tail is a second
+/// function because the catalog's and the section's views are different types that agree on this
+/// one question.
+fn pick_from_hubs(view: crate::catalog::HubsView<'_>, seed: u64)
+    -> Option<(crate::registry::ServerId, String)> {
+    let mut total = 0usize;
+    for h in 0..view.hub_count() {
+        total += view.hub(h).map_or(0, |hub| hub.items.len());
+    }
+    if total == 0 {
+        return None;
+    }
+    let mut pick = seed as usize % total;
+    for h in 0..view.hub_count() {
+        let Some(hub) = view.hub(h) else { continue };
+        if pick < hub.items.len() {
+            let item = &hub.items[pick];
+            return Some((item.sid, item.rk.clone()));
+        }
+        pick -= hub.items.len();
+    }
+    None
+}
+
+/// [`pick_from_hubs`] over the browse store's per-section shelves, which is what a bridge seeded
+/// without a catalog (the onboarding and the screenshot pipeline) actually holds.
+fn pick_from_section_hubs(view: crate::browse::section_hubs::HubsView<'_>, seed: u64)
+    -> Option<(crate::registry::ServerId, String)> {
+    let shelves = view.shelves();
+    let total: usize = shelves.iter().map(|shelf| shelf.items.len()).sum();
+    if total == 0 {
+        return None;
+    }
+    let mut pick = seed as usize % total;
+    for shelf in shelves {
+        if pick < shelf.items.len() {
+            let item = &shelf.items[pick];
+            return Some((item.sid, item.rk.clone()));
+        }
+        pick -= shelf.items.len();
+    }
+    None
+}
+
 impl Bridge {
+    /// **A title at random, for the bar's die.** Samples the ACTIVE Library listing when the
+    /// route is the Library and that listing has items (the section the viewer is browsing), and
+    /// the Home catalog — every card of every shelf — everywhere else. The disc therefore answers
+    /// from any bar-wearing page instead of only from the one that happens to own a grid, and its
+    /// answer is always a real item of the current server rather than a placeholder.
+    ///
+    /// `now_us` is the seed. It is not a cryptographic draw and does not claim to be: the point is
+    /// that two presses a second apart open different titles.
+    /// **A title at random, for the bar's die.** Samples the ACTIVE Library listing when the
+    /// route is the Library and that listing has items (the section the viewer is browsing), and
+    /// the Home catalog — every card of every shelf — everywhere else. The disc therefore answers
+    /// from any bar-wearing page instead of only from the one that happens to own a grid, and its
+    /// answer is always a real item of the current server rather than a placeholder.
+    ///
+    /// `now_us` is the seed. It is not a cryptographic draw and does not claim to be: the point is
+    /// that two presses a second apart open different titles.
+    pub(crate) fn random_title(&self, from_listing: bool) -> Option<(crate::registry::ServerId, String)> {
+        let seed = (self.now_us)();
+        if from_listing {
+            let listing = self.listing.view();
+            let total = listing.total().max(0) as usize;
+            if total > 0 {
+                if let Some(item) = listing.item(seed as usize % total) {
+                    return Some((item.sid, item.rk.clone()));
+                }
+            }
+        }
+        // The Home catalog first; a bridge seeded only with section shelves (the onboarding and
+        // the screenshot pipeline do that) still answers rather than drawing a dead disc.
+        if self.hubs.view().hub_count() > 0 {
+            return pick_from_hubs(self.hubs.view(), seed);
+        }
+        pick_from_section_hubs(self.section_hubs.view(), seed)
+    }
+
+
     // Its only readers are the recorder's product tests, which are Jellyfin-world gated.
     #[cfg(test)]
     pub(crate) fn measurement_queries(&self)->Vec<crate::ui::rec::MetricKey> { self.measure.queries() }
@@ -1317,6 +1399,11 @@ impl Rig<AppHost> for Bridge {
             crate::ui::widgets::SETTINGS_GEAR_FRAME,
             self.strip.gear_focused(),
         );
+        crate::ui::widgets::draw_random_disc(
+            p,
+            crate::ui::widgets::RANDOM_FRAME,
+            self.strip.random_focused(),
+        );
     }
     /// See [`crate::ui::dispatch::Rig::scrim_chrome_read`] — a scrim lift borrows the SAME
     /// captured profile, labels and unfurl [`Bridge::draw_chrome`] used. The dispatcher adds this
@@ -1959,7 +2046,9 @@ fn page_probe(d: &Dispatcher<AppHost>, rig: &Bridge) -> String {
         let position = home.grid_position::<AppHost>(focus, &cx);
         let (row, col) = position.map(|(r, c)| (r as i64, c as i64)).unwrap_or((-1, -1));
         let hf = match rig.chrome.focus(focus) {
-            crate::ui::widgets::TopFocus::Chip | crate::ui::widgets::TopFocus::Gear => -1,
+            crate::ui::widgets::TopFocus::Chip
+            | crate::ui::widgets::TopFocus::Gear
+            | crate::ui::widgets::TopFocus::Random => -1,
             crate::ui::widgets::TopFocus::Pill(i) => -(i as i64 + 2),
             crate::ui::widgets::TopFocus::Away => focus.filter(|key| key.elem < 2).map_or(-1, |key| key.elem as i64),
         };
@@ -2000,6 +2089,7 @@ fn page_probe(d: &Dispatcher<AppHost>, rig: &Bridge) -> String {
         let (zone, row, col, recent, card) = match top {
             crate::ui::widgets::TopFocus::Chip => ("Chip", -1i64, -1i64, -1i64, false),
             crate::ui::widgets::TopFocus::Gear => ("Gear", -1i64, -1i64, -1i64, false),
+            crate::ui::widgets::TopFocus::Random => ("Random", -1i64, -1i64, -1i64, false),
             crate::ui::widgets::TopFocus::Pill(_) => ("Strip", -1i64, -1i64, -1i64, false),
             crate::ui::widgets::TopFocus::Away => search.probe(focus),
         };
@@ -3211,6 +3301,10 @@ mod test_support;
 #[cfg(test)]
 #[path = "session_dispatch_tests.rs"]
 mod session_dispatch_tests;
+
+#[cfg(test)]
+#[path = "chrome_random_tests.rs"]
+mod chrome_random_tests;
 
 #[cfg(test)]
 #[path = "home_retention_tests.rs"]
