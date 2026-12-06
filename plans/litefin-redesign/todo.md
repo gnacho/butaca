@@ -2,27 +2,35 @@
 type: planning
 entity: todo
 plan: "litefin-redesign"
-updated: "2026-12-06"
+updated: "2026-12-07"
 ---
 
 # Todo: litefin-redesign
 
 > Tracking [litefin-redesign](plan.md)
 
-## Active Phase: 1 - Type, tokens and the shared bar
+## Active Phase: 2 - Home
 
 ### Phase Context
 
-- **Scope**: [Phase 1](phases/phase-1.md)
+- **Scope**: [Phase 2](phases/phase-2.md)
 - **Latest Handover**: `/tmp/opencode/handoff-2026-12-06-litefin.md`
-- **Relevant Docs**: `docs/DESIGN.md`, `rust-modules/src/ui/CLAUDE.md`
+- **Relevant Docs**: `docs/DESIGN.md`, `rust-modules/src/ui/CLAUDE.md`,
+  `rust-modules/src/screens/CLAUDE.md`
 
 ### Pending
 
-- [ ] Draw the random disc (`RANDOM_FRAME` at x 1546) and wire it to "open a title at random":
-      the action is a `NavOp::Push(AppArg::Content(ContentArg::Detail { sid, rk }))` with an rk
-      picked from the active listing
-- [ ] Re-record the replay fixtures that carry the old font chain
+- [ ] Hero as the reference's inset card: 1776x470 at (72, 40), radius 22, a 4px accent ring, the
+      art inside it, the reference's 80/64 content inset and the dots inside the card's bottom right
+- [ ] Hero copy: 64px / 300 title with .32em tracking, the meta row with its PG / quality / genre
+      chips, and the blurb at 24 capped at 1180
+- [ ] Hero actions: the accent `Reproducir` pill (64 high, radius 16) and the 64px info disc with
+      its 2px white .25 rim; the bare chevron mark retires with the comp
+- [ ] "Mis medios": four library cards, 16:9, radius 14, gradient, a centred 40/600 label and a
+      24/500 caption under each, each one a real destination
+- [ ] "Continuar viendo" as 400x225 landscape cards with the 8px accent progress bar, title 24/600
+      and the remaining time at 22 / .7
+- [ ] "Añadido recientemente" as 240x360 posters, title 24/600 and year 22 / .7
 
 ### In Progress
 
@@ -45,17 +53,38 @@ updated: "2026-12-06"
 - [x] Wordmark on the left, decoded once from `pkg/butaca-name.png` at 40 high <!-- completed: 2026-12-06 -->
 - [x] Active tab in the accent; the focus capsule stays white so the two states differ <!-- completed: 2026-12-06 -->
 - [x] Every destination carries a mark AND its word; a marked pill is glyph + 12px air + label <!-- completed: 2026-12-06 -->
-- [x] `make check` EXIT 0: 3988 lib, 4029 hostsim, 102 storage, lint and the C gates <!-- completed: 2026-12-06 -->
-- [x] Captures: `evidence/phase-1-bar-progress.png` and `evidence/phase-1-bar-final.png` <!-- completed: 2026-12-06 -->
+- [x] The random disc: `dice.svg`, `RANDOM_FRAME` at x 1546, focus, dispatch from every bar-wearing
+      screen, and `Bridge::random_title` picking a real card (listing on the Library, catalog
+      elsewhere). Driven on the simulator: UP onto the strip, RIGHT to the disc, OK opened a real
+      series' detail page <!-- completed: 2026-12-07 -->
+- [x] Both bar discs share the reference's `rgba(255,255,255,.08)` ground; the violet plate was a
+      colour story the comp does not tell <!-- completed: 2026-12-07 -->
+- [x] `make check` EXIT 0: 3993 lib, 4034 hostsim, 102 storage, lint and the C gates <!-- completed: 2026-12-07 -->
+- [x] Re-recorded and rebaselined `12-filmography-detail-return` and `6-settings-family`, which
+      the redrawn bar moves (state-only divergence, `divergence.json` carries the reason) <!-- completed: 2026-12-07 -->
+- [x] Captures: `evidence/phase-1-bar-progress.png`, `phase-1-bar-wordmark.png`,
+      `phase-1-bar-random-disc.png`, `phase-1-bar-final.png` <!-- completed: 2026-12-07 -->
 
 ### Blocked
 
-- None
+- [ ] `1-boot-home-chip-grid` cannot be rebaselined with the current tooling. Evidence: with the
+      random member unpublished the recording grades `targets: SAME` and `resolve: DIVERGED` on
+      EXACTLY ONE input difference (f=287: UP from the hero), so the divergence is the centred
+      pill group, not the new disc. `tools/butaca-rec rebaseline` refuses any log carrying
+      `input diverge` ("input divergences need an input adoption record"), and `rerecord` refuses
+      because the state shape did not move. There is no sanctioned path for "the layout moved and
+      with it one focus resolution". Needs a decision (see the session note).
 
 ## Changelog
+
+### 2026-12-07
+
+- Phase 1 closed except `1-boot-home-chip-grid`, blocked on the replay tool's missing input
+  adoption path.
+- Phase 2 opened on the hero card.
 
 ### 2026-12-06
 
 - Plan and reference created.
-- Phase 1 almost complete: Poppins, bar geometry, flat material, wordmark, accent selection and
-  mark+word pills are in and gated. The random disc and the replay fixtures remain.
+- Phase 1: Poppins, bar geometry, flat material, wordmark, accent selection, mark+word pills, the
+  random disc and both discs' ground are in and gated.
