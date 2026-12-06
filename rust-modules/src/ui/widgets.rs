@@ -2346,6 +2346,52 @@ pub(crate) fn hero_ground(
     p.hero_ground(tex, r, art_a, ramp, hero_ground_wedge(strength));
 }
 
+/// **The Butaca wordmark, uploaded once.**
+///
+/// The Litefin bar leads with the brand: the supplied `butaca-name.png` (1418x400, the wordmark
+/// with its violet-to-blue gradient) at [`WORDMARK_H`], on the header's 72px margin. The asset is
+/// decoded here rather than through `ui::tex`, which is keyed by server and reserved for the
+/// server's own artwork.
+///
+/// One decode of 17 KB on the first frame that draws the bar, and never again: the login screen
+/// does the same in its `prepare`, and a bar drawn later must not stat a file per paint. A missing
+/// asset answers `None` and the bar simply leads with the pill group, which is the same failure the
+/// login degrades to.
+pub(crate) fn wordmark_tex() -> Option<(u32, f32, f32)> {
+    use std::sync::OnceLock;
+    static TEX: OnceLock<Option<(u32, f32, f32)>> = OnceLock::new();
+    *TEX.get_or_init(|| {
+        let png = std::fs::read(crate::paths::in_app_dir("butaca-name.png")).ok()?;
+        let (mut w, mut h): (std::os::raw::c_int, std::os::raw::c_int) = (0, 0);
+        let px = crate::img::img_decode_rgba(png.as_ptr(), png.len() as _, &mut w, &mut h);
+        if px.is_null() {
+            return None;
+        }
+        let tex = crate::img::img_upload_rgba(px, w, h);
+        crate::img::img_free(px);
+        (tex != 0).then(|| (tex, w.max(0) as f32, h.max(0) as f32))
+    })
+}
+
+/// The wordmark's drawn height: the reference's 44px brand mark, with the name inside it.
+pub(crate) const WORDMARK_H: f32 = 40.0;
+
+/// Paint the wordmark on the bar's left margin, centred on its line.
+pub(crate) fn draw_wordmark(p: Painter) {
+    let Some((tex, w, h)) = wordmark_tex() else { return };
+    if w <= 0.0 || h <= 0.0 {
+        return;
+    }
+    let width = WORDMARK_H * w / h;
+    let r = Rect::new(
+        CHROME_MARGIN_X,
+        (TOP_BAR_H - WORDMARK_H) * 0.5,
+        width,
+        WORDMARK_H,
+    );
+    p.tex(tex, r, 0.0, theme::TEXT_PRIMARY);
+}
+
 /// The profile chip's diameter: ONE control height with the tab pills and the circle-button
 /// family, so the focused chip's capsule — the avatar plus [`TAB_TRACK_PAD`] all round — is
 /// exactly the tab-bar track's band, and the two sit concentric on the top chrome line.
@@ -4714,7 +4760,7 @@ impl StripInks {
     /// `#mainnav button` idle `--muted`, `.current` `--text-hi`, `.is-focused` `#2a160c`.
     pub(crate) const MOCKUP: Self = Self {
         idle: theme::CHROME_MUTED,
-        selected: theme::CHROME_INK,
+        selected: theme::CHROME_INK_ON_LIT,
         focused: theme::CHROME_INK_ON_LIT,
     };
     /// The pill's ink at mixes `(focus, selected)`.
@@ -5514,10 +5560,13 @@ impl TabStrip {
         // A TRACKED strip is the shared top bar, and its two capsules are the mockup's own:
         // `button.current` is a 12% --text wash, `button.is-focused` a solid --text with dark ink.
         // A PLATED strip stands bare on artwork and keeps the design system's plate story.
+        // **The Litefin bar marks the ACTIVE tab in the accent** (`button.current` is a solid
+        // violet pill with dark ink), where the previous comp used a 12% white wash. The focus
+        // capsule stays white, so "where I am" and "where the remote is" never read as one state.
         let sel_col = if plated {
             theme::TAB_PLATE_SELECTED_OVER
         } else {
-            theme::CHROME_SELECTED_FILL
+            crate::ui::ACCENT
         };
         // The SELECTION capsule never scales, on either strip. It marks which season you are
         // browsing, which is a fact about the page and not about the control under your thumb — and
@@ -5572,7 +5621,7 @@ impl TabStrip {
                         theme::with_a(theme::TAB_FOCUS_FILL, TAB_FOCUS_GLOW_A),
                     );
                 }
-                cap(&self.foc, theme::TAB_FOCUS_FILL, None, TAB_FOCUS_SCALE, false)
+                cap(&self.foc, theme::CHROME_LIT, None, TAB_FOCUS_SCALE, false)
             }
         }
     }

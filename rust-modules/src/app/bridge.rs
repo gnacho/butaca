@@ -1288,6 +1288,7 @@ impl Rig<AppHost> for Bridge {
             hair,
             0.0,
         );
+        crate::ui::widgets::draw_wordmark(p);
         let chrome = self.chrome.read(self.strip.chip_expand_pos());
         self.strip.draw(chrome.labels, p, glass.tab_band_mut());
         let bar_face = glass.tab_face();

@@ -19,9 +19,10 @@ updated: "2026-12-06"
 
 ### Pending
 
-- [ ] Draw the wordmark at the left end, from `pkg/butaca-name.png` at 44 high
 - [ ] Draw the random disc and wire it to "open a title at random"
-- [ ] Fill the selected pill with the accent so focus and selection stop looking alike
+- [ ] Give every pill an icon AND a label: today `tab_widths` makes an icon pill square and drops
+      the word, so Inicio renders as a lone violet square instead of the mockup's `house + Inicio`
+- [ ] Re-run `make check` after the wordmark and the accent selection
 - [ ] Re-record the replay fixtures that carry the old font chain
 - [ ] Capture the finished bar against `reference/pages/01-home.png`
 
@@ -48,6 +49,8 @@ updated: "2026-12-06"
       Server switching stays in `AccountMenu`. <!-- completed: 2026-12-06 -->
 - [x] `cargo test --lib` 3988/3988 green after the badge removal <!-- completed: 2026-12-06 -->
 - [x] `make check` EXIT 0: 4029 hostsim, 102 storage, lint and the C gates <!-- completed: 2026-12-06 -->
+- [x] Wordmark on the left, decoded once from `pkg/butaca-name.png` at 40 high <!-- completed: 2026-12-06 -->
+- [x] Active tab in the accent with dark ink; the focus capsule stays white so the two states differ <!-- completed: 2026-12-06 -->
 
 ### Blocked
 
