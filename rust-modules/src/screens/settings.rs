@@ -848,6 +848,10 @@ impl<H: DirectoryLike> Screen<H> for RouteSurface {
                 let dim = theme::scrim_black(settings_scrim_alpha(a, f.nav_page_alpha));
                 root.rect(Rect::FULL, 0.0, dim, dim, 0.0);
                 crate::ui::profile::phase("st.ground", || self.ground.draw_host(root.alpha(a)));
+                // The owner's Settings ground (`#53395D`), opaque over the host: the settings page
+                // is a page, not a sheet floating on the app's near-black.
+                let g = theme::SETTINGS_GROUND;
+                root.rect(Rect::FULL, 0.0, g, g, 0.0);
             }
         }
         self.ground_ready = a >= 0.995;

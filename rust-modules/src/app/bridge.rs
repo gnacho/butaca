@@ -2666,7 +2666,9 @@ pub(crate) fn open_detail_from_card(
     sid: crate::registry::ServerId, rk: &str, season: Option<std::os::raw::c_int>,
     ret: Option<ReturnState<u32, PageMemory>>,
 ) {
-    open_detail_from(d, rig, sid, rk, season, ret, true);
+    // The pre-playback window is not armed by a poster press any more: the owner does not want
+    // a window between the page and the film.
+    open_detail_from(d, rig, sid, rk, season, ret, false);
 }
 
 fn open_detail_from(
