@@ -2963,11 +2963,6 @@ fn play_resume_ns(from_start: bool, resume_ms: i64, duration_ms: i64) -> i64 {
 ///
 /// The vertical offset centres one CAPTION cap band on the row, so the word sits on the discs'
 /// optical line rather than on their box's.
-fn disc_verb_rect(y: f32) -> Rect {
-    let x = crate::ui::detail_layout::HERO_TEXT_X;
-    let cap = crate::text::text_cap_band(theme::size::CAPTION, 0).0;
-    Rect::new(x, y + (hero::CD - cap) * 0.5, crate::ui::consts::SCR_W - crate::ui::consts::MARGIN_X - x, hero::CD)
-}
 
 /// Is it safe to sample the panel behind the hero buttons for the ambient control palette this
 /// frame (spec §14 phase 8)? Only once BOTH the route-level nav dip (`nav_page_alpha`,
