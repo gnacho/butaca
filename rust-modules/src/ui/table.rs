@@ -1600,11 +1600,11 @@ mod selection_tone_tests {
     /// popover takes, so pinning its fill is what keeps them from drifting back.
     #[test]
     fn the_selected_row_fill_is_the_chrome_tone() {
-        assert_eq!(theme::CHROME_LIT[0], 0x73 as f32 / 255.0);
-        assert_eq!(theme::CHROME_LIT[1], 0x73 as f32 / 255.0);
-        assert_eq!(theme::CHROME_LIT[2], 0xcb as f32 / 255.0);
-        // The old warm plate must not come back as the default fill.
-        assert_ne!(theme::CHROME_LIT, theme::ACCENT);
+        assert_eq!(theme::CHROME_LIT[0], 0xaa as f32 / 255.0);
+        assert_eq!(theme::CHROME_LIT[1], 0x5c as f32 / 255.0);
+        assert_eq!(theme::CHROME_LIT[2], 0xc3 as f32 / 255.0);
+        // The one chrome tone is the mockup's accent now.
+        assert_eq!(theme::CHROME_LIT, theme::ACCENT);
     }
 }
 
