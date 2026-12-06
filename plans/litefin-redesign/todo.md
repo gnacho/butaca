@@ -19,9 +19,6 @@ updated: "2026-12-06"
 
 ### Pending
 
-- [ ] Retire the server badge from the bar (the mockup has none): drop `INSTANCE_FRAME` and the
-      `STRIP_BASE + 8` stop from Home, Library, Collection and Search. This is also what unblocks
-      `the_remote_reaches_the_shared_bar_from_settings`
 - [ ] Draw the wordmark at the left end, from `pkg/butaca-name.png` at 44 high
 - [ ] Draw the random disc and wire it to "open a title at random"
 - [ ] Fill the selected pill with the accent so focus and selection stop looking alike
@@ -46,6 +43,11 @@ updated: "2026-12-06"
 - [x] Flat bar material: the track never takes glass again, with the reason in `tab_glass_on` <!-- completed: 2026-12-06 -->
 - [x] Poppins metrics: `kern` pins rewritten (no pairs), pill face moved to Poppins 500 <!-- completed: 2026-12-06 -->
 - [x] First capture of the new bar over Home (`evidence/phase-1-bar-progress.png`) <!-- completed: 2026-12-06 -->
+- [x] Retire the server badge: `INSTANCE_FRAME`, `TopFocus::Instance`, the drawn badge and the
+      `STRIP_BASE + 8` stop, gone from Home, Library, Collection, Search and the chrome model.
+      Server switching stays in `AccountMenu`. <!-- completed: 2026-12-06 -->
+- [x] `cargo test --lib` 3988/3988 green after the badge removal <!-- completed: 2026-12-06 -->
+- [x] `make check` EXIT 0: 4029 hostsim, 102 storage, lint and the C gates <!-- completed: 2026-12-06 -->
 
 ### Blocked
 
@@ -57,5 +59,4 @@ updated: "2026-12-06"
 
 - Plan and reference created.
 - Phase 1 started: fonts, bar geometry and material landed, per-control drawing still incomplete.
-- `cargo test --lib`: 3988 green, 1 red (`the_remote_reaches_the_shared_bar_from_settings`, which
-  lands on the legacy server badge that the mockup does not draw).
+- `cargo test --lib`: 3988 green, 0 red, after retiring the server badge the mockup does not draw.
