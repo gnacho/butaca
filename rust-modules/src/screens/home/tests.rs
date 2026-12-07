@@ -768,20 +768,26 @@ fn the_ground_is_skipped_only_when_opaque_art_covers_it() {
     );
 }
 
-/// **The billboard's head is the tallest logo's own clearance, and no logo can reach the tab
-/// track.** The block is TOP-anchored since the owner's 2026-11-10 pass, so this is the term that
-/// DECIDES where the title sits rather than a check on a stack computed upward from the bottom.
+/// **The card's title cannot reach the card's own edge, let alone the tab track.** The billboard
+/// became a 470px plate with an 82px content inset, so the term that decides where the title sits
+/// is now the card's ring: a logo at the compact rung rises its own overflow ABOVE the band's
+/// head, and that mark plus the inset is what has to clear the plate.
 #[test]
-fn the_home_hero_logo_never_reaches_the_top_bar() {
-    let band = hero_logo::band_h(LogoRung::Hero);
-    let ink_top = crate::ui::landing_hero::TEXT_TOP - (theme::logo::HERO_H_MAX - band);
+fn the_home_hero_logo_never_reaches_the_card_edge_or_the_top_bar() {
+    let band = hero_logo::band_h(HERO_TITLE_RUNG);
+    let ink_top = crate::ui::landing_hero::TEXT_TOP - (theme::logo::COMPACT_H_MAX - band);
     assert!(
-        ink_top >= crate::ui::widgets::TOP_BAR_BOTTOM - 0.01,
-        "a square emblem's ink starts at {ink_top}, the chrome ends at {}",
-        crate::ui::widgets::TOP_BAR_BOTTOM
+        ink_top >= crate::ui::landing_hero::CARD_INNER.y,
+        "a square emblem's ink starts at {ink_top}, the card's art starts at {}",
+        crate::ui::landing_hero::CARD_INNER.y
     );
-    // …and the block's head is still below the chrome, so no TEXT can reach it either.
-    assert!(crate::ui::landing_hero::TEXT_TOP > crate::ui::widgets::TOP_BAR_BOTTOM);
+    let lowest = crate::ui::landing_hero::CARD_INNER.y + crate::ui::landing_hero::CARD_INNER.h;
+    let block = crate::ui::landing_hero::TEXT_TOP + band + theme::space::MD + 34.0
+        + theme::space::SM + 3.0 * crate::ui::HERO_SYN_LEAD + theme::space::LG + HERO_CTRL_D;
+    assert!(
+        block <= lowest - 40.0,
+        "the block's foot {block} must keep clear of the card's foot {lowest}"
+    );
 }
 
 #[test]

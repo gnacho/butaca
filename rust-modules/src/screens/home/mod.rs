@@ -23,7 +23,7 @@ use crate::ui::icons::Icon;
 use crate::ui::label::{Label, VAlign};
 
 use crate::ui::landing_hero::{
-    base_scrim_ramp, stack_bottom as hero_stack_bottom, COL_W as HERO_COL_W,
+    stack_bottom as hero_stack_bottom, COL_W as HERO_COL_W,
     SYN_W as HERO_SYN_W, TEXT_TOP as HERO_TEXT_TOP,
 };
 use crate::ui::machine::{
@@ -39,10 +39,11 @@ use crate::ui::screen::{
 use crate::ui::text_view::TextView;
 use crate::ui::theme;
 use crate::ui::widgets::{
-    AmbientWash, Art, Button, CircleButton, ControlPalette, CtlPop, PageDots, PageGround,
-    StatusKind, StatusOverlay,
+    AmbientWash, Art, Button, CircleButton, ControlPalette, ControlStyle, CtlPop, PageDots,
+    PageGround, StatusKind, StatusOverlay,
 };
 use crate::ui::{hero_alpha, on_axis, Env, Painter, Rect, Spring, View};
+use crate::ui::landing_hero;
 
 use super::plaintext_question::{self, AlertStep, Near, OfferWatch, PlaintextAlert};
 use super::registry::{
@@ -93,12 +94,10 @@ const HERO_WASH_W: [f32; 4] = [0.55, 0.55, 0.40, 0.40];
 /// information to action (`theme::space::LG`, the same rung the detail hero uses), not the `MD` the
 /// block keeps between its own rows.
 const HERO_BLOCK_TO_ROW: f32 = theme::space::LG;
-const HERO_CTRL_D: f32 = StatusOverlay::CTRL_H;
+/// **The reference's 64px control**: its primary button and its info disc are both 64, and the
+/// action row's height is their shared value — one control family, as everywhere else.
+const HERO_CTRL_D: f32 = 64.0;
 const HERO_CTRL_GAP: f32 = crate::ui::widgets::CTRL_GAP;
-const HERO_PAGER_D: f32 = HERO_CTRL_D * crate::ui::widgets::DISC_ICON_RATIO;
-const HERO_PAGER_BEARING: f32 =
-    HERO_PAGER_D * crate::ui::icons::ink_x(crate::ui::icons::Icon::Chevron).0;
-const HERO_PAGER_PAD: f32 = HERO_CTRL_GAP - HERO_PAGER_BEARING;
 
 const HERO_META_R: f32 = 0.60 * SCR_W;
 const META_FLOW_W: f32 = HERO_META_R - MARGIN_X;
@@ -223,80 +222,84 @@ impl Backdrop {
         );
     }
 
+    /// **The hero is a CARD, not a wash over the panel** (Litefin): a 1776x470 plate on the
+    /// page's margin, its 22px corners leaving a 4px accent ring around the photograph, the art
+    /// cropped to the card and the atmospheric ramp expressed against the card's own foot.
+    ///
+    /// The panel ground outside it is FLAT: the reference's page is one `#101010`, and the old
+    /// full-bleed wash was the thing that made a photograph reach every edge. The wash still
+    /// exists — for the DIVE, where the art hands the panel over to the shelves — so it is drawn
+    /// only once the card has started to leave.
     fn draw(&self, p: Painter, env: &Env, slide: Option<(f32, f32)>) {
         let incoming_a = reveal(self.tex.0, &self.art);
         let outgoing_a = reveal(self.outgoing_tex.0, &self.outgoing_art);
-        // THE GROUND: the wash, the one art layer dissolving over it (the snap dive, or the art
-        // fading in) and the atmospheric ramp over both, as ONE pass per pixel
-        // (`AmbientWash::draw_ground`). A hero FLIP slides two art layers, which one pass cannot
-        // carry, so there the art and the ramp stay layers of their own.
-        let wash = !wash_hidden(env.sp, incoming_a, slide.map(|_| outgoing_a))
-            && !self.wash.is_flat(theme::SURFACE_APP, AmbientWash::FLAT_EPS);
-        let art_in_ground = wash && slide.is_none() && env.sp < HERO_ART_CULL;
-        let ramp = (env.hero_a > 0.01 && slide.is_none()).then(|| hero_ramp(env.hero_a));
-        let ramp_in_ground = wash
-            && self.wash.draw_ground(
-                p,
-                Rect::FULL,
-                art_in_ground.then(|| hero_art(self.tex, env.sp, incoming_a)),
-                ramp,
-            );
-
-        let folded = !wash
-            && env.hero_a > 0.01
-            && env.sp < 0.001
-            && slide.is_none()
-            && self.tex.0 != 0
-            && incoming_a > 0.01
-            && crate::ui::widgets::hero_ground_armed();
-        if folded {
-            crate::ui::widgets::hero_ground(
-                p,
-                self.tex.0,
-                art_rect(self.tex, env.sp, 0.0),
-                incoming_a * (1.0 - env.sp),
-                base_scrim_ramp(env.hero_a),
-                env.hero_a,
-            );
-        }
-        if !folded && !art_in_ground && env.sp < HERO_ART_CULL {
+        let card_a = (incoming_a * (1.0 - env.sp)).clamp(0.0, 1.0);
+        p.rect(Rect::FULL, 0.0, theme::SURFACE_APP, theme::SURFACE_APP, 0.0);
+        if card_a > 0.01 {
+            let (inner, radius) = (landing_hero::CARD_INNER, landing_hero::CARD_RAD);
+            let art = |tex: (u32, f32, f32), a: f32| {
+                if tex.0 == 0 || a <= 0.01 {
+                    return;
+                }
+                // **Cropped, never clipped**: `cover_uv` is the window that fills the card at the
+                // photograph's own aspect, so the art is one rounded quad exactly the card's
+                // size — no scissor to rely on, and the corners are the painter's `rad`.
+                p.tex_uv(tex.0, inner.cover_uv(tex.1, tex.2, crate::ui::Crop::Centre), inner, radius - landing_hero::CARD_RING,
+                    theme::with_a(theme::TINT_WHITE, a * card_a));
+            };
             if let Some((out_x, in_x)) = slide {
-                backdrop_art(p, self.outgoing_tex, env.sp, out_x, outgoing_a);
-                backdrop_art(p, self.tex, env.sp, in_x, incoming_a);
+                // A FLIP cross-fades inside the card instead of sliding two full-width layers:
+                // there is no room in the plate for a photograph to travel through. The slide's
+                // own offsets ARE the progress (`in_x` grows from -W to 0), so the incoming art's
+                // weight is read off them rather than from a second copy of the spring.
+                let t = (1.0 + in_x / SCR_W).clamp(0.0, 1.0);
+                let _ = out_x;
+                art(self.outgoing_tex, outgoing_a * (1.0 - t));
+                art(self.tex, incoming_a * t);
             } else {
-                backdrop_art(p, self.tex, env.sp, 0.0, incoming_a);
+                art(self.tex, incoming_a);
             }
+            // **The reference's wash**: `linear-gradient(90deg, rgba(10,7,14,.92), … .05)`. Its
+            // two right corners carry no ink, so only the art's LEFT corners meet the square edge
+            // of a `grad4`, and the accent ring is drawn over them at the end.
+            let wash_a = env.hero_a.max(0.0) * card_a;
+            let ink = theme::scrim(wash_a);
+            let clear = theme::scrim(0.0);
+            p.grad4(inner, [ink, clear, clear, ink]);
+            // …and the bottom ramp under the copy, which DOES need the card's radius: two
+            // full-width bands would square the corners and paint over the ring there.
+            let top = landing_hero::CARD.y + 0.72 * landing_hero::CARD_H;
+            let foot = landing_hero::base_scrim_bottom_a(env.hero_a);
+            p.rect(
+                Rect::new(inner.x, top, inner.w, inner.y + inner.h - top),
+                radius - landing_hero::CARD_RING,
+                theme::scrim(0.0),
+                theme::scrim(foot * card_a),
+                0.0,
+            );
+            // The ring LAST, so it survives the two washes: a 4px accent stroke on the card's own
+            // radius, which is the reference's `border: 4px solid var(--acc)`.
+            p.rring(landing_hero::CARD, radius, landing_hero::CARD_RING,
+                theme::with_a(crate::ui::ACCENT, card_a));
         }
-        if !folded && slide.is_none() && env.sp >= HERO_ART_CULL {
-            let alpha = shelf_art_alpha(self.tex.0, env.sp, incoming_a);
-            if alpha > 0.01 {
-                p.tex(
-                    self.tex.0,
-                    Rect::new(0.0, 0.0, SCR_W, SCR_H).cover(self.tex.1, self.tex.2),
-                    0.0,
-                    theme::with_a(theme::TINT_WHITE, alpha),
-                );
+        // The DIVE: the panel takes the wash over as the card leaves, and the shelves rise on it.
+        if env.sp > 0.001 {
+            let wash = !wash_hidden(env.sp, incoming_a, slide.map(|_| outgoing_a))
+                && !self.wash.is_flat(theme::SURFACE_APP, AmbientWash::FLAT_EPS);
+            if wash {
+                self.wash.draw_ground(p, Rect::FULL, None, None);
             }
-        }
-        if !folded && env.hero_a > 0.01 {
-            if !ramp_in_ground {
-                let [y0, knee, mid, foot] = base_scrim_ramp(env.hero_a);
-                p.rect(
-                    Rect::new(0.0, y0, SCR_W, knee - y0),
-                    0.0,
-                    theme::scrim(0.0),
-                    theme::scrim(mid),
-                    0.0,
-                );
-                p.rect(
-                    Rect::new(0.0, knee, SCR_W, SCR_H - knee),
-                    0.0,
-                    theme::scrim(mid),
-                    theme::scrim(foot),
-                    0.0,
-                );
+            if env.sp >= HERO_ART_CULL {
+                let alpha = shelf_art_alpha(self.tex.0, env.sp, incoming_a);
+                if alpha > 0.01 {
+                    p.tex(
+                        self.tex.0,
+                        Rect::new(0.0, 0.0, SCR_W, SCR_H).cover(self.tex.1, self.tex.2),
+                        0.0,
+                        theme::with_a(theme::TINT_WHITE, alpha),
+                    );
+                }
             }
-            crate::ui::widgets::hero_scrim(p, env.hero_a, false);
         }
     }
 }
@@ -1215,10 +1218,12 @@ impl HomeScreen {
             self.draw_hero_actions(hero.item, env, p, 0.0, true, page_alpha, focus, measure, press_scale);
         }
         if view.hero_count() > 1 {
-            PageDots::new(view.hero_count())
-                .active(self.carousel_index(view))
-                .centered_at(SCR_W * 0.5, hero_row_y(hero.item) + HERO_CTRL_D + theme::space::SM)
-                .draw(env, p);
+            // Inside the card's bottom-right corner, where the reference puts them: the row's
+            // right edge is the ring's inner margin and its foot the art's own.
+            let dots = PageDots::new(view.hero_count()).active(self.carousel_index(view));
+            let x = landing_hero::CARD_INNER.x + landing_hero::CARD_INNER.w - 36.0 - dots.width();
+            let y = landing_hero::CARD_INNER.y + landing_hero::CARD_INNER.h - 28.0 - 10.0;
+            dots.at(x, y).draw(env, p);
         }
     }
 
@@ -1249,16 +1254,9 @@ impl HomeScreen {
             HERO_CTRL_D,
             HERO_CTRL_D,
         );
-        let mark_d = HERO_PAGER_D.round();
-        let mark = Rect::new(
-            info.x + info.w + HERO_PAGER_PAD,
-            row_y + (HERO_CTRL_D - mark_d) * 0.5,
-            mark_d,
-            mark_d,
-        );
         if !on_axis(
             MARGIN_X + dx,
-            mark.x + mark.w + HERO_PAGER_PAD - MARGIN_X,
+            info.x + info.w - MARGIN_X,
             SCR_W,
             0.0,
         ) {
@@ -1272,20 +1270,39 @@ impl HomeScreen {
         .map(ControlPalette::ambient)
         .unwrap_or_default();
         let pop = |i| if live { self.hero_pop.scale_with(i, press_scale) } else { 1.0 };
-        Button::new(label.as_ptr(), theme::size::BODY, pill)
+        // **The reference's primary button**: a solid accent plate with the comp's own ink, and
+        // the hover state its CSS names — a WHITE plate with the ground's ink — carried by focus,
+        // because this is a television and there is no pointer hovering it.
+        let primary = focus == Some(Located::Hero(0));
+        let (fill, ink) = if primary {
+            (theme::CHROME_TEXT, theme::CHROME_GROUND)
+        } else {
+            (crate::ui::ACCENT, crate::ui::ACCENT_INK)
+        };
+        Button::new(label.as_ptr(), theme::size::CAPTION, pill)
             .icon(Icon::Play)
-            .focused(focus == Some(Located::Hero(0)))
+            .style(ControlStyle::Custom { fill, ink })
+            .focused(primary)
             .palette(palette)
             .scale(pop(0))
             .draw(env, p);
+        // …and its info disc: a translucent white plate under a 2px white .25 ring.
+        let info_focused = focus == Some(Located::Hero(1));
+        let (disc_fill, disc_ink) = if info_focused {
+            (theme::CHROME_TEXT, theme::CHROME_GROUND)
+        } else {
+            (theme::with_a(theme::TEXT_PRIMARY, 0.12), theme::TEXT_PRIMARY)
+        };
         CircleButton::new(c"".as_ptr())
             .icon(Icon::Info)
             .at(info.x, info.y)
-            .focused(focus == Some(Located::Hero(1)))
+            .frame(info)
+            .style(ControlStyle::Custom { fill: disc_fill, ink: disc_ink })
+            .focused(info_focused)
             .palette(palette)
             .scale(pop(1))
             .draw(env, p);
-        crate::ui::icons::draw(p, Icon::Chevron, mark, theme::TEXT_SECONDARY);
+        p.rring(info, HERO_CTRL_D * 0.5, 2.0, theme::with_a(theme::TEXT_PRIMARY, 0.25));
     }
 
     fn draw_grid(
@@ -1310,9 +1327,15 @@ impl HomeScreen {
             if !on_axis(top, bottom - top, SCR_H, 0.0) {
                 continue;
             }
-            if env.sp > 0.02 {
+            {
+                // **A heading is drawn whenever it is on screen**, not only once the dive starts.
+                // It was gated on `sp` while the billboard was full-bleed and the first shelf
+                // only PEEKED: its heading would have been a line hanging under the artwork. The
+                // hero is a card now and the first section starts below it as a section always
+                // should, with its own name — the reference draws it, and the cull above is what
+                // keeps an off-screen heading out.
                 card_row::draw_heading(
-                    p.alpha(env.sp),
+                    p,
                     hub.title,
                     hub.source,
                     MARGIN_X,
@@ -2376,42 +2399,8 @@ fn reveal(tex: u32, spring: &Spring) -> f32 {
         spring.pos
     }
 }
-fn art_rect(tex: (u32, f32, f32), snap: f32, dx: f32) -> Rect {
-    Rect::new(dx, -snap * (SCR_H - 120.0), SCR_W, SCR_H).cover(tex.1, tex.2)
-}
 fn shelf_art_alpha(tex: u32, snap: f32, reveal: f32) -> f32 {
     if tex == 0 || snap < HERO_ART_CULL { 0.0 } else { reveal * 0.16 }
-}
-
-fn backdrop_art(p: Painter, tex: (u32, f32, f32), snap: f32, dx: f32, alpha: f32) {
-    if tex.0 == 0 || alpha <= 0.01 || !on_axis(dx, SCR_W, SCR_W, 0.0) {
-        return;
-    }
-    p.tex(
-        tex.0,
-        art_rect(tex, snap, dx),
-        0.0,
-        theme::with_a(theme::TINT_WHITE, alpha * (1.0 - snap)),
-    );
-}
-/// The hero's atmospheric ramp as the ground carries it — the two `rect`s the layered path draws
-/// (`base_scrim_ramp`: nothing above `y0`, `mid` at the knee, `foot` at the panel's foot).
-fn hero_ramp(hero_a: f32) -> crate::ui::widgets::WashRamp {
-    let [y0, knee, mid, foot] = base_scrim_ramp(hero_a);
-    crate::ui::widgets::WashRamp {
-        ink: theme::scrim(1.0),
-        stops: [(y0, 0.0), (knee, mid), (SCR_H, foot)],
-    }
-}
-/// The un-sliding hero art as the layer [`AmbientWash::draw_ground`] carries — exactly what
-/// [`backdrop_art`] would have drawn at `dx = 0`, down to its skip (a texture of 0 draws no art).
-fn hero_art(tex: (u32, f32, f32), snap: f32, alpha: f32) -> crate::ui::widgets::WashArt {
-    crate::ui::widgets::WashArt {
-        tex: if alpha <= 0.01 { 0 } else { tex.0 },
-        rect: art_rect(tex, snap, 0.0),
-        uv: crate::gfx::UV_FULL,
-        tint: theme::with_a(theme::TINT_WHITE, alpha * (1.0 - snap)),
-    }
 }
 fn hero_logo_rk(item: &CatalogMovie) -> &str {
     if item.kind == 3 && !item.show_rk.is_empty() {
@@ -2501,6 +2490,16 @@ fn meta_drawn_w(view: &TextView<'_>, text: &str, width: f32, measure: &dyn Measu
     }
     measure.width_str(text, theme::size::BODY, false).min(width)
 }
+/// **The card's title rung.** The reference draws a 64px title inside a 470px card, and a full
+/// `Hero` logo (up to 268 tall) cannot share that box with a three-line blurb and an action row.
+/// `Compact` is the rung built for exactly this: a 54px band whose tallest paint is ~121, so a
+/// square emblem rises 67 above its band and the card's 82px inset keeps it off the ring.
+const HERO_TITLE_RUNG: LogoRung = LogoRung::Compact;
+
+fn hero_title_band() -> f32 {
+    hero_logo::band_h(HERO_TITLE_RUNG)
+}
+
 /// **The three measured heights the hero's text block is built from** - the title band's floor,
 /// the identity line and the blurb. One expression, because the block is now TOP-anchored: its rows
 /// stack DOWNWARD from [`HERO_TEXT_TOP`], so the action row's y is the block's measured bottom and
@@ -2508,7 +2507,7 @@ fn meta_drawn_w(view: &TextView<'_>, text: &str, width: f32, measure: &dyn Measu
 /// the dots) both read this, so a title that wraps differently on another item moves all three
 /// together.
 fn hero_text_metrics(hero: &CatalogMovie) -> (f32, f32, f32) {
-    let title_h = hero_logo::band_h(LogoRung::Hero);
+    let title_h = hero_title_band();
     let meta = hero_meta_text(hero);
     let meta_h = TextView::new(&meta, theme::size::BODY, theme::TEXT_SECONDARY)
         .max_lines(1)
@@ -2577,7 +2576,7 @@ fn hero_content(hero: &CatalogMovie, source: &str, p: Painter, dx: f32, measure:
     } else {
         &hero.title
     };
-    let title_h = hero_logo::band_h(LogoRung::Hero);
+    let title_h = hero_title_band();
     // **No `Película` kicker and the same facts the detail hero states** (the owner's pass:
     // "igualar la vista de películas en Inicio y en Películas"). The year, the runtime and the age
     // rating are the detail page's identity line, so the billboard of the same film says the same
@@ -2587,7 +2586,7 @@ fn hero_content(hero: &CatalogMovie, source: &str, p: Painter, dx: f32, measure:
     let meta_h = meta_view.measure_h(HERO_COL_W);
     let synopsis = (!hero.summary.is_empty()).then(|| crate::ui::hero_synopsis(&hero.summary, ""));
     let mut y = HERO_TEXT_TOP;
-    HeroLogo::new(hero.sid, hero_logo_rk(hero), title, LogoRung::Hero)
+    HeroLogo::new(hero.sid, hero_logo_rk(hero), title, HERO_TITLE_RUNG)
         .draw(p, Rect::new(MARGIN_X, y, HERO_COL_W, title_h), measure);
     y += title_h + theme::space::MD;
     meta_view.draw(p, Rect::new(MARGIN_X, y, HERO_COL_W, 0.0));

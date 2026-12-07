@@ -3027,9 +3027,11 @@ pub struct PageDots {
     pub y: f32,
 }
 impl PageDots {
-    const GAP: f32 = 12.0; // equal edge-gap between every element (dot↔dot and dot↔pill)
+    const GAP: f32 = 10.0; // equal edge-gap between every element (dot↔dot and dot↔pill)
     const DOT: f32 = 10.0; // inactive diameter (also the pill height)
-    const PILL: f32 = 24.0; // active pill width
+    /// The active pill's width — the Litefin reference's 34 (`w: 34px` on the current dot), long
+    /// enough to read as "this one, and it is a bar" beside a row of circles.
+    const PILL: f32 = 34.0;
 
     pub fn new(count: usize) -> Self {
         Self {
@@ -3079,10 +3081,14 @@ impl View for PageDots {
             let active = d == self.active;
             let w = if active { Self::PILL } else { Self::DOT };
             // tokens, not a raw literal: full-strength white for the current page, dimmed for the rest
-            let col = crate::ui::theme::with_a(
-                crate::ui::theme::TEXT_PRIMARY,
-                if active { 1.0 } else { 0.35 },
-            );
+            // The current page is the ACCENT (the reference's own rule: the active dot is the
+            // accent, the rest `rgba(255,255,255,.45)`), so the pager reads as part of the page's
+            // colour story rather than as a fourth white mark on the bar.
+            let col = if active {
+                crate::ui::ACCENT
+            } else {
+                crate::ui::theme::with_a(crate::ui::theme::TEXT_PRIMARY, 0.45)
+            };
             p.rect(
                 Rect::new(x, self.y, w, Self::DOT),
                 Self::DOT * 0.5,

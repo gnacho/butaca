@@ -146,7 +146,12 @@ pub fn inside_safe(r: crate::ui::Rect) -> bool {
 /// instead of the 811 that was tuned around a bottom-anchored block. A 450px poster starting at
 /// `PEEK_Y + CARD_DY` shows about three quarters of itself above the panel's foot, which is what
 /// makes the peek read as "there is a shelf here" rather than as a sliver.
-pub const PEEK_Y: f32 = 730.0;
+///
+/// **712 since the hero became a CARD** (Litefin): the plate's foot is `landing_hero::CARD`'s
+/// bottom at 622, and `row_y - TITLE_DY` is where the first section's heading draws — so 712 puts
+/// that heading 56px under the card, the reference's own gap between blocks, with the cards 26px
+/// below it.
+pub const PEEK_Y: f32 = 712.0;
 // shelf top in grid view — leaves the first hub title (row_y − TITLE_DY, lifted up to ~10 more when its
 // leftmost card magnifies) a clear space::MD under the profile chip (bottom edge 126).
 // 176 until 2026-08-23: it moved with the top bar, which dropped 18px so its track clears MARGIN_Y
