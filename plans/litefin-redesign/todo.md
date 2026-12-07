@@ -23,6 +23,14 @@ updated: "2026-12-07"
 - [ ] Library: the row's RIGHT edge no longer exits to the A–Z rail (it grew by two pills, and the
       row's own edge is a Stop); the rail is reached from the grid. Decide whether the rail wants
       its own declared door from the control row before the A–Z phase lands
+- [ ] **The A–Z band is still the vertical rail at the right edge**, not the reference's horizontal
+      band under the Géneros card: the rail is this screen's `MasterDetail` MASTER (a `MasterSide::
+      Right` pane, with its own scroll/fade/overflow). Turning it into a horizontal band means adding
+      a `Top` side to the shared master_detail engine (and its SHAPE) or taking the rail out of that
+      model; decide before spending the work, and note that the letters themselves (Ñ and `#`
+      included) already work
+- [ ] Library: the grid is five columns of 300x450; the reference draws six at 36 apart
+- [ ] Library: the reference shows a watched disc on each watched poster; the grid draws none
 - [ ] Library: the reference's tab band carries FIVE tabs; four are in (`Películas`/`Favoritos`/
       `Colecciones`/`Género`) and **Sugerencias waits for `/Users/{id}/Suggestions`** in the client
       and the mock — a dead tab is worse than a missing one
@@ -47,6 +55,20 @@ updated: "2026-12-07"
 - None
 
 ### Completed
+
+- [x] **The Géneros panel**: the reference's card (fill .05, 1px hairline, radius 20, padding 24/32)
+      with a caps label over a wrapped field of stadium chips 56 high — a chip fills with the accent
+      while its genre is on, and a focus ring rather than a fill keeps that state readable under the
+      cursor. Fed by the list the store publishes; **the genre filter is now a SET** (the browse
+      state's `genre_filter`, `QueryEdit::GenreToggle`), and the wire joins it into Jellyfin's
+      comma-separated `GenreIds`, so the panel is genuinely combinable. The Filter menu stays the
+      one-genre radio (choosing a row replaces the set) and its value line shows the whole set.
+      New message `browse.library.genres` (plural) for the tab and the panel's label
+      <!-- completed: 2026-12-07 -->
+- [x] `make check` EXIT 0: 4006 lib, 4047 hostsim, 102 storage; `make check-replay` 3 fixtures /
+      6 replays / 0 failures after `tools/butaca-rec rerecord` of all three (the `LibraryLayout`
+      SHAPE gained `genre_band:f32`, so the old artifacts could not be loaded) <!-- completed: 2026-12-07 -->
+- [x] Capture: `evidence/phase-3-genres-panel.png` <!-- completed: 2026-12-07 -->
 
 - [x] **The Library's control row** under the band: the reference's `13 de 16` count (`loaded of
       matching`, from the listing itself), the two verb pills `Aleatorio` (one title of this
