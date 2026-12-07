@@ -54,6 +54,16 @@ updated: "2026-12-07"
 
 ### Completed
 
+- [x] **Phase 4, the Detail frame**: the reference's poster (440x660, gap 64), the copy column solved
+      from it (1224 wide), and the reference's ORDER — title, meta, rating row, **the action row,
+      then the prose**. The actions used to sit under the cast line at the far right of the column;
+      they now hang under the rating line, left-aligned with the title they act on. `HeroChain::foot`
+      is the hero's own foot (poster, prose or cast line, whichever is lowest) and the below-hero
+      flow anchors there. Deliberate deviations kept: the cast line stays in the hero (it is the only
+      place a director is named), the title keeps the 72 rung (the ladder has no 80) and the page
+      margin stays 96 <!-- completed: 2026-12-07 -->
+- [x] Capture: `evidence/phase-4-detail-frame.png` <!-- completed: 2026-12-07 -->
+
 - [x] **Every card is named, always** (the owner's call on 2026-12-07): `card_row::LABEL_BAND_COLLAPSED`
       is now the whole block, so the band no longer travels, `BAND_OPEN` is 0 and `band_reveal`
       answers 1 at every expansion. Every row of Home, the Library grid, Search and Detail reserves

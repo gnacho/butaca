@@ -935,8 +935,10 @@ impl DetailScreen {
         // cast se monta encima de la carátula y de la landing"), and on a phone-shaped column it
         // could even land above it. The hero owns everything down to the poster's foot, so that is
         // where the page hands over.
-        let hero_foot = (crate::ui::detail_layout::POSTER_Y + crate::ui::detail_layout::POSTER_H)
-            .max(chain.btn_y + hero::CD);
+        // **The hero's own foot**, not merely the poster's or the action row's: the reference's
+        // column puts the buttons above the prose, so the last hero row can be the synopsis or the
+        // cast line. `HeroChain::foot` is that answer, in one place.
+        let hero_foot = chain.foot();
         let content_top = hero_foot + theme::space::XL;
         let (sections, n) = self.sections(Some(d));
         let live = &sections[..n];
@@ -972,9 +974,7 @@ impl DetailScreen {
             self.ensure_layout(d, measure).content_top
         } else {
             // No item yet: nothing to anchor the flow to but the hero's own scaffolding.
-            let btn = self.compute_hero_chain(None, measure).btn_y + hero::CD;
-            (crate::ui::detail_layout::POSTER_Y + crate::ui::detail_layout::POSTER_H).max(btn)
-                + theme::space::XL
+            self.compute_hero_chain(None, measure).foot() + theme::space::XL
         }
     }
 
@@ -2441,7 +2441,7 @@ impl DetailScreen {
                     crate::ui::widgets::Art::Thumb {
                         sid: d.sid,
                         key: &d.thumb,
-                        res: (540, 810),
+                        res: (440, 660),
                     },
                     poster_rect,
                     1.0,
@@ -2454,7 +2454,7 @@ impl DetailScreen {
                     crate::ui::widgets::Art::Thumb {
                         sid: m.sid,
                         key: &m.thumb,
-                        res: (540, 810),
+                        res: (440, 660),
                     },
                     poster_rect,
                     1.0,
@@ -2467,7 +2467,7 @@ impl DetailScreen {
                     crate::ui::widgets::Art::Thumb {
                         sid: d.sid,
                         key: &d.thumb,
-                        res: (540, 810),
+                        res: (440, 660),
                     },
                     poster_rect,
                     1.0,

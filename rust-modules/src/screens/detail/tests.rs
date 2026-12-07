@@ -1466,14 +1466,11 @@ fn a_long_synopsis_keeps_the_first_section_one_region_gap_below_the_buttons() {
     let screen = bare(&_guard, sid, "show");
     let detail = screen.detail(test_store().view()).unwrap();
     let chain = screen.hero_chain(&crate::ui::fixture::FixtureMeasure, test_store().view());
-    // The flow starts at the hero's FOOT (the poster's bottom, or the row's, whichever is lower) —
-    // not at the action row, which would put the shelves inside the hero now that the poster is
-    // 75% of the screen.
+    // The flow starts at the hero's FOOT — the poster, the prose or the cast line, whichever is
+    // lowest — never at the action row, which is one line near the top of the column now.
     assert_eq!(
         screen.section_top(1, detail, &crate::ui::fixture::FixtureMeasure),
-        (crate::ui::detail_layout::POSTER_Y + crate::ui::detail_layout::POSTER_H)
-            .max(chain.btn_y + hero::CD)
-            + theme::space::XL
+        chain.foot() + theme::space::XL
     );
     assert_eq!(screen.content_top(&crate::ui::fixture::FixtureMeasure, test_store().view()), screen.section_top(1, detail, &crate::ui::fixture::FixtureMeasure));
     clear();
@@ -3250,11 +3247,19 @@ fn pressing_more_opens_the_synopsis_in_place() {
     assert_eq!(handled, Handled::Yes);
     assert!(screen.synopsis_open, "the press opened the accordion");
     let open = screen.compute_hero_chain(screen.detail(meta), &measure);
+    // **The action row does NOT move**: it sits above the prose, so opening the blurb grows only
+    // what is under it. That is the order the reference draws (controls, then prose).
+    assert_eq!(
+        open.btn_y, closed.btn_y,
+        "the action row holds its line while the blurb opens"
+    );
     assert!(
-        open.btn_y > closed.btn_y,
-        "the action row moves down to make room ({} -> {})",
-        closed.btn_y,
-        open.btn_y
+        open.people_y > closed.people_y && open.foot() >= closed.foot(),
+        "the rows under the blurb make room ({} -> {}, foot {} -> {})",
+        closed.people_y,
+        open.people_y,
+        closed.foot(),
+        open.foot()
     );
     assert!(
         screen.synopsis_more_rect(&measure, meta).is_none(),
