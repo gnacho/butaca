@@ -118,6 +118,13 @@ const HERO_CTRL_GAP: f32 = crate::ui::widgets::CTRL_GAP;
 /// The reference's `#hero .meta { gap: 14px }` between the identity row's runs and chips.
 const HERO_META_GAP: f32 = 14.0;
 
+/// **Home's shelf pitch**: the tallest shelf of THIS page (the reference's 240x360 poster) plus the
+/// heading, the card air and the label band's collapsed share — the same closed form
+/// [`crate::ui::consts::ROW_PITCH`] uses for the Library's 300x450 poster. A constant of its own so
+/// the two screens' lattices can move independently, which is the whole reason the styles are.
+pub(crate) const HOME_PITCH: f32 =
+    TITLE_DY + CARD_DY + 360.0 + crate::ui::consts::UNDER_LABEL_AIR;
+
 const HERO_META_R: f32 = 0.60 * SCR_W;
 const META_FLOW_W: f32 = HERO_META_R - MARGIN_X;
 const SOURCE_PAD: f32 = theme::space::XS;
@@ -599,7 +606,8 @@ impl HomeScreen {
                 self.grid.shelves[index] = old_shelves[old];
             }
             if let Some(&(_, scroll)) = self.restored_scroll.iter().find(|(group, _)| *group == row.group.0) {
-                self.grid.shelves[index].restore_scroll(scroll, row.elems.len(), &RowStyle::HOME);
+                let sty = Self::style_of(&row.identity);
+                self.grid.shelves[index].restore_scroll(scroll, row.elems.len(), sty);
             }
         }
         self.rows = rows;
@@ -768,8 +776,54 @@ impl HomeScreen {
     /// The deck keeps everything that was ever about the DECK rather than the tile: it plays on OK
     /// (`is_continue`), so its focused label leads with the amber ▶ (`TileLabel::played`), and its
     /// tiles carry the resume bar like any in-progress poster.
-    fn row_style(&self, _row: usize) -> &'static RowStyle {
-        &RowStyle::HOME
+    /// **The reference's two shelf kinds.** The deck ("Continuar viendo") is the 400x225 landscape
+    /// card with its own 8px accent bar; every other shelf is the 240x360 poster. The width, the
+    /// height and the gap are the comp's own numbers, and they are keyed on the shelf's IDENTITY so
+    /// a deck that arrives late in the catalogue gets the same object as one that opens the page.
+    fn row_style(&self, row: usize) -> &'static RowStyle {
+        self.rows.get(row).map_or(&RowStyle::HOME_POSTER, |r| Self::style_of(&r.identity))
+    }
+
+    /// **The fixed part of shelf `row`'s slot**: its heading, the air over its cards and its own
+    /// card height. A per-row value, because this page stacks two card shapes (the reference's
+    /// 400x225 deck and its 240x360 posters) and a uniform pitch would leave the difference as a
+    /// hole under the shorter row.
+    fn slot_fixed(&self, row: usize) -> f32 {
+        TITLE_DY + CARD_DY + self.row_style(row).h + crate::ui::consts::UNDER_LABEL_AIR
+    }
+
+    /// **The SETTLED top of shelf `row`** — the running sum of the slots above it, plus the open
+    /// band when the focused row is above this one. The per-row twin of
+    /// [`card_row::settled_top`], which assumes one pitch for the whole column; scroll targets and
+    /// the focus placement both read THIS, so a deck and a poster shelf cannot disagree about where
+    /// their neighbour begins.
+    fn shelf_top(&self, row: usize, focus: Option<usize>) -> f32 {
+        let mut top = 0.0;
+        for above in 0..row.min(MAX_HUBS) {
+            top += self.slot_fixed(above) + card_row::LABEL_BAND_COLLAPSED;
+        }
+        if focus.is_some_and(|f| f < row) {
+            top += card_row::BAND_OPEN;
+        }
+        top
+    }
+
+    /// **The art a shelf's tile wears.** A landscape shelf draws the item's own still (the
+    /// reference's Continue Watching cards are 16:9 pictures), a poster shelf its poster — the
+    /// same rule the Library's landscape rows already follow, so a wide card is never a poster
+    /// squashed into one.
+    fn row_art<'a>(&self, row: usize, item: &'a CatalogMovie) -> Art<'a> {
+        let sty = self.row_style(row);
+        if sty.w > sty.h { Art::Still(Some(item)) } else { Art::Poster(Some(item)) }
+    }
+
+    /// The style a shelf's IDENTITY wears — the same rule `row_style` applies, asked of a projection
+    /// that is about to be installed rather than one already in `rows`.
+    fn style_of(identity: &HomeHubIdentity) -> &'static RowStyle {
+        match identity {
+            HomeHubIdentity::ContinueWatching => &RowStyle::HOME_CONTINUE,
+            _ => &RowStyle::HOME_POSTER,
+        }
     }
     fn row_card(&self, row: usize) -> (f32, f32) {
         let sty = self.row_style(row);
@@ -779,13 +833,17 @@ impl HomeScreen {
     /// pins Home's own layout in the state hash, so the wide cards are drawn inside the band a
     /// poster row already owns — bottom-aligned with it — rather than re-flowing the page.
     #[cfg(test)]
-    fn row_pitch(&self, _row: usize) -> f32 {
-        card_row::ROW_PITCH_FIXED
+    fn row_pitch(&self, row: usize) -> f32 {
+        self.slot_fixed(row)
     }
     /// How far a row's art sits below its band's top: a shorter tile is bottom-aligned so its
     /// label lands on the same line as every poster row's.
-    fn row_card_dy(&self, row: usize) -> f32 {
-        CARD_DY + (CARD_H - self.row_style(row).h)
+    /// **Every shelf's art starts at its band's top**, whatever its height: the reference stacks
+    /// sections, so a landscape row beginning where a poster row does is the page's rhythm — the
+    /// old bottom-alignment existed to put every row's label on one line across a column of
+    /// equally-tall posters, which is no longer the shape of this page.
+    fn row_card_dy(&self, _row: usize) -> f32 {
+        CARD_DY
     }
     fn row_card_x(&self, row: usize, col: usize, scroll: f32) -> f32 {
         let sty = self.row_style(row);
@@ -795,11 +853,11 @@ impl HomeScreen {
         self.shelf_top_banded(row, Some(focus_row))
     }
     fn shelf_top_banded(&self, row: usize, band_row: Option<usize>) -> f32 {
-        card_row::settled_top(row, band_row, card_row::ROW_PITCH_FIXED)
+        self.shelf_top(row, band_row)
     }
     fn grid_max_scroll(&self) -> f32 {
         let n = self.rows.len().max(1);
-        let h = card_row::settled_top(n, Some(n - 1), card_row::ROW_PITCH_FIXED);
+        let h = card_row::settled_top(n, Some(n - 1), HOME_PITCH);
         (h - (SCR_H - CONTENT_Y) + 60.0).max(0.0)
     }
 
@@ -816,7 +874,7 @@ impl HomeScreen {
         let mut flow = 0.0;
         for row in 0..MAX_HUBS {
             self.grid.shelves[row].base_y = top + flow - self.grid.scroll_y.pos * self.snap.pos;
-            flow += card_row::ROW_PITCH_FIXED + self.grid.shelves[row].under_band();
+            flow += self.slot_fixed(row) + self.grid.shelves[row].under_band();
         }
     }
 
@@ -830,7 +888,8 @@ impl HomeScreen {
             let col = focused
                 .filter(|&(r, _)| grid_live && r == row)
                 .map(|(_, c)| c);
-            self.grid.shelves[row].update(count, col, &RowStyle::HOME, dt);
+            let sty = *self.row_style(row);
+            self.grid.shelves[row].update(count, col, &sty, dt);
         }
         let revealed = focused.map(|(row, _)| (row, Some(row)));
         if let Some((row, band_row)) = revealed.filter(|(r, _)| *r < self.rows.len()) {
@@ -1500,7 +1559,7 @@ impl HomeScreen {
                     continue;
                 }
                 let (rect, scale) = self.drawn_card_geometry(row, col, 1.0);
-                let art = Art::Poster(Some(item));
+                let art = self.row_art(row, item);
                 // A shelf names every card it shows, not only the one the cursor is on: the same
                 // block the focused cell wears, in `LabelInk::Rest`'s dimmer ink.
                 let cw = self.rows[row].identity == HomeHubIdentity::ContinueWatching;
@@ -1546,9 +1605,10 @@ impl HomeScreen {
         label.caption = card_row::focused_caption(item, cw);
         let count = hub.items.len().min(MAX_ITEMS);
         // The grid draws at `scroll_x * snap` ([`Grid::eff_scroll`]), so the lag it still owes does too.
-        let lag = self.grid.shelves[row].settle_lag(count, col, &RowStyle::HOME) * self.snap.pos;
+        let sty = *self.row_style(row);
+        let lag = self.grid.shelves[row].settle_lag(count, col, &sty) * self.snap.pos;
         let label = label.revealed(self.grid.shelves[row].band_reveal()).settling(lag);
-        let art = Art::Poster(Some(item));
+        let art = self.row_art(row, item);
         card_row::draw_focused(
             p,
             art,
@@ -2070,7 +2130,7 @@ impl<H: HomeLike> Focusable<H> for HomeScreen {
                     At::Drawn => shelf.scale(col),
                     At::SpringTarget => {
                         if self.focused_grid(cx.focus.current) == Some((row, col)) {
-                            RowStyle::HOME.focus_scale
+                            self.row_style(row).focus_scale
                         } else {
                             1.0
                         }
@@ -2082,7 +2142,7 @@ impl<H: HomeLike> Focusable<H> for HomeScreen {
                             && self.focused_grid(self.visible_focus(cx.focus.current)) == Some((row, col));
                         self.drawn_card_geometry(row, col, if focused { cx.press.scale } else { 1.0 }).0
                     } else { base.scaled(scale) },
-                    rest_rect: base.scaled(RowStyle::HOME.focus_scale),
+                    rest_rect: base.scaled(self.row_style(row).focus_scale),
                     clip: Rect::new(
                         0.0,
                         crate::ui::widgets::TOP_BAR_BOTTOM,
@@ -2630,12 +2690,12 @@ fn heading_y(row_y: f32, lift: f32) -> f32 {
 /// [`HomeScreen::shelf_top_settled`], which adds each landscape row's own drift.
 #[cfg(test)]
 fn shelf_top_settled(row: usize, focus_row: usize) -> f32 {
-    card_row::settled_top(row, Some(focus_row), card_row::ROW_PITCH_FIXED)
+    card_row::settled_top(row, Some(focus_row), HOME_PITCH)
 }
 #[cfg(test)]
 fn grid_max_scroll(rows: usize) -> f32 {
     let n = rows.max(1);
-    let h = card_row::settled_top(n, Some(n - 1), card_row::ROW_PITCH_FIXED);
+    let h = card_row::settled_top(n, Some(n - 1), HOME_PITCH);
     (h - (SCR_H - CONTENT_Y) + 60.0).max(0.0)
 }
 fn row_reveal_band(top: f32, h: f32) -> (f32, f32) {

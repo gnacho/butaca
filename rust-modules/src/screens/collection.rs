@@ -575,7 +575,8 @@ impl CollectionScreen {
                 crate::ui::poster_grid::STYLE.tile_radius(rect, scale), persistent, measure);
             if let Some(frac) = resume {
                 card_row::resume_bar(p, rect, frac,
-                    crate::ui::poster_grid::STYLE.tile_radius(rect, scale));
+                    crate::ui::poster_grid::STYLE.tile_radius(rect, scale),
+                    crate::ui::poster_grid::STYLE.bar);
             }
         }
     }

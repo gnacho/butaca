@@ -48,6 +48,22 @@ pub(crate) struct RowStyle {
     /// A reserve from the physical edge, intersected with the shared safe area;
     /// [`RowStyle::with_right_reserve`] is how a screen declares one.
     pub right_reserve: f32,
+    /// **The resume bar this row draws, when it has one of its own.** `None` keeps the shared rule
+    /// — 5px against a 375px poster, in [`theme::RESUME_FILL`] — which is what the Library's grid
+    /// and the detail page's episode strip draw. The Litefin reference states the bar itself on the
+    /// home deck (8px, in the accent), so the two facts ride the style rather than a call site.
+    pub bar: Option<BarSpec>,
+}
+
+/// One row's resume bar: its height in px and the ink it is filled with. See [`RowStyle::bar`].
+#[derive(Clone, Copy)]
+pub(crate) struct BarSpec {
+    pub h: f32,
+    pub ink: [f32; 4],
+    /// **Does the unfilled remainder draw a track?** The shared bar does (so the whole band reads
+    /// as one object on a poster), and the reference's home deck does NOT: there the bar is only
+    /// the part you have watched, laid on the card's own bottom edge.
+    pub track: bool,
 }
 impl RowStyle {
     /// This style with `r` px of the panel's right edge reserved — see [`RowStyle::right_reserve`].
@@ -78,6 +94,45 @@ impl RowStyle {
         k_scroll: K_SCROLL,
         circular: false,
         right_reserve: 0.0,
+        bar: None,
+    };
+    /// **"Añadido recientemente" — the reference's 240x360 poster.** Radius 14 and `gap: 32px` are
+    /// the comp's own numbers, and the shelf's label carries the title (24/600) and the year
+    /// (22, 70% white) exactly as `focused_caption` already words it.
+    ///
+    /// A style of its own rather than a retune of [`HOME`]: the Library's grid is still the older
+    /// 300x450 poster and its own phase owns that change, so one screen moving must not resize the
+    /// other's lattice.
+    pub(crate) const HOME_POSTER: RowStyle = RowStyle {
+        w: 240.0,
+        h: 360.0,
+        gap: 32.0,
+        margin_x: MARGIN_X,
+        radius: 14.0,
+        focus_scale: 1.09,
+        k_scale: K_SCALE,
+        k_scroll: K_SCROLL,
+        circular: false,
+        right_reserve: 0.0,
+        bar: None,
+    };
+    /// **"Continuar viendo" — the reference's 400x225 landscape card, with its own progress bar.**
+    /// Radius 14 and `gap: 36px` are the comp's; the bar is the comp's too: 8px, filled with the
+    /// ACCENT, sitting on the card's bottom edge. The Library's amber bar is the watched-STATE
+    /// vocabulary and stays where it is — this row's bar is the deck's own statement of the same
+    /// fact, in the page's colour, which is what the reference draws.
+    pub(crate) const HOME_CONTINUE: RowStyle = RowStyle {
+        w: 400.0,
+        h: 225.0,
+        gap: 36.0,
+        margin_x: MARGIN_X,
+        radius: 14.0,
+        focus_scale: 1.09,
+        k_scale: K_SCALE,
+        k_scroll: K_SCROLL,
+        circular: false,
+        right_reserve: 0.0,
+        bar: Some(BarSpec { h: 8.0, ink: crate::ui::ACCENT, track: false }),
     };
     /// **A shelf of EPISODES: landscape stills.** Same motion as HOME — the spring magnification,
     /// the scroll, the glow ring and the heading lift are all one vocabulary — and a different
@@ -104,6 +159,7 @@ impl RowStyle {
         k_scroll: K_SCROLL,
         circular: false,
         right_reserve: 0.0,
+        bar: None,
     };
     /// Detail "Cast & Crew": circular headshots, the tight strip ring. Same motion as HOME (spring
     /// magnification + scroll), so cast animates like the poster shelves.
@@ -125,6 +181,7 @@ impl RowStyle {
         k_scroll: K_SCROLL,
         circular: true,
         right_reserve: 0.0,
+        bar: None,
     };
     /// "Who's watching" profile pictures: big circular avatars with a clear pop. Centered by the
     /// caller (a short roster), so the scroll spring stays put unless the row overflows.
@@ -145,6 +202,7 @@ impl RowStyle {
         k_scroll: K_SCROLL,
         circular: true,
         right_reserve: 0.0,
+        bar: None,
     };
     /// ring focus scalar denominator — `(s-1)/ring_denom` maps scale∈[1, focus_scale] to [0, 1].
     #[inline]
@@ -651,7 +709,7 @@ pub(crate) fn draw_tile(
     // tile's size (a fan's live name) must not re-layout on every frame of a pop.
     card(p, rect.scaled(1.0 / s), art, rad, true, s, f);
     if let Some(frac) = resume {
-        resume_bar(p, rect, frac, rad);
+        resume_bar(p, rect, frac, rad, sty.bar);
     }
 }
 
@@ -845,7 +903,7 @@ pub(crate) fn draw_focused(
     // tile's size (a fan's live name) must not re-layout on every frame of a pop.
     card(p, rect.scaled(1.0 / s), art, rad, true, s, f);
     if let Some(frac) = resume {
-        resume_bar(p, rect, frac, rad);
+        resume_bar(p, rect, frac, rad, sty.bar);
     }
     // The label block anchors to the UNSCALED card bottom (rect is scaled about its center, so
     // base bottom = cy + (h/s)/2). In the mock the label is normal-flow BELOW the transformed
@@ -1532,11 +1590,14 @@ fn draw_label_block(
 /// the detail page's episode filmstrip now make the identical call, and its doc carries the two
 /// pixel-level rules (snapped band, disjoint track/fill) that a hand-rolled copy here kept getting
 /// subtly wrong. Only the HEIGHT is local, because it is poster-relative.
-pub(crate) fn resume_bar(p: Painter, r: Rect, frac: f32, rad: f32) {
+pub(crate) fn resume_bar(p: Painter, r: Rect, frac: f32, rad: f32, spec: Option<BarSpec>) {
     // 5px on a resting poster (and it rides the focus pop): the band's bottom ~1.5px are the card
     // edge's own SDF AA ramp, so a 4px band reads ~2.5px — 5px leaves the mock's ~4px of solid color.
-    let bh = (r.h * 5.0 / 375.0).max(4.0);
-    crate::ui::widgets::progress_bar(p, r, rad, bh, frac);
+    let (bh, ink, track) = match spec {
+        Some(spec) => (spec.h, spec.ink, spec.track),
+        None => ((r.h * 5.0 / 375.0).max(4.0), theme::RESUME_FILL, true),
+    };
+    crate::ui::widgets::progress_bar(p, r, rad, bh, frac, ink, track);
 }
 
 // ---------------------------------------------------------------------------------------

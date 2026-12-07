@@ -523,7 +523,7 @@ pub(crate) fn still_overlay(
         measure,
     );
     if let Some(frac) = bar {
-        crate::ui::card_row::resume_bar(p, card, frac, rad);
+        crate::ui::card_row::resume_bar(p, card, frac, rad, None);
     }
 }
 
@@ -1179,7 +1179,8 @@ const SCRIM_CORNER_BANDS: usize = 3;
 ///   sum came out brighter than either one alone: a 1–2px light fleck at the corner, which pulsed as
 ///   the focus pop moved the geometry. Splitting the band at the played fraction removes the overlap
 ///   rather than trying to tune around it.
-pub(crate) fn progress_bar(p: Painter, card: Rect, rad: f32, h: f32, frac: f32) {
+pub(crate) fn progress_bar(p: Painter, card: Rect, rad: f32, h: f32, frac: f32, ink: [f32; 4],
+    track: bool) {
     let snap = |y: f32| crate::gfx::snap(y + p.dy) - p.dy;
     let bottom = card.y + card.h;
     let top = snap(bottom - h.min(card.h));
@@ -1194,9 +1195,9 @@ pub(crate) fn progress_bar(p: Painter, card: Rect, rad: f32, h: f32, frac: f32) 
         .clamp(card.x, right);
     if split > card.x {
         p.clip(Rect::new(card.x, top, split - card.x, bottom - top));
-        p.rrect(card, rad, rad, theme::RESUME_FILL);
+        p.rrect(card, rad, rad, ink);
     }
-    if split < right {
+    if track && split < right {
         p.clip(Rect::new(split, top, right - split, bottom - top));
         p.rrect(card, rad, rad, theme::RESUME_TRACK);
     }

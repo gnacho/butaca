@@ -287,7 +287,7 @@ fn draw_cell(
         measure,
     );
     if let Some(frac) = st.progress {
-        widgets::progress_bar(p, drawn, 12.0, 5.0, frac);
+        widgets::progress_bar(p, drawn, 12.0, 5.0, frac, crate::ui::theme::RESUME_FILL, true);
     }
 
     let text_top = H + META_TOP;

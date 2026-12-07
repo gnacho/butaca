@@ -928,7 +928,8 @@ fn every_settled_row_keeps_its_focused_label_block_above_the_overscan_bottom() {
                 settled_scroll(rows, focus_row, from_below(rows)),
             ] {
                 let row_y = GRID_TOP_Y + shelf_top_settled(focus_row, focus_row) - scroll;
-                assert!(row_y + CARD_DY + CARD_H + card_row::UNDER_LABEL_H <= SCR_H - MARGIN_Y);
+                // The tallest row of THIS page is the reference's 240x360 poster.
+                assert!(row_y + CARD_DY + 360.0 + card_row::UNDER_LABEL_H <= SCR_H - MARGIN_Y);
             }
         }
     }
@@ -2127,12 +2128,14 @@ fn a_shelf_heading_on_screen_is_drawn_while_its_cards_are_still_below_the_edge()
     assert!(!drawn(&s), "a shelf entirely below the screen draws nothing");
 }
 
-/// **Continue Watching is a poster row like every other shelf** (the owner's 2026-11-10 pass:
-/// "alinear para que TODAS se vean igual"). It was the app's one landscape row, and the Library's
-/// own deck shelf had already disagreed with it for months. What stays the deck's own is its
-/// BEHAVIOUR, not its tile: it plays on OK and its label leads with the amber triangle.
+/// **The deck is the reference's landscape card and every other shelf its poster.** This REPLACES
+/// the owner's 2026-11-10 verdict ("alinear para que TODAS se vean igual"), and the replacement is
+/// the same owner's: the Litefin comp draws "Continuar viendo" as 400x225 stills with an 8px accent
+/// bar and "Añadido recientemente" as 240x360 posters (`plan: litefin-redesign`, phase 2). What
+/// stays the deck's own either way is its BEHAVIOUR: it plays on OK and its label leads with the
+/// play glyph.
 #[test]
-fn continue_watching_is_a_poster_row_like_every_other_shelf() {
+fn the_deck_is_the_references_landscape_card_and_the_shelves_its_posters() {
     let _guard = crate::testlock::serial();
     let mut state = crate::catalog::CatalogState::default();
     let adapter = std::sync::Arc::new(crate::catalog::CatalogAdapter::default());
@@ -2144,19 +2147,27 @@ fn continue_watching_is_a_poster_row_like_every_other_shelf() {
         .iter()
         .position(|r| r.identity == HomeHubIdentity::ContinueWatching)
         .expect("the demo library seeds Continue Watching");
-    assert_eq!(s.row_card(cw), (CARD_W, CARD_H), "the deck wears the shared poster");
-    assert_eq!(s.row_card_dy(cw), CARD_DY, "no shorter art to sit on the band's foot");
+    assert_eq!(s.row_card(cw), (400.0, 225.0), "the reference's landscape still");
+    let bar = s.row_style(cw).bar.expect("the deck states its own bar");
+    assert_eq!(bar.h, 8.0, "8px, the reference's own height");
+    assert_eq!(bar.ink, crate::ui::ACCENT, "…filled with the accent, not the state amber");
     let poster = s
         .rows
         .iter()
         .position(|r| r.identity != HomeHubIdentity::ContinueWatching)
         .unwrap_or(usize::MAX);
-    assert_eq!(s.row_card(poster), (CARD_W, CARD_H));
-    assert_eq!(
-        s.row_pitch(cw),
-        s.row_pitch(poster),
-        "one stride for the whole stack: this is the alignment the owner asked for"
-    );
+    assert_eq!(s.row_card(poster), (240.0, 360.0), "the reference's poster");
+    assert!(s.row_style(poster).bar.is_none(), "a poster carries no bar");
+    // Both start where their band does: the page is a stack of sections, not a column of labels
+    // pretending to share a baseline across differently-sized rows.
+    assert_eq!(s.row_card_dy(cw), CARD_DY);
+    assert_eq!(s.row_card_dy(poster), CARD_DY);
+    // **Each row takes the space it needs.** The pitch is per row, built from that row's own card,
+    // so the shorter deck does not leave a poster-sized hole under itself; the tallest row's slot
+    // is the one `HOME_PITCH` names, and it is what the clearances are graded against.
+    assert!(s.row_pitch(cw) < s.row_pitch(poster),
+        "the deck's slot is its own height: {} vs {}", s.row_pitch(cw), s.row_pitch(poster));
+    assert_eq!(s.row_pitch(poster), HOME_PITCH);
 }
 
 // ---- "Mis medios" ------------------------------------------------------------------------------
