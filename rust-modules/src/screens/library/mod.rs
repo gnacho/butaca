@@ -59,7 +59,7 @@ use crate::ui::xfade::Xfade;
 use identity::{KeyRegistry, KeyRegion, region_of_elem};
 use layout::{Layout, Block, CONTENT_TOP, MAX_SHELVES};
 #[cfg(test)]
-use layout::COLS;
+use layout::GRID_COLS;
 use parts::{GridPart, RailPart, GRID_GROUP, RAIL_GROUP};
 use transactions::{PendingTransactions, SectionTarget, GridTarget, GridAction};
 

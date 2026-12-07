@@ -36,7 +36,7 @@ fn keyboard_rail_ok_down_up_returns_without_arming_or_requesting_a_card() {
         &mut d,
         crate::screens::registry::LibraryCmd::FocusGrid {
             row: 2,
-            col: crate::screens::library::layout::COLS - 1,
+            col: crate::screens::library::layout::GRID_COLS - 1,
         },
     );
     for i in 1..80 {
@@ -260,7 +260,7 @@ fn library_sweep_visits_the_whole_document_and_reverses_at_its_ends() {
             grid_rows.insert(row);
         }
         // the last grid row of the seeded catalog at the shared column count
-        let last_row = (120 / crate::screens::library::layout::COLS - 1) as i32;
+        let last_row = (120 / crate::screens::library::layout::GRID_COLS - 1) as i32;
         if region == "library" && grid_rows.contains(&last_row) {
             returned = true;
             break;
@@ -276,7 +276,7 @@ fn library_sweep_visits_the_whole_document_and_reverses_at_its_ends() {
         "{path:?}"
     );
     assert_eq!(shelves, (0..12).collect());
-    assert_eq!(grid_rows, (0..(120 / crate::screens::library::layout::COLS) as i32).collect());
+    assert_eq!(grid_rows, (0..(120 / crate::screens::library::layout::GRID_COLS) as i32).collect());
     assert!(
         returned,
         "the real engine sweep reverses and returns to the document head"

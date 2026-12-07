@@ -815,6 +815,24 @@ pub(crate) fn poster_mark<T: crate::ui::tile::Tile + ?Sized>(m: &T) -> PosterMar
     }
 }
 
+/// **The watched disc a poster wears** — the reference's 40px accent circle with a dark tick, in
+/// its top-right corner (`position: absolute; top: 12px; right: 12px`).
+///
+/// A STATEMENT, not a control: it says the item is DONE, which is why it is
+/// [`PosterMark::Watched`] and not "not unwatched" (see [`poster_mark`]). The caller decides
+/// whether the tile earns it; this only draws it, at the scale the tile was built with so it
+/// rides a focus pop instead of sliding out of its corner.
+pub(crate) fn draw_watched_disc(p: Painter, card: Rect, s: f32) {
+    let d = 40.0 * s;
+    let inset = 12.0 * s;
+    let disc = Rect::new(card.x + card.w - d - inset, card.y + inset, d, d);
+    p.rect(disc, d * 0.5, theme::ACCENT, theme::ACCENT, 0.0);
+    let glyph = d * 0.56;
+    crate::ui::icons::draw(p, crate::ui::icons::Icon::Check,
+        Rect::new(disc.x + (d - glyph) * 0.5, disc.y + (d - glyph) * 0.5, glyph, glyph),
+        theme::ACCENT_INK);
+}
+
 /// The same three states asked as the **write-verb** question: which ends of the watch range can
 /// this row still be sent to — i.e. whether a menu offers *Mark as Watched*, *Mark as Unwatched*, or
 /// BOTH ([`crate::screens::item_menu`]'s state group).

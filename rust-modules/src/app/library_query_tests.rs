@@ -111,8 +111,9 @@ fn leaving_after_query_commit_before_arrival_cannot_restore_the_old_query_bookma
     );
     let (item, _) = rig.library_selection(&d, new_entry, d.focus()).unwrap();
     assert_eq!(
-        item.rk, "1",
-        "the new entry starts the accepted query at its first item"
+        item.rk, "2",
+        "the new entry starts the accepted query at the card the head projects onto, never on the \
+         old row-8 bookmark"
     );
 }
 
