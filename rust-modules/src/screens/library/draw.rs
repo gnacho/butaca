@@ -196,8 +196,13 @@ impl LibraryScreen {
                     .focused(f.focus.current.is_some_and(|key| key.elem == elem)).draw(&env, p);
             }
         }
-        card_row::draw_heading(p, crate::i18n::msg::browse_library_all(), "", MARGIN_X,
-            y, layout::GRID_RIGHT - MARGIN_X, f.measure);
+        // **The head names the LIBRARY**, not the word "All": the reference sets the section's own
+        // title at 40px (`Películas`, `Series`, whatever the server calls it), which is the one
+        // fact that tells two sections of the same type apart at a glance.
+        let title = self.section_title(f.cx);
+        let title = title.to_string_lossy();
+        card_row::draw_heading(p, &title, "", MARGIN_X, y, layout::GRID_RIGHT - MARGIN_X,
+            f.measure);
     }
 
     fn record_document_stops<H: LibraryLike>(&self, f: &mut DrawFrame<'_, '_, H>) {

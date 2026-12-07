@@ -30,6 +30,19 @@ impl LibraryScreen {
             .filter(|index| *index < directory.sections().len())
     }
 
+    /// **This library's own name**, as the server spells it — the head's title since the reference
+    /// puts it there. Falls back to the generic word only when the directory has not landed yet,
+    /// which is the one frame where there is no name to print.
+    pub(super) fn section_title<H: LibraryLike>(&self, cx: &Cx<'_, H>) -> CString {
+        let directory = H::directory(cx);
+        let value = self.view_section(cx)
+            .and_then(|section| directory.sections().get(section))
+            .map(|section| section.row.title.clone())
+            .filter(|title| !title.trim().is_empty())
+            .unwrap_or_else(|| crate::i18n::msg::browse_library_all().to_string());
+        CString::new(value).unwrap_or_default()
+    }
+
     pub(super) fn library_label<H: LibraryLike>(&self, section: usize, cx: &Cx<'_, H>) -> CString {
         let directory = H::directory(cx);
         let value = if let Some(section) = directory.sections().get(section) {
