@@ -20,12 +20,10 @@ updated: "2026-12-07"
 
 ### Pending
 
-- [ ] Hero as the reference's inset card: 1776x470 at (72, 40), radius 22, a 4px accent ring, the
-      art inside it, the reference's 80/64 content inset and the dots inside the card's bottom right
-- [ ] Hero copy: 64px / 300 title with .32em tracking, the meta row with its PG / quality / genre
-      chips, and the blurb at 24 capped at 1180
-- [ ] Hero actions: the accent `Reproducir` pill (64 high, radius 16) and the 64px info disc with
-      its 2px white .25 rim; the bare chevron mark retires with the comp
+- [ ] Hero copy: the meta row with its PG / quality / genre chips (today the year, runtime and
+      rating are one text line)
+- [ ] Hero title: the reference sets it as 64px tracked text; the app keeps the server's clearlogo
+      at the compact rung (recorded deviation, see the phase brief)
 - [ ] "Mis medios": four library cards, 16:9, radius 14, gradient, a centred 40/600 label and a
       24/500 caption under each, each one a real destination
 - [ ] "Continuar viendo" as 400x225 landscape cards with the 8px accent progress bar, title 24/600
@@ -37,6 +35,16 @@ updated: "2026-12-07"
 - None
 
 ### Completed
+
+- [x] Hero as the reference's inset CARD: 1776x470 at (72, 152), radius 22, the art cropped inside a
+      4px accent ring, the billboard's wedge clipped to the plate, the dots inside its bottom right,
+      `PEEK_Y` moved so the first section starts under the card, and headings drawn at rest <!-- completed: 2026-12-07 -->
+- [x] Hero actions: the accent primary pill (64 high) that turns white under focus, and the 64px
+      info disc under a 2px white .25 rim; the bare chevron mark retired with the comp <!-- completed: 2026-12-07 -->
+- [x] The blurb capped at the reference's 1180 and the card's own ramp expressed against its foot <!-- completed: 2026-12-07 -->
+- [x] `make check` EXIT 0 after the card: 3993 lib, 4034 hostsim, 102 storage <!-- completed: 2026-12-07 -->
+- [x] `tools/butaca-rec` counts every printed input divergence, not only those naming a
+      resolution (the harness test's third case) <!-- completed: 2026-12-07 -->
 
 - [x] Version the Litefin reference in `plans/litefin-redesign/reference/` <!-- completed: 2026-12-06 -->
 - [x] Render the nine pages at 1920x1080 with sample data <!-- completed: 2026-12-06 -->
