@@ -20,6 +20,11 @@ updated: "2026-12-07"
 
 ### Pending
 
+- [ ] Library: the reference's tab band carries FIVE tabs; four are in (`Películas`/`Favoritos`/
+      `Colecciones`/`Género`) and **Sugerencias waits for `/Users/{id}/Suggestions`** in the client
+      and the mock — a dead tab is worse than a missing one
+- [ ] Library: the Géneros TAB is the label `Género` (singular) because that is the message the
+      Filter menu already had; the reference says `Géneros`, so a plural key is owed
 - [ ] Hero copy: the reference sets the meta row at 24; the app keeps its own rung for the two
       text runs and the shared chip for the other three
 - [ ] Hero title: the reference sets it as 64px tracked text; the app keeps the server's clearlogo
@@ -39,6 +44,17 @@ updated: "2026-12-07"
 - None
 
 ### Completed
+
+- [x] **The Library's tab band**: `screens/library/tabs.rs` (58px tabs, `gap` 12, radius 16 via
+      `TabPill::selected`, `padding 0 26`), `GRID_HEAD_H` + 78, its own focus row with
+      `STRIP.Down → band → chips → grid`, and activation: Películas → `LibraryType::Primary`,
+      Colecciones → `LibraryType::Collections` (only where the section offers it), Favoritos →
+      `LibraryReq::Tab`, Género → the genre panel. `LibraryReq::Type` is the new request the loop
+      turns into the same `LibraryCmd::SetType` the TYPE menu delivers <!-- completed: 2026-12-07 -->
+- [x] `make check` EXIT 0: 4002 lib, 4043 hostsim, 102 storage; `make check-replay` 3 fixtures /
+      6 replays / 0 failures, all `verdict=SAME` (the Library is not on a fixture's route, so no
+      re-record was needed) <!-- completed: 2026-12-07 -->
+- [x] Capture: `evidence/phase-3-tab-band.png` <!-- completed: 2026-12-07 -->
 
 - [x] **The frame on the reference's 72px margin, the text on the safe 96** (`consts::MARGIN_ART_X`):
       the hero card (and its 80px copy inset → x 152), the `Mis medios` row and every shelf's cards
