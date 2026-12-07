@@ -31,7 +31,8 @@ struct ListingData {
     letters: Arc<Vec<(String, i64)>>,
     sort_idx: usize,
     sort_desc: bool,
-    genre: Option<Arc<GenreEntry>>,
+    /// **The active genres, as a set** (the reference's Géneros panel is combinable).
+    genres_on: Arc<Vec<Arc<GenreEntry>>>,
     unwatched: bool,
     cursor: Option<Arc<super::Cursor>>,
 }
@@ -84,6 +85,28 @@ impl ListingSnapshot {
         if let Some(data) = &mut self.data {
             data.total = total as i64;
             data.items.resize(total);
+        }
+        self
+    }
+
+    #[cfg(test)]
+    /// The fixture's genre list and the one it has selected — what the Library's Géneros panel
+    /// reads. Test-only, like its neighbours.
+    #[cfg(test)]
+    pub(crate) fn with_genres(mut self, genres: Vec<super::GenreEntry>) -> Self {
+        if let Some(data) = &mut self.data {
+            data.genres = std::sync::Arc::new(genres);
+        }
+        self
+    }
+
+    /// See [`ListingSnapshot::with_genres`]: the selected genre, by id.
+    #[cfg(test)]
+    pub(crate) fn with_genre(mut self, id: Option<&str>) -> Self {
+        if let Some(data) = &mut self.data {
+            data.genres_on = std::sync::Arc::new(id.and_then(|id| data.genres.iter()
+                .find(|genre| genre.id == id)
+                .map(|genre| std::sync::Arc::new(genre.clone()))).into_iter().collect());
         }
         self
     }
@@ -142,7 +165,7 @@ impl ListingSnapshot {
                 letters: Arc::new(letters),
                 sort_idx: 0,
                 sort_desc: false,
-                genre: None,
+                genres_on: Arc::new(Vec::new()),
                 unwatched: false,
                 cursor: None,
             }),
@@ -221,10 +244,12 @@ impl<'a> ListingView<'a> {
     }
     /// The genre filter AS APPLIED — `None` while a type the filters do not apply to is listed
     /// ([`super::LibraryType::filters`]).
-    pub(crate) fn genre(self) -> Option<&'a GenreEntry> {
-        let data = self.0.data.as_ref()?;
-        data.library_type.filters().then_some(())?;
-        data.genre.as_deref()
+    /// **Every genre the listing is filtered by** — empty when unfiltered. The reference's panel
+    /// lets several be on at once, so this is a set and not an `Option`.
+    pub(crate) fn genres_on(self) -> &'a [Arc<GenreEntry>] {
+        let Some(data) = self.0.data.as_ref() else { return &[] };
+        if !data.library_type.filters() { return &[] };
+        data.genres_on.as_slice()
     }
     /// The Unwatched filter AS APPLIED — `false` while collections are listed, even though the
     /// section keeps the switch for when its own type is listed again.
@@ -246,7 +271,7 @@ impl<'a> ListingView<'a> {
         // fixed sort vocabulary ("SortName" only exists here). The retired backend's firstCharacter
         // counts are query-independent and would index the wrong rows filtered, so its lane
         // keeps the gate.
-        let filters_ok = self.jellyfin_sorts() || (!self.unwatched() && self.genre().is_none());
+        let filters_ok = self.jellyfin_sorts() || (!self.unwatched() && self.genres_on().is_empty());
         self.id().is_some()
             && self
                 .sorts()
@@ -335,7 +360,7 @@ impl super::BrowseState {
                     letters: state.letters.clone(),
                     sort_idx: state.sort_idx,
                     sort_desc: state.sort_desc,
-                    genre: state.genre.clone(),
+                    genres_on: Arc::new(state.genre_filter.clone()),
                     unwatched: state.unwatched,
                     cursor: state.cursor.clone(),
                 }),
@@ -739,9 +764,9 @@ mod tests {
         let filtered = owner.listing_snapshot();
         assert!(filtered.view().unwatched());
         assert!(filtered.view().sort_desc());
-        assert_eq!(filtered.view().genre().unwrap().id, "7");
+        assert_eq!(filtered.view().genres_on()[0].id, "7");
         assert!(!filtered.view().rail_available());
-        assert!(initial.view().genre().is_none());
+        assert!(initial.view().genres_on().is_empty());
         assert!(!initial.view().unwatched());
         assert!(initial.view().rail_available());
         assert!(Arc::ptr_eq(
@@ -753,7 +778,7 @@ mod tests {
             owner.rail_available()
         );
         owner.reset();
-        assert_eq!(filtered.view().genre().unwrap().title, "Drama");
+        assert_eq!(filtered.view().genres_on()[0].title, "Drama");
         assert!(!owner.listing_snapshot().view().rail_available());
     }
 

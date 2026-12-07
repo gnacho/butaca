@@ -406,6 +406,7 @@
   "browse.library.empty": "No hay bibliotecas en este servidor",
   "browse.library.filter": "Filtrar",
   "browse.library.filter_by": "Filtrar por",
+  "browse.library.genres": "Géneros",
   "browse.library.genre": "Género",
   "browse.library.genre_unwatched": "{genre} · No vistos",
   "browse.library.hub.recently_added": "Añadido recientemente",

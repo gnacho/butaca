@@ -237,7 +237,8 @@ fn the_tab_band_names_the_library_and_the_destinations_that_exist() {
     assert_eq!(labels[0], "Cinema", "the first tab names the library");
     assert_eq!(labels[1], "Favorites");
     assert_eq!(labels[2], "Collections");
-    assert_eq!(labels[3], "Genre");
+    // Plural, like the reference: the tab names the whole band, not one genre.
+    assert_eq!(labels[3], "Genres");
     assert_eq!(page.tab_elems().len(), 4, "four tabs until the Suggestions query exists");
 }
 
@@ -294,4 +295,93 @@ fn the_tab_band_sits_between_the_title_and_the_control_chips() {
     assert_eq!(all.x, MARGIN_X, "the band leads from the page's margin");
     assert!((favorites.x - (all.x + all.w + TAB_GAP)).abs() < 0.01, "one gap apart");
     assert_eq!(CHIP_BAND_Y, TAB_BAND_Y + TAB_H + TAB_BAND_GAP);
+}
+
+// ---- the reference's Géneros panel (`library/genres.rs`) ---------------------------------------
+
+/// **The panel offers the section's genres, and the listing's own genre is the one filled.**
+#[test]
+fn the_genre_panel_offers_the_sections_genres_and_marks_the_active_one() {
+    let _guard = crate::testlock::serial();
+    let mut fixture = Fixture::new();
+    let genres = vec![
+        crate::browse::GenreEntry { id: "g1".into(), title: "Accion".into() },
+        crate::browse::GenreEntry { id: "g2".into(), title: "Animacion".into() },
+    ];
+    fixture.listing = fixture.listing.with_genres(genres).with_genre(Some("g2"));
+    let page = fixture.screen();
+    let cx = fixture.cx(None);
+    assert!(page.genre_panel_on(&cx), "a filtering listing with genres shows the band");
+    assert_eq!(LibraryScreen::genre_elems(&cx), [GENRE_ELEM_BASE, GENRE_ELEM_BASE + 1]);
+    assert!(!page.genre_selected(0, &cx));
+    assert!(page.genre_selected(1, &cx), "the listing's genre is the filled chip");
+    // A collections listing takes no filters, so it has no panel.
+    let collections = collections_fixture(3);
+    let page = LibraryScreen::new(ENTRY, InstanceId(19), SecKind::Movie);
+    assert!(!page.genre_panel_on(&collections.cx(None)));
+}
+
+/// **A chip press edits the listing's genre through the store** — and pressing the ACTIVE chip
+/// clears it, so the panel is its own way back to the whole library.
+#[test]
+fn a_genre_chip_press_commits_the_listing_genre() {
+    let _guard = crate::testlock::serial();
+    let mut fixture = Fixture::new();
+    fixture.listing = fixture.listing.with_genres(vec![
+        crate::browse::GenreEntry { id: "g1".into(), title: "Accion".into() },
+    ]);
+    let mut page = fixture.screen();
+    let cx = fixture.cx(None);
+    let mut present = crate::ui::present::Present::new();
+    let mut out = Vec::new();
+    let mut fx = Effects::new(&mut out, crate::ui::machine::MachineId::Instance(InstanceId(19)),
+        &mut present);
+    let _ = <LibraryScreen as Machine<HostFixture>>::step(&mut page,
+        &crate::ui::screen::ScreenEvent::Activate(GENRE_ELEM_BASE), &cx, &mut fx);
+    let asked = out.iter().any(|stamped| matches!(&stamped.fx,
+        Fx::App(AppFx::Store(StoreId::Browse, StoreCmd::Browse(
+            crate::stores::browse::BrowseCmd::Addressed {
+                work: crate::stores::browse::LibraryWork::Commit {
+                    query: Some(crate::stores::browse::QueryEdit::GenreToggle(id)), ..
+                }, ..
+            }))) if id == "g1"));
+    assert!(asked, "a chip asks the store to toggle that genre");
+}
+
+/// **The panel WRAPS**, and the head grows by exactly what the wrapped card needs — the reference
+/// is a `flex-wrap` field of chips, not one long run off the right edge of the television.
+#[test]
+fn the_genre_panel_wraps_and_grows_the_head_by_its_own_height() {
+    let _guard = crate::testlock::serial();
+    let mut fixture = Fixture::new();
+    let many: Vec<crate::browse::GenreEntry> = (0..24).map(|i| crate::browse::GenreEntry {
+        id: format!("g{i}"), title: format!("Genero numero {i}"),
+    }).collect();
+    fixture.listing = fixture.listing.with_genres(many);
+    let page = fixture.screen();
+    let cx = fixture.cx(None);
+    let offsets = LibraryScreen::genre_offsets(&cx);
+    assert_eq!(offsets.len(), 24);
+    assert!(offsets.iter().any(|(_, y, _)| *y > 0.0), "24 chips cannot fit on one line");
+    // Every chip stays inside the card's inner width, and each new line starts at the left edge.
+    let inner = LibraryScreen::genre_card_w() - 2.0 * super::genres::PANEL_PAD_X;
+    for (x, _, w) in &offsets {
+        assert!(*x >= 0.0 && x + w <= inner + 0.01, "chip {w} at {x} overflows {inner}");
+    }
+    let card = LibraryScreen::genre_card_rect(&page, &cx, At::Drawn);
+    let mut lines: Vec<f32> = offsets.iter().map(|(_, y, _)| *y).collect();
+    lines.dedup();
+    let rows = lines.len();
+    let expected = 2.0 * super::genres::PANEL_PAD_Y + super::genres::LABEL_H
+        + super::genres::LABEL_GAP + rows as f32 * super::genres::CHIP_H
+        + (rows as f32 - 1.0) * super::genres::ROW_GAP;
+    assert!((card.h - expected).abs() < 0.01, "card {} != {} for {rows} rows", card.h, expected);
+    assert_eq!(page.layout.genre_band, super::genres::PANEL_GAP + card.h);
+    // The grid starts below the whole card.
+    // `grid_top` is document-relative; the card is in page coordinates.
+    assert!(CONTENT_TOP + page.layout.grid_top() >= card.y + card.h,
+        "the grid starts under the card, not over it");
+    // With no genres the band is zero and the grid closes up.
+    let plain = Fixture::new().screen();
+    assert_eq!(plain.layout.genre_band, 0.0);
 }

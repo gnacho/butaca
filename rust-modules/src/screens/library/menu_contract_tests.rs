@@ -105,7 +105,7 @@ fn menu_side_actions_keep_source_sort_and_filter_row_identity() {
     sort.apply_draft(sort_draft(&sorts, 0, false));
     let sort_key = sort.rows[1].key;
     let mut filter = LibraryMenu::new(EntryId(7), menu_arg(LibraryMenuKind::Filter, [0; 4]));
-    filter.apply_draft(filter_draft(false, None, true));
+    filter.apply_draft(filter_draft(false, &[], true));
     let filter_key = filter.rows[0].key;
     let (groups, sections) = source_sections();
     let mut sources = LibraryMenu::new(EntryId(7), menu_arg(LibraryMenuKind::Sources, [0; 4]));

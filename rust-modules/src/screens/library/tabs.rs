@@ -39,7 +39,9 @@ impl LibraryScreen {
         let text: &CStr = match elem {
             TAB_FAVORITES => crate::i18n::msg::browse_kind_favorites_c(),
             TAB_COLLECTIONS => crate::i18n::msg::browse_kind_collections_c(),
-            TAB_GENRES => crate::i18n::msg::browse_library_genre_c(),
+            // **Plural, like the reference's `Géneros`**: the tab names the BAND (every genre the
+            // library carries), while the Filter menu's singular names the one-genre field.
+            TAB_GENRES => crate::i18n::msg::browse_library_genres_c(),
             _ => return self.section_title(cx),
         };
         CString::new(text.to_bytes()).unwrap_or_default()

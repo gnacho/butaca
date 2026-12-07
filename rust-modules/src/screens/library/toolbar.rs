@@ -122,20 +122,23 @@ impl LibraryScreen {
             };
             (crate::i18n::msg::browse_library_sort_c(), sort.map_or(crate::i18n::msg::browse_library_title(), |sort| sort.title.as_str()).to_owned())
         } else {
-            let genre = match queued {
-                Some(GridAction::Genre { id }) => id.as_ref().and_then(|id| listing.genres().iter().find(|genre| &genre.id == id)),
-                _ => listing.genre(),
-            }.map(|genre| genre.title.as_str());
+            // **The reference's `Filtrar (1)`**: the chip carries how many genres are on, and the
+            // names of the ones that are, because the set can hold several.
+            let genres: Vec<String> = match queued {
+                Some(GridAction::Genre { id }) => id.iter().cloned().collect(),
+                _ => listing.genres_on().iter().map(|genre| genre.title.clone()).collect(),
+            };
             let unwatched = match queued {
                 Some(GridAction::Unwatched { desired }) => *desired,
                 _ => listing.unwatched(),
             };
-            (crate::i18n::msg::browse_library_filter_c(), match (genre, unwatched) {
-                (None, false) => crate::i18n::msg::browse_library_all().into(),
-                (None, true) => crate::i18n::msg::browse_library_unwatched().into(),
-                (Some(genre), false) => genre.into(),
-                (Some(genre), true) => crate::i18n::msg::browse_library_genre_unwatched(genre),
-            })
+            let value = match (genres.is_empty(), unwatched) {
+                (true, false) => crate::i18n::msg::browse_library_all().to_owned(),
+                (true, true) => crate::i18n::msg::browse_library_unwatched().to_owned(),
+                (false, false) => genres.join(", "),
+                (false, true) => crate::i18n::msg::browse_library_genre_unwatched(&genres.join(", ")),
+            };
+            (crate::i18n::msg::browse_library_filter_c(), value)
         };
         Chip { name, value: CString::new(format!(" · {value}")).unwrap_or_default(), note: None }
     }

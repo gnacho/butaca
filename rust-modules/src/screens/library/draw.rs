@@ -209,6 +209,49 @@ impl LibraryScreen {
             .draw(p, Rect::new(MARGIN_X, count_y,
                 f.cx.measure.width(&count, theme::size::CAPTION, false),
                 crate::screens::library::tabs::CHIP_H));
+        // **The reference's Géneros panel**: a card under the control row, a caps label over a
+        // wrapped field of stadium chips, each filled with the accent while its genre is on.
+        if self.genre_panel_on(f.cx) {
+            let card = self.genre_card_rect(f.cx, At::Drawn);
+            p.rrect(card, super::genres::PANEL_RADIUS, super::genres::PANEL_RADIUS,
+                theme::TABLE_CARD_FILL);
+            p.rring(card, super::genres::PANEL_RADIUS, 1.0, theme::HAIRLINE);
+            // The reference sets the word in caps; one catalog entry serves both the Filter menu
+            // and this label.
+            let label = String::from_utf8_lossy(crate::i18n::msg::browse_library_genres_c().to_bytes())
+                .to_uppercase();
+            if let Ok(label) = std::ffi::CString::new(label) {
+                crate::ui::label::Label::new(label.as_ptr(), theme::size::CAPTION, theme::TEXT_SECONDARY)
+                    .bold()
+                    .v(crate::ui::label::VAlign::Middle)
+                    .draw(p, Rect::new(card.x + super::genres::PANEL_PAD_X,
+                        card.y + super::genres::PANEL_PAD_Y,
+                        card.w - 2.0 * super::genres::PANEL_PAD_X, super::genres::LABEL_H));
+            }
+            for (index, genre) in Self::genre_entries(f.cx).iter().enumerate() {
+                let rect = self.genre_rect(index, f.cx, At::Drawn);
+                let selected = self.genre_selected(index, f.cx);
+                let focused = f.focus.current.is_some_and(|key| key.elem == Self::genre_elem(index));
+                let rad = rect.h * 0.5;
+                if selected {
+                    p.rrect(rect, rad, rad, theme::ACCENT);
+                } else {
+                    p.rring(rect, rad, 2.0, theme::with_a(theme::TEXT_PRIMARY, 0.25));
+                }
+                if focused {
+                    // A focus ring, not a fill: the chip's own state must stay readable while the
+                    // cursor is on it.
+                    p.rring(rect, rad, 3.0, theme::TEXT_PRIMARY);
+                }
+                if let Ok(text) = std::ffi::CString::new(genre.title.as_str()) {
+                    let ink = if selected { theme::ACCENT_INK } else { theme::TEXT_PRIMARY };
+                    crate::ui::label::Label::new(text.as_ptr(), theme::size::CAPTION, ink)
+                        .h(crate::ui::label::HAlign::Center)
+                        .v(crate::ui::label::VAlign::Middle)
+                        .draw(p, rect);
+                }
+            }
+        }
         for &elem in self.toolbar_elems() {
             let Some(placed) = <Self as Focusable<H>>::place(self, &elem, f.cx, At::Drawn) else { continue };
             let focused = f.focus.current.is_some_and(|key| key.elem == elem);

@@ -241,7 +241,12 @@ fn accepted_queries_reset_engine_grid_memory_but_keep_the_toolbar_during_loading
             );
             let mut links = Vec::new();
             <LibraryScreen as Screen<HostFixture>>::links(&page, &mut links);
+            // **DOWN walks the head downward**: the chips, then the Géneros band when the section
+            // has one, and only then the grid's first row.
             engine.move_dir(OWNER, &page, &links, Dir::Down, &fixture.cx(Some(toolbar)));
+            if page.genre_panel_on(&fixture.cx(engine.current(OWNER))) {
+                engine.move_dir(OWNER, &page, &links, Dir::Down, &fixture.cx(engine.current(OWNER)));
+            }
             assert_eq!(
                 page.grid_position(engine.current(OWNER)).map(|(row, _)| row),
                 Some(0),

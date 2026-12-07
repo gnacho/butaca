@@ -264,20 +264,24 @@ fn type_draft(section_kind: SecKind, current: LibraryType) -> MenuDraft {
     MenuDraft { stamp: stamp.finish(), sections: vec![section], rows, selected }
 }
 
-fn filter_draft(unwatched: bool, genre: Option<&GenreEntry>, genres_supported: bool) -> MenuDraft {
+fn filter_draft(unwatched: bool, genres: &[std::sync::Arc<GenreEntry>], genres_supported: bool) -> MenuDraft {
+    // **The Filter menu is the ONE-genre shortcut** (a radio: choosing a row replaces the set) and
+    // the Géneros panel is where several are combined. The row's value is therefore the whole set,
+    // joined, so the menu still tells the truth about a combination the panel made.
+    let joined = genres.iter().map(|genre| genre.title.as_str()).collect::<Vec<_>>().join(", ");
     let mut section = Section::new(crate::i18n::msg::browse_library_filter())
         .row(Row::new(crate::i18n::msg::browse_library_unwatched_only()).toggle(unwatched));
     if genres_supported { section = section.row(
             Row::new(crate::i18n::msg::browse_library_genre())
-                .value(genre.map(|g| g.title.as_str()).unwrap_or(crate::i18n::msg::browse_library_all()))
+                .value(if joined.is_empty() { crate::i18n::msg::browse_library_all() } else { joined.as_str() })
                 .chevron(true),
         ); }
     let mut stamp = Stamp::default();
     stamp.tag(9);
     stamp.bool(genres_supported);
     stamp.bool(unwatched);
-    stamp.tag(u8::from(genre.is_some()));
-    if let Some(genre) = genre {
+    stamp.tag(genres.len() as u8);
+    for genre in genres {
         stamp.str(&genre.id);
         stamp.str(&genre.title);
     }
@@ -293,18 +297,21 @@ fn filter_draft(unwatched: bool, genre: Option<&GenreEntry>, genres_supported: b
     }
 }
 
-fn genre_draft(genres: &[GenreEntry], current: Option<&GenreEntry>) -> MenuDraft {
-    let mut section = Section::new(crate::i18n::msg::browse_library_genre()).row(Row::new(crate::i18n::msg::browse_library_all_genres()).checked(current.is_none()));
+fn genre_draft(genres: &[GenreEntry], current: &[std::sync::Arc<GenreEntry>]) -> MenuDraft {
+    let mut section = Section::new(crate::i18n::msg::browse_library_genre()).row(Row::new(crate::i18n::msg::browse_library_all_genres()).checked(current.is_empty()));
     let mut rows = vec![("genre:all".into(), Action::Edit(QueryEdit::Genre(None)), 0)];
     let mut stamp = Stamp::default();
     stamp.tag(10);
-    stamp.tag(u8::from(current.is_some()));
-    if let Some(current) = current {
-        stamp.str(&current.id);
+    stamp.tag(current.len() as u8);
+    for genre in current {
+        stamp.str(&genre.id);
     }
     let mut selected = 0;
     for (i, genre) in genres.iter().enumerate() {
-        let active = current.is_some_and(|selected| selected.id == genre.id);
+        // A row is checked while its genre is IN the set. Choosing it REPLACES the set with just
+        // that one (the menu is the radio), so a combination made in the panel still shows what it
+        // contains and can be narrowed to one from here.
+        let active = current.iter().any(|on| on.id == genre.id);
         if active {
             selected = (i + 1) as i32;
         }
@@ -432,10 +439,10 @@ impl LibraryMenu {
                 return sort_draft(listing.sorts(), listing.sort_index(), listing.sort_desc());
             }
             LibraryMenuKind::Filter => {
-                return filter_draft(self.desired_unwatched.unwrap_or(listing.unwatched()), listing.genre(), listing.library_type() == LibraryType::Primary);
+                return filter_draft(self.desired_unwatched.unwrap_or(listing.unwatched()), listing.genres_on(), listing.library_type() == LibraryType::Primary);
             }
             LibraryMenuKind::Genre => {
-                return genre_draft(listing.genres(), listing.genre());
+                return genre_draft(listing.genres(), listing.genres_on());
             }
             LibraryMenuKind::Sources => {
                 if let Some(current) = directory.current() {
@@ -891,14 +898,16 @@ mod tests {
                 title: "Comedy".into(),
             },
         ];
-        let draft = genre_draft(&genres, Some(&genres[1]));
+        let only = [std::sync::Arc::new(genres[1].clone())];
+        const _: () = ();
+        let draft = genre_draft(&genres, &only);
         assert_eq!(draft.sections[0].rows[0].label, "All Genres");
         assert!(!draft.sections[0].rows[0].checked);
         assert_eq!(draft.sections[0].rows[2].label, "Comedy");
         assert!(draft.sections[0].rows[2].checked);
         assert_eq!(draft.selected, 2);
 
-        let changed = genre_draft(&genres, Some(&genres[0]));
+        let changed = genre_draft(&genres, &[std::sync::Arc::new(genres[0].clone())]);
         assert_ne!(draft.stamp, changed.stamp);
         assert!(changed.sections[0].rows[1].checked);
         assert!(!changed.sections[0].rows[2].checked);
@@ -941,14 +950,14 @@ mod tests {
             id: "7".into(),
             title: "Drama".into(),
         };
-        let all = filter_draft(false, None, true);
+        let all = filter_draft(false, &[], true);
         assert_eq!(all.sections[0].rows[1].value.as_deref(), Some("All"));
         assert!(matches!(
             all.rows[0].1,
             Action::Edit(QueryEdit::Unwatched(true))
         ));
 
-        let filtered = filter_draft(true, Some(&drama), true);
+        let filtered = filter_draft(true, &[std::sync::Arc::new(drama.clone())], true);
         assert_eq!(filtered.sections[0].rows[1].value.as_deref(), Some("Drama"));
         assert!(filtered.sections[0].rows[0].toggle == Some(true));
         assert!(matches!(

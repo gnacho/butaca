@@ -2326,7 +2326,7 @@ pub(crate) const SCREEN_SHAPES: &[&str] = &[
 /// **Bumped 2026-11-26** for the Settings page losing its Interface group: the language picker,
 /// the legal index/documents and About are gone, so the surface's inner stack can no longer hold
 /// them. A schema transition, and the replay fixtures were re-recorded with it.
-const SCREEN_SHAPES_PIN: u64 = 0x888f_00fc_388d_20d8;
+const SCREEN_SHAPES_PIN: u64 = 11741693713171002559;
 
 #[cfg(test)]
 mod arg_tests {

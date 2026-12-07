@@ -52,17 +52,22 @@ pub(super) struct Layout {
     /// An empty answer under the heading row: the document keeps one grid pitch below the
     /// heading for its read-out, so the read-out scrolls with the page and never lands on a shelf.
     pub empty: bool,
+    /// **How tall the reference's Géneros panel is**, air included, under the control row. `0` =
+    /// no panel: a collections listing (no filters) and a library whose genre list has not landed
+    /// close the grid up to the control row. A height and not a flag, because the panel WRAPS: it
+    /// is as tall as its chips need, which depends on how their titles measure.
+    pub genre_band: f32,
     episodes: bool,
     pitches: [f32; MAX_SHELVES],
     grid_bands: [GridBand; MAX_GRID_BANDS],
 }
 
 impl Layout {
-    pub(super) const SHAPE: &'static str = "LibraryLayout{libraries:bool,shelves:u32,rows:u32,grid_head:bool,status:bool,empty:bool,episodes:bool,pitches:[f32;12],grid_bands:[(row:u32,expansion:f32)]}";
+    pub(super) const SHAPE: &'static str = "LibraryLayout{libraries:bool,shelves:u32,rows:u32,grid_head:bool,status:bool,empty:bool,genre_band:f32,episodes:bool,pitches:[f32;12],grid_bands:[(row:u32,expansion:f32)]}";
 
     pub(super) fn write(&self, c: &mut crate::ui::machine::Canon) {
-        let Self { libraries, shelves, rows, grid_head, status, empty, episodes, pitches, grid_bands } = self;
-        c.bool(*libraries).u32(*shelves as u32).u32(*rows as u32).bool(*grid_head).bool(*status).bool(*empty).bool(*episodes);
+        let Self { libraries, shelves, rows, grid_head, status, empty, genre_band, episodes, pitches, grid_bands } = self;
+        c.bool(*libraries).u32(*shelves as u32).u32(*rows as u32).bool(*grid_head).bool(*status).bool(*empty).f32(*genre_band).bool(*episodes);
         for pitch in pitches { c.f32(*pitch); }
         c.seq(grid_bands.iter().filter(|band| band.row != usize::MAX).count());
         for band in grid_bands.iter().filter(|band| band.row != usize::MAX) {
@@ -82,6 +87,7 @@ impl Layout {
             grid_head,
             status: false,
             empty: false,
+            genre_band: 0.0,
             episodes: false,
             pitches,
             grid_bands: [GridBand::CLOSED; MAX_GRID_BANDS],
@@ -90,6 +96,12 @@ impl Layout {
 
     pub(super) fn failed(libraries: bool, shelf_pitches: &[f32]) -> Self {
         Self { status: true, ..Self::new(libraries, shelf_pitches, 0, false) }
+    }
+
+    /// This layout with the Géneros panel band at `h` — see [`Layout::genre_band`].
+    pub(super) fn with_genre_band(mut self, h: f32) -> Self {
+        self.genre_band = h;
+        self
     }
 
     pub(super) fn with_episodes(self, episodes: bool) -> Self { Self { episodes, ..self } }
@@ -164,7 +176,12 @@ impl Layout {
     }
 
     pub(super) fn grid_top(&self) -> f32 {
-        self.grid_block_top() + if self.grid_head { GRID_HEAD_H } else { 0.0 }
+        self.grid_block_top()
+            + if self.grid_head {
+                GRID_HEAD_H + self.genre_band
+            } else {
+                0.0
+            }
     }
 
     pub(super) fn row_y(&self, row: usize, scroll: f32) -> f32 {
