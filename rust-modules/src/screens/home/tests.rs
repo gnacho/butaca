@@ -2318,3 +2318,50 @@ fn my_media_cards_are_their_own_focus_group_and_stop_being_one_once_the_grid_own
         && s.rows.first().is_some_and(|r| r.group == l.to)),
         "DOWN from the hero goes straight to the shelves once the row is gone");
 }
+
+/// **The reference's identity row, as parts**: the year and the runtime are text, the age rating,
+/// the file's quality and the genres are chips, and the quality speaks the SAME vocabulary the
+/// detail hero and the version picker use.
+#[test]
+fn the_hero_meta_row_is_the_reference_chips() {
+    let movie = CatalogMovie {
+        title: "Sintel".into(),
+        year: 2010,
+        rating: "PG".into(),
+        genres: vec!["Animation".into(), "Fantasy".into()],
+        dur_ns: 15 * 60 * 1_000_000_000,
+        width: 1920,
+        height: 1080,
+        ..Default::default()
+    };
+    let row = HeroMeta::of(&movie);
+    assert_eq!(row.year.as_deref(), Some("2010"));
+    assert_eq!(row.runtime.as_deref(), Some("15 min"));
+    assert_eq!(row.rating.as_deref(), Some("PG"));
+    assert_eq!(row.quality.as_deref(), Some("1080p"),
+        "the frame's WIDTH, the same fallback the picker badges with");
+    assert_eq!(row.genres.as_deref(), Some("Animation \u{b7} Fantasy"));
+    // An item whose payload carried nothing claims nothing: no empty chips.
+    let bare = HeroMeta::of(&CatalogMovie::default());
+    assert!(bare.year.is_none() && bare.rating.is_none() && bare.quality.is_none()
+        && bare.genres.is_none());
+    // A 4K file says so, and a portrait phone clip reads as SD rather than as a blank chip.
+    let uhd = HeroMeta::of(&CatalogMovie { width: 3840, height: 2160, ..movie.clone() });
+    assert_eq!(uhd.quality.as_deref(), Some("4K"));
+    let sd = HeroMeta::of(&CatalogMovie { width: 640, height: 360, ..movie });
+    assert_eq!(sd.quality.as_deref(), Some("SD"));
+    // The genres are the part the row drops when it would run off the panel.
+    let measure = crate::ui::fixture::FixtureMeasure;
+    let mut long = HeroMeta::of(&CatalogMovie {
+        year: 2010,
+        rating: "PG".into(),
+        width: 1920,
+        height: 1080,
+        genres: (0..12).map(|i| format!("Genre{i}")).collect(),
+        dur_ns: 15 * 60 * 1_000_000_000,
+        ..Default::default()
+    });
+    long.genres = Some((0..12).map(|i| format!("Genre{i}")).collect::<Vec<_>>().join(" \u{b7} "));
+    assert!(long.width(&measure, false) > long.width(&measure, true),
+        "dropping the genres must actually make the row narrower");
+}

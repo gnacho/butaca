@@ -88,6 +88,13 @@ pub struct CatalogMovie {
     pub(crate) title: String,
     pub(crate) year: c_int,
     pub(crate) rating: String,
+    /// The item's GENRES, in the server's order — the home hero's meta row states them as a chip.
+    /// Empty when the payload carried none (an old server, or a listing that did not ask).
+    pub(crate) genres: Vec<String>,
+    /// The selected file's video frame, for the quality chip. ZERO when the payload carried no
+    /// `MediaSources`; the badge then simply is not drawn, exactly as a missing rating is not.
+    pub(crate) width: c_int,
+    pub(crate) height: c_int,
     pub(crate) dur_ns: i64,
     pub(crate) part: String,
     pub(crate) thumb: String,

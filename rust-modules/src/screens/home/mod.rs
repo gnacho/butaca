@@ -115,6 +115,8 @@ const HERO_BLOCK_TO_ROW: f32 = theme::space::LG;
 /// action row's height is their shared value — one control family, as everywhere else.
 const HERO_CTRL_D: f32 = 64.0;
 const HERO_CTRL_GAP: f32 = crate::ui::widgets::CTRL_GAP;
+/// The reference's `#hero .meta { gap: 14px }` between the identity row's runs and chips.
+const HERO_META_GAP: f32 = 14.0;
 
 const HERO_META_R: f32 = 0.60 * SCR_W;
 const META_FLOW_W: f32 = HERO_META_R - MARGIN_X;
@@ -2771,10 +2773,14 @@ fn hero_title_band() -> f32 {
 /// together.
 fn hero_text_metrics(hero: &CatalogMovie) -> (f32, f32, f32) {
     let title_h = hero_title_band();
-    let meta = hero_meta_text(hero);
-    let meta_h = TextView::new(&meta, theme::size::BODY, theme::TEXT_SECONDARY)
-        .max_lines(1)
-        .measure_h(HERO_COL_W);
+    let meta_h = if hero.kind == 3 {
+        let meta = hero_meta_text(hero);
+        TextView::new(&meta, theme::size::BODY, theme::TEXT_SECONDARY)
+            .max_lines(1)
+            .measure_h(HERO_COL_W)
+    } else {
+        HeroMeta::band()
+    };
     // **The blurb is measured at the page's measure, not at the title's column** (see
     // `landing_hero::SYN_W`): the width is what decides how many lines it takes, and with it where
     // the action row lands.
@@ -2794,20 +2800,117 @@ fn hero_meta_text(hero: &CatalogMovie) -> String {
         text.push_str(&hero.title);
         return text;
     }
-    let runtime = (hero.dur_ns >= 60_000_000_000).then(|| crate::ui::fmt::dur_long(hero.dur_ns / 1_000_000));
+    let meta = HeroMeta::of(hero);
     let mut parts: Vec<String> = Vec::new();
-    if hero.year > 0 {
-        parts.push(hero.year.to_string());
+    parts.extend(meta.year.clone());
+    parts.extend(meta.runtime.clone());
+    parts.push(meta.rating.unwrap_or_else(|| crate::i18n::msg::browse_detail_unrated().to_string()));
+    if let Some(quality) = meta.quality {
+        parts.push(quality);
     }
-    if let Some(runtime) = runtime {
-        parts.push(runtime);
+    if let Some(genres) = meta.genres {
+        parts.push(genres);
     }
-    parts.push(if hero.rating.is_empty() {
-        crate::i18n::msg::browse_detail_unrated().to_string()
-    } else {
-        hero.rating.clone()
-    });
     parts.join(" \u{b7} ")
+}
+
+/// **The home hero's identity row, as the reference draws it**: the year and the runtime as text,
+/// then a chip each for the age rating, the file's quality and the genres. One struct because the
+/// MEASURED block height ([`hero_text_metrics`]) and the draw have to agree, and the row's own
+/// width is what decides whether the genres still fit on the line.
+struct HeroMeta {
+    year: Option<String>,
+    runtime: Option<String>,
+    rating: Option<String>,
+    quality: Option<String>,
+    genres: Option<String>,
+}
+
+impl HeroMeta {
+    fn of(hero: &CatalogMovie) -> Self {
+        Self {
+            year: (hero.year > 0).then(|| hero.year.to_string()),
+            runtime: (hero.dur_ns >= 60_000_000_000)
+                .then(|| crate::ui::fmt::dur_long(hero.dur_ns / 1_000_000)),
+            rating: (!hero.rating.is_empty()).then(|| hero.rating.clone()),
+            // The SAME vocabulary the detail hero and the version picker badge with: a 2.35:1
+            // 1080p film is 1918x802, so the fallback reads the frame's WIDTH.
+            quality: crate::ui::fmt::resolution("", i64::from(hero.width), i64::from(hero.height)),
+            genres: (!hero.genres.is_empty()).then(|| hero.genres.join(" \u{b7} ")),
+        }
+    }
+
+    /// The band the row occupies: one chip tall, or one line of its text, whichever is taller.
+    fn band() -> f32 {
+        crate::ui::widgets::BADGE_H.max(theme::size::CAPTION as f32 * 1.45)
+    }
+
+    fn texts(&self) -> impl Iterator<Item = &String> {
+        self.year.iter().chain(self.runtime.iter())
+    }
+
+    fn chips(&self) -> impl Iterator<Item = &String> {
+        self.rating.iter().chain(self.quality.iter()).chain(self.genres.iter())
+    }
+
+    /// How wide the whole run is, with `genres` left out when `without_genres`.
+    fn width(&self, measure: &dyn Measure, without_genres: bool) -> f32 {
+        let mut parts = 0;
+        let mut w = 0.0;
+        for text in self.texts() {
+            if parts > 0 {
+                w += HERO_META_GAP;
+            }
+            w += measure.width_str(text, theme::size::CAPTION, false);
+            parts += 1;
+        }
+        for text in self.chips() {
+            if without_genres && self.genres.as_deref() == Some(text.as_str()) {
+                continue;
+            }
+            if parts > 0 {
+                w += HERO_META_GAP;
+            }
+            w += crate::ui::widgets::badge_w(text, None, measure);
+            parts += 1;
+        }
+        w
+    }
+
+    /// Paint the row with its LEFT edge at `x`, vertically centred on `cy`. Returns its width.
+    /// The genres chip is the one part that can be dropped: it is the longest claim and the least
+    /// load-bearing, and a row that runs off the panel is worse than one that says two things.
+    fn draw(&self, p: Painter, x: f32, cy: f32, measure: &dyn Measure) -> f32 {
+        let drop_genres = self.width(measure, false) > META_FLOW_W
+            && self.width(measure, true) <= META_FLOW_W;
+        let mut bx = x;
+        let mut parts = 0;
+        let gap = |bx: &mut f32, parts: &mut usize| {
+            if *parts > 0 {
+                *bx += HERO_META_GAP;
+            }
+            *parts += 1;
+        };
+        for text in self.texts() {
+            gap(&mut bx, &mut parts);
+            if let Ok(cs) = std::ffi::CString::new(text.as_str()) {
+                let w = measure.width_str(text, theme::size::CAPTION, false);
+                Label::new(cs.as_ptr(), theme::size::CAPTION, theme::TEXT_SECONDARY)
+                    .v(crate::ui::label::VAlign::Middle)
+                    .draw(p, Rect::new(bx, cy - HeroMeta::band() * 0.5, w, HeroMeta::band()));
+                bx += w;
+            }
+        }
+        for text in self.chips() {
+            if drop_genres && self.genres.as_deref() == Some(text.as_str()) {
+                continue;
+            }
+            gap(&mut bx, &mut parts);
+            bx += crate::ui::widgets::badge(p, bx, cy, text, None,
+                crate::ui::widgets::BadgeStyle::Filled, measure);
+        }
+        bx - x
+    }
 }
 
 /// The y of the hero's action row: the text block's measured bottom plus the ladder's step from
@@ -2845,23 +2948,34 @@ fn hero_content(hero: &CatalogMovie, source: &str, p: Painter, dx: f32, measure:
     // rating are the detail page's identity line, so the billboard of the same film says the same
     // thing instead of a gold word above the title.
     let meta = hero_meta_text(hero);
-    let meta_view = TextView::new(&meta, theme::size::BODY, theme::TEXT_SECONDARY).max_lines(1);
-    let meta_h = meta_view.measure_h(HERO_COL_W);
+    let meta_h = if episode {
+        let view = TextView::new(&meta, theme::size::BODY, theme::TEXT_SECONDARY).max_lines(1);
+        view.measure_h(HERO_COL_W)
+    } else {
+        HeroMeta::band()
+    };
     let synopsis = (!hero.summary.is_empty()).then(|| crate::ui::hero_synopsis(&hero.summary, ""));
     let mut y = HERO_TEXT_TOP;
     HeroLogo::new(hero.sid, hero_logo_rk(hero), title, HERO_TITLE_RUNG)
         .draw(p, Rect::new(MARGIN_X, y, HERO_COL_W, title_h), measure);
     y += title_h + theme::space::MD;
-    meta_view.draw(p, Rect::new(MARGIN_X, y, HERO_COL_W, 0.0));
-    if !source.is_empty() {
-        draw_meta_source(
-            p,
-            source,
-            MARGIN_X,
-            y,
-            meta_drawn_w(&meta_view, &meta, HERO_COL_W, measure),
-            measure,
-        );
+    // **The reference's identity row**: year and runtime as text, then the age rating, the
+    // file's quality and the genres as chips — the same `badge` the detail hero's facts row uses,
+    // so one chip looks like a chip on every page.
+    if episode {
+        let view = TextView::new(&meta, theme::size::BODY, theme::TEXT_SECONDARY).max_lines(1);
+        view.draw(p, Rect::new(MARGIN_X, y, HERO_COL_W, 0.0));
+        if !source.is_empty() {
+            draw_meta_source(p, source, MARGIN_X, y,
+                meta_drawn_w(&view, &meta, HERO_COL_W, measure), measure);
+        }
+    } else {
+        let row = HeroMeta::of(hero);
+        let cy = y + meta_h * 0.5;
+        let used = row.draw(p, MARGIN_X, cy, measure);
+        if !source.is_empty() {
+            draw_meta_source(p, source, MARGIN_X, y, used, measure);
+        }
     }
     y += meta_h;
     if let Some(view) = synopsis {
