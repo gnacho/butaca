@@ -47,6 +47,9 @@ updated: "2026-12-07"
       info disc under a 2px white .25 rim; the bare chevron mark retired with the comp <!-- completed: 2026-12-07 -->
 - [x] The blurb capped at the reference's 1180 and the card's own ramp expressed against its foot <!-- completed: 2026-12-07 -->
 - [x] `make check` EXIT 0 after the card: 3993 lib, 4034 hostsim, 102 storage <!-- completed: 2026-12-07 -->
+- [x] `make check` EXIT 0 after "Mis medios": 3996 lib, 4037 hostsim, 102 storage <!-- completed: 2026-12-07 -->
+- [x] `make check-replay` 3 fixtures / 6 replays / 0 failures, every mode `verdict=SAME`, through
+      the headless wrapper and with the shape bumped by the new row state <!-- completed: 2026-12-07 -->
 - [x] `tools/butaca-rec` counts every printed input divergence, not only those naming a
       resolution (the harness test's third case) <!-- completed: 2026-12-07 -->
 - [x] "Mis medios": a 40/600 heading and the reference's four-column grid of 16:9 cards (radius 14,
@@ -55,6 +58,10 @@ updated: "2026-12-07"
       in `Located`), the 4px accent focus ring at 4px offset, `HomeReq::Tab` on OK, and links
       hero → row → first shelf. Driven on the simulator: DOWN focused the first card, RIGHT the
       second, OK opened the Series library <!-- completed: 2026-12-07 -->
+- [x] `tools/sim-headless.sh`: `xvfb-run` alone was NOT enough — SDL preferred the session's
+      Wayland socket and opened a real window that stole focus. The wrapper unsets it and forces
+      SDL's X11 driver; every simulator job goes through it, and the log's `video driver: x11` is
+      the proof it landed in the virtual display <!-- completed: 2026-12-07 -->
 - [x] The row is part of the page's HEAD: it fades with the hero and stops being a focus stop once
       the grid owns the panel, and `PEEK_Y` is now DERIVED from its foot <!-- completed: 2026-12-07 -->
 
