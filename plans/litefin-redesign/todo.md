@@ -222,11 +222,24 @@ updated: "2026-12-07"
 
 ### Blocked
 
-- None
+- **`12-filmography-detail-return` cannot be re-recorded after the details table**, and its replay
+  fails on ONE resolution. The fixture's flow is "25 DOWNs, then OK": with one more row above the
+  cast shelf the same presses land one group lower and the OK now reaches a film, so the recorder
+  refuses the run with `replay: REFUSED — unsupported controlled playback effect` (`ContentReq::Play`
+  is not a controlled bootstrap). Checked on 2026-12-07: `--keys` with 26 DOWNs refuses at the same
+  point; `rerecord` accepts the artifact but the gate then needs a recording we cannot take; and
+  `--adopt-inputs` refuses because the log carries the input divergence but no `replay: diverge`
+  state line. Options, none taken yet: rebuild the fixture's flow so it does not end on a press that
+  can play, teach the tool an input-only adoption (the gap phase 1 already hit), or move the table
+  so the walk skips it.
 
 ## Changelog
 
 ### 2026-12-07
+
+- Phase 4 opened: the Detail frame (poster 440x660, actions above the prose, `HeroChain::foot`) and
+  the details table with its genre row reachable. `make check` 4008/4049/102 green; the replay gate
+  is red on one fixture, see Blocked.
 
 - Phase 1 closed except `1-boot-home-chip-grid`, blocked on the replay tool's missing input
   adoption path.
