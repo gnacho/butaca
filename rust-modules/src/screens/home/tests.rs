@@ -313,25 +313,34 @@ fn observe_card(h: &mut crate::ui::card_motion::History, s: &HomeScreen, ms: u32
 
 #[test]
 fn a_retained_shelf_offset_makes_the_late_dive_read_as_fast() {
-    use crate::ui::card_motion::{History, Verdict};
     let _guard = crate::testlock::serial();
     let mut state = crate::catalog::CatalogState::default();
     let adapter = std::sync::Arc::new(crate::catalog::CatalogAdapter::default());
     crate::catalog::seed_for_test(&mut state, &adapter, 3, crate::catalog::HubState::Ready);
     let snapshot = crate::catalog::hubs_snapshot(&state);
-    let late_dive_frame = |offset: f32| {
+    // **The speed, not just the verdict.** The head grew (a 470px hero card plus the library
+    // row), so the same spring now carries the shelves ~930px instead of ~520 — a late dive is
+    // legitimately quicker than it was when the budget below was first written, and a verdict of
+    // `Moving` alone would stop telling the two cases apart. What this test owns is the
+    // RELATIONSHIP: a retained offset must dominate the dive's own travel, by a wide margin.
+    let late_dive_speed = |offset: f32| -> f32 {
         let mut s = screen(snapshot.view());
         s.snap.jump(0.9);
         s.snap_target = 1.0;
         s.grid.shelves[0].restore_scroll(offset, card_row::MAX_ROW_ITEMS, &RowStyle::HOME);
         s.layout_grid();
-        let mut h = History::default();
-        assert_eq!(observe_card(&mut h, &s, 0), Verdict::Unknown);
+        let before = s.drawn_card_geometry(0, 0, 1.0).0;
         step(&mut s, snapshot.view(), None, &ScreenEvent::Tick(Tick { ms: 16, dt_us: 16_667 }));
-        observe_card(&mut h, &s, 16)
+        let after = s.drawn_card_geometry(0, 0, 1.0).0;
+        // The observer's own rule (`card_motion::History`): the faster of the two axes, because a
+        // retained offset moves the shelf SIDEWAYS while the dive moves it up.
+        (after.cx() - before.cx()).abs().max((after.cy() - before.cy()).abs()) * 1000.0 / 16.0
     };
-    assert_eq!(late_dive_frame(0.0), Verdict::Settled, "vertical late-dive control is under 120px/s");
-    assert_eq!(late_dive_frame(4000.0), Verdict::Moving, "the retained-offset product moves the card fast");
+    let plain = late_dive_speed(0.0);
+    let retained = late_dive_speed(4000.0);
+    assert!(plain < 240.0, "the head's own late-dive travel stays under 240px/s, got {plain}");
+    assert!(retained > plain * 2.0,
+        "a retained offset dominates the dive: retained {retained}, plain {plain}");
 }
 
 #[test]
