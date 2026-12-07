@@ -61,6 +61,11 @@ updated: "2026-12-07"
       draws. The travel machinery stays because it is one expression every screen reads
       <!-- completed: 2026-12-07 -->
 - [x] Capture: `evidence/phase-2-shelf-captions.png` <!-- completed: 2026-12-07 -->
+- [x] `make check` EXIT 0: 4006 lib, 4047 hostsim, 102 storage. `make check-replay` needed
+      `tests/replay_fixtures.py --fill` first (drawing every caption measures strings the recordings
+      never learned) and then a re-record of all three fixtures: their initial hashes had moved, so
+      `tools/butaca-rec rerecord` accepted them without a judgement call. **3 fixtures / 6 replays /
+      0 failures, all `verdict=SAME`** <!-- completed: 2026-12-07 -->
 
 - [x] **The six-column grid and the watched disc**: the Library's lattice is now the reference's
       (`cols()` is 6, and the card's width is what the band leaves after the shared 36 gap, so the
