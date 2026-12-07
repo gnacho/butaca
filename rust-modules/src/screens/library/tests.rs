@@ -527,8 +527,10 @@ fn owned_card_stops_clip_pointer_hits_and_hold_the_engine_item() {
     let fixture = Fixture::new();
     let mut page = fixture.screen();
     page.initial = false;
-    page.scroll.jump(400.0);
-    page.scroll_target = 400.0;
+    // The head is three lines tall since the reference's tab band, so the grid that must show a
+    // genuinely clipped card sits 96px lower than it used to.
+    page.scroll.jump(500.0);
+    page.scroll_target = 500.0;
     let first = page.key(page.pair.detail.elems[0]);
     let chosen = page.key(page.pair.detail.elems[1]);
     page.relayout(Some(first));

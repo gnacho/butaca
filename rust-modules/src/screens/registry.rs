@@ -242,6 +242,11 @@ pub(crate) enum LibraryReq {
     ItemMenu { sid: crate::registry::ServerId, rk: String, from_deck: bool },
     Account,
     Tab(HomeTab),
+    /// **A tab from the Library's own band** (the reference's `Películas` / `Colecciones`): the
+    /// listing TYPE to show. A screen may not run an app command, and the menu that owns this
+    /// choice today is presented by the app — so the request carries the type and the loop turns
+    /// it into the same `LibraryCmd::SetType` the menu's row does.
+    Type(crate::browse::LibraryType),
     BackToHome { kind: crate::stores::browse::SecKind },
     /// A detail page's genre chip: open the Library filtered by that genre.
     OpenGenre(String),

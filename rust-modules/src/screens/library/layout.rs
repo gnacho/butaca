@@ -11,9 +11,11 @@ pub(super) use crate::ui::poster_grid::{GridBand, MAX_GRID_BANDS};
 pub(super) const MAX_LETTERS: usize = 64;
 pub(super) const CONTENT_TOP: f32 = crate::ui::consts::GRID_TOP_Y;
 pub(super) const LIBRARY_ROW_H: f32 = crate::ui::widgets::StatusOverlay::CTRL_H + crate::ui::consts::CARD_DY + crate::ui::consts::TITLE_DY;
-pub(super) const GRID_HEAD_H: f32 = crate::ui::consts::TITLE_DY
-    + crate::ui::consts::CARD_DY
-    + 52.0
+/// **The head's three lines**: the title, the reference's tab band and the control chips. The tab
+/// band sits where the chips used to (`tabs::TAB_BAND_Y`), so the head grows by exactly the band
+/// (`58 + 20`) and nothing above or below it moves.
+pub(super) const GRID_HEAD_H: f32 = super::tabs::CHIP_BAND_Y
+    + super::tabs::CHIP_H
     + crate::ui::consts::CARD_DY;
 #[cfg(test)]
 pub(super) const GRID_PITCH: f32 = CARD_H

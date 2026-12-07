@@ -8,6 +8,7 @@ mod rail;
 mod rail_tests;
 mod transactions;
 mod draw;
+mod tabs;
 mod toolbar;
 mod status;
 pub(crate) mod menu;
@@ -66,7 +67,16 @@ pub(crate) const LIBRARY_GROUP: GroupId = GroupId(0x4c49_4210);
 /// group (`LibraryScreen::toolbar_group`), like its grid and rail: Movies and Shows are one page
 /// and one entry, so a shared id carried Movies' heading cursor into Shows as a "restore".
 pub(crate) const TOOLBAR_GROUP: GroupId = GroupId(0x4c49_4211);
+/// The tab band's focus row (see [`tabs`]).
+pub(crate) const TABS_GROUP: GroupId = GroupId(0x4c49_4214);
 const STATUS_GROUP: GroupId = GroupId(0x4c49_4212);
+/// **The band above the control chips** — see [`tabs`]. The ids sit ABOVE every control the page
+/// already had (SORT 1 … TYPE 7): a tab that reused one of those would answer with another
+/// control's press, which is exactly what the first cut did to `TYPE`.
+const TAB_ALL: u32 = 8;
+const TAB_FAVORITES: u32 = 9;
+const TAB_COLLECTIONS: u32 = 10;
+const TAB_GENRES: u32 = 11;
 const SORT: u32 = 1;
 const FILTER: u32 = 2;
 const RETRY: u32 = 3;
@@ -150,6 +160,8 @@ pub(crate) struct LibraryScreen {
     pair: MasterDetail<RailPart, GridPart, Regions>,
     /// The heading row's group: per section and epoch, registered beside the pair's.
     toolbar: GroupId,
+    /// The tab band's group (see [`tabs`]) — registered beside the toolbar's.
+    tabs: GroupId,
     libraries: Vec<(u32, usize)>,
     shelves: Vec<Shelf>,
     section: Option<LibrarySectionIdentity>,
@@ -245,6 +257,7 @@ impl LibraryScreen {
                 MasterDetailPolicy::new(MasterSide::Right, Follow::Live), Regions,
             ),
             toolbar: TOOLBAR_GROUP,
+            tabs: TABS_GROUP,
             libraries: Vec::new(), shelves: Vec::new(), section: None, epoch: None, query: None, grid_reset_pending: false,
             shelf_publication: None, layout, target_layout: layout,
             scroll: Spring::at(0.0), scroll_target: 0.0, restore_scroll: None,
@@ -285,6 +298,9 @@ impl LibraryScreen {
     /// The heading row's group for the section on the page.
     #[cfg(test)]
     pub(crate) fn toolbar_group(&self) -> GroupId { self.toolbar }
+    /// The tab band's focus row — see [`tabs`].
+    #[cfg(test)]
+    pub(crate) fn tabs_group(&self) -> GroupId { self.tabs }
 
     fn reseat<H: LibraryLike>(&self, focus: FocusTarget<u32>, fx: &mut Effects<'_, H>) {
         fx.push(Fx::Deliver(MachineId::Instance(self.instance),
@@ -329,6 +345,12 @@ impl LibraryScreen {
             }, GroupId(0), 0));
             let groups = MasterDetailGroups { master: group("rail-group"), detail: group("grid-group") };
             self.toolbar = group("toolbar-group");
+            // **A FIXED id, not a registered one.** Registering the band would allocate a group id
+            // from the same counter the section's own groups come from, renumbering every group
+            // registered after it (the shelf and plaintext rows) for no gain: the band's rows are
+            // the same on every library, so the one thing an identity-keyed group buys — a
+            // per-section cursor — buys nothing here.
+            self.tabs = TABS_GROUP;
             if self.pair.groups_config() != groups {
                 self.pair = MasterDetail::new(
                     RailPart::new(self.entry, groups.master), GridPart::new(self.entry, groups.detail),
@@ -526,6 +548,7 @@ impl LibraryScreen {
             Some(Block::LibraryRow) => LIBRARY_GROUP,
             Some(Block::Shelf(index)) => self.shelves[index].group,
             Some(Block::Status) => STATUS_GROUP,
+            Some(Block::Toolbar | Block::Grid(_)) if self.layout.grid_head => self.tabs,
             Some(Block::Toolbar | Block::Grid(_)) => self.toolbar,
             None => STRIP,
         }
@@ -649,6 +672,40 @@ impl LibraryScreen {
         // A singleton never reaches this screen at all any more (`self.libraries` is cleared in
         // `sync`), so `MORE` is the only remaining way into the Sources menu — an ordinary library
         // pill below always requests a section transition, never a menu.
+        // **The reference's tab band.** The two that ARE listings ask for a TYPE; Favoritos is a
+        // destination of its own (the bar's pill, same request); Géneros opens the genre panel the
+        // Filter menu already owns, promoted to a tab.
+        if self.tab_elems().contains(&elem) {
+            match elem {
+                TAB_FAVORITES => {
+                    fx.push(Fx::App(AppFx::Library(LibraryReq::Tab(HomeTab::Favorites))));
+                }
+                TAB_GENRES => {
+                    if let (Some(target), Some(placed)) = (self.requested_address(cx),
+                        <Self as Focusable<H>>::place(self, &elem, cx, At::SpringTarget)) {
+                        let r = placed.rest_rect;
+                        fx.push(Fx::App(AppFx::Library(LibraryReq::Menu {
+                            kind: crate::screens::registry::LibraryMenuKind::Genre,
+                            anchor: [r.x.to_bits(), r.y.to_bits(), r.w.to_bits(), r.h.to_bits()],
+                            target,
+                        })));
+                    }
+                }
+                // A type this section does not offer is not a destination: pressing it asks for
+                // nothing rather than for a listing that cannot exist (issue #59's rule).
+                TAB_COLLECTIONS if !crate::browse::LibraryType::offered(Self::section_kind(cx))
+                    .contains(&crate::browse::LibraryType::Collections) => {}
+                TAB_COLLECTIONS => {
+                    fx.push(Fx::App(AppFx::Library(LibraryReq::Type(
+                        crate::browse::LibraryType::Collections))));
+                }
+                _ => {
+                    fx.push(Fx::App(AppFx::Library(LibraryReq::Type(
+                        crate::browse::LibraryType::Primary))));
+                }
+            }
+            return Handled::Yes;
+        }
         if [TYPE, SORT, FILTER, MORE].contains(&elem) {
             if let (Some(target), Some(placed)) = (self.requested_address(cx), <Self as Focusable<H>>::place(self, &elem, cx, At::SpringTarget)) {
                 let r = placed.rest_rect;
@@ -1159,6 +1216,10 @@ impl<H: LibraryLike> Focusable<H> for LibraryScreen {
             out.push(row_group(row.group, row.elems.len(), Rect::new(MARGIN_X, self.target_layout.shelf_y(index, self.scroll_target) + CARD_DY, SCR_W - 2.0 * MARGIN_X, row_style(row).h), ElemKind::Card));
         }
         if self.layout.grid_head {
+            // `Seat::First`: the band is four fixed destinations with no "closest to where I was"
+            // to read from a chip row below it, so a landing seats its leading tab.
+            out.push(GroupSpec { seat: Seat::First, ..row_group(self.tabs, self.tab_elems().len(),
+                self.tab_rect(self.tab_elems()[0], cx, At::SpringTarget), ElemKind::Control) });
             out.push(row_group(self.toolbar, self.toolbar_elems().len(), self.toolbar_chip_rect(self.toolbar_elems()[0], cx, At::SpringTarget), ElemKind::Control));
         }
         if self.readout == Readout::Failed {
@@ -1177,6 +1238,7 @@ impl<H: LibraryLike> Focusable<H> for LibraryScreen {
         if let Some(answer) = self.plaintext_alert.group_of(*elem) { return answer; }
         if self.libraries.iter().any(|(key, _)| key == elem) { return Some(LIBRARY_GROUP); }
         if let Some(row) = self.shelves.iter().find(|row| row.elems.contains(elem)) { return Some(row.group); }
+        if self.layout.grid_head && self.tab_elems().contains(elem) { return Some(self.tabs); }
         if self.layout.grid_head && self.toolbar_elems().contains(elem) { return Some(self.toolbar); }
         if self.readout == Readout::Failed && *elem == RETRY { return Some(STATUS_GROUP); }
         self.pair.group_of(elem, cx)
@@ -1203,7 +1265,8 @@ impl<H: LibraryLike> Focusable<H> for LibraryScreen {
             shelf.elems.iter().position(|key| key == elem).map(|col| (row, col))) {
             if at == At::Drawn { rest_rect = Some(self.shelf_rect(row, col)); }
             self.shelf_rect_at(row, col, cx, at)
-        } else if self.toolbar_elems().contains(elem) && self.layout.grid_head { self.toolbar_chip_rect(*elem, cx, at) }
+        } else if self.tab_elems().contains(elem) && self.layout.grid_head { self.tab_rect(*elem, cx, at) }
+        else if self.toolbar_elems().contains(elem) && self.layout.grid_head { self.toolbar_chip_rect(*elem, cx, at) }
         else if *elem == RETRY && self.readout == Readout::Failed { self.status_rect(cx)? }
         else { return None };
         Some(Placed { rect, rest_rect: rest_rect.unwrap_or(rect), clip: Rect::new(0.0, crate::ui::widgets::TOP_BAR_BOTTOM, SCR_W, SCR_H - crate::ui::widgets::TOP_BAR_BOTTOM), index: None })
@@ -1237,10 +1300,18 @@ impl<H: LibraryLike> Focusable<H> for LibraryScreen {
 }
 
 impl LibraryScreen {
+    /// The kind of the section this page is showing — what decides which TYPES it may offer.
+    fn section_kind<H: LibraryLike>(cx: &Cx<'_, H>) -> crate::browse::SecKind {
+        let directory = H::directory(cx);
+        directory.current().and_then(|i| directory.sections().get(i)).map(|s| s.kind)
+            .unwrap_or(crate::browse::SecKind::Movie)
+    }
+
     fn row_elems(&self, group: Option<GroupId>) -> Vec<u32> {
         match group {
             Some(LIBRARY_GROUP) => self.libraries.iter().map(|(elem, _)| *elem).collect(),
             Some(group) if group == self.toolbar => self.toolbar_elems().to_vec(),
+            Some(group) if group == self.tabs => self.tab_elems().to_vec(),
             Some(STATUS_GROUP) => vec![RETRY],
             Some(group) => self.shelves.iter().find(|row| row.group == group)
                 .map(|row| row.elems.clone()).unwrap_or_default(),
@@ -1307,7 +1378,10 @@ impl<H: LibraryLike> Screen<H> for LibraryScreen {
         for row in &self.shelves {
             document.push(row.group);
         }
-        if self.layout.grid_head { document.push(self.toolbar); }
+        if self.layout.grid_head {
+            document.push(self.tabs);
+            document.push(self.toolbar);
+        }
         if self.readout == Readout::Failed { document.push(STATUS_GROUP); }
         if !self.pair.detail.elems.is_empty() { document.push(self.pair.groups_config().detail); }
         for pair in document.windows(2) {

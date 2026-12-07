@@ -302,7 +302,9 @@ fn foreign_table_replacement_during_grid_query_mounts_incoming_engine_focus_and_
         for n in 163..240 {
             incoming.frame(&mut page, &mut engine, n);
         }
-        incoming.down(&mut page, &mut engine); // selected library -> toolbar
+        incoming.down(&mut page, &mut engine); // selected library -> the tab band
+        assert_eq!(engine.current_group(OWNER), Some(page.tabs_group()));
+        incoming.down(&mut page, &mut engine); // the band -> the control chips
         assert_eq!(engine.current_group(OWNER), Some(page.toolbar_group()));
         incoming.down(&mut page, &mut engine); // toolbar -> the incoming grid's first row, under the chip
         let (row, col) = page.grid_position(engine.current(OWNER)).expect("DOWN lands in the grid");

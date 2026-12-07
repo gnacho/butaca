@@ -217,3 +217,79 @@ fn an_empty_answer_under_shelves_stands_below_its_heading() {
     let shelf_bottom = page.layout.shelf_y(0, page.scroll.pos) + page.layout.shelf_pitch(0);
     assert!(frame.y >= shelf_bottom, "the read-out ({}) must not overlap the shelf above ({shelf_bottom})", frame.y);
 }
+
+// ---- the reference's tab band (`library/tabs.rs`) ----------------------------------------------
+
+/// **The band names the library and the three destinations that exist.** The first tab wears the
+/// section's own title (the reference's `Películas` over `Películas`); Sugerencias is deliberately
+/// absent until `/Users/{id}/Suggestions` is in the client and the mock (plan phase 3).
+#[test]
+fn the_tab_band_names_the_library_and_the_destinations_that_exist() {
+    let _guard = crate::testlock::serial();
+    let fixture = Fixture::new();
+    let page = fixture.screen();
+    let cx = fixture.cx(None);
+    let labels: Vec<String> = page.tab_elems().iter()
+        .map(|&elem| page.tab_label(elem, &cx).to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(labels[0], "Cinema", "the first tab names the library");
+    assert_eq!(labels[1], "Favorites");
+    assert_eq!(labels[2], "Collections");
+    assert_eq!(labels[3], "Genre");
+    assert_eq!(page.tab_elems().len(), 4, "four tabs until the Suggestions query exists");
+}
+
+/// The active tab is the LISTING the page is showing; the two that leave the page never are.
+#[test]
+fn the_active_tab_is_the_listing_the_page_is_showing() {
+    let _guard = crate::testlock::serial();
+    let posters = Fixture::new();
+    let page = posters.screen();
+    assert!(page.tab_active(TAB_ALL, &posters.cx(None)), "posters: the library's own tab");
+    assert!(!page.tab_active(TAB_COLLECTIONS, &posters.cx(None)));
+    assert!(!page.tab_active(TAB_FAVORITES, &posters.cx(None)));
+    assert!(!page.tab_active(TAB_GENRES, &posters.cx(None)));
+
+    let collections = collections_fixture(3);
+    let mut page = LibraryScreen::new(ENTRY, InstanceId(19), SecKind::Movie);
+    page.sync(&collections.cx(None));
+    assert!(page.tab_active(TAB_COLLECTIONS, &collections.cx(None)), "collections marks its own tab");
+    assert!(!page.tab_active(TAB_ALL, &collections.cx(None)));
+}
+
+/// A tab press asks the loop for its own destination — the same command the TYPE menu delivers.
+#[test]
+fn a_tab_press_asks_for_its_own_destination() {
+    let _guard = crate::testlock::serial();
+    let fixture = Fixture::new();
+    let mut page = fixture.screen();
+    let cx = fixture.cx(None);
+    let mut present = crate::ui::present::Present::new();
+    let mut out = Vec::new();
+    let mut fx = Effects::new(&mut out, crate::ui::machine::MachineId::Instance(InstanceId(19)),
+        &mut present);
+    let _ = <LibraryScreen as Machine<HostFixture>>::step(&mut page,
+        &crate::ui::screen::ScreenEvent::Activate(TAB_COLLECTIONS), &cx, &mut fx);
+    let asked = out.iter().any(|stamped| match &stamped.fx {
+        Fx::App(AppFx::Library(LibraryReq::Type(kind))) => *kind == LibraryType::Collections,
+        _ => false,
+    });
+    assert!(asked, "Colecciones asks for the Collections listing");
+}
+
+/// The band sits where the chips used to, and the chips moved down by exactly the band — the one
+/// relationship `GRID_HEAD_H` is built from.
+#[test]
+fn the_tab_band_sits_between_the_title_and_the_control_chips() {
+    let _guard = crate::testlock::serial();
+    use crate::screens::library::tabs::{CHIP_BAND_Y, TAB_BAND_GAP, TAB_BAND_Y, TAB_GAP, TAB_H};
+    let fixture = Fixture::new();
+    let page = fixture.screen();
+    let cx = fixture.cx(None);
+    let all = page.tab_rect(TAB_ALL, &cx, At::Drawn);
+    let favorites = page.tab_rect(TAB_FAVORITES, &cx, At::Drawn);
+    assert_eq!(all.h, TAB_H, "the reference's 58px tab");
+    assert_eq!(all.x, MARGIN_X, "the band leads from the page's margin");
+    assert!((favorites.x - (all.x + all.w + TAB_GAP)).abs() < 0.01, "one gap apart");
+    assert_eq!(CHIP_BAND_Y, TAB_BAND_Y + TAB_H + TAB_BAND_GAP);
+}

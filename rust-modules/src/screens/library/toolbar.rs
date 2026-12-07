@@ -104,7 +104,8 @@ impl LibraryScreen {
             At::Drawn => (&self.layout, self.scroll.pos),
             At::SpringTarget => (&self.target_layout, self.scroll_target),
         };
-        Rect::new(x, CONTENT_TOP + layout.grid_block_top() + crate::ui::consts::TITLE_DY + CARD_DY - scroll,
-            self.toolbar_chip(elem, cx).width(cx.measure), 52.0)
+        // Under the reference's tab band — see `tabs::CHIP_BAND_Y`.
+        Rect::new(x, CONTENT_TOP + layout.grid_block_top() + super::tabs::CHIP_BAND_Y - scroll,
+            self.toolbar_chip(elem, cx).width(cx.measure), super::tabs::CHIP_H)
     }
 }

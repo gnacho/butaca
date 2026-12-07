@@ -189,6 +189,17 @@ impl LibraryScreen {
         let y = CONTENT_TOP + self.layout.grid_block_top() - self.scroll.pos;
         if !self.layout.grid_head || !document_band_visible(p, y, layout::GRID_HEAD_H, 1.0) { return; }
         let env = Env::inert();
+        // **The reference's tab band**, drawn before the chips it stands over: 58px tabs, the
+        // active one filled with the accent — the same `TabPill::selected` face the shared bar
+        // gives its current destination.
+        for &elem in self.tab_elems() {
+            let label = self.tab_label(elem, f.cx);
+            let rect = self.tab_rect(elem, f.cx, At::Drawn);
+            crate::ui::widgets::TabPill::new(label.as_ptr(), theme::size::CAPTION, rect)
+                .selected(self.tab_active(elem, f.cx))
+                .focused(f.focus.current.is_some_and(|key| key.elem == elem))
+                .draw(&env, p);
+        }
         for &elem in self.toolbar_elems() {
             let chip = self.toolbar_chip(elem, f.cx);
             if let Some(placed) = <Self as Focusable<H>>::place(self, &elem, f.cx, At::Drawn) {
@@ -217,7 +228,10 @@ impl LibraryScreen {
             for &elem in row.elems.iter().filter(|elem| Some(**elem) != focused) { self.stop(elem, f); }
             if let Some(elem) = focused.filter(|elem| row.elems.contains(elem)) { self.stop(elem, f); }
         }
-        if self.layout.grid_head { for &elem in self.toolbar_elems() { self.stop(elem, f); } }
+        if self.layout.grid_head {
+            for &elem in self.tab_elems() { self.stop(elem, f); }
+            for &elem in self.toolbar_elems() { self.stop(elem, f); }
+        }
         if self.readout == Readout::Failed { self.stop(RETRY, f); }
     }
 
