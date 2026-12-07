@@ -20,8 +20,8 @@ updated: "2026-12-07"
 
 ### Pending
 
-- [ ] Hero copy: the meta row with its PG / quality / genre chips (today the year, runtime and
-      rating are one text line)
+- [ ] Hero copy: the reference sets the meta row at 24; the app keeps its own rung for the two
+      text runs and the shared chip for the other three
 - [ ] Hero title: the reference sets it as 64px tracked text; the app keeps the server's clearlogo
       at the compact rung (recorded deviation, see the phase brief)
 - [ ] "Mis medios": the reference draws FOUR cards; a server that names two libraries gets two.
@@ -52,6 +52,14 @@ updated: "2026-12-07"
       the headless wrapper and with the shape bumped by the new row state <!-- completed: 2026-12-07 -->
 - [x] `tools/butaca-rec` counts every printed input divergence, not only those naming a
       resolution (the harness test's third case) <!-- completed: 2026-12-07 -->
+- [x] **The meta row as the reference draws it**: `CatalogMovie` carries the item's `genres` and
+      the selected file's `width`/`height` (from `MediaSources`, `Genres` added to the listing's
+      `Fields`), and the hero draws year and runtime as text plus three chips — age rating, quality
+      (`ui::fmt::resolution`, the picker's own vocabulary) and the genres joined. Optional on the
+      wire and OMITTED when empty, so an older recording still re-encodes canonically <!-- completed: 2026-12-07 -->
+- [x] `make check` EXIT 0 after the chips: 3997 lib, 4038 hostsim, 102 storage. `make check-replay`
+      3 fixtures / 6 replays / 0 failures, every mode `verdict=SAME` (all three re-recorded: the
+      row's new fields move the recording's INITIAL) <!-- completed: 2026-12-07 -->
 - [x] "Mis medios": a 40/600 heading and the reference's four-column grid of 16:9 cards (radius 14,
       a two-stop wash keyed on the library KIND, a centred 40/600 label and a 24/500 caption), built
       from the retained directory one card per destination, with its own focus group (`Library(0)`
