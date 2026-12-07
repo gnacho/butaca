@@ -40,12 +40,12 @@ Today the billboard is FULL-BLEED: `Backdrop` paints the wash, the art and the a
 over `Rect::FULL`, and the dive (`sp`) slides the art up out of the panel. The reference insets all
 of that into one rounded card:
 
-- `HERO_CARD = Rect::new(MARGIN_X, TOP_BAR_H + 40, SCR_W - 2*MARGIN_X, 470)` — 1776x470 at y 152.
+- `HERO_CARD = Rect::new(MARGIN_X, TOP_BAR_H + 40, SCR_W - 2*MARGIN_X, 470)` - 1776x470 at y 152.
 - The card is drawn as an accent PLATE (`p.rrect(card, 22, 22, ACCENT)`) and the art inside it,
   inset 4 so the plate reads as the reference's 4px ring (`p.tex(inner, inner.cover(...), 18, …)`).
 - `Rect::cover` on a 16:9 texture into 1776x462 wants 999px of height, so EVERY art draw inside the
   card must run under `p.clipped(inner)`; the rounded corners come from the painter's `rad`, and the
-  wash and the ramp have to be carried by `AmbientWash::draw_ground(p, inner, …)` — it is already
+  wash and the ramp have to be carried by `AmbientWash::draw_ground(p, inner, …)` - it is already
   rect-parameterised, `Rect::FULL` is simply the rect it is given today.
 - `base_scrim_ramp` is expressed in SCREEN y (`HERO_BASE_SCRIM_Y0`, `KNEE_Y = 0.65*SCR_H`). Inside
   the card those stops have to be re-derived from the card's own foot, and the legibility table
@@ -55,7 +55,7 @@ of that into one rounded card:
   rise (`sp` already multiplies the art's alpha by `1 - sp`), so `art_rect`'s `-snap*(SCR_H-120)`
   term is what goes away.
 - `hero_row_y`/`hero_text_metrics` are shared by the draw, hit-testing, the focus group and the
-  pointer stops, so the block is INSET by moving `TEXT_TOP` and capping the blurb — not by nudging
+  pointer stops, so the block is INSET by moving `TEXT_TOP` and capping the blurb - not by nudging
   each row. The reference's content inset is 80 from the card's left and 64 from its foot, and its
   block is ~330 tall, which is what makes `TEXT_TOP = card.y + 56` plus a 3-line cap fit.
 
@@ -73,4 +73,4 @@ of that into one rounded card:
 
 `screens/home/tests.rs` (destination round trips, row stepping, pointer column per snap phase),
 `landing_hero`'s legibility table, and `route`'s narrative geometry. Every one of them is
-host-testable, so the change lands with them updated in the same commit — not after.
+host-testable, so the change lands with them updated in the same commit - not after.

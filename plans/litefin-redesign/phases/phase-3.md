@@ -37,15 +37,15 @@ is the target. Read against `screens/library/{mod,layout,menu}.rs`:
 
 | reference | today |
 |---|---|
-| `Películas` at 40 px, top-left | `Todos` at 40 — a different word, and it is the TYPE not the library's name |
-| five TABS (Películas, Sugerencias, Favoritos, Colecciones, Géneros), active filled | three chips (Tipo, Ordenar, Filtrar) — the tab row does not exist |
+| `Películas` at 40 px, top-left | `Todos` at 40 - a different word, and it is the TYPE not the library's name |
+| five TABS (Películas, Sugerencias, Favoritos, Colecciones, Géneros), active filled | three chips (Tipo, Ordenar, Filtrar) - the tab row does not exist |
 | a CONTROL row: `13 de 16`, Aleatorio, Ordenar: Nombre, Filtrar (1), Solo no vistas | Ordenar and Filtrar are the two chips; there is no count, no random, no `unwatched` control |
 | a GÉNEROS panel: 24 px label and 64 px chips | genres live inside the Filter menu's rows |
-| an A–Z index with `#` and `Ñ` | the rail exists (letters) — needs `#`, `Ñ` and the reference's band |
+| an A–Z index with `#` and `Ñ` | the rail exists (letters) - needs `#`, `Ñ` and the reference's band |
 | a SIX-column grid, posters with a watched check in the accent | five columns of 300x450 (`poster_grid`), watched state is the amber mark |
 
 Two of those are not skins: the tab row (Sugerencias / Colecciones / Géneros as Library VIEWS, not
-filters — what does each one query?) and the count + `Solo no vistas` controls, which are query
+filters - what does each one query?) and the count + `Solo no vistas` controls, which are query
 state the Library already sends but has no control for. Both are decisions before they are code.
 
 ## The five tabs: what each one QUERIES (decided 2026-12-07)
@@ -54,11 +54,11 @@ Read against `client.rs`, `browse::LibraryType` and `library/menu.rs` before wri
 
 | tab | destination | exists today? |
 |---|---|---|
-| Películas | the section's own grid — `LibraryType::Primary`, LISTING_FIELDS, sort/filter/type chips | yes |
-| Favoritos | the Favorites DESTINATION (`LibraryReq::Tab(HomeTab::Favorites)`, the bar's own pill) — `client.favorites_page` spans every library, so it is not a Library view | yes |
+| Películas | the section's own grid - `LibraryType::Primary`, LISTING_FIELDS, sort/filter/type chips | yes |
+| Favoritos | the Favorites DESTINATION (`LibraryReq::Tab(HomeTab::Favorites)`, the bar's own pill) - `client.favorites_page` spans every library, so it is not a Library view | yes |
 | Colecciones | `LibraryType::Collections` → `client.boxsets`, movie/video sections only (issue #59) | yes |
 | Géneros | the genre PANEL (`LibraryMenuKind::Genre`) promoted from the Filter menu to its own band, as the comp draws it | yes, as a menu |
-| Sugerencias | Jellyfin's `GET /Users/{userId}/Suggestions?parentId=…` — **no client method, no DTO field, no mock endpoint** | NO |
+| Sugerencias | Jellyfin's `GET /Users/{userId}/Suggestions?parentId=…` - **no client method, no DTO field, no mock endpoint** | NO |
 
 **Sugerencias is not a skin, it is a fetch**, and it is the one thing in this phase that cannot be
 faked with what is on the wire: the reference's tab promises the server's recommendations for THIS
@@ -72,7 +72,7 @@ lands without re-laying it out.
 
 ## The tab row's geometry
 
-`GRID_HEAD_H` grows by the tab band — 58px tabs, 12px between them, 20px above the control row —
+`GRID_HEAD_H` grows by the tab band - 58px tabs, 12px between them, 20px above the control row -
 which is the comp's own `height: 58; gap: 12; border-radius: 16; padding: 0 26` at 24/500, active
 filled with the accent and dark ink (the same `TabPill::selected` face the shared bar uses). The
 band is a focus ROW of its own between the shared strip and the control chips:

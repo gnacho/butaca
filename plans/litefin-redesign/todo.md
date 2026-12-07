@@ -31,7 +31,7 @@ updated: "2026-12-07"
       included) already work
 - [ ] Library: the reference's tab band carries FIVE tabs; four are in (`Películas`/`Favoritos`/
       `Colecciones`/`Género`) and **Sugerencias waits for `/Users/{id}/Suggestions`** in the client
-      and the mock — a dead tab is worse than a missing one
+      and the mock - a dead tab is worse than a missing one
 - [ ] Library: the Géneros TAB is the label `Género` (singular) because that is the message the
       Filter menu already had; the reference says `Géneros`, so a plural key is owed
 - [ ] Hero copy: the reference sets the meta row at 24; the app keeps its own rung for the two
@@ -39,7 +39,7 @@ updated: "2026-12-07"
 - [ ] Hero title: the reference sets it as 64px tracked text; the app keeps the server's clearlogo
       at the compact rung (recorded deviation, see the phase brief)
 - [ ] "Mis medios": the reference draws FOUR cards; a server that names two libraries gets two.
-      The row is built from the directory, one card per DESTINATION (library kind) — see the
+      The row is built from the directory, one card per DESTINATION (library kind) - see the
       completed line below for what is in
 - [ ] The section headings ("Mis medios", "Continuar viendo") still sit on the 96px content margin
       while their frames are on 72, so they read 24px indented against the comp's shared edge. The
@@ -77,7 +77,7 @@ updated: "2026-12-07"
 - [x] Capture: `evidence/phase-3-six-column-grid.png` <!-- completed: 2026-12-07 -->
 
 - [x] **The Géneros panel**: the reference's card (fill .05, 1px hairline, radius 20, padding 24/32)
-      with a caps label over a wrapped field of stadium chips 56 high — a chip fills with the accent
+      with a caps label over a wrapped field of stadium chips 56 high - a chip fills with the accent
       while its genre is on, and a focus ring rather than a fill keeps that state readable under the
       cursor. Fed by the list the store publishes; **the genre filter is now a SET** (the browse
       state's `genre_filter`, `QueryEdit::GenreToggle`), and the wire joins it into Jellyfin's
@@ -114,15 +114,15 @@ updated: "2026-12-07"
       the hero card (and its 80px copy inset → x 152), the `Mis medios` row and every shelf's cards
       moved; headings, captions and controls keep `MARGIN_X`, and `card_row::place_label` floors a
       label block at the safe line whatever its card's margin is. The split is the OWNER's decision
-      (2026-12-07) because `MARGIN_X` is LG's 5% overscan evidence — a page-wide 72 would put text
+      (2026-12-07) because `MARGIN_X` is LG's 5% overscan evidence - a page-wide 72 would put text
       24px inside the zone the 90→96 fix was made to leave, and `docs/lg-self-checklist.md` would
       have been declaring a guarantee it no longer kept <!-- completed: 2026-12-07 -->
 - [x] `make check` EXIT 0 after the margin: 3998 lib, 4039 hostsim, 102 storage; `make check-replay`
       3 fixtures / 6 replays / 0 failures, all `verdict=SAME` (all three re-recorded) <!-- completed: 2026-12-07 -->
 - [x] Capture: `evidence/phase-2-page-margin.png` <!-- completed: 2026-12-07 -->
 - [x] **The shelves are the reference's cards**: `RowStyle::HOME_CONTINUE` (400x225, radius 14,
-      gap 36) for "Continuar viendo" with its own bar — 8px, ACCENT, NO track, exactly the comp's
-      `width: {{pct}}` div — and `RowStyle::HOME_POSTER` (240x360, radius 14, gap 32) for the rest.
+      gap 36) for "Continuar viendo" with its own bar - 8px, ACCENT, NO track, exactly the comp's
+      `width: {{pct}}` div - and `RowStyle::HOME_POSTER` (240x360, radius 14, gap 32) for the rest.
       Each row takes its own slot (`slot_fixed`/`shelf_top`), so the short deck leaves no hole, and
       every shelf starts at its band's top. The deck draws `Art::Still` (its own 16:9 picture) <!-- completed: 2026-12-07 -->
 - [x] **A bar key carried onto a page without the bar is repaired before the press**
@@ -148,7 +148,7 @@ updated: "2026-12-07"
       resolution (the harness test's third case) <!-- completed: 2026-12-07 -->
 - [x] **The meta row as the reference draws it**: `CatalogMovie` carries the item's `genres` and
       the selected file's `width`/`height` (from `MediaSources`, `Genres` added to the listing's
-      `Fields`), and the hero draws year and runtime as text plus three chips — age rating, quality
+      `Fields`), and the hero draws year and runtime as text plus three chips - age rating, quality
       (`ui::fmt::resolution`, the picker's own vocabulary) and the genres joined. Optional on the
       wire and OMITTED when empty, so an older recording still re-encodes canonically <!-- completed: 2026-12-07 -->
 - [x] `make check` EXIT 0 after the chips: 3997 lib, 4038 hostsim, 102 storage. `make check-replay`
@@ -160,7 +160,7 @@ updated: "2026-12-07"
       in `Located`), the 4px accent focus ring at 4px offset, `HomeReq::Tab` on OK, and links
       hero → row → first shelf. Driven on the simulator: DOWN focused the first card, RIGHT the
       second, OK opened the Series library <!-- completed: 2026-12-07 -->
-- [x] `tools/sim-headless.sh`: `xvfb-run` alone was NOT enough — SDL preferred the session's
+- [x] `tools/sim-headless.sh`: `xvfb-run` alone was NOT enough - SDL preferred the session's
       Wayland socket and opened a real window that stole focus. The wrapper unsets it and forces
       SDL's X11 driver; every simulator job goes through it, and the log's `video driver: x11` is
       the proof it landed in the virtual display <!-- completed: 2026-12-07 -->
