@@ -98,6 +98,18 @@ struct PageWithStrip<'a, H: Host> {
     entry: EntryId,
 }
 
+impl<'a, H: Host> PageWithStrip<'a, H>
+where
+    H::Elem: IndexElem,
+{
+    /// **Is this key a SHARED-BAR key?** The wrapper's own namespace: a page that does not wear
+    /// the bar can neither place one nor name its group, which is what makes a carried pill key
+    /// repairable while a page's own spot key is not.
+    fn is_chrome_key(&self, elem: &H::Elem) -> bool {
+        elem.index().is_some_and(|i| i >= STRIP_BASE)
+    }
+}
+
 impl<H: Host> PageWithStrip<'_, H>
 where
     H::Elem: IndexElem,
@@ -2317,7 +2329,14 @@ where
         let Split { views, measure, .. } = rig.split();
         let cx = self.parts(tick).cx::<H>(views, measure);
         let Some(view) = Self::owner_view(&self.nav, entry, &cx) else { return };
-        if view.place(&cur.elem, &cx, At::SpringTarget).is_some() {
+        // **Only the shared bar's own keys.** A page's spot key that is not placeable YET is
+        // mid-landing — the detail page restoring a saved position before its rows arrive — and it
+        // is the thing being remembered, so repairing it would lose the spot. A BAR key, on the
+        // other hand, belongs to a page that is not on screen: the page that has it can neither
+        // place it nor name its group.
+        if !view.is_chrome_key(&cur.elem)
+            || view.place(&cur.elem, &cx, At::SpringTarget).is_some()
+        {
             return;
         }
         let want = view.reconcile(cur, &cx);
