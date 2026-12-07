@@ -21,9 +21,9 @@ pub(crate) const CARD_RAD: f32 = 22.0;
 pub(crate) const CARD_RING: f32 = 4.0;
 /// **The card's frame** — the one rect the plate, the art, the ramp and the hit tests share.
 pub(crate) const CARD: Rect = Rect::new(
-    super::consts::MARGIN_X,
+    super::consts::MARGIN_ART_X,
     TOP_BAR_H + CARD_TOP_AIR,
-    SCR_W - 2.0 * super::consts::MARGIN_X,
+    SCR_W - 2.0 * super::consts::MARGIN_ART_X,
     CARD_H,
 );
 /// The art's rect: the card inside its ring, which is what makes the plate read as a ring.
@@ -126,7 +126,7 @@ pub(crate) const LIBRARY_CAPTION_GAP: f32 = 16.0;
 pub(crate) const LIBRARY_CAPTION_BAND: f32 = 36.0;
 /// One column of the four, with the page's margins and the gaps taken out.
 pub(crate) const LIBRARY_W: f32 =
-    (SCR_W - 2.0 * super::consts::MARGIN_X - (LIBRARY_MAX - 1) as f32 * LIBRARY_GAP)
+    (SCR_W - 2.0 * super::consts::MARGIN_ART_X - (LIBRARY_MAX - 1) as f32 * LIBRARY_GAP)
         / LIBRARY_MAX as f32;
 /// The reference's 16:9 card.
 pub(crate) const LIBRARY_H: f32 = LIBRARY_W * 9.0 / 16.0;
@@ -144,7 +144,7 @@ pub(crate) const fn libraries_bottom() -> f32 {
 /// Card `i`'s frame. One expression for the draw, the hit map and the focus group.
 pub(crate) fn library_card(i: usize) -> Rect {
     Rect::new(
-        super::consts::MARGIN_X + i as f32 * (LIBRARY_W + LIBRARY_GAP),
+        super::consts::MARGIN_ART_X + i as f32 * (LIBRARY_W + LIBRARY_GAP),
         libraries_cards_top(),
         LIBRARY_W,
         LIBRARY_H,
@@ -187,7 +187,7 @@ mod tests {
     fn the_card_frames_the_block_and_the_stack_fits_inside_it() {
         assert_eq!(TEXT_TOP, CARD.y + TITLE_INSET_TOP);
         assert!(CARD.y > crate::ui::widgets::TOP_BAR_BOTTOM);
-        assert_eq!(CARD.w, SCR_W - 2.0 * crate::ui::consts::MARGIN_X);
+        assert_eq!(CARD.w, SCR_W - 2.0 * crate::ui::consts::MARGIN_ART_X);
         assert_eq!(CARD_INNER.w, CARD.w - 2.0 * CARD_RING);
         // the reference's own block: a compact title band, one meta line, three lines of blurb
         // and the 64px action row.

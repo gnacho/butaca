@@ -57,6 +57,22 @@ pub const GAP: f32 = 36.0;
 /// composed rects, not this literal, so a future audit is free to move this number again without
 /// rewriting the test.
 pub const MARGIN_X: f32 = 96.0;
+/// **The reference's page padding, for the FRAME only — 72, and never for a text run.**
+///
+/// Litefin's page is `padding: 40px 72px 80px`, and the shared bar's own margin is already 72
+/// (`CHROME_MARGIN_X`), so a decorative frame on this margin shares its left edge with the wordmark
+/// — which the 96px content margin cannot do, and which the owner asked for on 2026-12-07.
+///
+/// **What may use it:** a card's plate and artwork, and only that. What may not: anything the
+/// viewer reads at the edge. [`MARGIN_X`] is the 5% overscan exclusion (LG's App Self Checklist
+/// item 2, and `docs/lg-self-checklist.md` states it as the evidence), so a heading, a caption or
+/// a control on this margin would be 24px inside the zone the 90→96 fix was made to leave. The
+/// split is the owner's decision rather than a compromise picked here: the frame aligns with the
+/// brand, the text keeps the clearance.
+///
+/// A card that starts here keeps its LABEL out of the zone by construction —
+/// `card_row::place_label` clamps a label block to [`MARGIN_X`] whatever its card's margin is.
+pub const MARGIN_ART_X: f32 = 72.0;
 /// **The safe area's TOP/BOTTOM keep-out — 5% of [`SCR_H`].** [`MARGIN_X`]'s missing twin: until
 /// 2026-08-23 the vertical bound was simply unstated, so nothing in the tree bounded it and nothing
 /// could check it. It bit in four places — the shared top bar sat at y=44, the detail page's pinned

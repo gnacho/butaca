@@ -126,7 +126,11 @@ pub(crate) const HOME_PITCH: f32 =
     TITLE_DY + CARD_DY + 360.0 + crate::ui::consts::UNDER_LABEL_AIR;
 
 const HERO_META_R: f32 = 0.60 * SCR_W;
-const META_FLOW_W: f32 = HERO_META_R - MARGIN_X;
+/// **Where the hero's copy starts**: the card's own left edge plus the reference's 80px inset
+/// (`#hero`'s block sits `left: 80px`). At the art margin that is 152 — well inside the 5% the
+/// panel may crop, so the copy is safe while the card's frame shares the wordmark's edge.
+const HERO_COPY_X: f32 = crate::ui::landing_hero::CARD.x + 80.0;
+const META_FLOW_W: f32 = HERO_META_R - HERO_COPY_X;
 const SOURCE_PAD: f32 = theme::space::XS;
 // The same screen-side measurement seam as `screens/detail/hero.rs`. The frame produced here is
 // handed to `Button::draw`, so focus geometry and paint share one capability-derived width. The
@@ -1449,7 +1453,7 @@ impl HomeScreen {
         let label = if resumes { crate::i18n::msg::browse_home_continue_c() } else { crate::i18n::msg::browse_detail_play_c() };
         let row_y = hero_row_y(hero);
         let pill = Rect::new(
-            MARGIN_X,
+            HERO_COPY_X,
             row_y,
             hero_pill_w(measure, label),
             HERO_CTRL_D,
@@ -1461,7 +1465,7 @@ impl HomeScreen {
             HERO_CTRL_D,
         );
         if !on_axis(
-            MARGIN_X + dx,
+            HERO_COPY_X + dx,
             info.x + info.w - MARGIN_X,
             SCR_W,
             0.0,
@@ -1920,7 +1924,7 @@ impl<H: HomeLike> Focusable<H> for HomeScreen {
             .map_or(HERO_TEXT_TOP, |hero| hero_row_y(hero.item));
         let hero_end = self
             .hero_button_rect(view, hero_len.saturating_sub(1), cx.measure)
-            .unwrap_or(Rect::new(MARGIN_X, row_y, 0.0, HERO_CTRL_D));
+            .unwrap_or(Rect::new(HERO_COPY_X, row_y, 0.0, HERO_CTRL_D));
         out.push(GroupSpec {
             id: HERO_GROUP,
             kind: GroupKind::Row { wrap: false },
@@ -1936,9 +1940,9 @@ impl<H: HomeLike> Focusable<H> for HomeScreen {
                 EdgeRule::Screen,
             ],
             extent: Rect::new(
-                MARGIN_X,
+                HERO_COPY_X,
                 row_y,
-                hero_end.x + hero_end.w - MARGIN_X,
+                hero_end.x + hero_end.w - HERO_COPY_X,
                 HERO_CTRL_D,
             ),
             len: hero_len,
@@ -1962,9 +1966,9 @@ impl<H: HomeLike> Focusable<H> for HomeScreen {
                     EdgeRule::Screen,
                 ],
                 extent: Rect::new(
-                    MARGIN_X,
+                    crate::ui::consts::MARGIN_ART_X,
                     first.y,
-                    last.x + last.w - MARGIN_X,
+                    last.x + last.w - crate::ui::consts::MARGIN_ART_X,
                     first.h,
                 ),
                 len: self.libraries.len(),
@@ -1986,9 +1990,9 @@ impl<H: HomeLike> Focusable<H> for HomeScreen {
                     EdgeRule::Stop,
                 ],
                 extent: Rect::new(
-                    MARGIN_X,
+                    self.row_style(row).margin_x,
                     top + CARD_DY,
-                    SCR_W - 2.0 * MARGIN_X,
+                    SCR_W - 2.0 * self.row_style(row).margin_x,
                     self.row_style(row).h + card_row::UNDER_LABEL_H,
                 ),
                 len: projection.elems.len(),
@@ -2235,7 +2239,7 @@ impl<H: HomeLike> Focusable<H> for HomeScreen {
         let sty = self.row_style(row_index);
         let col = card_row::column_near_x(
             from.rect.cx(),
-            MARGIN_X,
+            sty.margin_x,
             sty.w + sty.gap,
             sty.w,
             self.grid.shelves[row_index].scroll_x(),
@@ -2277,7 +2281,7 @@ impl HomeScreen {
         let label = if resumes { crate::i18n::msg::browse_home_continue_c() } else { crate::i18n::msg::browse_detail_play_c() };
         let row_y = hero_row_y(hero);
         let pill = Rect::new(
-            MARGIN_X,
+            HERO_COPY_X,
             row_y,
             hero_pill_w(measure, label),
             HERO_CTRL_D,
@@ -3017,24 +3021,24 @@ fn hero_content(hero: &CatalogMovie, source: &str, p: Painter, dx: f32, measure:
     let synopsis = (!hero.summary.is_empty()).then(|| crate::ui::hero_synopsis(&hero.summary, ""));
     let mut y = HERO_TEXT_TOP;
     HeroLogo::new(hero.sid, hero_logo_rk(hero), title, HERO_TITLE_RUNG)
-        .draw(p, Rect::new(MARGIN_X, y, HERO_COL_W, title_h), measure);
+        .draw(p, Rect::new(HERO_COPY_X, y, HERO_COL_W, title_h), measure);
     y += title_h + theme::space::MD;
     // **The reference's identity row**: year and runtime as text, then the age rating, the
     // file's quality and the genres as chips — the same `badge` the detail hero's facts row uses,
     // so one chip looks like a chip on every page.
     if episode {
         let view = TextView::new(&meta, theme::size::BODY, theme::TEXT_SECONDARY).max_lines(1);
-        view.draw(p, Rect::new(MARGIN_X, y, HERO_COL_W, 0.0));
+        view.draw(p, Rect::new(HERO_COPY_X, y, HERO_COL_W, 0.0));
         if !source.is_empty() {
-            draw_meta_source(p, source, MARGIN_X, y,
+            draw_meta_source(p, source, HERO_COPY_X, y,
                 meta_drawn_w(&view, &meta, HERO_COL_W, measure), measure);
         }
     } else {
         let row = HeroMeta::of(hero);
         let cy = y + meta_h * 0.5;
-        let used = row.draw(p, MARGIN_X, cy, measure);
+        let used = row.draw(p, HERO_COPY_X, cy, measure);
         if !source.is_empty() {
-            draw_meta_source(p, source, MARGIN_X, y, used, measure);
+            draw_meta_source(p, source, HERO_COPY_X, y, used, measure);
         }
     }
     y += meta_h;

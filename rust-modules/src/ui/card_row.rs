@@ -107,7 +107,7 @@ impl RowStyle {
         w: 240.0,
         h: 360.0,
         gap: 32.0,
-        margin_x: MARGIN_X,
+        margin_x: crate::ui::consts::MARGIN_ART_X,
         radius: 14.0,
         focus_scale: 1.09,
         k_scale: K_SCALE,
@@ -125,7 +125,7 @@ impl RowStyle {
         w: 400.0,
         h: 225.0,
         gap: 36.0,
-        margin_x: MARGIN_X,
+        margin_x: crate::ui::consts::MARGIN_ART_X,
         radius: 14.0,
         focus_scale: 1.09,
         k_scale: K_SCALE,
@@ -754,7 +754,23 @@ pub(crate) fn label_top(rect: Rect, s: f32) -> f32 {
 /// same width for every column of a row, the last one included.
 #[inline]
 pub(crate) fn resting_block(rect: Rect, sty: &RowStyle) -> (f32, f32) {
-    (rect.cx() - sty.w * 0.5, sty.w)
+    // The card's leading edge, floored at [`label_floor`] for the same reason [`place_label`] is:
+    // a card on the art margin does not drag its text into the overscan band with it.
+    ((rect.cx() - sty.w * 0.5).max(label_floor(sty)), sty.w)
+}
+
+/// **Where a label block may start.** `EDGE_PAD` is the panel's own air; a row whose CARDS sit on
+/// the reference's 72px frame ([`crate::ui::consts::MARGIN_ART_X`], so that a card shares a left
+/// edge with the bar's wordmark) raises that floor to the safe line
+/// ([`crate::ui::consts::MARGIN_X`], the 5% a panel may crop, LG App Self Checklist item 2). For
+/// every row already on the content margin this is the identity, which is why the Library's own
+/// label contract is untouched by the reference's page padding.
+fn label_floor(sty: &RowStyle) -> f32 {
+    if sty.margin_x < crate::ui::consts::MARGIN_X {
+        crate::ui::consts::MARGIN_X
+    } else {
+        EDGE_PAD
+    }
 }
 
 /// Which ink a label block is drawn in. Two values because there are two jobs: naming the card the
@@ -1383,13 +1399,21 @@ const EDGE_PAD: f32 = 16.0;
 /// so a focus pop never moves the block or re-keys the width-keyed wrap/elide caches.
 pub(crate) fn place_label(p: Painter, rect: Rect, sty: &RowStyle, w: f32, lag: f32) -> LabelPlace {
     let settled_dx = p.dx() + lag;
-    let lo = EDGE_PAD - settled_dx;
+    let lo = label_floor(sty) - settled_dx;
     let hi = SCR_W - sty.right_reserve - EDGE_PAD - settled_dx;
     let x = rect.cx() - w * 0.5;
     if x >= lo && x + w <= hi {
         return LabelPlace { x, w, centred: true };
     }
+    // …and the left-aligned branch is the one that CAN reach the panel's edge, so a card on the
+    // ART margin carries the safe floor here too. A card on the content margin keeps its own
+    // leading edge exactly (the Library's contract, and its own tests grade it there).
     let lead = rect.cx() - sty.w * 0.5;
+    let lead = if sty.margin_x < crate::ui::consts::MARGIN_X {
+        lead.max(crate::ui::consts::MARGIN_X - settled_dx)
+    } else {
+        lead
+    };
     // Whole pixels: the room left before the panel edge is what the runs are elided to, and a
     // gliding shelf must not re-key the elide cache with every sub-pixel of travel.
     LabelPlace { x: lead, w: (hi - lead).min(w).max(0.0).floor(), centred: false }
