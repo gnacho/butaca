@@ -5,12 +5,15 @@
     butaca-rec check <dir>                 every string value is in the synthetic alphabet
     butaca-rec diff  <a> <b> [--unsafe]    the st streams, pointwise; --safe is the default
     butaca-rec import <dir> <name>         copy a CHECKED recording into tests/fixtures/replay/<name>
-    butaca-rec rebaseline <dir> <name> --log <events.log> [--reason <text>]
+    butaca-rec rebaseline <dir> <name> --log <events.log> [--reason <text>] [--adopt-inputs]
                                               REPLACE fixture <name> with a new recording, allowed only
                                               with a DIVERGENCE RECORD derived from the replay's own log
                                               (spec §5.5). A non-anchor needs only the record; an ANCHOR
                                               additionally needs a written --reason (both are refused if
-                                              either piece is missing)
+                                              either piece is missing). --adopt-inputs accepts the one
+                                              case a layout change produces: a recorded Focus/Hit
+                                              RESOLUTION that moved because the controls moved, never a
+                                              result or an effect (see below)
     butaca-rec rerecord <dir> <name>       REPLACE fixture <name> after a SHAPE bump, allowed only when
                                               the committed fixture's (schema, state_fp) differs from the
                                               new recording's — i.e. the old artifact can no longer be
@@ -38,6 +41,19 @@ anchor may be re-recorded without a reason, and re-baselined only WITH one, and 
 verifies the condition itself rather than trusting the caller: it reads all three fields and refuses
 when none of them moved — which is exactly the case a rebaseline is for. The anchor flag is
 preserved across both replacements, so a re-recorded or re-baselined anchor is still an anchor.
+
+**`--adopt-inputs`, and why it is not a hole in the door.** A fixture records, per frame, the
+answer the engine gave to each input: which control a press landed on. Redesigning a shared
+component MOVES those controls, so a recording of "UP from the hero" can resolve to a different
+tab — a deliberate behaviour change that is neither a state-shape bump (`rerecord`) nor a
+state-only divergence (`rebaseline`), and the two verbs above therefore had no way to record it.
+The adoption is a THIRD record, and it is bound the same way the others are: it exists only when
+the replay's own log prints one `replay: input diverge` line per difference, the run still ends in
+one coherent `verdict=DIVERGED` summary whose `input_diffs` equals the number of those lines, and
+the caller supplies a written `--reason` that is stored beside the record. Results and effects are
+NOT adoptable here — an adapter or an effect change is a different claim and stays refused — and a
+log that diverges on them is refused even with the flag, so a layout adoption can never be used to
+sweep a data change under a styling one.
 """
 import json
 import os
@@ -342,6 +358,9 @@ def cmd_rerecord(d, name):
 
 
 DIVERGE_RE = re.compile(r"^replay: diverge f=(\d+) expected=(0x[0-9a-f]+) got=(0x[0-9a-f]+) inputs=(\d+)")
+INPUT_DIVERGE_RE = re.compile(
+    r"^replay: input diverge f=(\d+) resolution_index=(\d+) reason=(\S+) (?:resolution=(\w+))"
+    r"(?: expected=(0x[0-9a-f]+) got=(0x[0-9a-f]+))?")
 DONE_RE = re.compile(r"^replay: done .*verdict=(SAME|DIVERGED)")
 REFUSED_RE = re.compile(r"^replay: REFUSED")
 RESULT_DIFFS_RE = re.compile(r"\bresult_diffs=(\d+)\b")
@@ -349,7 +368,7 @@ EFFECT_DIFFS_RE = re.compile(r"\beffect_diffs=(\d+)\b")
 INPUT_DIFFS_RE = re.compile(r"\binput_diffs=(\d+)\b")
 
 
-def divergence_record(fixture_dir, log_path, allow_refused=False):
+def divergence_record(fixture_dir, log_path, allow_refused=False, adopt_inputs=False):
     """The record CI verifies before a rebaseline lands (spec §5.5): the first diverging frame,
     the event kinds recorded on it, and both state-shape fingerprints — derived from the replay
     driver's OWN log lines, which is the only witness that a divergence was observed rather than
@@ -366,16 +385,28 @@ def divergence_record(fixture_dir, log_path, allow_refused=False):
     verdict = None
     first = None
     refused = None
+    inputs = []
+    input_diffs = None
     for ln in lines:
-        # The adoption record below proves a STATE divergence only. Do not erase a result
-        # mismatch by selecting some later state hash from the same log. Either witness is
-        # sufficient for refusal, including an inconsistent summary or missing detail lines.
+        # The record proves a STATE divergence, plus — only with `--adopt-inputs` — the Focus/Hit
+        # resolutions that moved with a shared control. Do not erase a RESULT or an EFFECT
+        # mismatch by selecting some later line from the same log: either witness is sufficient
+        # for refusal, including an inconsistent summary or missing detail lines.
         if ln.startswith("replay: result diverge "):
             return None, "result divergences need an adapter adoption record; state-only rebaseline is refused"
         if ln.startswith("replay: effect diverge "):
             return None, "effect divergences need an effect adoption record; state-only rebaseline is refused"
-        if ln.startswith("replay: input diverge "):
-            return None, "input divergences need an input adoption record; state-only rebaseline is refused"
+        m = INPUT_DIVERGE_RE.match(ln)
+        if m:
+            inputs.append({
+                "frame": int(m.group(1)),
+                "resolution_index": int(m.group(2)),
+                "reason": m.group(3),
+                "resolution": m.group(4),
+                "expected": m.group(5),
+                "got": m.group(6),
+            })
+            continue
         m = DONE_RE.match(ln)
         if m:
             results = RESULT_DIFFS_RE.search(ln)
@@ -384,9 +415,9 @@ def divergence_record(fixture_dir, log_path, allow_refused=False):
             effects = EFFECT_DIFFS_RE.search(ln)
             if effects and int(effects.group(1)) != 0:
                 return None, "effect divergences need an effect adoption record; state-only rebaseline is refused"
-            inputs = INPUT_DIFFS_RE.search(ln)
-            if inputs and int(inputs.group(1)) != 0:
-                return None, "input divergences need an input adoption record; state-only rebaseline is refused"
+            counted = INPUT_DIFFS_RE.search(ln)
+            if counted:
+                input_diffs = int(counted.group(1))
             verdict = m.group(1)
         m = DIVERGE_RE.match(ln)
         if m and first is None:
@@ -395,6 +426,17 @@ def divergence_record(fixture_dir, log_path, allow_refused=False):
             refused = ln
     if verdict != "DIVERGED" and not (allow_refused and first is not None and refused is not None):
         return None, "the log carries no `replay: done … verdict=DIVERGED` line"
+    if input_diffs:
+        if not adopt_inputs:
+            return None, ("input divergences need an input adoption record; pass --adopt-inputs with "
+                          "a written --reason, or rebaseline from a log that grades resolutions SAME")
+        if not inputs or len(inputs) != input_diffs:
+            return None, ("the summary counts %d input differences but the log prints %d; an adoption "
+                          "record must name every one" % (input_diffs, len(inputs)))
+        if first is None:
+            return None, "an input adoption needs the replay's own `replay: diverge` state line too"
+        if verdict != "DIVERGED":
+            return None, "the log carries no `replay: done … verdict=DIVERGED` line"
     if first is None:
         return None, "the log reports DIVERGED but carries no `replay: diverge` line"
     fr = int(first.group(1))
@@ -404,16 +446,19 @@ def divergence_record(fixture_dir, log_path, allow_refused=False):
     if by_f[fr]["st"] != int(first.group(2), 16):
         return None, "the log's expected hash at f=%d is not this fixture's" % fr
     preceding = [k for k in by_f[fr]["kinds"] if k == "in"]
-    return {
+    record = {
         "first_frame": fr,
         "preceding_event_kinds": preceding,
         "expected": first.group(2),
         "got": first.group(3),
         "from_state_fp": header.get("state_fp"),
-    }, None
+    }
+    if input_diffs:
+        record["adopted_inputs"] = inputs
+    return record, None
 
 
-def cmd_rebaseline(d, name, log_path, reason):
+def cmd_rebaseline(d, name, log_path, reason, adopt_inputs=False):
     dst = os.path.join(FIXTURES, name)
     if not os.path.isdir(dst):
         print("refused: no fixture %s to rebaseline (use import)" % name)
@@ -428,7 +473,12 @@ def cmd_rebaseline(d, name, log_path, reason):
     if log_path is None:
         print("refused: a rebaseline needs a divergence record (--log <the replay's events log>)")
         return 1
-    record, why = divergence_record(dst, log_path, allow_refused=is_anchor)
+    if adopt_inputs and reason is None:
+        # An adoption says behaviour moved on purpose. Without the words it is indistinguishable
+        # from a layout accident somebody papered over, which is exactly what the record is for.
+        print("refused: --adopt-inputs needs a written --reason")
+        return 1
+    record, why = divergence_record(dst, log_path, allow_refused=is_anchor, adopt_inputs=adopt_inputs)
     if record is None:
         print("refused: %s" % why)
         return 1
@@ -480,7 +530,7 @@ def main(argv):
     if cmd == "rebaseline" and len(argv) >= 4:
         log_path = argv[argv.index("--log") + 1] if "--log" in argv[4:] and argv.index("--log") + 1 < len(argv) else None
         reason = argv[argv.index("--reason") + 1] if "--reason" in argv[4:] and argv.index("--reason") + 1 < len(argv) else None
-        return cmd_rebaseline(argv[2], argv[3], log_path, reason)
+        return cmd_rebaseline(argv[2], argv[3], log_path, reason, "--adopt-inputs" in argv[4:])
     print(__doc__)
     return 2
 

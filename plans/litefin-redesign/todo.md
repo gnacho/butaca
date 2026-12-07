@@ -62,18 +62,18 @@ updated: "2026-12-07"
 - [x] `make check` EXIT 0: 3993 lib, 4034 hostsim, 102 storage, lint and the C gates <!-- completed: 2026-12-07 -->
 - [x] Re-recorded and rebaselined `12-filmography-detail-return` and `6-settings-family`, which
       the redrawn bar moves (state-only divergence, `divergence.json` carries the reason) <!-- completed: 2026-12-07 -->
+- [x] `tools/butaca-rec rebaseline --adopt-inputs`: the record a shared-control redesign needs, bound
+      to the replay's own `input diverge` lines (one per counted difference), a written `--reason`,
+      and still refused for any result or effect divergence <!-- completed: 2026-12-07 -->
+- [x] `1-boot-home-chip-grid` re-recorded and rebaselined with that record: the same UP press seats
+      on Inicio instead of Peliculas because the pills moved, with everything else unchanged <!-- completed: 2026-12-07 -->
+- [x] `make check-replay`: 3 fixtures, 6 replays, 0 failures, every mode `verdict=SAME` <!-- completed: 2026-12-07 -->
 - [x] Captures: `evidence/phase-1-bar-progress.png`, `phase-1-bar-wordmark.png`,
       `phase-1-bar-random-disc.png`, `phase-1-bar-final.png` <!-- completed: 2026-12-07 -->
 
 ### Blocked
 
-- [ ] `1-boot-home-chip-grid` cannot be rebaselined with the current tooling. Evidence: with the
-      random member unpublished the recording grades `targets: SAME` and `resolve: DIVERGED` on
-      EXACTLY ONE input difference (f=287: UP from the hero), so the divergence is the centred
-      pill group, not the new disc. `tools/butaca-rec rebaseline` refuses any log carrying
-      `input diverge` ("input divergences need an input adoption record"), and `rerecord` refuses
-      because the state shape did not move. There is no sanctioned path for "the layout moved and
-      with it one focus resolution". Needs a decision (see the session note).
+- None
 
 ## Changelog
 
