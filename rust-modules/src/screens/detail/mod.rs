@@ -1203,10 +1203,15 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                 EdgeRule::Stop,
                 EdgeRule::Stop,
             ],
+            // **The row's extent starts where the row STARTS**, the copy column's own left edge:
+            // the group's rectangle is what a vertical move resolves against, so a band reaching
+            // back over the poster would describe controls that are not there. WHERE the row starts
+            // is also what decides which card a DOWN from it lands on (`seat` scores by column), so
+            // moving the row moved that answer with it — the fixture records the new one.
             extent: Rect::new(
-                crate::ui::consts::MARGIN_X,
+                crate::ui::detail_layout::HERO_TEXT_X,
                 hero_y - self.scroll_target,
-                hero_last.x + hero_last.w - crate::ui::consts::MARGIN_X,
+                hero_last.x + hero_last.w - crate::ui::detail_layout::HERO_TEXT_X,
                 hero::CD,
             ),
             len: hero_n,
@@ -2718,9 +2723,9 @@ impl DetailScreen {
         let (controls, n) = hero::hero_ctls(set);
         let last = hero::hero_btn_rect_at(set, n.saturating_sub(1), y, widths);
         let row = [
-            crate::ui::consts::MARGIN_X,
+            crate::ui::detail_layout::HERO_TEXT_X,
             y - self.scroll.pos,
-            last.x + last.w - crate::ui::consts::MARGIN_X,
+            last.x + last.w - crate::ui::detail_layout::HERO_TEXT_X,
             hero::CD,
         ];
         let picture = crate::player::preview::view().picture;
