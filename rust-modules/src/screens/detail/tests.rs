@@ -3300,4 +3300,68 @@ fn the_arrows_reach_the_shared_bar_from_the_hero() {
     assert!(links.is_empty(), "the bar is hidden by a full trailer, so nothing links to it");
     assert!(!crate::ui::screen::Screen::<TestHost>::strip_reachable(&screen),
         "…and it is not reachable either");
+    clear();
+}
+
+/// **The details table is where a genre becomes reachable.** The reference puts the genre and
+/// studio chips under the hero with a key per row; before that they were drawn inside the identity
+/// line as pointer-only stops, in no focus group. This pins the three things that make the move
+/// real: the rows exist and carry the item's own values, the genre row is a focus group whose chips
+/// PLACE, and pressing one asks the Library for that genre.
+#[test]
+fn the_details_table_carries_genres_and_studios_and_its_genre_row_is_reachable() {
+    let sid = ServerId::UNSET;
+    let _guard = install(Detail {
+        sid,
+        rk: "table".into(),
+        kind: "movie".into(),
+        genres: vec!["Animated".into(), "Short".into()],
+        studios: vec!["Studio One".into()],
+        ..Default::default()
+    });
+    let mut screen = bare(&_guard, sid, "table");
+    let measure = crate::ui::fixture::FixtureMeasure;
+    let d = screen.detail(test_store().view()).unwrap();
+    let chain = screen.compute_hero_chain(Some(d), &measure);
+    assert!(chain.table_h > 0.0, "the item earns a table");
+    let rows = super::table::rows(d, chain.table_y, &measure);
+    assert_eq!(rows.len(), 2, "one row for the genres, one for the studios");
+    assert_eq!(rows[0].chips.len(), 2, "both of the item's genres are drawn");
+    assert_eq!(rows[1].chips.len(), 1, "and its studio");
+    assert!(rows[0].chips.iter().all(|chip| chip.elem.is_some()), "a genre chip is a stop");
+    assert!(rows[1].chips.iter().all(|chip| chip.elem.is_none()),
+        "a studio goes nowhere, so it takes no stop");
+    // The table starts under the poster, never on top of it.
+    assert!(chain.table_y >= crate::ui::detail_layout::POSTER_Y + crate::ui::detail_layout::POSTER_H);
+    // Every genre chip has a frame, and the row's group holds exactly them.
+    for (i, _) in d.genres.iter().enumerate().take(super::table::GENRES_MAX) {
+        let key = super::genre_elem(i);
+        assert!(
+            <DetailScreen as Focusable<TestHost>>::place(&screen, &key,
+                &cx(&measure, None), At::Drawn).is_some(),
+            "genre chip {i} places"
+        );
+    }
+    // A press asks the Library for the genre it names.
+    let (handled, out) = step(&mut screen, &ScreenEvent::Activate(super::genre_elem(0)), None);
+    assert_eq!(handled, Handled::Yes);
+    let asked = out.iter().any(|stamped| matches!(&stamped.fx,
+        Fx::App(AppFx::Library(crate::screens::registry::LibraryReq::OpenGenre(genre)))
+            if genre == "Animated"));
+    assert!(asked, "the chip opens the Library filtered by its genre");
+    clear();
+}
+
+/// **An item with neither genres nor studios takes no table and no height**: the rows are only
+/// drawn when there is a fact to state, so the flow under the hero does not open a gap for one.
+#[test]
+fn an_item_without_genres_or_studios_earns_no_table() {
+    let sid = ServerId::UNSET;
+    let _guard = install(Detail { sid, rk: "bare".into(), kind: "movie".into(), ..Default::default() });
+    let screen = bare(&_guard, sid, "bare");
+    let d = screen.detail(test_store().view()).unwrap();
+    let chain = screen.compute_hero_chain(Some(d), &crate::ui::fixture::FixtureMeasure);
+    assert_eq!((chain.table_y, chain.table_h), (0.0, 0.0));
+    assert!(screen.section_top(1, d, &crate::ui::fixture::FixtureMeasure) > 0.0);
+    clear();
 }

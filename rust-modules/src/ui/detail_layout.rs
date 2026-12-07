@@ -83,6 +83,9 @@ pub(crate) struct HeroChain {
     /// the action row is necessarily the tallest thing in the column any more.
     pub(crate) syn_h: f32,
     pub(crate) people_h: f32,
+    /// The details table's top and its own height: `0` for both when the item earns no rows.
+    pub(crate) table_y: f32,
+    pub(crate) table_h: f32,
 }
 
 impl HeroChain {
@@ -92,7 +95,8 @@ impl HeroChain {
         let prose = self.syn_y + self.syn_h;
         let people = self.people_y + self.people_h;
         let poster = POSTER_Y + POSTER_H;
-        poster.max(prose).max(people)
+        let table = self.table_y + self.table_h;
+        poster.max(prose).max(people).max(table)
     }
 }
 
@@ -127,6 +131,7 @@ pub(crate) fn hero_chain(
     syn_h: f32,
     has_ratings: bool,
     people_h: f32,
+    table_h: f32,
     measure: &dyn crate::ui::machine::Measure,
 ) -> HeroChain {
     let meta_y = TITLE_BOTTOM + theme::space::SM;
@@ -163,8 +168,20 @@ pub(crate) fn hero_chain(
     // and the buttons move down by its measured height. When there is no cast or crew the band
     // takes no space at all and the action row keeps the rung it always had.
     let people_y = people_top(syn_y, syn_h.max(34.0));
+    // **The details table is the hero's last band** (the reference puts it under the poster and the
+    // copy, spanning the page): it starts one region rung under whichever column ends lower, and a
+    // page without rows reserves nothing.
+    let table_y = if table_h > 0.0 {
+        (POSTER_Y + POSTER_H).max(people_y + people_h) + theme::space::XL
+    } else {
+        0.0
+    };
     let _ = measure;
-    HeroChain { meta_y, ratings_y, btn_y, syn_y, people_y, syn_h: syn_h.max(34.0), people_h }
+    HeroChain {
+        meta_y, ratings_y, btn_y, syn_y, people_y,
+        syn_h: syn_h.max(34.0), people_h,
+        table_y, table_h,
+    }
 }
 
 /// The top of the cast and crew band: one `SM` under the block above it (the synopsis now that
@@ -200,7 +217,7 @@ mod tests {
     #[test]
     fn the_people_band_sits_below_the_synopsis() {
         let measure = crate::ui::fixture::FixtureMeasure;
-        let ch = hero_chain(76.0, true, 0.0, &measure);
+        let ch = hero_chain(76.0, true, 0.0, 0.0, &measure);
         let syn_bot = ch.syn_y + 76.0;
         assert_eq!(
             ch.people_y,
@@ -213,7 +230,7 @@ mod tests {
         );
         // **The action row no longer sits under the band**: it sits under the rating line, above
         // the prose (the reference's order), so the band's height cannot move it.
-        let with_people = hero_chain(76.0, true, 64.0, &measure);
+        let with_people = hero_chain(76.0, true, 64.0, 0.0, &measure);
         assert_eq!(with_people.btn_y, ch.btn_y, "the band is below the actions, not above them");
         assert!(
             with_people.foot() >= with_people.people_y + 64.0,
@@ -247,8 +264,8 @@ mod tests {
         // The credit is one more run inside a fixed-height row, so it never enters the chain: the
         // action row is identical with and without it, and the prose is the only thing that grows.
         for ratings in [false, true] {
-            let short = hero_chain(0.0, ratings, 0.0, &m);
-            let long = hero_chain(108.0, ratings, 0.0, &m);
+            let short = hero_chain(0.0, ratings, 0.0, 0.0, &m);
+            let long = hero_chain(108.0, ratings, 0.0, 0.0, &m);
             assert_eq!(short.btn_y, long.btn_y, "the action row ignores the synopsis' height");
             assert_eq!(long.syn_y, short.syn_y, "and so does the prose's own top");
             // The band hangs off the synopsis' own height, whose floor is one line (34).
@@ -269,8 +286,8 @@ mod tests {
         let meta_h = widgets::BADGE_H;
         let ratings_h = widgets::RATING_MARK_D;
         for syn_h in [0.0_f32, 108.0] {
-            let none = hero_chain(syn_h, false, 0.0, &m);
-            let some = hero_chain(syn_h, true, 0.0, &m);
+            let none = hero_chain(syn_h, false, 0.0, 0.0, &m);
+            let some = hero_chain(syn_h, true, 0.0, 0.0, &m);
 
             assert_eq!(some.meta_y, none.meta_y);
             assert_eq!(none.btn_y, none.meta_y + meta_h + theme::space::LG);
@@ -298,7 +315,7 @@ mod tests {
         let meta_h = widgets::BADGE_H;
         let ratings_h = widgets::RATING_MARK_D;
 
-        let some = hero_chain(syn_h, true, 0.0, &m);
+        let some = hero_chain(syn_h, true, 0.0, 0.0, &m);
         assert_eq!(some.meta_y - TITLE_BOTTOM, theme::space::SM, "logo/title -> meta");
         assert_eq!(some.ratings_y - (some.meta_y + meta_h), theme::space::SM, "meta -> ratings");
         assert_eq!(some.btn_y - (some.ratings_y + ratings_h), theme::space::LG, "ratings -> action row");
@@ -310,7 +327,7 @@ mod tests {
         assert_eq!(some.people_y - (some.syn_y + some.syn_h), theme::space::SM, "synopsis -> people");
 
         // No ratings: the action row follows the meta line directly, off ITS measured bottom.
-        let none = hero_chain(syn_h, false, 0.0, &m);
+        let none = hero_chain(syn_h, false, 0.0, 0.0, &m);
         assert_eq!(none.btn_y - (none.meta_y + meta_h), theme::space::LG, "meta -> action row (no ratings)");
     }
 
@@ -323,7 +340,7 @@ mod tests {
     fn the_hero_ladder_widens_at_every_change_of_meaning_and_never_narrows() {
         let m = crate::ui::fixture::FixtureMeasure;
         let syn_h = 108.0_f32;
-        let ch = hero_chain(syn_h, true, 0.0, &m);
+        let ch = hero_chain(syn_h, true, 0.0, 0.0, &m);
         let within_identity = ch.ratings_y - (ch.meta_y + widgets::BADGE_H);
         let to_action = ch.btn_y - (ch.ratings_y + widgets::RATING_MARK_D);
         let to_prose = ch.syn_y - (ch.btn_y + widgets::StatusOverlay::CTRL_H);

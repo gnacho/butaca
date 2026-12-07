@@ -54,6 +54,16 @@ updated: "2026-12-07"
 
 ### Completed
 
+- [x] **The details table**: the reference's key-plus-chips rows under the hero (`screens/detail/
+      table.rs`), a 160px key at the page margin and a field of 24px chips after it, with the rule
+      under each row. The genres left the identity line for it, and with them their own focus group,
+      which is the first time a genre chip is REACHABLE with the remote: before it was a hit rect in
+      no group. The genre range also moved from `0x2000` to 1792, because anything at or above
+      `FIRST_ITEM_ELEM` is read as a PROJECTED key and resolved to nothing. The studios row is drawn
+      and NOT walked: the app has no studio destination, so a stop there would be a control that
+      does nothing. New message `browse.detail.studios`, and `theme::CHIP_FILL` <!-- completed: 2026-12-07 -->
+- [x] Capture: `evidence/phase-4-details-table.png` <!-- completed: 2026-12-07 -->
+
 - [x] **Phase 4, the Detail frame**: the reference's poster (440x660, gap 64), the copy column solved
       from it (1224 wide), and the reference's ORDER — title, meta, rating row, **the action row,
       then the prose**. The actions used to sit under the cast line at the far right of the column;

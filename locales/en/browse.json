@@ -416,6 +416,10 @@
     "value": "tone-mapping needs",
     "description": "browse detail tonemap_needs"
   },
+  "browse.detail.studios": {
+    "value": "Studios",
+    "description": "The detail page's table key over the production companies the item names"
+  },
   "browse.detail.trailer": {
     "value": "Trailer",
     "description": "browse detail trailer"

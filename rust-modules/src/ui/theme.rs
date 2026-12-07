@@ -1013,6 +1013,10 @@ pub const HAIRLINE: [f32; 4] = with_a(WARM_100, 0.12);
 /// The settings grid's card plate (issue #415): a step ABOVE the panel rather than a colour, so a
 /// row reads as its own object over the page. Every other table keeps drawing rows on the panel.
 pub const TABLE_CARD_FILL: [f32; 4] = with_a(WHITE, 0.05);
+/// **A chip in the detail page's details table** — the reference's
+/// `background: rgba(255,255,255,0.1); border-radius: 12px`. A step above the panel rather than a
+/// colour, like [`TABLE_CARD_FILL`]: the chip is an object on the page, not a tint of it.
+pub const CHIP_FILL: [f32; 4] = with_a(WHITE, 0.10);
 
 
 /// The focused card's edge, drawn as a ring on the same tone.
