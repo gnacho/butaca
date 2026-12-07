@@ -20,6 +20,9 @@ updated: "2026-12-07"
 
 ### Pending
 
+- [ ] Library: the row's RIGHT edge no longer exits to the A–Z rail (it grew by two pills, and the
+      row's own edge is a Stop); the rail is reached from the grid. Decide whether the rail wants
+      its own declared door from the control row before the A–Z phase lands
 - [ ] Library: the reference's tab band carries FIVE tabs; four are in (`Películas`/`Favoritos`/
       `Colecciones`/`Género`) and **Sugerencias waits for `/Users/{id}/Suggestions`** in the client
       and the mock — a dead tab is worse than a missing one
@@ -44,6 +47,15 @@ updated: "2026-12-07"
 - None
 
 ### Completed
+
+- [x] **The Library's control row** under the band: the reference's `13 de 16` count (`loaded of
+      matching`, from the listing itself), the two verb pills `Aleatorio` (one title of this
+      listing, seeded by the frame's ms, opening its Detail) and `Solo no vistas` (the listing's
+      own filter flipped through `LibraryWork::Commit`, and the pill states itself when ON), in the
+      same focus row as the chips. New message `browse.library.random` in the three catalogs <!-- completed: 2026-12-07 -->
+- [x] `make check` EXIT 0: 4002 lib, 4043 hostsim, 102 storage; `make check-replay` 3 fixtures /
+      6 replays / 0 failures, all `verdict=SAME` <!-- completed: 2026-12-07 -->
+- [x] Capture: `evidence/phase-3-control-row.png` <!-- completed: 2026-12-07 -->
 
 - [x] **The Library's tab band**: `screens/library/tabs.rs` (58px tabs, `gap` 12, radius 16 via
       `TabPill::selected`, `padding 0 26`), `GRID_HEAD_H` + 78, its own focus row with
