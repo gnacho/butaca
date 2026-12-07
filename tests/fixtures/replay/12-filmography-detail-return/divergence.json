@@ -1,9 +1,0 @@
-{
-  "expected": "0x2960157436faf11e",
-  "first_frame": 6,
-  "from_state_fp": 1470084041052239662,
-  "got": "0xe21ccb5ab7f74593",
-  "preceding_event_kinds": [],
-  "reason": "The Home hero is the reference's inset card (#449): the art, the copy block and the first section's position all moved, so the page's state hash moves from the frame the card first draws. The flow, its presses and every result are unchanged.",
-  "to_state_fp": 1470084041052239662
-}
