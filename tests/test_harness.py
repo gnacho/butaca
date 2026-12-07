@@ -724,6 +724,36 @@ class ReplayFixtures(unittest.TestCase):
                     for name, contents in kept.items():
                         with open(os.path.join(fixtures, 'flow', name), 'rb') as f:
                             self.assertEqual(f.read(), contents)
+            # **Input-only adoption**: a control MOVED and the press landed elsewhere, with no
+            # state divergence at all — the case a canon without focus can only ever produce.
+            # Adoptable only when nothing else moved, and only with the flag and a written reason.
+            for extra, accepted in [("diverged=0 present_diffs=0 land_diffs=0", True),
+                                    ("diverged=1 present_diffs=0 land_diffs=0", False),
+                                    ("diverged=0 present_diffs=1 land_diffs=0", False),
+                                    ("diverged=0 present_diffs=0 land_diffs=1", False)]:
+                log = os.path.join(tmp, "inputonly.log")
+                with open(log, "w") as f:
+                    f.write("replay: input diverge f=0 resolution_index=0 reason=changed resolution=focus\n")
+                    f.write("replay: done frames=1 graded=1 " + extra +
+                            " input_diffs=1 result_diffs=0 effect_diffs=0 focus_diffs=1 hit_diffs=0 verdict=DIVERGED\n")
+                r = run("rebaseline", new, "flow", "--log", log)
+                self.assertEqual(r.returncode, 1, r.stdout)          # never without the flag
+                self.assertIn("input", r.stdout)
+                r = run("rebaseline", new, "flow", "--log", log, "--adopt-inputs")
+                self.assertEqual(r.returncode, 1, r.stdout)          # never without the reason
+                r = run("rebaseline", new, "flow", "--log", log, "--adopt-inputs", "--reason", "a control moved")
+                self.assertEqual(r.returncode, 0 if accepted else 1, r.stdout)
+                if accepted:
+                    rec = json.load(open(os.path.join(fixtures, "flow", "divergence.json")))
+                    self.assertIsNone(rec["first_frame"])
+                    self.assertFalse(rec["state_divergence"])
+                    self.assertEqual(len(rec["adopted_inputs"]), 1)
+                    os.remove(os.path.join(fixtures, "flow", "divergence.json"))
+            # An accepted adoption REPLACED the fixture, so put the original back for the cases
+            # below: they are about the state-divergence record, whose expected hash is its own.
+            for name, contents in kept.items():
+                with open(os.path.join(fixtures, "flow", name), "wb") as f:
+                    f.write(contents)
             # 4. a real record: accepted, and divergence.json is written beside the new recording
             log = os.path.join(tmp, "real.log")
             open(log, "w").write("replay: diverge f=0 expected=0x0000000000000010 got=0x0000000000000020 inputs=1\n"

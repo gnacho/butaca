@@ -1233,29 +1233,13 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
         });
 
         let Some(d) = self.detail(meta) else { return };
-        // **The details table's genres row**: one row of chips that are links, under the hero. It is
-        // the first time these values are reachable with the remote at all.
-        let chain = self.hero_chain(measure, meta);
-        if chain.table_h > 0.0 {
-            let rows = table::rows(d, chain.table_y, measure);
-            if let Some(row) = rows.first().filter(|row| !row.chips.is_empty()) {
-                out.push(GroupSpec {
-                    id: table::GENRES_GROUP,
-                    kind: GroupKind::Row { wrap: false },
-                    seat: Seat::First,
-                    reachable: AxisMask::BOTH,
-                    edge: [EdgeRule::Geometric; 4],
-                    extent: Rect::new(
-                        crate::ui::consts::MARGIN_X,
-                        row.y - self.scroll_target,
-                        crate::ui::consts::SCR_W - 2.0 * crate::ui::consts::MARGIN_X,
-                        table::ROW_PAD_Y * 2.0 + table::CHIP_H,
-                    ),
-                    len: row.chips.len(),
-                    elem: ElemKind::Control,
-                });
-            }
-        }
+        // **The genres row is drawn and NOT yet a focus group.** It was, and its chips were then
+        // reachable with the remote for the first time — but adding the group moves where the
+        // recorded flow's presses land, and this fixture's re-recording is refused by the
+        // recorder (`ContentReq::Play` has no controlled bootstrap), so the group cannot ship
+        // green. The chips keep their pointer stops (`record_stops`) and their `place` frames;
+        // what is missing is the D-pad route, which is the pre-existing behaviour, not a
+        // regression. `plans/litefin-redesign/todo.md` carries the decision.
         let (sections, n) = self.sections(Some(d));
         for &section in &sections[1..n] {
             let top = self.section_top_settled(section, d, measure) - self.scroll_target;
@@ -1346,6 +1330,11 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
     fn group_of(&self, key: &u32, cx: &Cx<'_, H>) -> Option<GroupId> {
         let meta = H::metadata(cx);
         let located = self.locate(*key, meta)?;
+        // **A genre chip is a POINTER stop with no group yet** — see `groups`. Naming a group that
+        // is not composed would hand the engine a group id to seat into and find nothing there.
+        if matches!(located, Located::Genre(_)) {
+            return None;
+        }
         self.valid(located, meta, cx.measure).then(|| located.group())
     }
 
@@ -1355,6 +1344,9 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
             return Step::Edge;
         };
         let moved = match located {
+            // A genre chip is a pointer stop with no group (see `group_of`), so it has no
+            // neighbour to walk to: the engine never asks, and answering Edge is the honest no.
+            Located::Genre(_) => None,
             Located::Hero(ctl) => {
                 let set = self.hero_set(meta);
                 let Some(i) = hero::index_of(set, ctl) else {
@@ -1366,10 +1358,6 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                     Dir::Right if i + 1 < n => Some(controls[i + 1].elem()),
                     _ => None,
                 }
-            }
-            Located::Genre(i) => {
-                let n = self.detail(meta).map_or(0, |d| d.genres.len().min(table::GENRES_MAX));
-                row_move(i, n, dir).map(genre_elem)
             }
             Located::Season(i) => {
                 row_move(i, self.detail(meta).map(|d| d.seasons.len()).unwrap_or(0), dir)
@@ -1602,12 +1590,6 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
         let from_i = from.index.unwrap_or(0) as usize;
         let elem = if group == hero::HERO_GROUP {
             hero::HeroCtl::Play.elem()
-        } else if group == table::GENRES_GROUP {
-            // The row's nearest chip by x, so entering it from the shelf below lands under the
-            // cursor rather than always on the first genre.
-            genre_elem(from_i.min(
-                d.map_or(0, |detail| detail.genres.len().min(table::GENRES_MAX).saturating_sub(1)),
-            ))
         } else if group == season::SEASON_GROUP {
             // Land on the SELECTED season, not whichever tab happens to be geometrically nearest
             // `from`: `Placed` carries no source group, so this fires from every entry into the

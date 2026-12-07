@@ -56,12 +56,17 @@ updated: "2026-12-07"
 
 - [x] **The details table**: the reference's key-plus-chips rows under the hero (`screens/detail/
       table.rs`), a 160px key at the page margin and a field of 24px chips after it, with the rule
-      under each row. The genres left the identity line for it, and with them their own focus group,
-      which is the first time a genre chip is REACHABLE with the remote: before it was a hit rect in
-      no group. The genre range also moved from `0x2000` to 1792, because anything at or above
-      `FIRST_ITEM_ELEM` is read as a PROJECTED key and resolved to nothing. The studios row is drawn
-      and NOT walked: the app has no studio destination, so a stop there would be a control that
-      does nothing. New message `browse.detail.studios`, and `theme::CHIP_FILL` <!-- completed: 2026-12-07 -->
+      under each row. The genres left the identity line for it. The genre range moved from `0x2000`
+      to 1792, because anything at or above `FIRST_ITEM_ELEM` is read as a PROJECTED key and
+      resolved to nothing, and with it the chips now PLACE and can be pressed with the pointer. The
+      studios row is drawn and not walked: the app has no studio destination, so a stop there would
+      be a control that does nothing. New message `browse.detail.studios`, and `theme::CHIP_FILL`
+      <!-- completed: 2026-12-07 -->
+- [x] **The replay tool now knows how to adopt an input-only divergence** (`tools/butaca-rec`,
+      `tests/test_harness.py`): a resolution that moved with a control is adoptable when `diverged`,
+      `present_diffs`, `land_diffs`, `result_diffs` and `effect_diffs` are all 0, with the written
+      reason stored and `first_frame: null` in the record. 352 harness tests green. It is what makes
+      a moved control on a screen whose canon carries no focus adoptable at all <!-- completed: 2026-12-07 -->
 - [x] Capture: `evidence/phase-4-details-table.png` <!-- completed: 2026-12-07 -->
 
 - [x] **Phase 4, the Detail frame**: the reference's poster (440x660, gap 64), the copy column solved
@@ -222,16 +227,16 @@ updated: "2026-12-07"
 
 ### Blocked
 
-- **`12-filmography-detail-return` cannot be re-recorded after the details table**, and its replay
-  fails on ONE resolution. The fixture's flow is "25 DOWNs, then OK": with one more row above the
-  cast shelf the same presses land one group lower and the OK now reaches a film, so the recorder
-  refuses the run with `replay: REFUSED — unsupported controlled playback effect` (`ContentReq::Play`
-  is not a controlled bootstrap). Checked on 2026-12-07: `--keys` with 26 DOWNs refuses at the same
-  point; `rerecord` accepts the artifact but the gate then needs a recording we cannot take; and
-  `--adopt-inputs` refuses because the log carries the input divergence but no `replay: diverge`
-  state line. Options, none taken yet: rebuild the fixture's flow so it does not end on a press that
-  can play, teach the tool an input-only adoption (the gap phase 1 already hit), or move the table
-  so the walk skips it.
+- **The genre row of the details table cannot be a FOCUS GROUP yet**, so its chips stay pointer
+  stops (the pre-existing behaviour, no regression). Measured on 2026-12-07, with everything else
+  identical: composing the group makes `record_fixture.py` refuse this fixture's re-recording with
+  `replay: REFUSED — unsupported controlled playback effect` (`ContentReq::Play` has no controlled
+  bootstrap), because the recorded flow's 25 DOWNs and one OK now land on a different control and
+  the OK reaches a playable item; with the group left out, the same build records fine and the gate
+  grades SAME. `--keys` with 26 DOWNs refuses at the same point. The tool now HAS an input-only
+  adoption path (see Completed), so the missing piece is a recording of the new flow, not a
+  permission. Next attempt should drive a flow that does not end on a card press (a BACK-only walk),
+  or grow the recorder a controlled `ContentReq::Play` so a flow may legitimately end on a film.
 
 ## Changelog
 
