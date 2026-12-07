@@ -27,9 +27,9 @@ updated: "2026-12-07"
 - [ ] "Mis medios": the reference draws FOUR cards; a server that names two libraries gets two.
       The row is built from the directory, one card per DESTINATION (library kind) — see the
       completed line below for what is in
-- [ ] Page margin: the reference's page padding is 72 (the bar's own), while `consts::MARGIN_X`
-      is 96, so the card and the wordmark do not share a left edge. A page-wide 72 is its own
-      decision (every screen moves), not a Home detail
+- [ ] The section headings ("Mis medios", "Continuar viendo") still sit on the 96px content margin
+      while their frames are on 72, so they read 24px indented against the comp's shared edge. The
+      owner's split keeps TEXT at 96, so this is the price, not a bug to fix by moving them
 - [ ] The shelves' LABELS: only the focused row opens its band, so an unfocused shelf shows bare
       cards where the reference prints every title. Opening the band on every row is a Home-wide
       change to the density model, not a card style
@@ -40,6 +40,16 @@ updated: "2026-12-07"
 
 ### Completed
 
+- [x] **The frame on the reference's 72px margin, the text on the safe 96** (`consts::MARGIN_ART_X`):
+      the hero card (and its 80px copy inset → x 152), the `Mis medios` row and every shelf's cards
+      moved; headings, captions and controls keep `MARGIN_X`, and `card_row::place_label` floors a
+      label block at the safe line whatever its card's margin is. The split is the OWNER's decision
+      (2026-12-07) because `MARGIN_X` is LG's 5% overscan evidence — a page-wide 72 would put text
+      24px inside the zone the 90→96 fix was made to leave, and `docs/lg-self-checklist.md` would
+      have been declaring a guarantee it no longer kept <!-- completed: 2026-12-07 -->
+- [x] `make check` EXIT 0 after the margin: 3998 lib, 4039 hostsim, 102 storage; `make check-replay`
+      3 fixtures / 6 replays / 0 failures, all `verdict=SAME` (all three re-recorded) <!-- completed: 2026-12-07 -->
+- [x] Capture: `evidence/phase-2-page-margin.png` <!-- completed: 2026-12-07 -->
 - [x] **The shelves are the reference's cards**: `RowStyle::HOME_CONTINUE` (400x225, radius 14,
       gap 36) for "Continuar viendo" with its own bar — 8px, ACCENT, NO track, exactly the comp's
       `width: {{pct}}` div — and `RowStyle::HOME_POSTER` (240x360, radius 14, gap 32) for the rest.

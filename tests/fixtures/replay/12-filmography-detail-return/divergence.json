@@ -1,9 +1,9 @@
 {
-  "expected": "0x5e58bdec7fd83945",
+  "expected": "0x3e4323146b72c79c",
   "first_frame": 7,
   "from_state_fp": 1470084041052239662,
-  "got": "0x6ca6e1ed1d4d1300",
+  "got": "0xa59e31dbd18a4ebb",
   "preceding_event_kinds": [],
-  "reason": "The Home shelves are restyled to the Litefin reference (#449): the deck is a 400x225 landscape row and every other shelf a 240x360 poster, each row taking its own slot, so the page's card-row motion (scroll, label band) moves even on a flow that only passes through Home. The presses, results and effects are unchanged.",
+  "reason": "The page's FRAME now sits on the reference's 72px margin (hero card, its copy, the Mis medios row and every shelf's cards) while text keeps the 96px overscan-safe margin (#449), so Home's card geometry and card-row motion move. The presses, results and effects are unchanged.",
   "to_state_fp": 1470084041052239662
 }
