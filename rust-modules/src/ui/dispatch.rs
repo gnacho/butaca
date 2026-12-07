@@ -932,6 +932,7 @@ where
 
         // 2. ingest: external events, delivered to the input owner, AHEAD of everything queued
         //    (external_events_are_drained_before_effect_results).
+        self.repair_owner_focus(rig, tick);
         let mut head: Vec<Stamped<H>> = Vec::new();
         for mut ev in inputs {
             // the Input machine's own half first (§3.4): keyboard ownership, the press edges,
@@ -2282,12 +2283,58 @@ where
         let Split { views, measure, .. } = rig.split();
         let cx = parts.cx::<H>(views, measure);
         let Some(view) = Self::owner_view(&self.nav, key.entry, &cx) else { return false; };
-        view.place(&key.elem, &cx, At::SpringTarget).is_some()
-            && (!check_group || view.group_of(&key.elem, &cx) == group)
+        let placed = view.place(&key.elem, &cx, At::SpringTarget).is_some();
+        let got = view.group_of(&key.elem, &cx);
+        let ok = placed && (!check_group || got == group);
+        if !ok {
+            // An undescribed refusal is undebuggable — this line is the difference between
+            // "impossible focus resolution" and knowing WHICH contract broke: the owner, whether
+            // the page could place the key at all, and the group it answered (versus the one the
+            // engine claims). It only prints on a bug path.
+            crate::log(&format!(
+                "resolution refused: placed={placed} group_of={got:?} engine={group:?} \
+                 check_group={check_group}"));
+        }
+        ok
     }
 
     /// Resolve on a scratch scope during replay. An experimental algorithm cannot pollute
     /// remembered groups before the recorded answer is installed and its effects are emitted.
+    /// **A focus key the page cannot place is not a focus, and the owner repairs it before the
+    /// frame's inputs are resolved.**
+    ///
+    /// A PUSH can carry the shared bar's key onto a page that has no bar — the person page, a
+    /// collection — because the new entry is seated from the engine's current key when the page's
+    /// own groups have not landed yet. Every press after that resolves against a key the page
+    /// cannot answer: the recording tap refuses it outright (`impossible focus resolution`), and
+    /// live the remote would look dead on that screen. The repair is the page's own
+    /// [`Focusable::reconcile`] — the same door the landing step uses — asked only when the key is
+    /// genuinely unplaceable, so a legitimate seat is never moved.
+    fn repair_owner_focus(&mut self, rig: &mut dyn Rig<H>, tick: Tick) {
+        let Some(owner) = self.nav.input_owner() else { return };
+        let InputOwner::Entry(entry) = owner else { return };
+        let Some(cur) = self.input.engine.current(owner) else { return };
+        let Split { views, measure, .. } = rig.split();
+        let cx = self.parts(tick).cx::<H>(views, measure);
+        let Some(view) = Self::owner_view(&self.nav, entry, &cx) else { return };
+        if view.place(&cur.elem, &cx, At::SpringTarget).is_some() {
+            return;
+        }
+        let want = view.reconcile(cur, &cx);
+        let group = view.group_of(&want.elem, &cx);
+        let _ = self.input.engine.set(owner, want, group, super::screen::By::Reconcile);
+        if let Some(inst) = self.nav.instance_of(entry) {
+            self.queue.push_back(Stamped {
+                from: MachineId::Input,
+                fx: Fx::Deliver(
+                    MachineId::Instance(inst),
+                    Delivery::Screen(ScreenEvent::FocusMoved { from: Some(cur), to: want,
+                        by: super::screen::By::Reconcile }),
+                ),
+            });
+        }
+    }
+
     fn focus_resolution(&mut self, rig: &mut dyn Rig<H>, parts: &CxParts<H::Elem>, entry: EntryId,
         phase: u8, tap: &mut dyn Tap<H>,
         resolve: impl FnOnce(&mut super::focus::FocusEngine<H::Elem>, &PageWithStrip<'_, H>, &Cx<'_, H>) -> Outcome<H::Elem>,
@@ -3499,6 +3546,55 @@ mod prewarm_pass_tests {
         assert_eq!(prewarm_text_target(false, true, false), Some(PrewarmTarget::HeldTop));
         // OUT shows the OUTGOING page's image: its text is resident; the destination is not.
         assert_eq!(prewarm_text_target(true, true, false), Some(PrewarmTarget::Pending));
+    }
+}
+
+#[cfg(test)]
+mod owner_focus_repair_tests {
+    use super::*;
+    use crate::ui::containers::tabs::StripMember;
+    use crate::ui::fixture::{key, tick, FixtureArg, FixtureHost, FixtureRig};
+    use crate::ui::machine::{Key, MachineId};
+
+    /// **A bar key carried onto a page that has no bar is repaired before the frame's press.**
+    ///
+    /// A PUSH seats the new entry from the engine's current key when the page's own groups have
+    /// not landed yet, so the shared bar's key can survive onto a page that never wears it (the
+    /// person page, a collection). The recording tap refused the next resolution outright
+    /// ("impossible focus resolution", found re-recording fixture 12 on 2026-12-07) and live the
+    /// remote would look dead there. The owner's own `reconcile` is the repair.
+    #[test]
+    fn a_strip_key_carried_onto_a_page_without_the_bar_is_repaired() {
+        let _g = crate::testlock::serial();
+        let mut d: Dispatcher<FixtureHost> = Dispatcher::new();
+        let mut rig = FixtureRig::new();
+        d.request(MachineId::Nav, NavOp::Root(FixtureArg::Home));
+        let _ = d.frame(&mut rig, tick(0), vec![], vec![], &mut NoTap);
+
+        // The bar publishes one pill and the remote is standing on it.
+        let elem = STRIP_BASE + 2;
+        let rect = Rect::new(300.0, 16.0, 120.0, 49.0);
+        d.nav.tabs.strip.clear();
+        d.nav.tabs.strip.push(StripMember { elem, drawn: rect, target: rect, clip: Rect::FULL });
+        let home = d.nav.top_page().unwrap().id;
+        d.input.engine.set(InputOwner::Entry(home),
+            FocusKey { entry: home, elem }, None, crate::ui::screen::By::Dir);
+
+        // A page WITHOUT the bar is pushed over it.
+        d.request(MachineId::Nav, NavOp::Push(FixtureArg::Page(7)));
+        let _ = d.frame(&mut rig, tick(1), vec![], vec![], &mut NoTap);
+        let page = d.nav.top_page().unwrap().id;
+        assert_ne!(page, home, "the page without a bar is on top");
+
+        // The next press resolves against a seat the page can answer: the carried bar key is
+        // gone, and nothing refused it on the way.
+        let down = key(Key::Down, tick(2));
+        let before = d.focus();
+        let _ = d.frame(&mut rig, tick(2), vec![down], vec![], &mut NoTap);
+        let after = d.focus().expect("the page holds a focus");
+        assert_eq!(after.entry, page, "focus belongs to the page that is up");
+        assert_ne!(after.elem, elem, "the bar's key did not survive onto this page");
+        assert!(before.is_none_or(|b| b.elem != elem || after.elem != elem));
     }
 }
 

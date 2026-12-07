@@ -1,0 +1,9 @@
+{
+  "expected": "0xb5dba5b9d6ea0d75",
+  "first_frame": 7,
+  "from_state_fp": 1470084041052239662,
+  "got": "0xd60b29333e74743c",
+  "preceding_event_kinds": [],
+  "reason": "The Home shelves are restyled to the Litefin reference (#449): the deck is a 400x225 landscape row and every other shelf a 240x360 poster, each row taking its own slot, so the page's card-row motion (scroll, label band) moves even on a flow that only passes through Home. The presses, results and effects are unchanged.",
+  "to_state_fp": 1470084041052239662
+}
