@@ -460,7 +460,7 @@ fn source_controls_and_document_groups_match_bare_shelves_full_and_failed_conten
                     .find(|group| group.id == page.toolbar_group())
                     .unwrap()
                     .len,
-                3
+                page.toolbar_elems().len()
             );
             fixture.direction(&mut page, &mut engine, Dir::Left);
             fixture.direction(&mut page, &mut engine, Dir::Left);

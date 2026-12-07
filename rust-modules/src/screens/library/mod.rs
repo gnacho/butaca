@@ -77,6 +77,9 @@ const TAB_ALL: u32 = 8;
 const TAB_FAVORITES: u32 = 9;
 const TAB_COLLECTIONS: u32 = 10;
 const TAB_GENRES: u32 = 11;
+/// The reference's control row: a random title and the `Solo no vistas` toggle, beside the chips.
+const ALEATORIO: u32 = 12;
+const UNWATCHED: u32 = 13;
 const SORT: u32 = 1;
 const FILTER: u32 = 2;
 const RETRY: u32 = 3;
@@ -703,6 +706,40 @@ impl LibraryScreen {
                     fx.push(Fx::App(AppFx::Library(LibraryReq::Type(
                         crate::browse::LibraryType::Primary))));
                 }
+            }
+            return Handled::Yes;
+        }
+        // **`Aleatorio`**: one title of THIS listing, drawn from what the page has loaded. The seed
+        // is the frame's own millisecond, because a screen owns no clock and a fixed seed would
+        // open the same film every time.
+        if elem == ALEATORIO {
+            let listing = H::listing(cx);
+            let total = listing.total().max(0);
+            let mut shown = Vec::new();
+            let mut i = 0usize;
+            while (i as i64) < total {
+                let Some(item) = listing.item(i) else { break };
+                if !item.rk.is_empty() {
+                    shown.push((item.sid, item.rk.clone()));
+                }
+                i += 1;
+            }
+            if !shown.is_empty() {
+                let pick = (cx.tick.ms as usize) % shown.len();
+                let (sid, rk) = shown.swap_remove(pick);
+                fx.push(Fx::App(AppFx::Library(LibraryReq::Detail { sid, rk })));
+            }
+            return Handled::Yes;
+        }
+        // **`Solo no vistas`**: the listing's own filter, flipped through the store so the pill
+        // and the grid can never disagree about it.
+        if elem == UNWATCHED {
+            let on = H::listing(cx).unwatched();
+            if let Some(target) = self.requested_address(cx) {
+                self.store(target, LibraryWork::Commit {
+                    select: false, choice: false,
+                    query: Some(crate::stores::browse::QueryEdit::Unwatched(!on)),
+                }, fx);
             }
             return Handled::Yes;
         }

@@ -200,11 +200,30 @@ impl LibraryScreen {
                 .focused(f.focus.current.is_some_and(|key| key.elem == elem))
                 .draw(&env, p);
         }
+        // **The reference's count leads the row** (`13 de 16`): what this page has loaded of what
+        // the listing matches. Text, not a control — it is not a focus stop.
+        let count = self.count_label(f.cx);
+        let count_y = CONTENT_TOP + self.layout.grid_block_top() + crate::screens::library::tabs::CHIP_BAND_Y - self.scroll.pos;
+        crate::ui::label::Label::new(count.as_ptr(), theme::size::CAPTION, theme::TEXT_SECONDARY)
+            .v(crate::ui::label::VAlign::Middle)
+            .draw(p, Rect::new(MARGIN_X, count_y,
+                f.cx.measure.width(&count, theme::size::CAPTION, false),
+                crate::screens::library::tabs::CHIP_H));
         for &elem in self.toolbar_elems() {
-            let chip = self.toolbar_chip(elem, f.cx);
-            if let Some(placed) = <Self as Focusable<H>>::place(self, &elem, f.cx, At::Drawn) {
+            let Some(placed) = <Self as Focusable<H>>::place(self, &elem, f.cx, At::Drawn) else { continue };
+            let focused = f.focus.current.is_some_and(|key| key.elem == elem);
+            if matches!(elem, ALEATORIO | UNWATCHED) {
+                // A verb pill, in the band's own grammar (the reference draws these as outlined
+                // pills beside the chips); `Solo no vistas` states itself when it is ON.
+                let label = self.control_label(elem);
+                crate::ui::widgets::TabPill::new(label.as_ptr(), theme::size::CAPTION, placed.rect)
+                    .selected(elem == UNWATCHED && self.unwatched_on(f.cx))
+                    .focused(focused)
+                    .draw(&env, p);
+            } else {
+                let chip = self.toolbar_chip(elem, f.cx);
                 ValueChip::new(chip.name, &chip.value, chip.note.as_deref(), placed.rect)
-                    .focused(f.focus.current.is_some_and(|key| key.elem == elem)).draw(&env, p);
+                    .focused(focused).draw(&env, p);
             }
         }
         // **The head names the LIBRARY**, not the word "All": the reference sets the section's own

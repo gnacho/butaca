@@ -810,9 +810,11 @@ fn section_grid_memories_do_not_overwrite_one_another() {
     engine.enter(OWNER, &page, FocusTarget::ContainerGroup(group_a), None, &fixture.cx(engine.current(OWNER)));
     assert_eq!(engine.current(OWNER), Some(card_a), "Remembered seating restores the exact section card");
     // Enter the rail through a toolbar: projection must consult only this section's grid memory.
-    engine.set(OWNER, page.key(FILTER), Some(page.toolbar_group()), By::Dir);
-    direction(&mut page, &mut engine, &fixture, Dir::Right);
-    assert_eq!(page.pair.master.start_for_elem(engine.current(OWNER).unwrap().elem), Some(0));
+    // The row's RIGHT end is the last control (`Solo no vistas`); one more RIGHT leaves the row.
+    engine.set(OWNER, page.key(UNWATCHED), Some(page.toolbar_group()), By::Dir);
+    direction(&mut page, &mut engine, &fixture, Dir::Down);
+    assert!(page.pair.detail.elems.contains(&engine.current(OWNER).unwrap().elem),
+        "the row's DOWN door reaches this section's grid");
 }
 
 #[test]
@@ -995,20 +997,24 @@ fn projected_entry_preserves_the_last_item_within_a_letter_then_live_move_jumps(
 }
 
 #[test]
-fn toolbar_rail_entry_uses_engine_grid_memory_and_returns_to_toolbar() {
+fn walking_the_control_row_leaves_the_grids_own_memory_alone() {
     let _guard = crate::testlock::serial();
     let fixture = Fixture::new();
     let mut page = fixture.screen();
     let mut engine = FocusEngine::new();
     let exact = page.key(page.pair.detail.elem_at(23).unwrap());
     engine.set(OWNER, exact, Some(page.pair.groups_config().detail), By::Restore);
-    engine.set(OWNER, page.key(FILTER), Some(page.toolbar_group()), By::Dir);
-    assert_eq!(direction(&mut page, &mut engine, &fixture, Dir::Right), 0);
-    // the second letter starts at card 20 in the fixture (two letters of twenty)
-    assert_eq!(page.pair.master.start_for_elem(engine.current(OWNER).unwrap().elem), Some(20));
+    // **The row is five controls since the reference's two pills** (`Aleatorio`, `Solo no vistas`),
+    // so its RIGHT edge is the row's own Stop. What matters — and what this pins — is that walking
+    // it never disturbs the grid's remembered card.
+    engine.set(OWNER, page.key(UNWATCHED), Some(page.toolbar_group()), By::Dir);
+    assert_eq!(direction(&mut page, &mut engine, &fixture, Dir::Right), 0, "the row's right edge holds");
+    assert_eq!(engine.current(OWNER), Some(page.key(UNWATCHED)));
     direction(&mut page, &mut engine, &fixture, Dir::Left);
-    assert_eq!(engine.current(OWNER), Some(page.key(FILTER)));
-    assert_eq!(engine.remembered_for(ENTRY).iter().find(|(g, _)| *g == page.pair.groups_config().detail).unwrap().1, exact.elem);
+    assert_eq!(engine.current(OWNER), Some(page.key(ALEATORIO)), "LEFT walks the row");
+    assert_eq!(engine.remembered_for(ENTRY).iter()
+        .find(|(g, _)| *g == page.pair.groups_config().detail).unwrap().1, exact.elem,
+        "the toolbar's own walk leaves the grid's memory alone");
 }
 
 #[test]

@@ -3,6 +3,11 @@ use std::ffi::{CStr, CString};
 use super::*;
 use crate::ui::value_chip::ValueChip;
 
+/// Air between the count and the row's first control.
+pub(super) const COUNT_GAP: f32 = 24.0;
+/// `padding: 0 24px` on the reference's control pills.
+pub(super) const CONTROL_PAD_X: f32 = 24.0;
+
 pub(super) struct Chip {
     pub name: &'static CStr,
     pub value: CString,
@@ -18,7 +23,45 @@ impl LibraryScreen {
     /// Every library lists more than one type ([`crate::browse::LibraryType::offered`]), so TYPE
     /// always leads; FILTER goes while the listed type takes no filters (collections).
     pub(super) fn toolbar_elems(&self) -> &'static [u32] {
-        if self.listed.filters() { &[TYPE, SORT, FILTER] } else { &[TYPE, SORT] }
+        // The reference's control row: the chips, then the two plain pills. `Solo no vistas` is a
+        // filter, so it goes where filters are supported (a collections listing takes none).
+        if self.listed.filters() { &[TYPE, SORT, FILTER, ALEATORIO, UNWATCHED] } else { &[TYPE, SORT, ALEATORIO] }
+    }
+
+    /// The count the reference prints ahead of the row: `13 de 16` — what this page has loaded of
+    /// what the listing matches.
+    pub(super) fn count_label<H: LibraryLike>(&self, cx: &Cx<'_, H>) -> CString {
+        let listing = H::listing(cx);
+        let total = listing.total().max(0);
+        let mut shown = 0usize;
+        while (shown as i64) < total && listing.item(shown).is_some() {
+            shown += 1;
+        }
+        CString::new(format!("{shown} de {total}")).unwrap_or_default()
+    }
+
+    /// A label for the two pills that are a verb rather than a `name · value` chip.
+    pub(super) fn control_label(&self, elem: u32) -> &'static CStr {
+        match elem {
+            UNWATCHED => crate::i18n::msg::browse_library_unwatched_only_c(),
+            _ => crate::i18n::msg::browse_library_random_c(),
+        }
+    }
+
+    /// One control's width: a chip is measured by its two runs, a verb pill by its label alone.
+    pub(super) fn control_width<H: LibraryLike>(&self, elem: u32, cx: &Cx<'_, H>) -> f32 {
+        if matches!(elem, ALEATORIO | UNWATCHED) {
+            cx.measure.width(self.control_label(elem), crate::ui::theme::size::CAPTION, false)
+                + 2.0 * CONTROL_PAD_X
+        } else {
+            self.toolbar_chip(elem, cx).width(cx.measure)
+        }
+    }
+
+    /// **Is the `Solo no vistas` pill on?** The listing's own filter, so the pill cannot disagree
+    /// with what is on screen.
+    pub(super) fn unwatched_on<H: LibraryLike>(&self, cx: &Cx<'_, H>) -> bool {
+        H::listing(cx).unwatched()
     }
 
     pub(super) fn view_section<H: LibraryLike>(&self, cx: &Cx<'_, H>) -> Option<usize> {
@@ -98,14 +141,18 @@ impl LibraryScreen {
     }
 
     pub(super) fn toolbar_chip_rect<H: LibraryLike>(&self, elem: u32, cx: &Cx<'_, H>, at: At) -> Rect {
-        let x = MARGIN_X + self.toolbar_elems().iter().take_while(|&&key| key != elem)
-            .map(|&key| self.toolbar_chip(key, cx).width(cx.measure) + 16.0).sum::<f32>();
+        // The count leads the row (the reference's `13 de 16`), so the chips start after it.
+        let count = self.count_label(cx);
+        let lead = MARGIN_X + cx.measure.width(&count, crate::ui::theme::size::CAPTION, false)
+            + COUNT_GAP;
+        let x = lead + self.toolbar_elems().iter().take_while(|&&key| key != elem)
+            .map(|&key| self.control_width(key, cx) + 16.0).sum::<f32>();
         let (layout, scroll) = match at {
             At::Drawn => (&self.layout, self.scroll.pos),
             At::SpringTarget => (&self.target_layout, self.scroll_target),
         };
         // Under the reference's tab band — see `tabs::CHIP_BAND_Y`.
         Rect::new(x, CONTENT_TOP + layout.grid_block_top() + super::tabs::CHIP_BAND_Y - scroll,
-            self.toolbar_chip(elem, cx).width(cx.measure), super::tabs::CHIP_H)
+            self.control_width(elem, cx), super::tabs::CHIP_H)
     }
 }
