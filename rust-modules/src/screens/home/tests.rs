@@ -2149,3 +2149,163 @@ fn continue_watching_is_a_poster_row_like_every_other_shelf() {
         "one stride for the whole stack: this is the alignment the owner asked for"
     );
 }
+
+// ---- "Mis medios" ------------------------------------------------------------------------------
+//
+// The row is built from the retained Browse directory, so these tests need a host that publishes
+// ONE. `TestHost` carries hubs only (the row's default is `None`); `RowHost` carries the pair.
+
+#[derive(Clone, PartialEq, Eq)]
+struct RowArg;
+impl LogicalState for RowArg {
+    fn write(&self, c: &mut Canon) { c.u32(0); }
+    fn probe(&self, _: &mut String) {}
+}
+impl ScreenArg for RowArg {
+    fn chrome(&self) -> Chrome { Chrome::TabBar }
+    fn id(&self) -> ScreenId { ScreenId(801) }
+    fn title(&self) -> Option<&str> { None }
+    fn same_instance(&self, other: &Self) -> bool { self == other }
+}
+
+struct RowHost;
+
+impl Host for RowHost {
+    type Arg = RowArg;
+    type Fx = AppFx;
+    type Msg = super::super::registry::AppMsg;
+    type Elem = u32;
+    type Views<'a> = (HubsView<'a>, crate::stores::browse::DirectoryView<'a>);
+    type Init = super::super::family::NoInit;
+    type Memory = PageMemory;
+}
+
+impl HomeLike for RowHost {
+    fn hubs<'a>(cx: &Cx<'a, Self>) -> HubsView<'a> { cx.views.0 }
+    fn browse_directory<'a>(cx: &Cx<'a, Self>)
+        -> Option<crate::stores::browse::DirectoryView<'a>> { Some(cx.views.1) }
+}
+
+fn row_cx<'a>(hubs: HubsView<'a>, dir: crate::stores::browse::DirectoryView<'a>)
+    -> Cx<'a, RowHost> {
+    static MEASURE: FixtureMeasure = FixtureMeasure;
+    Cx {
+        views: (hubs, dir),
+        tick: Tick::default(),
+        measure: &MEASURE,
+        press: PressRead::default(),
+        focus: FocusRead::default(),
+        owner: InputOwner::Entry(EntryId(7)),
+    }
+}
+
+fn row_step(s: &mut HomeScreen, hubs: HubsView<'_>,
+    dir: crate::stores::browse::DirectoryView<'_>, event: &ScreenEvent<RowHost>)
+    -> (Handled, Vec<Stamped<RowHost>>) {
+    let context = row_cx(hubs, dir);
+    let mut out = Vec::new();
+    let mut present = crate::ui::present::Present::new();
+    let _ = {
+        let mut fx = Effects::new(&mut out, crate::ui::machine::MachineId::Instance(InstanceId(9)),
+            &mut present);
+        Machine::<RowHost>::step(s, event, &context, &mut fx)
+    };
+    (Handled::Yes, out)
+}
+
+fn has_tab(out: &[Stamped<RowHost>], want: HomeTab) -> bool {
+    out.iter().any(|stamped| matches!(&stamped.fx,
+        Fx::App(AppFx::Home(HomeReq::Tab(tab))) if *tab == want))
+}
+
+/// A directory with two Movie libraries and one Show: the row names the libraries the server has,
+/// one card per DESTINATION — a second movie library would open the same section, so it does not
+/// get a card that promises otherwise.
+fn row_directory() -> crate::stores::browse::DirectorySnapshot {
+    use crate::stores::browse::{DirectorySnapshot, SecKind, SectionView, SrcRow};
+    let section = |i: usize, kind: SecKind, title: &str| SectionView {
+        sid: Some(crate::registry::ServerId::from_raw(1)),
+        key: i as i64 + 1,
+        kind,
+        row: SrcRow { section: i, title: title.into(), pinned: true, ..Default::default() },
+    };
+    DirectorySnapshot::fixture(7, 0, vec![
+        section(0, SecKind::Movie, "Peliculas"),
+        section(1, SecKind::Show, "Series"),
+        section(2, SecKind::Movie, "Animacion"),
+    ])
+}
+
+#[test]
+fn my_media_names_one_card_per_library_kind() {
+    let _guard = crate::testlock::serial();
+    let mut state = crate::catalog::CatalogState::default();
+    let adapter = std::sync::Arc::new(crate::catalog::CatalogAdapter::default());
+    crate::catalog::seed_for_test(&mut state, &adapter, 4, crate::catalog::HubState::Ready);
+    let hubs = crate::catalog::hubs_snapshot(&state);
+    let dir = row_directory();
+    let mut s = HomeScreen::new(EntryId(7), InstanceId(9));
+    s.sync_catalog(&row_cx(hubs.view(), dir.view()));
+    assert_eq!(s.libraries.len(), 2, "one card per destination, not per section");
+    assert_eq!(s.libraries[0].title, "Peliculas");
+    assert_eq!(s.libraries[0].tab, HomeTab::Movies);
+    assert_eq!(s.libraries[1].title, "Series");
+    assert_eq!(s.libraries[1].tab, HomeTab::Shows);
+}
+
+#[test]
+fn my_media_cards_open_their_kinds_destination() {
+    let _guard = crate::testlock::serial();
+    let mut state = crate::catalog::CatalogState::default();
+    let adapter = std::sync::Arc::new(crate::catalog::CatalogAdapter::default());
+    crate::catalog::seed_for_test(&mut state, &adapter, 4, crate::catalog::HubState::Ready);
+    let hubs = crate::catalog::hubs_snapshot(&state);
+    let dir = row_directory();
+    let mut s = HomeScreen::new(EntryId(7), InstanceId(9));
+    s.sync_catalog(&row_cx(hubs.view(), dir.view()));
+    let (_, out) = row_step(&mut s, hubs.view(), dir.view(),
+        &ScreenEvent::Activate(LIBRARY_ELEM));
+    assert!(has_tab(&out, HomeTab::Movies), "the first card opens Movies");
+    let (_, out) = row_step(&mut s, hubs.view(), dir.view(),
+        &ScreenEvent::Activate(LIBRARY_ELEM + 1));
+    assert!(has_tab(&out, HomeTab::Shows), "the second card opens Shows");
+}
+
+#[test]
+fn my_media_cards_are_their_own_focus_group_and_stop_being_one_once_the_grid_owns_the_panel() {
+    let _guard = crate::testlock::serial();
+    let mut state = crate::catalog::CatalogState::default();
+    let adapter = std::sync::Arc::new(crate::catalog::CatalogAdapter::default());
+    crate::catalog::seed_for_test(&mut state, &adapter, 4, crate::catalog::HubState::Ready);
+    let hubs = crate::catalog::hubs_snapshot(&state);
+    let dir = row_directory();
+    let mut s = HomeScreen::new(EntryId(7), InstanceId(9));
+    s.sync_catalog(&row_cx(hubs.view(), dir.view()));
+    s.layout_grid();
+    let cx = row_cx(hubs.view(), dir.view());
+    let mut groups = Vec::new();
+    Focusable::<RowHost>::groups(&s, &cx, &mut groups);
+    let row = groups.iter().find(|g| g.id == LIBRARY_GROUP)
+        .expect("the row is a group of its own");
+    assert_eq!(row.len, 2, "one element per card");
+    // Its placement is the reference's grid: four columns, this card's own.
+    let placed = Focusable::<RowHost>::place(&s, &LIBRARY_ELEM, &cx, At::SpringTarget)
+        .expect("the card is placed");
+    let want = crate::ui::landing_hero::library_card(0);
+    assert_eq!((placed.rect.x, placed.rect.y), (want.x, want.y),
+        "the card sits where the geometry says");
+    let second = crate::ui::landing_hero::library_card(1);
+    assert_eq!(second.x, want.x + want.w + crate::ui::landing_hero::LIBRARY_GAP,
+        "…and the next column is one gap away");
+    // DIVE: the row is part of the page's HEAD, so it stops being a focus stop.
+    s.snap.jump(1.0);
+    let mut groups = Vec::new();
+    Focusable::<RowHost>::groups(&s, &cx, &mut groups);
+    assert!(groups.iter().all(|g| g.id != LIBRARY_GROUP),
+        "a row that is drawn out must not hold the remote");
+    let mut links = Vec::new();
+    <HomeScreen as crate::ui::screen::Screen<RowHost>>::links(&s, &mut links);
+    assert!(links.iter().any(|l| l.from == HERO_GROUP && l.dir == Dir::Down
+        && s.rows.first().is_some_and(|r| r.group == l.to)),
+        "DOWN from the hero goes straight to the shelves once the row is gone");
+}

@@ -355,6 +355,7 @@
   "browse.home.continue_watching": "Працягнуць прагляд",
   "browse.home.empty": "На гэтым серверы пакуль нічога няма",
   "browse.home.failed": "Не ўдалося злучыцца з вашым серверам Jellyfin",
+  "browse.home.my_media": "Мае медыя",
   "browse.home.hub.on_deck": "На чарзе",
   "browse.home.hub.recent_playlists": "Нядаўнія плэйлісты",
   "browse.home.hub.recently_added_in": "Нядаўна дададзена ў «{library}»",

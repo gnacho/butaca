@@ -167,6 +167,9 @@ impl Host for AppHost {
 
 impl HomeLike for AppHost {
     fn hubs<'a>(cx: &Cx<'a, Self>) -> crate::catalog::HubsView<'a> { cx.views.hubs }
+    fn browse_directory<'a>(cx: &Cx<'a, Self>) -> Option<crate::stores::browse::DirectoryView<'a>> {
+        Some(cx.views.directory)
+    }
 }
 
 impl crate::screens::registry::CollectionLike for AppHost {

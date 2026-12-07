@@ -351,6 +351,7 @@
   "browse.home.continue_watching": "Continuar viendo",
   "browse.home.empty": "Aún no hay nada en este servidor",
   "browse.home.failed": "No se puede conectar con tu servidor Jellyfin",
+  "browse.home.my_media": "Mis medios",
   "browse.home.hub.on_deck": "A continuación",
   "browse.home.hub.recent_playlists": "Listas de reproducción recientes",
   "browse.home.hub.recently_added_in": "Añadido recientemente en {library}",

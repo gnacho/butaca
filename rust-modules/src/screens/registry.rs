@@ -1054,6 +1054,14 @@ pub(crate) trait MetadataLike: AppLike + Sized {
 /// snapshot and is therefore valid for the complete step/draw query without per-frame cloning.
 pub(crate) trait HomeLike: AppLike<Memory = PageMemory> + Sized {
     fn hubs<'a>(cx: &Cx<'a, Self>) -> crate::catalog::HubsView<'a>;
+    /// The retained Browse directory, which Home's "Mis medios" row is built from: one card per
+    /// real library, each opening the kind's destination. A host that publishes hubs and nothing
+    /// else answers `None` and the row is simply absent — the fixture hosts in this crate's tests
+    /// keep that default rather than each learning a directory they never draw.
+    fn browse_directory<'a>(cx: &Cx<'a, Self>) -> Option<crate::stores::browse::DirectoryView<'a>> {
+        let _ = cx;
+        None
+    }
 }
 
 /// A host that publishes this frame's playback session (spec §2.3). The player's owned screens

@@ -1591,6 +1591,10 @@
     "value": "Can’t reach your Jellyfin server",
     "description": "browse home failed"
   },
+  "browse.home.my_media": {
+    "value": "My media",
+    "description": "Heading over Home's row of library destination cards"
+  },
   "browse.home.hub.on_deck": {
     "value": "On Deck",
     "description": "Home shelf heading, client-localized override for the server hubIdentifier home.ondeck"

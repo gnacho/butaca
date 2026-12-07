@@ -102,6 +102,55 @@ pub(crate) fn base_scrim_a(y: f32, hero_a: f32) -> f32 {
     else { mid + (foot - mid) * ((y - KNEE_Y) / (SCR_H - KNEE_Y)).clamp(0.0, 1.0) }
 }
 
+// ---- the "Mis medios" row ---------------------------------------------------------------------
+//
+// The reference's second block: a 40px heading and a four-column grid of 16:9 library cards, each
+// with a centred label and a caption under it, `gap: 56px` from the card above and 28 between the
+// heading and its grid. A card is a DESTINATION (a real library), not decoration.
+
+/// Air between the hero card's foot and this block.
+pub(crate) const LIBRARIES_TOP_GAP: f32 = 56.0;
+/// The reference's four columns.
+pub(crate) const LIBRARY_MAX: usize = 4;
+/// `gap: 36px` between the columns.
+pub(crate) const LIBRARY_GAP: f32 = 36.0;
+/// A 40px heading's own band — the rung `theme::size::TITLE` with the ladder's leading.
+pub(crate) const LIBRARY_HEADING_BAND: f32 = 58.0;
+/// `gap: 28px` between the heading and the cards.
+pub(crate) const LIBRARY_HEADING_GAP: f32 = 28.0;
+/// `gap: 16px` between a card and its caption.
+pub(crate) const LIBRARY_CAPTION_GAP: f32 = 16.0;
+/// The caption's band: `theme::size::CAPTION` with the same leading. A band rather than a measured
+/// height because the block's foot is what the first shelf's position derives from, and that is a
+/// `const`.
+pub(crate) const LIBRARY_CAPTION_BAND: f32 = 36.0;
+/// One column of the four, with the page's margins and the gaps taken out.
+pub(crate) const LIBRARY_W: f32 =
+    (SCR_W - 2.0 * super::consts::MARGIN_X - (LIBRARY_MAX - 1) as f32 * LIBRARY_GAP)
+        / LIBRARY_MAX as f32;
+/// The reference's 16:9 card.
+pub(crate) const LIBRARY_H: f32 = LIBRARY_W * 9.0 / 16.0;
+/// The row's heading line — the block's own head.
+pub(crate) const fn libraries_top() -> f32 {
+    CARD.y + CARD_H + LIBRARIES_TOP_GAP
+}
+pub(crate) const fn libraries_cards_top() -> f32 {
+    libraries_top() + LIBRARY_HEADING_BAND + LIBRARY_HEADING_GAP
+}
+/// The block's foot, which is where the first shelf's heading hangs from.
+pub(crate) const fn libraries_bottom() -> f32 {
+    libraries_cards_top() + LIBRARY_H + LIBRARY_CAPTION_GAP + LIBRARY_CAPTION_BAND
+}
+/// Card `i`'s frame. One expression for the draw, the hit map and the focus group.
+pub(crate) fn library_card(i: usize) -> Rect {
+    Rect::new(
+        super::consts::MARGIN_X + i as f32 * (LIBRARY_W + LIBRARY_GAP),
+        libraries_cards_top(),
+        LIBRARY_W,
+        LIBRARY_H,
+    )
+}
+
 /// **The card's atmospheric ramp** — the same ink and the same shape as the billboard's, expressed
 /// against the CARD's foot instead of the panel's. Inside a 470px plate the panel-wide stops would
 /// put the knee at `0.65 * 1080 = 702`, i.e. 80px BELOW the card, and the ramp would be a flat

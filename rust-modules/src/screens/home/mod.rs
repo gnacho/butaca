@@ -13,6 +13,7 @@ use std::borrow::Cow;
 use std::ffi::CString;
 
 use crate::catalog::{HeroRef, HubIdentity, HubRef, HubsView, CatalogMovie};
+use crate::stores::browse::SecKind;
 use crate::stores::hubs::HubsCmd;
 use crate::stores::{StoreCmd, StoreId, StoreWork};
 use crate::ui::card_row::{self, CardRow, RowStyle};
@@ -52,6 +53,22 @@ use super::registry::{
 };
 
 const HERO_GROUP: GroupId = GroupId(0);
+/// **"Mis medios"**: the row of real library destinations between the hero card and the shelves.
+const LIBRARY_GROUP: GroupId = GroupId(1);
+/// Its elements live above the hub groups' `FIRST_HUB_GROUP` space and above the hero's own two.
+const LIBRARY_ELEM: u32 = 2;
+/// The reference's card radius (`border-radius: 14px` on a library card).
+const LIBRARY_RAD: f32 = 14.0;
+
+/// The gradient a library card wears, by KIND: the reference's own four hues, one pair per
+/// destination the strip can offer.
+fn library_face(tab: HomeTab) -> ([f32; 4], [f32; 4]) {
+    match tab {
+        HomeTab::Shows => (theme::LIBRARY_SHOW_TOP, theme::LIBRARY_SHOW_BOT),
+        HomeTab::Videos => (theme::LIBRARY_VIDEO_TOP, theme::LIBRARY_VIDEO_BOT),
+        _ => (theme::LIBRARY_MOVIE_TOP, theme::LIBRARY_MOVIE_BOT),
+    }
+}
 const FIRST_HUB_GROUP: u32 = 0x100;
 const HERO_PLAY_ELEM: u32 = 0;
 const HERO_INFO_ELEM: u32 = 1;
@@ -120,7 +137,21 @@ struct HubProjection {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Located {
     Hero(usize),
+    /// A card of the "Mis medios" row, by column.
+    Library(usize),
     Item(usize, usize),
+}
+
+/// **One card of "Mis medios"**: a real library of this server and the destination its press
+/// opens. Derived from the retained directory on every Tick (like the hub projections) and part
+/// of the screen's logical state, because it decides focus geometry and what a press does.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct LibraryCard {
+    /// The library KIND, which is also the destination: the strip's own vocabulary
+    /// (`HomeTab::Movies`/`Shows`/`Videos`), so a card and a pill for one kind cannot disagree.
+    tab: HomeTab,
+    /// The library's own name from the server, which is what the card and its caption say.
+    title: String,
 }
 
 impl Located {
@@ -313,6 +344,9 @@ pub(crate) struct HomeScreen {
     next_group: u32,
     next_elem: u32,
     rows: Vec<HubProjection>,
+    /// The "Mis medios" row, in column order. Empty when the host publishes no directory (the
+    /// fixture hosts) or the server has no libraries to name.
+    libraries: Vec<LibraryCard>,
     projected_generation: Option<u32>,
     restored_scroll: Vec<(u32, f32)>,
     restore_reveal: bool,
@@ -366,6 +400,7 @@ impl HomeScreen {
             next_group: FIRST_HUB_GROUP,
             next_elem: FIRST_ITEM_ELEM,
             rows: Vec::new(),
+            libraries: Vec::new(),
             projected_generation: None,
             restored_scroll: Vec::new(),
             restore_reveal: false,
@@ -475,7 +510,49 @@ impl HomeScreen {
         self.item_registration(identity).elem
     }
 
+    /// **"Mis medios" follows the directory.** One card per library KIND, in the order the server
+    /// lists them and named with the library's own title. One card per kind rather than per
+    /// section because a card's destination is the kind's — the same vocabulary the strip's pills
+    /// speak — and two cards that opened the same section would be a lie about what the row
+    /// offers. Recomputed every Tick and assigned only when it CHANGED, so the state hash and the
+    /// focus model do not churn on a static directory.
+    fn sync_libraries<H: HomeLike>(&mut self, cx: &Cx<'_, H>) {
+        let mut cards: Vec<LibraryCard> = Vec::new();
+        if let Some(directory) = H::browse_directory(cx) {
+            for section in directory.sections() {
+                let Some(tab) = Self::tab_of(section.kind) else { continue };
+                if cards.iter().any(|card| card.tab == tab) {
+                    continue;
+                }
+                cards.push(LibraryCard { tab, title: section.row.title.clone() });
+                if cards.len() == crate::ui::landing_hero::LIBRARY_MAX {
+                    break;
+                }
+            }
+        }
+        if cards != self.libraries {
+            self.libraries = cards;
+        }
+    }
+
+    /// The strip's own destination vocabulary, asked of a library kind.
+    fn tab_of(kind: SecKind) -> Option<HomeTab> {
+        match kind {
+            SecKind::Movie => Some(HomeTab::Movies),
+            SecKind::Show => Some(HomeTab::Shows),
+            SecKind::Video => Some(HomeTab::Videos),
+        }
+    }
+
+    /// The row exists only while the page is on its head — the same boundary the shared strip
+    /// answers with `strip_reachable`. Once the grid owns the panel the row is drawn out and
+    /// must not be a focus stop.
+    fn libraries_visible(&self) -> bool {
+        !self.libraries.is_empty() && self.snap.pos < 0.5
+    }
+
     fn sync_catalog<H: HomeLike>(&mut self, cx: &Cx<'_, H>) {
+        self.sync_libraries(cx);
         let view = H::hubs(cx);
         if self.projected_generation == Some(view.generation) {
             return;
@@ -632,6 +709,9 @@ impl HomeScreen {
             HERO_INFO_ELEM => return Some(Located::Hero(1)),
             _ => {}
         }
+        if elem >= LIBRARY_ELEM && (elem as usize) < LIBRARY_ELEM as usize + self.libraries.len() {
+            return Some(Located::Library((elem - LIBRARY_ELEM) as usize));
+        }
         self.rows.iter().enumerate().find_map(|(row, hub)| {
             hub.elems
                 .iter()
@@ -649,7 +729,7 @@ impl HomeScreen {
     fn focused_grid(&self, focus: Option<FocusKey<u32>>) -> Option<(usize, usize)> {
         match self.focused_loc(focus)? {
             Located::Item(row, col) => Some((row, col)),
-            Located::Hero(_) => None,
+            Located::Hero(_) | Located::Library(_) => None,
         }
     }
 
@@ -658,7 +738,7 @@ impl HomeScreen {
     fn band_row(&self, focus: Option<FocusKey<u32>>, fallback: usize) -> Option<usize> {
         match self.focused_loc(focus) {
             Some(Located::Item(row, _)) => Some(row),
-            Some(Located::Hero(_)) | None => Some(fallback),
+            Some(Located::Hero(_)) | Some(Located::Library(_)) | None => Some(fallback),
         }
     }
 
@@ -1111,6 +1191,13 @@ impl HomeScreen {
                 )
             }
             Located::Hero(_) => return,
+            // A "Mis medios" card IS its destination: the same `HomeTab` the strip's pill for
+            // that kind sends, so the card and the pill can never open different pages.
+            Located::Library(i) => {
+                let Some(card) = self.libraries.get(i) else { return };
+                fx.push(Fx::App(AppFx::Home(HomeReq::Tab(card.tab))));
+                return;
+            }
             Located::Item(row, col) => {
                 let Some(item) = self.item_at(view, row, col) else {
                     return;
@@ -1178,6 +1265,9 @@ impl HomeScreen {
                 )
             });
         }
+        crate::ui::profile::phase("hm.libraries", || {
+            self.draw_libraries(&env, p, focus, f.measure)
+        });
         crate::ui::profile::phase("hm.grid", || {
             self.draw_grid(view, &env, p, f.press.scale, grid_focus, f.measure)
         });
@@ -1189,6 +1279,61 @@ impl HomeScreen {
             self.record_stops(f, view);
         }
         self.plaintext_alert.draw(f, self.entry);
+    }
+
+    /// **"Mis medios": the reference's row of library destinations.** A 40px heading, then four
+    /// 16:9 cards on a diagonal wash — each one a real library of this server, its own name in the
+    /// middle and again as its caption — fading out with the head as the dive takes the panel.
+    ///
+    /// The card has no artwork: a Jellyfin hub carries none for a library, so the reference's
+    /// gradient IS its face, keyed on the KIND so two destinations never look alike.
+    fn draw_libraries(
+        &self,
+        env: &Env,
+        p: Painter,
+        focus: Option<Located>,
+        measure: &dyn Measure,
+    ) {
+        if self.libraries.is_empty() || env.sp > 0.5 {
+            return;
+        }
+        let a = (1.0 - env.sp / 0.5).clamp(0.0, 1.0);
+        let p = p.alpha(a);
+        let heading = crate::i18n::msg::browse_home_my_media_c();
+        Label::new(heading.as_ptr(), theme::size::TITLE, theme::TEXT_PRIMARY)
+            .bold()
+            .draw(p, Rect::new(MARGIN_X, crate::ui::landing_hero::libraries_top(), 0.0, 0.0));
+        for (index, card) in self.libraries.iter().enumerate() {
+            let r = crate::ui::landing_hero::library_card(index);
+            let (top, bottom) = library_face(card.tab);
+            p.rect(r, LIBRARY_RAD, top, bottom, 0.0);
+            if let Ok(text) = std::ffi::CString::new(card.title.as_str()) {
+                // The label sits in the middle of the card at the reference's 40/600 …
+                Label::new(text.as_ptr(), theme::size::TITLE, theme::LIBRARY_LABEL)
+                    .bold()
+                    .h(crate::ui::label::HAlign::Center)
+                    .v(crate::ui::label::VAlign::Middle)
+                    .draw(p, r);
+                // … and the caption under it, centred, at 24/500.
+                Label::new(text.as_ptr(), theme::size::CAPTION, theme::LIBRARY_CAPTION)
+                    .h(crate::ui::label::HAlign::Center)
+                    .draw(
+                        p,
+                        Rect::new(
+                            r.x,
+                            r.y + r.h + crate::ui::landing_hero::LIBRARY_CAPTION_GAP,
+                            r.w,
+                            crate::ui::landing_hero::LIBRARY_CAPTION_BAND,
+                        ),
+                    );
+            }
+            // The reference's focus face: a 4px accent outline at 4px offset — drawn at the
+            // card's own radius, and OUTSIDE the plate so it reads as a ring around it.
+            if focus == Some(Located::Library(index)) {
+                p.rring(r.inset(-4.0), LIBRARY_RAD + 4.0, 4.0, theme::with_a(crate::ui::ACCENT, a));
+            }
+        }
+        let _ = measure;
     }
 
     fn draw_hero(
@@ -1472,6 +1617,27 @@ impl HomeScreen {
                     },
                 );
             }
+            // The row's cards are stops on the same head as the hero's buttons.
+            for i in 0..self.libraries.len() {
+                let elem = LIBRARY_ELEM + i as u32;
+                let Some(placed) = Focusable::<H>::place(self, &elem, f.cx, At::Drawn) else {
+                    continue;
+                };
+                f.stop(
+                    f.painter,
+                    Stop {
+                        key: FocusKey {
+                            entry: self.entry,
+                            elem,
+                        },
+                        rect: placed.rect,
+                        rest_rect: placed.rest_rect,
+                        clip: placed.clip,
+                        hover: Hover::Focus,
+                        activate: Activate::Press,
+                    },
+                );
+            }
         }
         if self.snap.pos >= 0.5 {
             for row in &self.rows {
@@ -1523,6 +1689,9 @@ impl HomeScreen {
         match self.focused_loc(focus)? {
             Located::Hero(_) => self.selected_hero(view).map(|h| h.item),
             Located::Item(row, col) => self.item_at(view, row, col),
+            // A library card is a DESTINATION, not an item: the probe and the focus read-out
+            // report no title for it.
+            Located::Library(_) => None,
         }
     }
 
@@ -1607,7 +1776,7 @@ impl LogicalState for HomeScreen {
         // phase and backdrop resources only paint. Every motion value queried by input/reveal
         // is encoded below, including velocities that determine the next Tick's answer.
         let Self { entry: _, instance: _, groups: _, items: _, next_group: _, next_elem: _,
-            rows: _, projected_generation: _, restored_scroll: _, restore_reveal: _, carousel: _,
+            rows: _, libraries: _, projected_generation: _, restored_scroll: _, restore_reveal: _, carousel: _,
             outgoing: _, hero_flip_cd: _, hero_slide: _, hero_dir: _, hero_auto: _, hero_pinned: _, covered: _,
             snap_target: _,
             visible_activation: _, cta_available: _, strip_chosen: _, snap: _, status_ms: _,
@@ -1636,6 +1805,19 @@ impl LogicalState for HomeScreen {
         for key in &self.items {
             write_item_identity(&key.identity, c);
             c.u32(key.elem).u32(key.last_row).u32(key.last_col);
+        }
+        // "Mis medios": the row decides focus geometry and what a press does, so it is state.
+        c.seq(self.libraries.len());
+        for card in &self.libraries {
+            c.u32(match card.tab {
+                HomeTab::Movies => 0,
+                HomeTab::Shows => 1,
+                HomeTab::Videos => 2,
+                HomeTab::Home => 3,
+                HomeTab::Favorites => 4,
+                HomeTab::Search => 5,
+            })
+            .str(&card.title);
         }
         c.option(self.carousel.as_ref(), |c, (sid, rk)| {
             c.u32(u32::from(sid.raw())).str(rk);
@@ -1700,6 +1882,33 @@ impl<H: HomeLike> Focusable<H> for HomeScreen {
             len: hero_len,
             elem: ElemKind::Control,
         });
+        // **"Mis medios" is a focus row of its own**, reached through links like the hero (its
+        // cards are the user's libraries, not part of the billboard), and only while the page is
+        // on its head — see `libraries_visible`.
+        if self.libraries_visible() {
+            let first = crate::ui::landing_hero::library_card(0);
+            let last = crate::ui::landing_hero::library_card(self.libraries.len() - 1);
+            out.push(GroupSpec {
+                id: LIBRARY_GROUP,
+                kind: GroupKind::Row { wrap: false },
+                seat: Seat::First,
+                reachable: AxisMask(0),
+                edge: [
+                    EdgeRule::Geometric,
+                    EdgeRule::Geometric,
+                    EdgeRule::Screen,
+                    EdgeRule::Screen,
+                ],
+                extent: Rect::new(
+                    MARGIN_X,
+                    first.y,
+                    last.x + last.w - MARGIN_X,
+                    first.h,
+                ),
+                len: self.libraries.len(),
+                elem: ElemKind::Control,
+            });
+        }
         let band_row = self.band_row(cx.focus.current, 0);
         for (row, projection) in self.rows.iter().enumerate() {
             let top = GRID_TOP_Y + self.shelf_top_banded(row, band_row) - self.grid.scroll_target;
@@ -1732,6 +1941,9 @@ impl<H: HomeLike> Focusable<H> for HomeScreen {
         }
         match self.locate(*key)? {
             Located::Hero(index) => (index < hero_group_len(H::hubs(cx))).then_some(HERO_GROUP),
+            Located::Library(index) => {
+                (index < self.libraries.len()).then_some(LIBRARY_GROUP)
+            }
             Located::Item(row, _) => self.rows.get(row).map(|r| r.group),
         }
     }
@@ -1745,6 +1957,11 @@ impl<H: HomeLike> Focusable<H> for HomeScreen {
             Some(Located::Hero(i)) => match dir {
                 Dir::Left if i > 0 => Some(HERO_PLAY_ELEM),
                 Dir::Right if i + 1 < hero_len => Some(HERO_INFO_ELEM),
+                _ => None,
+            },
+            Some(Located::Library(i)) => match dir {
+                Dir::Left if i > 0 => Some(LIBRARY_ELEM + i as u32 - 1),
+                Dir::Right if i + 1 < self.libraries.len() => Some(LIBRARY_ELEM + i as u32 + 1),
                 _ => None,
             },
             Some(Located::Item(row, col)) => match dir {
@@ -1798,6 +2015,25 @@ impl<H: HomeLike> Focusable<H> for HomeScreen {
                         }
                     }
                 };
+                Some(Placed {
+                    rect: base.scaled(scale),
+                    rest_rect: base.scaled(crate::ui::widgets::CTRL_FOCUS_SCALE),
+                    clip: Rect::FULL,
+                    index: Some(index as u32),
+                })
+            }
+            // **A library card, at its own rect.** Its frame is a function of its column (the
+            // reference's four columns), so the focus group, the hit map and the draw all read
+            // one expression. It POPS like the hero's buttons do, which is the reference's
+            // `.fc:hover { transform: scale(1.03) }`.
+            Located::Library(index) => {
+                if index >= self.libraries.len() {
+                    return None;
+                }
+                let base = crate::ui::landing_hero::library_card(index);
+                let focused = matches!(at, At::SpringTarget)
+                    && self.focused_loc(cx.focus.current) == Some(Located::Library(index));
+                let scale = if focused { crate::ui::widgets::CTRL_FOCUS_SCALE } else { 1.0 };
                 Some(Placed {
                     rect: base.scaled(scale),
                     rest_rect: base.scaled(crate::ui::widgets::CTRL_FOCUS_SCALE),
@@ -1864,6 +2100,9 @@ impl<H: HomeLike> Focusable<H> for HomeScreen {
         if let Some(located) = self.locate(want.elem) {
             let valid = match located {
                 Located::Hero(index) => index < hero_group_len(H::hubs(cx)),
+                // A library card is valid while its column exists AND the row is on the head:
+                // the row is not a focus stop once the grid owns the panel.
+                Located::Library(index) => self.libraries_visible() && index < self.libraries.len(),
                 Located::Item(_, _) => true,
             };
             if valid {
@@ -1906,6 +2145,22 @@ impl<H: HomeLike> Focusable<H> for HomeScreen {
             return FocusKey {
                 entry: self.entry,
                 elem: HERO_PLAY_ELEM,
+            };
+        }
+        // **"Mis medios" seats on the card nearest the door that opened it**, or its first one
+        // when there is no geometry to read — the row is a strip of destinations, and arriving
+        // from the hero's own column should land on the library under it.
+        if group == LIBRARY_GROUP {
+            let nearest = (0..self.libraries.len())
+                .min_by(|&a, &b| {
+                    let ca = (crate::ui::landing_hero::library_card(a).cx() - from.rect.cx()).abs();
+                    let cb = (crate::ui::landing_hero::library_card(b).cx() - from.rect.cx()).abs();
+                    ca.total_cmp(&cb)
+                })
+                .unwrap_or(0);
+            return FocusKey {
+                entry: self.entry,
+                elem: LIBRARY_ELEM + nearest as u32,
             };
         }
         let Some((row_index, row)) = self.rows.iter().enumerate().find(|(_, r)| r.group == group)
@@ -2043,7 +2298,9 @@ impl<H: HomeLike> Machine<H> for HomeScreen {
                     }
                 }
                 match to_loc {
-                    Some(Located::Hero(_)) => self.snap_target = 0.0,
+                    // The row lives on the page's HEAD, beside the hero: focus standing on a
+                    // library card keeps the page folded, exactly as the hero's buttons do.
+                    Some(Located::Hero(_)) | Some(Located::Library(_)) => self.snap_target = 0.0,
                     Some(Located::Item(_, _)) => self.snap_target = 1.0,
                     None => {}
                 }
@@ -2186,21 +2443,27 @@ impl<H: HomeLike> Screen<H> for HomeScreen {
             dir: Dir::Up,
             to: crate::ui::containers::tabs::STRIP,
         });
-        // A collection shelf's linked heading sits between the shelf above and its own cards:
-        // UP from any card reaches it, DOWN returns to the remembered card, and it is the next
-        // stop DOWN from the shelf above. The engine takes the FIRST matching link, so these
-        // precede the first shelf's UP door to the hero.
+        // **The document order of the page's head**: the hero card, then "Mis medios", then the
+        // shelves. The engine takes the FIRST matching link, so the row's own doors are declared
+        // before the first shelf's UP door to the hero.
+        let libraries = self.libraries_visible();
         if let Some(first) = self.rows.first() {
             out.push(Link {
                 from: HERO_GROUP,
                 dir: Dir::Down,
-                to: first.group,
+                to: if libraries { LIBRARY_GROUP } else { first.group },
             });
-            out.push(Link {
-                from: first.group,
-                dir: Dir::Up,
-                to: HERO_GROUP,
-            });
+            if libraries {
+                out.push(Link { from: LIBRARY_GROUP, dir: Dir::Up, to: HERO_GROUP });
+                out.push(Link { from: LIBRARY_GROUP, dir: Dir::Down, to: first.group });
+                out.push(Link { from: first.group, dir: Dir::Up, to: LIBRARY_GROUP });
+            } else {
+                out.push(Link { from: first.group, dir: Dir::Up, to: HERO_GROUP });
+            }
+        } else if libraries {
+            // No shelves to dive into: the row is the last stop of the head.
+            out.push(Link { from: HERO_GROUP, dir: Dir::Down, to: LIBRARY_GROUP });
+            out.push(Link { from: LIBRARY_GROUP, dir: Dir::Up, to: HERO_GROUP });
         }
     }
     fn memory(&self) -> H::Memory {
