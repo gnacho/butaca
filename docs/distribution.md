@@ -1391,6 +1391,24 @@ master's **ink** and scales until that ink lands where LG wants it, because the 
 **115×115 plus ≥5 px padding**, so a master's own canvas margins may be off by any amount and a
 plain four-size export would inherit it. Emitted padding is 9 px at 80 and 14 px at 130.
 
+**The art itself, since the Litefin redesign (2026-12-07).** The mark is the reference's own arch
+(`TopBar.dc.html`'s brand glyph), in the wordmark's violet→blue: `assets/logo-glyph.svg` is the
+drawing on transparency and `assets/logo-mark.svg` is the launcher tile built on it (same path, on
+`#101014`). Both the tile and the splash master are rendered from the glyph, and the cut is:
+
+```sh
+rsvg-convert -w 1024 -h 1024 assets/logo-mark.svg -o assets/logo-master.png
+python3 tools/mkicons.py assets/logo-master.png --full-bleed --panel=#101014 \
+    --splash=assets/splash-master.png
+python3 tools/mkicons.py assets/logo-master.png --full-bleed --panel=#101014 \
+    --out-dir=pkg/dev --sizes=80,130 --badge=DEV
+```
+
+`--panel` is not optional here: the default `#060606` is the OLD master's ground, and passing the
+tile's own colour is what keeps `appinfo.json`'s `iconColor` (and therefore the launcher tile behind
+the icon) in step. `ci/check-package.py` compares the two marks' paths and the corner pixel, so a
+half-done re-cut fails rather than shipping an old logo in the launcher.
+
 **It scales the whole master and crops — it does not cut the logo out and paste it onto a flat
 panel.** The pasting version worked only because the first master's background was pure `#000`
 everywhere. A master with a vignette, glow or gradient carries those pixels *inside* the ink bbox
