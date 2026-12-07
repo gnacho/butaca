@@ -24,8 +24,12 @@ updated: "2026-12-07"
       rating are one text line)
 - [ ] Hero title: the reference sets it as 64px tracked text; the app keeps the server's clearlogo
       at the compact rung (recorded deviation, see the phase brief)
-- [ ] "Mis medios": four library cards, 16:9, radius 14, gradient, a centred 40/600 label and a
-      24/500 caption under each, each one a real destination
+- [ ] "Mis medios": the reference draws FOUR cards; a server that names two libraries gets two.
+      The row is built from the directory, one card per DESTINATION (library kind) — see the
+      completed line below for what is in
+- [ ] Page margin: the reference's page padding is 72 (the bar's own), while `consts::MARGIN_X`
+      is 96, so the card and the wordmark do not share a left edge. A page-wide 72 is its own
+      decision (every screen moves), not a Home detail
 - [ ] "Continuar viendo" as 400x225 landscape cards with the 8px accent progress bar, title 24/600
       and the remaining time at 22 / .7
 - [ ] "Añadido recientemente" as 240x360 posters, title 24/600 and year 22 / .7
@@ -45,6 +49,14 @@ updated: "2026-12-07"
 - [x] `make check` EXIT 0 after the card: 3993 lib, 4034 hostsim, 102 storage <!-- completed: 2026-12-07 -->
 - [x] `tools/butaca-rec` counts every printed input divergence, not only those naming a
       resolution (the harness test's third case) <!-- completed: 2026-12-07 -->
+- [x] "Mis medios": a 40/600 heading and the reference's four-column grid of 16:9 cards (radius 14,
+      a two-stop wash keyed on the library KIND, a centred 40/600 label and a 24/500 caption), built
+      from the retained directory one card per destination, with its own focus group (`Library(0)`
+      in `Located`), the 4px accent focus ring at 4px offset, `HomeReq::Tab` on OK, and links
+      hero → row → first shelf. Driven on the simulator: DOWN focused the first card, RIGHT the
+      second, OK opened the Series library <!-- completed: 2026-12-07 -->
+- [x] The row is part of the page's HEAD: it fades with the hero and stops being a focus stop once
+      the grid owns the panel, and `PEEK_Y` is now DERIVED from its foot <!-- completed: 2026-12-07 -->
 
 - [x] Version the Litefin reference in `plans/litefin-redesign/reference/` <!-- completed: 2026-12-06 -->
 - [x] Render the nine pages at 1920x1080 with sample data <!-- completed: 2026-12-06 -->
