@@ -386,6 +386,7 @@ def divergence_record(fixture_dir, log_path, allow_refused=False, adopt_inputs=F
     first = None
     refused = None
     inputs = []
+    raw_inputs = 0
     input_diffs = None
     for ln in lines:
         # The record proves a STATE divergence, plus — only with `--adopt-inputs` — the Focus/Hit
@@ -396,6 +397,8 @@ def divergence_record(fixture_dir, log_path, allow_refused=False, adopt_inputs=F
             return None, "result divergences need an adapter adoption record; state-only rebaseline is refused"
         if ln.startswith("replay: effect diverge "):
             return None, "effect divergences need an effect adoption record; state-only rebaseline is refused"
+        if ln.startswith("replay: input diverge "):
+            raw_inputs += 1
         m = INPUT_DIVERGE_RE.match(ln)
         if m:
             inputs.append({
@@ -426,13 +429,17 @@ def divergence_record(fixture_dir, log_path, allow_refused=False, adopt_inputs=F
             refused = ln
     if verdict != "DIVERGED" and not (allow_refused and first is not None and refused is not None):
         return None, "the log carries no `replay: done … verdict=DIVERGED` line"
+    if raw_inputs and not input_diffs:
+        return None, ("the log prints %d input divergence line(s) its own summary does not count; "
+                      "an adoption record must match the run it was taken from" % raw_inputs)
     if input_diffs:
         if not adopt_inputs:
             return None, ("input divergences need an input adoption record; pass --adopt-inputs with "
                           "a written --reason, or rebaseline from a log that grades resolutions SAME")
-        if not inputs or len(inputs) != input_diffs:
-            return None, ("the summary counts %d input differences but the log prints %d; an adoption "
-                          "record must name every one" % (input_diffs, len(inputs)))
+        if len(inputs) != input_diffs or raw_inputs != input_diffs:
+            return None, ("the summary counts %d input differences but the log prints %d (%d of them "
+                          "name the resolution); an adoption record must name every one"
+                          % (input_diffs, raw_inputs, len(inputs)))
         if first is None:
             return None, "an input adoption needs the replay's own `replay: diverge` state line too"
         if verdict != "DIVERGED":
