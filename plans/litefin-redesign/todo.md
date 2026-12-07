@@ -29,9 +29,6 @@ updated: "2026-12-07"
       a `Top` side to the shared master_detail engine (and its SHAPE) or taking the rail out of that
       model; decide before spending the work, and note that the letters themselves (Ñ and `#`
       included) already work
-- [ ] Library: the reference captions EVERY poster (title and year); this grid captions the row the
-      cursor is on (the owner-driven band the rest of the app shares). Decide whether the Library
-      departs from that, because it changes every row's pitch
 - [ ] Library: the reference's tab band carries FIVE tabs; four are in (`Películas`/`Favoritos`/
       `Colecciones`/`Género`) and **Sugerencias waits for `/Users/{id}/Suggestions`** in the client
       and the mock — a dead tab is worse than a missing one
@@ -56,6 +53,14 @@ updated: "2026-12-07"
 - None
 
 ### Completed
+
+- [x] **Every card is named, always** (the owner's call on 2026-12-07): `card_row::LABEL_BAND_COLLAPSED`
+      is now the whole block, so the band no longer travels, `BAND_OPEN` is 0 and `band_reveal`
+      answers 1 at every expansion. Every row of Home, the Library grid, Search and Detail reserves
+      its title + caption line whether or not the cursor is on it, which is what the reference
+      draws. The travel machinery stays because it is one expression every screen reads
+      <!-- completed: 2026-12-07 -->
+- [x] Capture: `evidence/phase-2-shelf-captions.png` <!-- completed: 2026-12-07 -->
 
 - [x] **The six-column grid and the watched disc**: the Library's lattice is now the reference's
       (`cols()` is 6, and the card's width is what the band leaves after the shared 36 gap, so the

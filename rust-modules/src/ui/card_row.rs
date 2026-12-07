@@ -1121,24 +1121,19 @@ const UNDER_CAPTION_H: f32 = 28.0;
 /// Home's and Library's row spacing.
 pub(crate) const UNDER_LABEL_H: f32 = UNDER_DROP + UNDER_LINE_H + UNDER_LINE_GAP + UNDER_CAPTION_H;
 
-/// **What an UNFOCUSED shelf reserves where the focused one reserves [`UNDER_LABEL_H`]** — the
-/// collapsed half of the band, and the reason it is a subtraction rather than a taste number.
+/// **What an UNFOCUSED shelf reserves for its label block.**
 ///
-/// A shelf's label block only exists while that shelf holds focus. Reserving all 92px of it on
-/// every shelf all the time — which is what `consts::ROW_PITCH` did until 2026-09-05 — spends most
-/// of a 1080 panel's vertical budget on emptiness: on a three-shelf screen it is 184px of nothing,
-/// two thirds of a poster. The owner reported it as "the gap from the previous shelf feels a bit
-/// too large".
+/// It used to be the collapsed half of a band that OPENED on focus (a shelf only named its cards
+/// while the cursor was on it, with the band's 92px spent only then). The reference names EVERY
+/// card, always, and the owner asked for that on 2026-12-07: a row of anonymous posters with one
+/// caption under the cursor reads as a grid whose labels follow the pointer rather than as a wall
+/// of titled films.
 ///
-/// So the band OPENS on focus and closes again behind it ([`CardRow::under_band`]), and what stays
-/// behind is the only thing an unfocused shelf actually owes its neighbour: the air between a
-/// poster's bottom edge and the next section's heading. That distance is a REGION gap in the design
-/// system's own vocabulary — one titled block of content to the next — so it is `space::LG`, and
-/// this constant is whatever is left of it once `consts::UNDER_LABEL_AIR` (already inside the pitch,
-/// below the block) is taken out. Authoring the 18 directly would be a number nobody could check;
-/// authoring the rung makes the claim falsifiable, and the test beside it does.
-pub(crate) const LABEL_BAND_COLLAPSED: f32 =
-    crate::ui::theme::space::LG - crate::ui::consts::UNDER_LABEL_AIR;
+/// So the band no longer travels: the collapsed reservation IS the whole block, [`BAND_OPEN`] is
+/// zero, and [`band_reveal`] answers 1 at every expansion. The travel machinery is kept because it
+/// still *expresses* the rule in one place (`under_band`/`band_reveal`/`settled_top` all read this
+/// constant), not because any screen is meant to use less than the full band again.
+pub(crate) const LABEL_BAND_COLLAPSED: f32 = UNDER_LABEL_H;
 
 /// The label band a shelf reserves at expansion `e` (0 collapsed → 1 focused) — **the ONE
 /// expression every screen's row pitch is built from**, so Home, the Library, Search and the person
@@ -1170,6 +1165,9 @@ pub(crate) fn under_band(e: f32) -> f32 {
 /// title fading up. On the way out it is the reverse and it is FAST — the block is gone inside the
 /// first third of the collapse, well before the shelf below arrives where it was.
 pub(crate) fn band_reveal(e: f32) -> f32 {
+    // The band never travels any more (see [`LABEL_BAND_COLLAPSED`]): every row has the room, so
+    // every caption is drawn, and `e` only names which row the cursor is on.
+    let _ = e;
     let room = crate::ui::consts::UNDER_LABEL_AIR + under_band(e);
     let holds = UNDER_LABEL_H; // the room at which the block is fully clear of the next heading
     let settled = crate::ui::consts::UNDER_LABEL_AIR + UNDER_LABEL_H;
@@ -1762,26 +1760,26 @@ mod tests {
 
     const DT: f32 = 1.0 / 60.0;
 
+    /// **A shelf's caption no longer depends on the cursor, so its band holds still.** This used to
+    /// certify that the opening band deferred poster work with a fast displacement; with the block
+    /// always reserved there is no displacement and the cards never move for a focus move.
     #[test]
-    fn a_label_band_reveal_defers_art_and_then_settles() {
+    fn a_shelfs_label_band_holds_still_and_never_moves_its_cards() {
         use crate::ui::card_motion::{History, Identity, Verdict};
         let mut row = CardRow::new();
         let mut history = History::default();
-        let mut saw_fast = false;
         let mut last = Verdict::Unknown;
         for frame in 0..600 {
             let before = row.under_band();
             row.update(3, Some(0), &RowStyle::HOME, DT);
             assert_eq!(row.scroll_x(), 0.0);
+            assert_eq!(row.under_band(), before, "the band is a constant, not a spring");
             history.begin();
             last = history.observe(Identity { owner: 1, asset: 1 },
                 Rect::new(0.0, ROW_PITCH_FIXED + row.under_band(), 250.0, 375.0), frame * 16);
-            if frame > 0 && (row.under_band() - before).abs() / DT > 120.0 {
-                assert_eq!(last, Verdict::Moving, "band-only displacement must defer poster work");
-                saw_fast = true;
-            }
         }
-        assert!(saw_fast, "the fixture must exercise a fast band reveal");
+        assert_eq!(row.under_band(), UNDER_LABEL_H);
+        assert_eq!(row.band_reveal(), 1.0, "and the caption is drawn from the first frame");
         assert_eq!(last, Verdict::Settled);
     }
 
@@ -2196,29 +2194,25 @@ mod tests {
     /// a poster's bottom edge and the next section's heading, which is the claim
     /// [`LABEL_BAND_COLLAPSED`] makes and the only reason it is a subtraction.
     #[test]
-    fn a_collapsed_shelf_still_leaves_the_region_gap_before_the_next_heading() {
-        assert_eq!(under_band(1.0), UNDER_LABEL_H);
-        assert_eq!(under_band(0.0), LABEL_BAND_COLLAPSED);
-        // clamped, so a spring's overshoot (there is none here — it is critically damped — or a
-        // caller's stray value) can never make a shelf taller than its focused self
-        assert_eq!(under_band(1.4), UNDER_LABEL_H);
-        assert_eq!(under_band(-0.2), LABEL_BAND_COLLAPSED);
+    fn every_shelf_reserves_its_whole_label_block_before_the_next_heading() {
+        // **The band no longer travels** (see [`LABEL_BAND_COLLAPSED`]): an unfocused shelf
+        // reserves exactly what the focused one does, which is what makes every card named.
+        for e in [0.0, 0.5, 1.0, 1.4, -0.2] {
+            assert_eq!(under_band(e), UNDER_LABEL_H, "band at expansion {e}");
+            assert_eq!(band_reveal(e), 1.0, "reveal at expansion {e}");
+        }
 
-        // a collapsed shelf: card bottom → the next section's heading cap top
+        // card bottom → the next section's heading cap top is the block PLUS its trailing air
         use crate::ui::consts::{CARD_DY, CARD_H, TITLE_DY, UNDER_LABEL_AIR};
         let pitch = ROW_PITCH_FIXED + under_band(0.0);
         let card_bottom = CARD_DY + CARD_H;
         let next_heading = pitch - TITLE_DY;
         assert_eq!(
             next_heading - card_bottom,
-            crate::ui::theme::space::LG,
-            "an unfocused shelf owes its neighbour one region gap and nothing more"
+            UNDER_LABEL_H + UNDER_LABEL_AIR,
+            "the room between a shelf and the next heading is the label block and its air"
         );
-        // …and that gap is exactly what the block's own trailing air grew into
-        assert_eq!(
-            LABEL_BAND_COLLAPSED + UNDER_LABEL_AIR,
-            crate::ui::theme::space::LG
-        );
+        assert_eq!(BAND_OPEN, 0.0, "a shelf grows no taller for holding focus");
     }
 
     /// The document is 74px shorter per unfocused shelf, and [`settled_top`] is the closed form of

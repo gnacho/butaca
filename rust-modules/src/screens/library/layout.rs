@@ -369,14 +369,15 @@ mod tests {
     /// their band closed: they have nowhere to put a block, and reserving 92px of emptiness under
     /// every one of them is the regression `LABEL_BAND_COLLAPSED` exists to prevent.
     #[test]
-    fn the_focused_row_captions_every_card_and_no_other_row_captions_any() {
+    fn every_row_captions_its_cards_the_way_the_reference_does() {
         use crate::ui::card_row::band_reveal;
         let layout = posters(true, 0, 40, true).with_grid_focus(Some(3));
         for row in 0..8 {
             let open = layout.row_expansion(row);
-            let expected = if row == 3 { 1.0 } else { 0.0 };
-            assert_eq!(open, expected, "row {row}'s band");
-            assert_eq!(band_reveal(open), expected, "row {row}'s caption reveal");
+            assert_eq!(open, if row == 3 { 1.0 } else { 0.0 }, "row {row}'s band state");
+            // **Every row shows its captions**, focused or not: the reference names every card, and
+            // the band no longer closes (`card_row::LABEL_BAND_COLLAPSED` is the whole block).
+            assert_eq!(band_reveal(open), 1.0, "row {row}'s caption reveal");
         }
     }
 
