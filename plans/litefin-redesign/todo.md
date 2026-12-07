@@ -30,9 +30,9 @@ updated: "2026-12-07"
 - [ ] Page margin: the reference's page padding is 72 (the bar's own), while `consts::MARGIN_X`
       is 96, so the card and the wordmark do not share a left edge. A page-wide 72 is its own
       decision (every screen moves), not a Home detail
-- [ ] "Continuar viendo" as 400x225 landscape cards with the 8px accent progress bar, title 24/600
-      and the remaining time at 22 / .7
-- [ ] "Añadido recientemente" as 240x360 posters, title 24/600 and year 22 / .7
+- [ ] The shelves' LABELS: only the focused row opens its band, so an unfocused shelf shows bare
+      cards where the reference prints every title. Opening the band on every row is a Home-wide
+      change to the density model, not a card style
 
 ### In Progress
 
@@ -40,6 +40,20 @@ updated: "2026-12-07"
 
 ### Completed
 
+- [x] **The shelves are the reference's cards**: `RowStyle::HOME_CONTINUE` (400x225, radius 14,
+      gap 36) for "Continuar viendo" with its own bar — 8px, ACCENT, NO track, exactly the comp's
+      `width: {{pct}}` div — and `RowStyle::HOME_POSTER` (240x360, radius 14, gap 32) for the rest.
+      Each row takes its own slot (`slot_fixed`/`shelf_top`), so the short deck leaves no hole, and
+      every shelf starts at its band's top. The deck draws `Art::Still` (its own 16:9 picture) <!-- completed: 2026-12-07 -->
+- [x] **A bar key carried onto a page without the bar is repaired before the press**
+      (`Dispatch::repair_owner_focus`), which is what let fixture 12 be re-recorded at all: it
+      refused every attempt with `impossible focus resolution`. Host test:
+      `a_strip_key_carried_onto_a_page_without_the_bar_is_repaired`; the repair touches ONLY the
+      bar's namespace, so a page's own mid-landing spot key is untouched (three detail/BACK tests
+      proved that the first, broader version was wrong) <!-- completed: 2026-12-07 -->
+- [x] `make check` EXIT 0: 3998 lib, 4039 hostsim, 102 storage. `make check-replay`: 3 fixtures /
+      6 replays / 0 failures, all `verdict=SAME` <!-- completed: 2026-12-07 -->
+- [x] Capture: `evidence/phase-2-shelves.png` <!-- completed: 2026-12-07 -->
 - [x] Hero as the reference's inset CARD: 1776x470 at (72, 152), radius 22, the art cropped inside a
       4px accent ring, the billboard's wedge clipped to the plate, the dots inside its bottom right,
       `PEEK_Y` moved so the first section starts under the card, and headings drawn at rest <!-- completed: 2026-12-07 -->
