@@ -67,6 +67,13 @@
     "many": "{count} серый",
     "other": "{count} серыі"
   },
+  "browse.detail.season_line": "{episodes} · {seen}",
+  "browse.detail.seen": {
+    "one": "{count} прагледжаны",
+    "few": "{count} прагледжаныя",
+    "many": "{count} прагледжаных",
+    "other": "{count} прагледжаныя"
+  },
   "browse.detail.extent": "{seasons}, {episodes}",
   "browse.detail.extras": "Дадатковыя матэрыялы",
   "browse.detail.favorite": "У абранае",
