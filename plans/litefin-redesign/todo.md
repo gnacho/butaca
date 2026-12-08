@@ -348,6 +348,24 @@ updated: "2026-12-07"
   - Not to be confused with the Library's A-Z rail: this one is a section list, not a `MasterDetail`
     pane, so it needs no `MasterSide::Top`.
 
+- **Ajustes step 3, DECIDED (2026-12-09): the rail is a focus group with the table shifted, not
+  a section→panel model.** Evidence behind the call:
+  - `screens/settings/page.rs:1041` delegates `groups`/`place`/`neighbour` to the page's `Table`
+    (`InnerHost`), and `page.rs:283` takes ALL page geometry from `RouteLayout::settings()`
+    (`ui/route_screen.rs:799`: content = `(56, 230, 1808, 770)`). A section→panel model would
+    replace that one table with seven screens' worth of state, pickers and anchoring
+    (`picker_frame` hangs off `layout().content`).
+  - The reference itself tolerates empty sections ("Esta sección no se ha maquetado en el mockup"),
+    so a rail whose five un-modelled sections are honest empty states is faithful, while the three
+    the app HAS (Servidores, Reproducción, Audio) keep every row reachable.
+  - What it costs: `content.x` moves 460 + 72 and `content.w` shrinks to the right margin; a new
+    `GroupId` for the seven rail stops in `groups()`/`place()`; OK or RIGHT on a rail stop focuses
+    that section's first row in the existing table; the seven section labels need catalog keys (the
+    page has only three today: `settings.servers_group`, `settings.playback_section`,
+    `settings.audio_title`).
+  - The rail's labels go at `MARGIN_X` (not the reference's 72) for the same 5% overscan reason the
+    Buscar field did — `ui::consts`' safe-area audit is what catches it.
+
 ### Blocked
 
 - **The genre row of the details table cannot be a FOCUS GROUP yet**, so its chips stay pointer
