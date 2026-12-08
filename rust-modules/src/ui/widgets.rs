@@ -2436,6 +2436,13 @@ const CHIP_NAME_MAX: f32 = 320.0;
 /// top BAND, and the band's own material (the tab track) is inset the same [`TAB_TRACK_PAD`] from
 /// its pills. Written as `MARGIN_X` flat until 2026-08-23, which put the focused capsule's left edge
 /// at 88, i.e. 8px into the overscan exclusion zone, on the three screens that wear this bar.
+/// The back disc's diameter on a page that draws its own (`screens::detail`): the reference's
+/// 64px circle at the top-left corner of a barless header.
+pub(crate) const BACK_DISC_D: f32 = 64.0;
+
+/// See [`BACK_DISC_D`].
+pub(crate) const fn back_disc_h() -> f32 { BACK_DISC_D }
+
 pub(crate) const CHIP_FRAME: Rect = Rect::new(
     crate::ui::consts::SCR_W - CHROME_MARGIN_X - CLOCK_W - CLOCK_GAP - CHIP_D,
     TOP_BAR_LINE_Y,

@@ -1,12 +1,21 @@
 //! Shared detail hero geometry, also used by the contrast and safe-area audits.
-use super::{consts::{MARGIN_X, MARGIN_Y, SCR_H}, theme, widgets};
+use super::{consts::{MARGIN_X, MARGIN_Y, SCR_H}, theme, widgets, Rect};
 #[cfg(test)]
-use super::{consts::SCR_W, Rect};
+use super::consts::SCR_W;
 
 /// The copy column's width. It runs from `HERO_TEXT_X` to the safe edge (`SCR_W - MARGIN_X`), which
 /// is the whole point: at 943 it stopped 481px short of the margin and the hero read as a column
 /// with a hole beside it. With the reference's 440 poster and its 64 gap the column is 1224 wide.
 pub(crate) const HERO_TEXT_W: f32 = super::consts::SCR_W - HERO_TEXT_X - MARGIN_X;
+/// **The back disc's frame**, at the header's top-left corner: the reference's 64px circle with
+/// `MARGIN_Y` of air above it. The page has no bar, so this is its way back on screen.
+pub(crate) const BACK_DISC: Rect = Rect::new(
+    MARGIN_X,
+    MARGIN_Y,
+    widgets::BACK_DISC_D,
+    widgets::BACK_DISC_D,
+);
+
 /// The hero's poster column: **440x660**, the reference's own size (`flex: 0 0 440px; height:
 /// 660px; border-radius: 18px`). It was 540x810 with the whole page bottom-aligned to it; the
 /// reference makes the poster one element of the page rather than the page itself, which is what

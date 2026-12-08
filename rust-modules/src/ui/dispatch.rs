@@ -1600,7 +1600,11 @@ where
                     }
                     set.pages += 1;
                     set.bytes += inst.screen.render_report().bytes;
-                    if Z::CHROME < ceiling && top_entry == Some(e.id) && e.arg.chrome() == super::machine::Chrome::TabBar
+                    // **Any chrome the argument asks for**, not only the bar: the reference's Detail
+                    // has no bar and keeps the clock, and that clock is drawn by the same app-side
+                    // pass (`Bridge::draw_chrome` decides WHAT a given chrome is).
+                    if Z::CHROME < ceiling && top_entry == Some(e.id)
+                        && e.arg.chrome() != super::machine::Chrome::None
                         && inst.screen.focus_source() == FocusSource::Engine {
                         let mut chrome_parts = parts.clone();
                         chrome_parts.owner = InputOwner::Entry(e.id);

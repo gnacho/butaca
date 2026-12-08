@@ -54,6 +54,16 @@ updated: "2026-12-07"
 
 ### Completed
 
+- [x] **The Detail has no bar**: its own back disc at the header's corner (the reference's 64px
+      circle, drawn by the page and turned into a real Back group by the dispatcher, so it is both
+      walkable and clickable) and **the clock**, which is the APP's: a new `Chrome::Clock` gives a
+      page the clock and nothing else, drawn by the bridge's own `localtime_r` at the reference's
+      28px near-white (at the bar's 17px `--muted` it vanished into the poster). The dispatcher now
+      draws chrome for any argument that asks for one, not only for the bar. The strip's links are
+      gone: UP from the hero has nothing to reach and BACK is the way out. `Settings` keeps its bar
+      <!-- completed: 2026-12-08 -->
+- [x] Capture: `evidence/phase-4-barless-header.png` <!-- completed: 2026-12-08 -->
+
 - [x] **The details table**: the reference's key-plus-chips rows under the hero (`screens/detail/
       table.rs`), a 160px key at the page margin and a field of 24px chips after it, with the rule
       under each row. The genres left the identity line for it. The genre range moved from `0x2000`

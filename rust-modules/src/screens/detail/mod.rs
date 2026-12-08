@@ -2113,28 +2113,28 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Screen<H> for Deta
         None
     }
 
-    /// **The shared bar is a control of this page too.** The arrows go UP from the hero — the
-    /// first thing on the page — into the strip, and DOWN comes back to it. Only while the bar is
-    /// on screen: a full trailer hides it, and reaching an invisible bar would be a trap.
+    /// **This page has no bar** (the reference strips it and keeps the clock): UP from the hero
+    /// has nothing to reach, and BACK — the key or the page's own disc — is the way out.
     fn strip_reachable(&self) -> bool {
-        !self.full_trailer()
+        false
     }
 
-    /// The pair of `Link`s Home declares for its own strip, over this page's hero group.
-    fn links(&self, out: &mut Vec<Link>) {
-        if self.full_trailer() {
-            return;
-        }
-        let strip = crate::ui::containers::tabs::STRIP;
-        out.push(Link { from: hero::HERO_GROUP, dir: Dir::Up, to: strip });
-        out.push(Link { from: strip, dir: Dir::Down, to: hero::HERO_GROUP });
-    }
+    /// No strip, so no link to one. (The hero's own DOWN/UP are geometric; the page's groups follow
+    /// each other by extent.)
+    fn links(&self, _out: &mut Vec<Link>) {}
 
+    /// **The page's own back disc**, at the header's top-left corner — the reference's 64px circle.
+    /// The dispatcher turns this rectangle into a real Back group (a press is
+    /// `Activate(CRUMB_ELEM)` → `NavOp::Back`), which is what makes it reachable with the remote and
+    /// clickable with the pointer, not just drawn.
     fn back_control(&self, _cx: &Cx<'_, H>) -> Option<crate::ui::Rect> {
-        // The shared top bar is the page's way back now; only a full trailer, which hides the bar,
-        // keeps a Back control.
-        (self.full_trailer() && self.trailer_ctl.visible())
-            .then(crate::ui::widgets::back_control_frame)
+        // A full trailer owns the whole frame and its transport carries its own back icon.
+        (!self.full_trailer()).then_some(crate::ui::detail_layout::BACK_DISC)
+    }
+
+    /// The page draws that disc itself (`draw`) — see [`detail_layout::BACK_DISC`].
+    fn back_chrome(&self) -> crate::ui::screen::BackChrome {
+        crate::ui::screen::BackChrome::Existing
     }
 
     fn prepare(&mut self, _budget: &mut Budget, _cx: &Cx<'_, H>) {}
@@ -2154,6 +2154,16 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Screen<H> for Deta
         let nav_page_alpha = f.nav_page_alpha;
         let d = self.detail(meta);
         self.draw_backdrop(p, d, f.measure, preview, meta);
+        // **The page's own way back**: the reference's disc at the header's corner, pinned (it does
+        // not scroll) and carried by the page's own chrome fade. Its press is the dispatcher's Back
+        // group, so this is the DRAWING half of `back_control`.
+        if !self.full_trailer() {
+            crate::ui::widgets::draw_back_control_at(
+                p.alpha(nav_page_alpha * self.preview_chrome),
+                crate::ui::widgets::back_control_focused(f),
+                crate::ui::detail_layout::BACK_DISC,
+            );
+        }
         let hero_vis = hero_alpha(self.scroll.pos, HERO_FADE);
         if hero_vis > 0.01 {
             self.draw_hero(p.translate(0.0, -self.scroll.pos).alpha(hero_vis), f, d, nav_page_alpha);

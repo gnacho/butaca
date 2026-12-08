@@ -22,16 +22,11 @@ fn content_instances_compare_item_identity_and_keep_distinct_entries() {
 #[test]
 fn a_page_arg_wears_the_chrome_its_own_table_says() {
     for r in every_route() {
-        let want = if matches!(
-            r,
-            AppArg::Home
-                | AppArg::Library
-                | AppArg::Search
-                | AppArg::Content(ContentArg::Detail { .. })
-        ) {
-            Chrome::TabBar
-        } else {
-            Chrome::None
+        let want = match r {
+            AppArg::Home | AppArg::Library | AppArg::Search => Chrome::TabBar,
+            // The detail page has no bar and keeps the clock (the reference strips the bar).
+            AppArg::Content(ContentArg::Detail { .. }) => Chrome::Clock,
+            _ => Chrome::None,
         };
         assert_eq!(r.chrome(), want, "{}", super::super::words::route_word(&r));
     }

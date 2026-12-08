@@ -1298,7 +1298,7 @@ impl Bridge {
     /// route over" — has nothing left to resolve and went with the routes in D1.
     fn draws_chrome_for(arg: &AppArg) -> bool {
         use crate::ui::screen::ScreenArg;
-        arg.chrome() == crate::ui::machine::Chrome::TabBar
+        !matches!(arg.chrome(), crate::ui::machine::Chrome::None)
     }
 }
 
@@ -1327,6 +1327,19 @@ impl Bridge {
     }
 }
 
+/// **The wall clock, drawn** — the bar's and the barless page's, in one place.
+///
+/// `font-variant-numeric: tabular-nums`, which SDL_ttf cannot ask for: the cut the clock is set in
+/// has the tabular figures baked into its cmap, so `21:34` measures the reference's 47.98 whatever
+/// the time is and the box never breathes.
+fn draw_clock(p: crate::ui::Painter, frame: crate::ui::Rect, sz: i32, ink: [f32; 4]) {
+    let clock = clock_text();
+    crate::ui::label::Label::new(clock.as_ptr(), sz, ink)
+        .face(crate::text::FontRole::Clock)
+        .h(crate::ui::label::HAlign::Right)
+        .draw(p, frame);
+}
+
 /// The bar's wall clock, in the television's own timezone. `localtime_r` rather than a UTC
 /// subtraction: a living-room clock that ignores the household's offset is simply wrong.
 fn clock_text() -> std::ffi::CString {
@@ -1342,6 +1355,24 @@ impl Rig<AppHost> for Bridge {
         nav: crate::ui::screen::NavPresentation,
         glass: Option<&mut crate::ui::frame::glass::GlassPlan>) {
         if !Self::draws_chrome_for(arg) { return; }
+        // **A page without the bar still tells the time** (the reference's Detail and Series): it
+        // gets the clock and nothing else. The clock stays the APP's — this file reads
+        // `localtime_r`; a screen never owns a wall clock. It is drawn BEFORE the glass plan is
+        // required, because it is not part of that plate: a barless page has no plate to plan.
+        use crate::ui::screen::ScreenArg as _;
+        if arg.chrome() == crate::ui::machine::Chrome::Clock {
+            let p = crate::ui::Painter::root().alpha(nav.chrome_alpha);
+            // **The barless clock is the reference's OWN**: 28px and near-white, because it sits on
+            // the artwork, not on the bar's plate (at the bar's 17px `--muted` it disappeared into
+            // the poster).
+            draw_clock(p, crate::ui::Rect::new(
+                crate::ui::consts::SCR_W - crate::ui::consts::MARGIN_X - 96.0,
+                crate::ui::consts::MARGIN_Y,
+                96.0,
+                crate::ui::widgets::back_disc_h(),
+            ), crate::ui::theme::size::BODY, crate::ui::theme::TEXT_SECONDARY);
+            return;
+        }
         let Some(glass) = glass else { return };
         let p = crate::ui::Painter::root().alpha(nav.chrome_alpha);
         // **The second comp's bar is a SLAB, not a band**: `#topbar { height:79px;
@@ -1381,20 +1412,12 @@ impl Rig<AppHost> for Bridge {
         // The mockup's clock: 17px/700 `--muted`, right-aligned on the 56px margin (`1864`) and
         // centred on the bar's line. It sits 18px right of the gear, which is what puts the gear's
         // own left edge at `GEAR_X`.
-        let clock = clock_text();
-        let clock_frame = crate::ui::Rect::new(
+        draw_clock(p, crate::ui::Rect::new(
             crate::ui::consts::SCR_W - crate::ui::widgets::CHROME_MARGIN_X - crate::ui::widgets::CLOCK_W,
             crate::ui::widgets::TOP_BAR_LINE_Y,
             crate::ui::widgets::CLOCK_W,
             crate::ui::widgets::CHIP_D,
-        );
-        // `font-variant-numeric: tabular-nums`, which SDL_ttf cannot ask for: the cut the clock is
-        // set in has the tabular figures baked into its cmap, so `21:34` measures the reference's
-        // 47.98 whatever the time is and the box never breathes.
-        crate::ui::label::Label::new(clock.as_ptr(), 17, crate::ui::theme::CHROME_MUTED)
-            .face(crate::text::FontRole::Clock)
-            .h(crate::ui::label::HAlign::Right)
-            .draw(p, clock_frame);
+        ), 17, crate::ui::theme::CHROME_MUTED);
         // The idle gear is the mockup's `--muted` glyph at full strength on its own 55% disc: the
         // owner's earlier "transparencia al icono de ajustes" predates this reference.
         crate::ui::widgets::draw_settings_gear(

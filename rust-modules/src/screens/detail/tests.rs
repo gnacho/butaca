@@ -3268,12 +3268,11 @@ fn pressing_more_opens_the_synopsis_in_place() {
     clear();
 }
 
-/// **The arrows reach the shared bar from the hero, and only while the bar is on screen.** The bar
-/// is drawn above this page, so UP from the hero is where the remote goes (the dispatcher composes
-/// the strip's group only when the page answers `strip_reachable`); DOWN is the way back. Full
-/// trailer mode hides the bar, and a control nobody can see must not take the press.
+/// **This page has no shared bar, and BACK is its way out.** The reference strips the bar from the
+/// Detail and puts a disc in the corner; the disc is the dispatcher's Back group (`back_control`),
+/// so it is both drawn and walkable, and there is no strip behind it to reach with an arrow.
 #[test]
-fn the_arrows_reach_the_shared_bar_from_the_hero() {
+fn the_detail_page_has_no_bar_and_its_own_back_disc() {
     let sid = ServerId::UNSET;
     let _guard = install(detail(sid, "show"));
     let mut screen = bare(&_guard, sid, "show");
@@ -3282,24 +3281,33 @@ fn the_arrows_reach_the_shared_bar_from_the_hero() {
     let mut links = Vec::new();
     crate::ui::screen::Screen::<TestHost>::links(&screen, &mut links);
     assert!(
-        links.iter().any(|l| l.from == hero::HERO_GROUP && l.dir == crate::ui::screen::Dir::Up && l.to == strip),
-        "UP from the hero is the bar",
+        links.iter().all(|l| l.from != hero::HERO_GROUP || l.dir != crate::ui::screen::Dir::Up),
+        "UP from the hero does not lead to a bar this page does not draw",
     );
     assert!(
-        links.iter().any(|l| l.from == strip && l.dir == crate::ui::screen::Dir::Down && l.to == hero::HERO_GROUP),
-        "DOWN from the bar is the hero",
+        !crate::ui::screen::Screen::<TestHost>::strip_reachable(&screen),
+        "the bar is not part of this page's input model at all",
     );
-    assert!(crate::ui::screen::Screen::<TestHost>::strip_reachable(&screen),
-        "the bar is on screen, so the remote can stand on it");
+    // The back disc, on the other hand, IS: a rectangle the dispatcher turns into a Back group.
+    let back = crate::ui::screen::Screen::<TestHost>::back_control(
+        &screen, &cx(&crate::ui::fixture::FixtureMeasure, None));
+    let disc = crate::ui::detail_layout::BACK_DISC;
+    assert_eq!(
+        back.map(|r| (r.x, r.y, r.w, r.h)),
+        Some((disc.x, disc.y, disc.w, disc.h)),
+        "the page's disc is its back control",
+    );
+    let _ = strip;
 
+    // A full trailer owns the frame and carries its own icon, so the page stops offering one.
     screen.preview_promoted = true;
     crate::player::preview::force_playing_for_test();
     assert!(screen.full_trailer(), "premise: full-trailer mode");
-    let mut links = Vec::new();
-    crate::ui::screen::Screen::<TestHost>::links(&screen, &mut links);
-    assert!(links.is_empty(), "the bar is hidden by a full trailer, so nothing links to it");
-    assert!(!crate::ui::screen::Screen::<TestHost>::strip_reachable(&screen),
-        "…and it is not reachable either");
+    assert!(
+        crate::ui::screen::Screen::<TestHost>::back_control(
+            &screen, &cx(&crate::ui::fixture::FixtureMeasure, None)).is_none(),
+        "a full trailer keeps no page disc",
+    );
     clear();
 }
 

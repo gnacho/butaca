@@ -1701,10 +1701,13 @@ impl crate::ui::screen::ScreenArg for AppArg {
         match self {
             AppArg::Home | AppArg::Library | AppArg::Search => Chrome::TabBar,
             AppArg::Content(ContentArg::Collection(id)) if id.is_favorites() => Chrome::TabBar,
-            // Detail and the Settings surface also wear the shared bar (mockup fidelity phase 1).
-            // Detail is a top page; Settings is an opaque ModalStack surface whose chrome is drawn
-            // by the dispatcher's surface path rather than the page path.
-            AppArg::Content(ContentArg::Detail { .. }) | AppArg::Settings(_) => Chrome::TabBar,
+            // **The detail page has NO bar and keeps the clock** (the reference draws a back disc
+            // and the time, nothing else). It wore the shared bar from mockup phase 1; phase 4
+            // takes it off, which is what makes the header's own disc the page's way back.
+            // Settings is still a bar page: it is an opaque ModalStack surface whose chrome is
+            // drawn by the dispatcher's surface path rather than the page path.
+            AppArg::Content(ContentArg::Detail { .. }) => Chrome::Clock,
+            AppArg::Settings(_) => Chrome::TabBar,
             AppArg::Login
             | AppArg::Profiles
             | AppArg::Onboard
@@ -2397,14 +2400,14 @@ mod arg_tests {
             AppArg::Home,
             AppArg::Library,
             AppArg::Search,
-            AppArg::Content(crate::screens::registry::ContentArg::Detail {
-                sid: crate::registry::ServerId::UNSET, rk: String::new(),
-            }),
             AppArg::Settings(SettingsPage::Root),
         ] {
             assert!((r.chrome() == Chrome::TabBar), "a bar-wearing page carries the chip");
         }
         for r in [
+            AppArg::Content(crate::screens::registry::ContentArg::Detail {
+                sid: crate::registry::ServerId::UNSET, rk: String::new(),
+            }),
             AppArg::Content(crate::screens::registry::ContentArg::Person {
                 sid: crate::registry::ServerId::UNSET, key: String::new(), guid: String::new(),
                 name: String::new(), thumb: String::new(),
