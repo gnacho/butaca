@@ -309,6 +309,28 @@ updated: "2026-12-07"
 - [x] Captures: `evidence/phase-1-bar-progress.png`, `phase-1-bar-wordmark.png`,
       `phase-1-bar-random-disc.png`, `phase-1-bar-final.png` <!-- completed: 2026-12-07 -->
 
+- **Buscar's two-column layout needs an ASYMMETRIC shelf viewport, and the shared one is
+  symmetric.** `ui/card_row.rs:321` sizes a row's viewport as `SCR_W - 2 * margin_x`, so a row can
+  only be centred; the reference puts the results column between x 656 (600-wide aside + 56) and
+  the right margin, which no `margin_x` can express. What the screen needs, in order:
+  1. A per-style viewport: `RowStyle::viewport_w: f32` (0 = the symmetric default), read by the two
+     places `vw` is computed (`card_row.rs:321` and `:352`). This is the ONLY shared-engine change;
+     Home/Library keep 0 and their current behaviour.
+  2. `screens/search/layout.rs`: `ASIDE_W = 600`, `MAIN_X = 656`, `MAIN_W = SCR_W - MAIN_X - 72`,
+     `FIELD` at (72, `TOP_BAR_H + 32`, 488, 76), `CONTENT_TOP` = the aside's RECENTES top,
+     `RESULTS_TOP` = the main column's summary line, `top()`/`reveal()` from `RESULTS_TOP`,
+     `recent()` at `FIELD.x`, and `style()` setting `margin_x: MAIN_X` + `viewport_w: MAIN_W`.
+  3. `screens/search/render.rs`: the group headings and tiles move from `MARGIN_X` to `MAIN_X`, the
+     RECENTES label and chips to `FIELD.x`; the summary line (`{n} resultados para «q» en todas las
+     bibliotecas`, 26px secondary) is new and needs one catalog key in es/en/be — `browse.search.count`
+     already gives the count, no new plural rule.
+  4. NOT an in-app keyboard: **the owner's decision of 2026-12-08 is "system keyboard always"**, so
+     the reference's 36-key grid is deliberately not implemented and the aside holds the field and
+     the recents only. `Delivery::Keyboard { up }` (the platform IME) stays the only text entry.
+  5. Rejected along the way: keeping the shelves full-width and only moving the field into a 600
+     column (that loses the two-column structure the reference draws), and faking the left edge with
+     `margin_x` (the viewport would still be symmetric).
+
 ### Blocked
 
 - **The genre row of the details table cannot be a FOCUS GROUP yet**, so its chips stay pointer
