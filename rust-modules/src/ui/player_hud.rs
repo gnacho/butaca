@@ -343,11 +343,20 @@ impl SubtitleBitmaps {
 // scrubber (and title, and the bottom tab pills) left margin — the app's own, not a second copy of
 // it: this was a literal 90 and so stayed put when `MARGIN_X` moved to the overscan-safe 96
 const SB_X: f32 = crate::ui::consts::MARGIN_X;
+/// One clock's box: the reference draws the elapsed time and the total at the ends of the bar
+/// (`width: 110px` each, `gap: 32px`).
+const CLOCK_W: f32 = 110.0;
+const CLOCK_GAP: f32 = 32.0;
+/// Where the BAR starts: after the left clock and its gap. `sb_w`, `scrub_frac_x` and the grab
+/// band all read these two, so narrowing the bar for the clocks moves the hit-test with it.
+const SB_BAR_X: f32 = SB_X + CLOCK_W + CLOCK_GAP;
 pub(crate) const fn sb_w() -> f32 {
-    SCR_W - 2.0 * SB_X
+    SCR_W - 2.0 * SB_X - 2.0 * (CLOCK_W + CLOCK_GAP)
 }
 const SB_Y: f32 = SCR_H - 198.0;
 const SB_H: f32 = 8.0;
+/// The playhead knob's radius: the reference's 28px disc.
+const KNOB_R: f32 = 14.0;
 const BTN_S: f32 = 64.0; // right-side control button size (mockup ≈ 68)
 const BTN_GAP: f32 = 22.0;
 const BTN_Y: f32 = SCR_H - 288.0;
@@ -1196,7 +1205,7 @@ pub(crate) const ELEM_FAILURE_END: u32 = ELEM_FAILURE_BASE + crate::ui::widgets:
 /// every control over the band outranks it (issue #162); it was `scrub_hit`'s own rectangle until phase 12 made
 /// the hit map the one thing that tests it.
 pub(crate) fn scrub_hit_rect() -> Rect {
-    Rect::new(SB_X, SCR_H - 270.0, sb_w(), 160.0)
+    Rect::new(SB_BAR_X, SCR_H - 270.0, sb_w(), 160.0)
 }
 
 /// One disc's rect — [`icon_hit`]'s own per-button geometry, exposed for registration.
@@ -1329,7 +1338,7 @@ pub(crate) fn icon_hit(slot: ControlSlot, cx: f32, cy: f32) -> Option<i32> {
 /// vertically, which is why `PlayerScreen::handle_drag` never re-tests the hit once a click has
 /// seated the gesture.
 pub(crate) fn scrub_frac_x(mx: f32) -> f32 {
-    ((mx - SB_X) / sb_w()).clamp(0.0, 1.0)
+    ((mx - SB_BAR_X) / sb_w()).clamp(0.0, 1.0)
 }
 
 // ---- the rail carries NO marks ------------------------------------------------------------
@@ -1561,7 +1570,7 @@ pub(crate) fn draw_playbar(p: Painter, bar: Playbar, measure: &dyn crate::ui::ma
     let white = theme::TEXT_PRIMARY;
     let dim = theme::TEXT_SECONDARY;
     let track = theme::RAIL_TRACK;
-    let sx = SB_X;
+    let sx = SB_BAR_X;
     let sw = sb_w();
     let sy = SB_Y;
     let sh = SB_H;
@@ -1599,17 +1608,19 @@ pub(crate) fn draw_playbar(p: Painter, bar: Playbar, measure: &dyn crate::ui::ma
             glow,
             0.0,
         );
+        // The reference's knob is a 28px white disc at every state; focus adds the glow around
+        // it, never a second size.
         p.rect(
-            Rect::new(hx - 11.0, cy - 11.0, 22.0, 22.0),
-            11.0,
+            Rect::new(hx - KNOB_R, cy - KNOB_R, KNOB_R * 2.0, KNOB_R * 2.0),
+            KNOB_R,
             white,
             white,
             0.0,
         );
     } else if bar.knob == Knob::Held {
         p.rect(
-            Rect::new(hx - 9.0, cy - 9.0, 18.0, 18.0),
-            9.0,
+            Rect::new(hx - KNOB_R, cy - KNOB_R, KNOB_R * 2.0, KNOB_R * 2.0),
+            KNOB_R,
             white,
             white,
             0.0,
@@ -1624,41 +1635,23 @@ pub(crate) fn draw_playbar(p: Painter, bar: Playbar, measure: &dyn crate::ui::ma
         );
     }
 
-    // elapsed under the playhead (':' centered on the knob, clamped to the bar); remaining at the
-    // right — hidden once the moving elapsed label would overlap it (near the end of the movie).
-    let ty = sy + 30.0;
+    // **The two clocks sit at the ENDS of the bar**, the reference's own row: elapsed on the left,
+    // the item's total on the right, both on the bar's own line. They used to ride with the
+    // playhead, which is why the remaining clock needed a collision guard.
+    let ty = cy - crate::text::text_height(theme::size::CAPTION, 1) * 0.5;
     let (el_l, el_r) = draw_clock(
         p,
         &fmt_time(dispos, false),
-        hx,
+        SB_X + CLOCK_W * 0.5,
         ty,
         theme::size::CAPTION,
         white,
-        sx,
-        sx + sw,
+        SB_X,
+        SB_X + CLOCK_W,
         measure,
     );
-    let rem = fmt_time(dur - dispos, true);
-    // MEASURE the label, never estimate it. `chars * CAPTION * 0.52` was an Arial-calibrated
-    // constant guarding a real behaviour — the remaining clock hides before the moving elapsed
-    // clock can reach it — and it only ever worked because it over-estimated: under Arial it
-    // returned ~99.8px against a true ~85px. Under the shipped Inter that margin had already
-    // halved, and freezing tabular figures (which the clock's own template idiom requires, see
-    // `draw_clock`) widens numerals further, leaving about a pixel of slack. At that point the
-    // guard stops guarding and the two clocks can overlap near the end of a long item.
-    // Same '0'-template `draw_clock` uses, so the two agree by construction: with tabular figures
-    // the template's width IS the real string's width at every tick.
-    let rem_tmpl: String = rem
-        .chars()
-        .map(|c| if c.is_ascii_digit() { '0' } else { c })
-        .collect();
-    let rem_w = measure.width_str(&rem_tmpl, theme::size::CAPTION, true);
-    let rem_l = sx + sw - rem_w;
-    let rem_shown = el_r + 20.0 < rem_l;
-    if rem_shown {
-        if let Ok(cs) = CString::new(rem.as_str()) {
-            p.text(cs.as_ptr(), sx + sw, ty, theme::size::CAPTION, dim, 2, 0);
-        }
+    if let Ok(cs) = CString::new(fmt_time(dur, false).as_str()) {
+        p.text(cs.as_ptr(), SCR_W - SB_X, ty, theme::size::CAPTION, dim, 2, 0);
     }
     // transport state indicator just past the elapsed clock — the four-state READ-OUT resolved by
     // [`transport_mark`] (rewind / pause / fast-forward / play, plus the narrowed spinner), and
@@ -1708,7 +1701,9 @@ pub(crate) fn draw_playbar(p: Painter, bar: Playbar, measure: &dyn crate::ui::ma
         // it is leaving. The right-hand placement still falls back to the left when the remaining
         // label or the screen edge crowds it, which is the case this branch was originally for.
         let need = (ink.1 - ink.0) * bs + 6.0;
-        let room_right = el_r + GAP + need < if rem_shown { rem_l - 8.0 } else { sx + sw };
+        // The right end of the bar now belongs to the TOTAL clock, so the mark clears that
+        // clock's own box instead of a remaining-time label it can no longer collide with.
+        let room_right = el_r + GAP + need < sx + sw;
         let on_left = mark == TransportMark::Rewind || !room_right;
         // Placed by ink on whichever side it lands: the trailing edge sits GAP before the clock's
         // left, or the leading edge GAP after the clock's right.
@@ -1893,7 +1888,7 @@ pub(crate) fn draw_hud(
 /// the audit is about here is the row's left edge and its BOTTOM, and both are font-independent.
 #[cfg(test)]
 pub(crate) fn overscan_rects(out: &mut Vec<(&'static str, Rect)>) {
-    out.push(("player scrubber", Rect::new(SB_X, SB_Y, sb_w(), SB_H)));
+    out.push(("player scrubber", Rect::new(SB_BAR_X, SB_Y, sb_w(), SB_H)));
     out.push((
         "player control row",
         Rect::new(CTRL_RIGHT - CTRL_ROW_W, CTRL_Y, CTRL_ROW_W, CTRL_H),
