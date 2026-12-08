@@ -32,8 +32,6 @@ updated: "2026-12-07"
 - [ ] Library: the reference's tab band carries FIVE tabs; four are in (`Películas`/`Favoritos`/
       `Colecciones`/`Género`) and **Sugerencias waits for `/Users/{id}/Suggestions`** in the client
       and the mock - a dead tab is worse than a missing one
-- [ ] Library: the Géneros TAB is the label `Género` (singular) because that is the message the
-      Filter menu already had; the reference says `Géneros`, so a plural key is owed
 - [ ] Hero copy: the reference sets the meta row at 24; the app keeps its own rung for the two
       text runs and the shared chip for the other three
 - [ ] Hero title: the reference sets it as 64px tracked text; the app keeps the server's clearlogo
@@ -44,9 +42,29 @@ updated: "2026-12-07"
 - [ ] The section headings ("Mis medios", "Continuar viendo") still sit on the 96px content margin
       while their frames are on 72, so they read 24px indented against the comp's shared edge. The
       owner's split keeps TEXT at 96, so this is the price, not a bug to fix by moving them
-- [ ] The shelves' LABELS: only the focused row opens its band, so an unfocused shelf shows bare
-      cards where the reference prints every title. Opening the band on every row is a Home-wide
-      change to the density model, not a card style
+
+- [ ] **Series detail** (`reference/project/Serie.dc.html`), a structural change and not a skin.
+      What the reference draws, measured against today:
+      - Header: poster 300x450 (ours is 440x660 for both kinds), title 72, meta
+        `2021-2024 · 3 temporadas · TV-14 · 4K · HDR10 · Drama · Misterio`. We already print
+        `year · N capítulos · N temporadas · rating`; the year RANGE needs an end year the wire does
+        not carry (`Detail` has one `year`).
+      - The primary control reads `Continuar T2:E3`. Ours is a capsule that says the elapsed minutes
+        for a film and nothing for a show, and its WIDTH is measured from that same string
+        (`hero::hero_widths` takes `resume_ms`), so naming the episode means threading the label (or
+        the Detail) through `hero_widths` and its six call sites, plus a new message.
+      - **The block is two columns**: a 320px sticky column of season cards (name plus
+        `N capítulos · M vistos`, the active one filled with the accent) BESIDE a vertical list of
+        episodes (320x180 still, `n. title`, an `EN CURSO` pill, meta, synopsis, a play chevron).
+        This app's sections are a VERTICAL flow (`build_layout` stacks Season then Episodes), so the
+        pair needs that flow to grow a side-by-side block: `section_top`, `block_h`, the section gaps
+        and the spot memory all read it today.
+      - Today: seasons are a horizontal `TabStrip` (`season.rs`, `StripLay`) and episodes a
+        horizontal strip of 420x236 stills with a caption row (`episodes.rs`, `strip_x`/`still_rect`
+        and two `Row`s). Both get REPLACED, not retuned.
+      - Order: (1) the side-by-side block in the layout with today's strip and grid inside it, so
+        the flow change lands alone and gated; (2) the season column; (3) the episode list. Each with
+        its own capture, `make check` and `make check-replay`.
 
 ### In Progress
 
