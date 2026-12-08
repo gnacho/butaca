@@ -1,7 +1,7 @@
 //! Paint from the instance and its retained frame views. No live Search/roster/focus reads.
 use super::*;
 use crate::ui::card_row::{self, TileLabel};
-use crate::ui::consts::{MARGIN_X, SCR_H, SCR_W};
+use crate::ui::consts::{SCR_H, SCR_W};
 use crate::ui::label::{HAlign, Label, VAlign};
 use crate::ui::widgets::{Art, Button, StatusKind, StatusOverlay};
 use crate::ui::{theme, Env, Painter, View};
@@ -125,6 +125,7 @@ pub(super) fn draw<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '
     let p = f.painter.alpha(f.page_alpha);
     screen.ground.draw(p, Rect::FULL);
     field(screen, f, p);
+    summary(screen, f, p);
     let p = p.alpha(screen.fade.alpha());
     if !screen.recents.is_empty() {
         recents(screen, f, p);
@@ -166,7 +167,7 @@ pub(super) fn draw<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '
                     } else {
                         p
                     },
-                    Rect::new(MARGIN_X + dx, top - row.motion.lift(), 0.0, cap),
+                    Rect::new(layout::MAIN_X + dx, top - row.motion.lift(), 0.0, cap),
                 );
                 f.cx.measure.width(run, size, bold != 0)
             },
@@ -186,14 +187,35 @@ pub(super) fn draw<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '
     }
 }
 
+/// **The line above the results**, in the results column: `{n} resultados para «q» en todas las
+/// bibliotecas`, or the invitation when nothing has been typed yet.
+///
+/// It counts the SHELVES the server answered with rather than a number of its own, so a kind that
+/// came back empty cannot be counted in a line that then has no shelf under it.
+fn summary<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '_, H>, p: Painter) {
+    let total: usize = H::search(f.cx).shelves().iter().map(|shelf| shelf.items.len()).sum();
+    let query = screen.render.query.trim();
+    let text = if query.is_empty() {
+        crate::i18n::msg::browse_search_summary_empty().to_string()
+    } else {
+        crate::i18n::msg::browse_search_summary(total as i64, query)
+    };
+    let run = cstring(&text);
+    Label::new(run.as_ptr(), theme::size::LABEL, theme::TEXT_SECONDARY).draw(
+        p,
+        Rect::new(
+            layout::MAIN_X,
+            layout::SUMMARY_TOP,
+            0.0,
+            crate::text::text_height(theme::size::LABEL, 0),
+        ),
+    );
+}
+
 fn field<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '_, H>, p: Painter) {
     let data = &screen.render;
-    let rect = Rect::new(
-        layout::FIELD.x,
-        layout::FIELD.y - screen.scroll.pos,
-        layout::FIELD.w,
-        layout::FIELD.h,
-    );
+    // The box lives in the FIXED aside: the results document scrolls, the field does not.
+    let rect = layout::FIELD;
     let blank = data.query.trim().is_empty();
     let hot = screen.hot.pos;
     let ink = if blank {
@@ -281,8 +303,8 @@ fn recents<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '_, H>, p
     .draw(
         p,
         Rect::new(
-            MARGIN_X + crate::ui::table::CONTENT_X,
-            layout::CONTENT_TOP - screen.scroll.pos,
+            layout::FIELD.x + crate::ui::table::CONTENT_X,
+            layout::CONTENT_TOP,
             0.0,
             crate::ui::table::HDR_H,
         ),
@@ -295,7 +317,7 @@ fn recents<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '_, H>, p
         let Identity::Recent(_) = &key.identity else {
             continue;
         };
-        let rect = layout::recent(index, screen.scroll.pos);
+        let rect = layout::recent(index);
         let focused = f.cx.focus.current == Some(screen.key(*elem));
         if focused {
             p.rrect(
@@ -329,7 +351,7 @@ fn recents<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '_, H>, p
         );
         stop(screen, *elem, ElemKind::Bare, f, p);
     }
-    let rect = layout::clear(shown, screen.scroll.pos, f.cx.measure);
+    let rect = layout::clear(shown, f.cx.measure);
     Button::new(crate::i18n::msg::browse_search_clear_c().as_ptr(), theme::size::BODY, rect)
         .focused(f.cx.focus.current == Some(screen.key(CLEAR)))
         .draw(&env, p);
@@ -898,12 +920,13 @@ mod tests {
     fn the_statement_centres_in_the_space_the_user_can_actually_see() {
         let up = layout::empty_band(true);
         let down = layout::empty_band(false);
-        assert_eq!(up.y, layout::CONTENT_TOP);
-        assert_eq!(down.y, layout::CONTENT_TOP);
+        // The statement is the RESULTS column's, beside the fixed aside.
+        assert_eq!(up.y, layout::RESULTS_TOP);
+        assert_eq!(down.y, layout::RESULTS_TOP);
         assert_eq!(down.h - up.h, layout::KEYBOARD_H);
         assert!(up.y + up.h <= SCR_H - layout::KEYBOARD_H);
         assert_eq!(down.y + down.h, SCR_H);
-        assert_eq!((up.x, up.w), (0.0, SCR_W));
+        assert_eq!((up.x, up.w), (layout::MAIN_X, layout::MAIN_W));
     }
 
     #[test]

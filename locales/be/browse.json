@@ -523,6 +523,13 @@
   "browse.search.recents": "НЯДАЎНІЯ ЗАПЫТЫ",
   "browse.search.results": "ВЫНІКІ ПОШУКУ",
   "browse.search.searching": "Пошук: {sources}",
+  "browse.search.summary": {
+    "one": "{count} вынік для «{query}» ва ўсіх бібліятэках",
+    "few": "{count} вынікі для «{query}» ва ўсіх бібліятэках",
+    "many": "{count} вынікаў для «{query}» ва ўсіх бібліятэках",
+    "other": "{count} выніку для «{query}» ва ўсіх бібліятэках"
+  },
+  "browse.search.summary_empty": "Увядзіце запыт для пошуку ва ўсіх бібліятэках",
   "browse.search.shared_libraries": {
     "one": "{count} агульная бібліятэка",
     "few": "{count} агульныя бібліятэкі",

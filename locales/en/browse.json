@@ -2215,6 +2215,21 @@
     "value": "SEARCH RESULTS",
     "description": "browse search results"
   },
+  "browse.search.summary": {
+    "value": {
+      "one": "{count} result for “{query}” in all libraries",
+      "other": "{count} results for “{query}” in all libraries"
+    },
+    "args": {
+      "count": "i64",
+      "query": "str"
+    },
+    "description": "Search: the line above the results, counting them and naming the query."
+  },
+  "browse.search.summary_empty": {
+    "value": "Type to search all libraries",
+    "description": "Search: the line above the results before anything has been typed."
+  },
   "browse.search.searching": {
     "value": "Searching {sources}",
     "args": {

@@ -289,15 +289,28 @@ fn owned_search_wheel_scrolls_without_moving_focus_and_dpad_reveals_again() {
         let cx = parts.cx::<AppHost>(rig.views_with(crate::route::idle_session_for_test()), &rig.measure);
         d.top_screen().unwrap().place(&field.elem, &cx, At::Drawn).unwrap().rest_rect.y
     };
+    let shelf_y = |d: &Dispatcher<AppHost>, rig: &Bridge| {
+        let parts = CxParts { tick: tick(0), press: Default::default(),
+            focus: d.input.engine.read(InputOwner::Entry(field.entry)), owner: InputOwner::Entry(field.entry) };
+        let cx = parts.cx::<AppHost>(rig.views_with(crate::route::idle_session_for_test()), &rig.measure);
+        let mut out = Vec::new();
+        d.top_screen().unwrap().groups(&cx, &mut out);
+        out.iter().map(|g| g.extent.y).fold(f32::NEG_INFINITY, f32::max)
+    };
     // The wheel's premise is the panel DOWN (the fork mounts it up, PR #29): dismiss it
     // first, exactly as the user would.
     frame(&mut d, &mut rig, AppArg::Search, tick(1), script_key(Key::Back, tick(1)));
     let before = field_y(&d, &rig);
+    let shelves_before = shelf_y(&d, &rig);
     frame(&mut d, &mut rig, AppArg::Search, tick(1), vec![InputEvent { at: tick(1), source: Source::Sdl,
         kind: InputKind::Wheel { dy: -1.0 } }]);
     for i in 2..80 { frame(&mut d, &mut rig, AppArg::Search, tick(i), vec![]); }
     assert_eq!(d.focus(), Some(field));
-    assert!(field_y(&d, &rig) < before - 10.0, "wheel motion persists after the next Tick");
+    // **The results travel and the ASIDE does not.** The wheel moves the shelves (the reference's
+    // scrolling column), and since the field became a fixed member of the aside it no longer rides
+    // that scroll — the old assertion here was that the field itself moved up.
+    assert_eq!(field_y(&d, &rig), before, "the aside stands still under the wheel");
+    assert!(shelf_y(&d, &rig) < shelves_before - 10.0, "wheel motion persists after the next Tick");
     {
         let parts = CxParts { tick: tick(79), press: Default::default(), focus: Default::default(),
             owner: InputOwner::Entry(field.entry) };
@@ -311,12 +324,12 @@ fn owned_search_wheel_scrolls_without_moving_focus_and_dpad_reveals_again() {
     frame(&mut d, &mut rig, AppArg::Search, tick(81), script_key(Key::Up, tick(81)));
     for i in 82..160 { frame(&mut d, &mut rig, AppArg::Search, tick(i), vec![]); }
     assert_eq!(d.focus(), Some(field));
-    assert!((field_y(&d, &rig) - before).abs() < 0.5, "D-pad focus reveals the field again");
+    assert_eq!(field_y(&d, &rig), before, "D-pad focus leaves the aside where it is");
     frame(&mut d, &mut rig, AppArg::Search, tick(160), script_key(Key::Ok, tick(160)));
     frame(&mut d, &mut rig, AppArg::Search, tick(161), vec![InputEvent { at: tick(161), source: Source::Sdl,
         kind: InputKind::Wheel { dy: -1.0 } }]);
     for i in 162..200 { frame(&mut d, &mut rig, AppArg::Search, tick(i), vec![]); }
-    assert!((field_y(&d, &rig) - before).abs() < 0.5, "the keyboard's editing flow stays parked");
+    assert_eq!(field_y(&d, &rig), before, "the keyboard's editing flow stays parked");
 }
 
 #[test]
