@@ -3,7 +3,11 @@
 use crate::ui::consts::{CARD_H, MARGIN_X, MARGIN_Y, SCR_H, SCR_W};
 use crate::ui::card_row::RowStyle;
 
-pub(crate) const COLS: usize = crate::ui::poster_grid::COLS;
+/// **The reference's grid: SIX poster columns** (`grid-template-columns: repeat(6, ...)`,
+/// `gap: 36`). The count is this screen's own — the Collection page keeps the shared five — because
+/// the Library's lattice is the one the redesign draws, and it is settled here rather than by
+/// resizing the poster constants every other screen shares.
+pub(crate) const GRID_COLS: usize = 6;
 const EPISODE_COLS: usize = 4;
 pub(super) const MAX_LIBRARY_PILLS: usize = 8;
 pub(super) const MAX_SHELVES: usize = 12;
@@ -11,14 +15,12 @@ pub(super) use crate::ui::poster_grid::{GridBand, MAX_GRID_BANDS};
 pub(super) const MAX_LETTERS: usize = 64;
 pub(super) const CONTENT_TOP: f32 = crate::ui::consts::GRID_TOP_Y;
 pub(super) const LIBRARY_ROW_H: f32 = crate::ui::widgets::StatusOverlay::CTRL_H + crate::ui::consts::CARD_DY + crate::ui::consts::TITLE_DY;
-pub(super) const GRID_HEAD_H: f32 = crate::ui::consts::TITLE_DY
-    + crate::ui::consts::CARD_DY
-    + 52.0
+/// **The head's three lines**: the title, the reference's tab band and the control chips. The tab
+/// band sits where the chips used to (`tabs::TAB_BAND_Y`), so the head grows by exactly the band
+/// (`58 + 20`) and nothing above or below it moves.
+pub(super) const GRID_HEAD_H: f32 = super::tabs::CHIP_BAND_Y
+    + super::tabs::CHIP_H
     + crate::ui::consts::CARD_DY;
-#[cfg(test)]
-pub(super) const GRID_PITCH: f32 = CARD_H
-    + crate::ui::card_row::LABEL_BAND_COLLAPSED
-    + crate::ui::consts::UNDER_LABEL_AIR;
 pub(super) const RAIL_TRACK_W: f32 = crate::ui::poster_grid::RAIL_TRACK_W;
 pub(super) const RAIL_PITCH: f32 = 34.0;
 pub(super) const RAIL_CAP_PAD: f32 = 10.0;
@@ -29,7 +31,6 @@ pub(super) use crate::ui::poster_grid::RAIL_AIR;
 /// The grid's right edge: the shared poster band's end. Home draws nothing in the rail's band but
 /// reserves it too, which is what makes the two screens' columns line up.
 pub(super) const GRID_RIGHT: f32 = MARGIN_X + crate::ui::poster_grid::BAND_W;
-pub(super) const GRID_GAP: f32 = crate::ui::poster_grid::GAP;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Block {
@@ -50,17 +51,22 @@ pub(super) struct Layout {
     /// An empty answer under the heading row: the document keeps one grid pitch below the
     /// heading for its read-out, so the read-out scrolls with the page and never lands on a shelf.
     pub empty: bool,
+    /// **How tall the reference's Géneros panel is**, air included, under the control row. `0` =
+    /// no panel: a collections listing (no filters) and a library whose genre list has not landed
+    /// close the grid up to the control row. A height and not a flag, because the panel WRAPS: it
+    /// is as tall as its chips need, which depends on how their titles measure.
+    pub genre_band: f32,
     episodes: bool,
     pitches: [f32; MAX_SHELVES],
     grid_bands: [GridBand; MAX_GRID_BANDS],
 }
 
 impl Layout {
-    pub(super) const SHAPE: &'static str = "LibraryLayout{libraries:bool,shelves:u32,rows:u32,grid_head:bool,status:bool,empty:bool,episodes:bool,pitches:[f32;12],grid_bands:[(row:u32,expansion:f32)]}";
+    pub(super) const SHAPE: &'static str = "LibraryLayout{libraries:bool,shelves:u32,rows:u32,grid_head:bool,status:bool,empty:bool,genre_band:f32,episodes:bool,pitches:[f32;12],grid_bands:[(row:u32,expansion:f32)]}";
 
     pub(super) fn write(&self, c: &mut crate::ui::machine::Canon) {
-        let Self { libraries, shelves, rows, grid_head, status, empty, episodes, pitches, grid_bands } = self;
-        c.bool(*libraries).u32(*shelves as u32).u32(*rows as u32).bool(*grid_head).bool(*status).bool(*empty).bool(*episodes);
+        let Self { libraries, shelves, rows, grid_head, status, empty, genre_band, episodes, pitches, grid_bands } = self;
+        c.bool(*libraries).u32(*shelves as u32).u32(*rows as u32).bool(*grid_head).bool(*status).bool(*empty).f32(*genre_band).bool(*episodes);
         for pitch in pitches { c.f32(*pitch); }
         c.seq(grid_bands.iter().filter(|band| band.row != usize::MAX).count());
         for band in grid_bands.iter().filter(|band| band.row != usize::MAX) {
@@ -80,6 +86,7 @@ impl Layout {
             grid_head,
             status: false,
             empty: false,
+            genre_band: 0.0,
             episodes: false,
             pitches,
             grid_bands: [GridBand::CLOSED; MAX_GRID_BANDS],
@@ -88,6 +95,12 @@ impl Layout {
 
     pub(super) fn failed(libraries: bool, shelf_pitches: &[f32]) -> Self {
         Self { status: true, ..Self::new(libraries, shelf_pitches, 0, false) }
+    }
+
+    /// This layout with the Géneros panel band at `h` — see [`Layout::genre_band`].
+    pub(super) fn with_genre_band(mut self, h: f32) -> Self {
+        self.genre_band = h;
+        self
     }
 
     pub(super) fn with_episodes(self, episodes: bool) -> Self { Self { episodes, ..self } }
@@ -117,18 +130,23 @@ impl Layout {
 
     pub(super) fn is_episodes(&self) -> bool { self.episodes }
 
-    pub(super) fn cols(&self) -> usize { if self.episodes { EPISODE_COLS } else { COLS } }
+    pub(super) fn cols(&self) -> usize { if self.episodes { EPISODE_COLS } else { GRID_COLS } }
 
     /// The grid keeps the shared episode treatment and gap, fitting four stills in the band
     /// before the alphabet rail. Its height follows the shared aspect, so the grid's hit boxes,
     /// scroll window and draws all describe the same cards.
     pub(super) fn style(&self) -> RowStyle {
-        let style = if self.episodes {
-            let base = RowStyle::EPISODE;
-            let w = (GRID_RIGHT - MARGIN_X - (EPISODE_COLS - 1) as f32 * base.gap)
-                / EPISODE_COLS as f32;
-            RowStyle { w, h: w * base.h / base.w, ..base }
-        } else { RowStyle { gap: GRID_GAP, ..RowStyle::HOME } };
+        // **Both grids FILL the band**: the card's width is what the six (or four) columns and
+        // their shared gap leave, and its height follows the style's own aspect. The reference's
+        // grid is six posters across at `gap: 36`, which is what [`GRID_COLS`] is; a fixed 300
+        // card and a five-column count is the older lattice, and it left a column's width unused.
+        let (base, cols) = if self.episodes {
+            (RowStyle::EPISODE, EPISODE_COLS)
+        } else {
+            (RowStyle::HOME, GRID_COLS)
+        };
+        let w = (GRID_RIGHT - MARGIN_X - (cols - 1) as f32 * base.gap) / cols as f32;
+        let style = RowStyle { w, h: w * base.h / base.w, ..base };
         style.with_right_reserve(SCR_W - GRID_RIGHT)
     }
 
@@ -162,7 +180,12 @@ impl Layout {
     }
 
     pub(super) fn grid_top(&self) -> f32 {
-        self.grid_block_top() + if self.grid_head { GRID_HEAD_H } else { 0.0 }
+        self.grid_block_top()
+            + if self.grid_head {
+                GRID_HEAD_H + self.genre_band
+            } else {
+                0.0
+            }
     }
 
     pub(super) fn row_y(&self, row: usize, scroll: f32) -> f32 {
@@ -346,14 +369,15 @@ mod tests {
     /// their band closed: they have nowhere to put a block, and reserving 92px of emptiness under
     /// every one of them is the regression `LABEL_BAND_COLLAPSED` exists to prevent.
     #[test]
-    fn the_focused_row_captions_every_card_and_no_other_row_captions_any() {
+    fn every_row_captions_its_cards_the_way_the_reference_does() {
         use crate::ui::card_row::band_reveal;
         let layout = posters(true, 0, 40, true).with_grid_focus(Some(3));
         for row in 0..8 {
             let open = layout.row_expansion(row);
-            let expected = if row == 3 { 1.0 } else { 0.0 };
-            assert_eq!(open, expected, "row {row}'s band");
-            assert_eq!(band_reveal(open), expected, "row {row}'s caption reveal");
+            assert_eq!(open, if row == 3 { 1.0 } else { 0.0 }, "row {row}'s band state");
+            // **Every row shows its captions**, focused or not: the reference names every card, and
+            // the band no longer closes (`card_row::LABEL_BAND_COLLAPSED` is the whole block).
+            assert_eq!(band_reveal(open), 1.0, "row {row}'s caption reveal");
         }
     }
 
@@ -405,8 +429,8 @@ mod tests {
         );
         // …and one pitch further down, both have moved by exactly one row
         assert_eq!(
-            deep.visible_rows(deep.grid_top() + GRID_PITCH).0,
-            flat.visible_rows(flat.grid_top() + GRID_PITCH).0
+            deep.visible_rows(deep.grid_top() + deep.grid_pitch()).0,
+            flat.visible_rows(flat.grid_top() + flat.grid_pitch()).0
         );
         // the window never runs past the catalog
         assert!(deep.visible_rows(1.0e9).1 <= rows);
@@ -450,7 +474,7 @@ mod tests {
             lay.grid_top(),
             "…which is NOT the row's own top edge — every other row is"
         );
-        assert_eq!(lay.row_reveal(3), lay.grid_top() + 3.0 * GRID_PITCH);
+        assert_eq!(lay.row_reveal(3), lay.grid_top() + 3.0 * lay.grid_pitch());
         // …and the clamp is the document's, so the last rows share one resting scroll
         assert_eq!(lay.row_reveal(39), lay.max_scroll());
     }
@@ -461,8 +485,13 @@ mod tests {
     fn six_column_grid_fills_only_the_reserved_content_band() {
         use crate::ui::poster_grid::RAIL_BAND;
         let layout = posters(false, 0, 40, true);
+        // **Six columns, and they are the reference's**: the card is whatever the band leaves, its
+        // height follows the poster's 2:3, and the last column's right edge is the content edge.
+        assert_eq!(layout.cols(), 6);
+        assert!((layout.card_h() / layout.card_w() - 1.5).abs() < 0.001,
+            "a poster keeps its 2:3: {}x{}", layout.card_w(), layout.card_h());
         assert_eq!(layout.cell_x(0), MARGIN_X);
-        let right = layout.cell_x(COLS - 1) + layout.card_w();
+        let right = layout.cell_x(GRID_COLS - 1) + layout.card_w();
         assert!((right - GRID_RIGHT).abs() < 0.01);
         assert!(right + RAIL_BAND <= SCR_W - MARGIN_X + 0.01);
         // The rail's own strip is clear of the band: `rail_geom` centres the track in the band's
@@ -483,7 +512,8 @@ mod tests {
         assert_eq!(lay.cell_x(0), MARGIN_X);
         assert!((lay.cell_x(lay.cols() - 1) + lay.card_w() - GRID_RIGHT).abs() < 0.01);
         assert!((lay.card_w() / lay.card_h() - RowStyle::EPISODE.w / RowStyle::EPISODE.h).abs() < 0.001);
-        assert!(lay.grid_pitch() < GRID_PITCH);
+        // A still's row is shorter than a poster's.
+        assert!(lay.grid_pitch() < posters(false, 2, 40, true).grid_pitch());
         assert_eq!(lay.row_reveal(8), lay.grid_top() + 8.0 * lay.grid_pitch());
         let last = lay.row_reveal(39);
         assert!(lay.row_y(39, last) + lay.grid_pitch() <= SCR_H - MARGIN_Y + 0.01);
@@ -533,7 +563,7 @@ mod tests {
     fn last_row_caption_settles_inside_overscan() {
         let lay = Layout::new(false, &[], 17, true);
         let scroll = lay.row_reveal(16);
-        let bottom = lay.row_y(16, scroll) + GRID_PITCH;
+        let bottom = lay.row_y(16, scroll) + lay.grid_pitch();
         assert!(bottom <= SCR_H - MARGIN_Y + 0.01, "{bottom}");
     }
 

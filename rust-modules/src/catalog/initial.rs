@@ -170,11 +170,15 @@ fn movies(items: &[CatalogMovie], w: &mut impl Sink) {
 }
 
 fn movie(m: &CatalogMovie, w: &mut impl Sink) {
-    let CatalogMovie { sid, sec, title, year, rating, dur_ns, part, thumb, still, art, summary, rk,
-        vcodec, acodec, blur, has_blur, kind, resume_ms, show_rk, season_index, show_title,
-        ep_index, unwatched, watched, aired, child_count } = m;
+    let CatalogMovie { sid, sec, title, year, rating, genres, width, height, dur_ns, part, thumb,
+        still, art, summary, rk, vcodec, acodec, blur, has_blur, kind, resume_ms, show_rk,
+        season_index, show_title, ep_index, unwatched, watched, aired, child_count } = m;
     w.u32(sid.raw().into()); w.u64(*sec as u64); w.text(title); w.u32(*year as u32);
     w.text(rating); w.u64(*dur_ns as u64);
+    // The meta row's other two claims ride the world the recording booted with.
+    w.u64(genres.len() as u64);
+    for genre in genres { w.text(genre); }
+    w.u32(*width as u32); w.u32(*height as u32);
     for text in [part, thumb, still, art, summary, rk, vcodec, acodec] { w.text(text); }
     for row in blur { for component in row { w.u32(component.to_bits()); } }
     w.boolean(*has_blur); w.u32(*kind as u32); w.u64(*resume_ms as u64); w.text(show_rk);

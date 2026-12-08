@@ -61,6 +61,12 @@ pub(crate) const MAX_SHELF_ITEMS: usize = 24;
 /// (`app::input::activate_card`), because the page it opens is the item whose Play the window is.
 pub(crate) const KIND_MOVIE: c_int = 0;
 
+/// `skip_serializing_if` for a frame the payload never stated: an ABSENT width/height and a zero
+/// one are the same fact, and a recording that predates the field must re-encode without it.
+fn frame_unknown(value: &c_int) -> bool {
+    *value == 0
+}
+
 pub(crate) const KIND_COLLECTION: c_int = 4;
 
 /// Items asked of each hub endpoint, per source. `/hubs?count=` is items-per-hub, so this bounds
@@ -88,6 +94,23 @@ pub struct CatalogMovie {
     pub(crate) title: String,
     pub(crate) year: c_int,
     pub(crate) rating: String,
+    /// The item's GENRES, in the server's order — the home hero's meta row states them as a chip.
+    /// Empty when the payload carried none (an old server, or a listing that did not ask).
+    ///
+    /// **Optional on the wire, and OMITTED when it has nothing to say.** A recording made before
+    /// this field existed must still round-trip canonically (`metadata::record::validate`), which
+    /// a `#[serde(default)]` alone cannot do: the old reply decodes, then re-encodes WITH the key
+    /// and the check calls it drift. Skipping the default is what makes "absent" and "empty" one
+    /// value on the wire.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) genres: Vec<String>,
+    /// The selected file's video frame, for the quality chip. ZERO when the payload carried no
+    /// `MediaSources`; the badge then simply is not drawn, exactly as a missing rating is not.
+    /// Optional-and-omitted for the same reason as [`CatalogMovie::genres`].
+    #[serde(default, skip_serializing_if = "frame_unknown")]
+    pub(crate) width: c_int,
+    #[serde(default, skip_serializing_if = "frame_unknown")]
+    pub(crate) height: c_int,
     pub(crate) dur_ns: i64,
     pub(crate) part: String,
     pub(crate) thumb: String,

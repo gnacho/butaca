@@ -138,15 +138,15 @@ impl FontRole {
     /// [`inter_font`], never here.
     fn files(self) -> (&'static str, &'static str) {
         match self {
-            FontRole::Interface => ("appfont-manrope-400.ttf", "appfont-manrope-700.ttf"),
-            FontRole::Display => ("appfont-fraunces-600.ttf", "appfont-fraunces-700.ttf"),
-            // One cut, so a bold run keeps the same 600 rather than jumping to Manrope 700.
-            FontRole::InterfaceMedium => ("appfont-manrope-600.ttf", "appfont-manrope-600.ttf"),
+            FontRole::Interface => ("appfont-poppins-400.ttf", "appfont-poppins-700.ttf"),
+            FontRole::Display => ("appfont-poppins-600.ttf", "appfont-poppins-700.ttf"),
+            // One cut, so a bold run keeps the same 600 rather than jumping to 700.
+            FontRole::InterfaceMedium => ("appfont-poppins-600.ttf", "appfont-poppins-600.ttf"),
             // Ditto: the brand has one optical size and one weight.
-            FontRole::Brand => ("appfont-brand-700.ttf", "appfont-brand-700.ttf"),
-            FontRole::Clock => ("appfont-clock-700.ttf", "appfont-clock-700.ttf"),
-            FontRole::Avatar => ("appfont-manrope-800.ttf", "appfont-manrope-800.ttf"),
-            FontRole::InterfaceSub => ("appfont-manrope-500.ttf", "appfont-manrope-500.ttf"),
+            FontRole::Brand => ("appfont-poppins-600.ttf", "appfont-poppins-600.ttf"),
+            FontRole::Clock => ("appfont-poppins-600.ttf", "appfont-poppins-600.ttf"),
+            FontRole::Avatar => ("appfont-poppins-600.ttf", "appfont-poppins-600.ttf"),
+            FontRole::InterfaceSub => ("appfont-poppins-500.ttf", "appfont-poppins-500.ttf"),
             FontRole::InterfaceSubTight => {
                 ("appfont-manrope-500-sub.ttf", "appfont-manrope-500-sub.ttf")
             }

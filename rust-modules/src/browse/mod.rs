@@ -297,7 +297,9 @@ pub(crate) struct SortEntry {
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
 pub(crate) struct LettersFilter {
     pub(crate) unwatched: bool,
-    pub(crate) genre: Option<String>, // genre id (GUID), none when unfiltered
+    /// The active genre ids (GUIDs), empty when unfiltered. **A set**: the reference's Géneros
+    /// panel lets several be on at once, and Jellyfin takes a comma-separated `GenreIds`.
+    pub(crate) genres: Vec<String>,
 }
 
 /// One genre value (tag id + display title), from the section's `/genre` value list.
@@ -371,7 +373,10 @@ struct SecState {
     sort_idx: usize,
     sort_desc: bool,
     unwatched: bool,
-    genre: Option<Arc<GenreEntry>>,
+    /// **The active genres, as a set** — the reference's Géneros panel is combinable. Order is the
+    /// order they were turned on, which is the order the chips were pressed in; Jellyfin does not
+    /// care, but a stable order keeps the query key stable too.
+    genre_filter: Vec<Arc<GenreEntry>>,
     // menus (kept across re-queries)
     sorts: Arc<Vec<SortEntry>>,
     genres: Arc<Vec<GenreEntry>>,
@@ -513,7 +518,7 @@ impl Default for SecState {
             sort_idx: 0,
             sort_desc: false,
             unwatched: false,
-            genre: None,
+            genre_filter: Vec::new(),
             sorts: Arc::default(),
             genres: Arc::default(),
             genres_done: false,
@@ -854,7 +859,7 @@ impl BrowseState {
         state.sorts = Arc::default();
         state.sort_idx = 0;
         state.sort_desc = false;
-        state.genre = None;
+        state.genre_filter.clear();
         state.genres = Arc::default();
         state.genres_done = false;
         state.letters = Arc::default();
@@ -862,20 +867,9 @@ impl BrowseState {
         self.requery();
         true
     }
-    fn set_genre(&mut self, index: Option<usize>) {
-        let current = self.cur();
-        let Some(state) = self.states.get_mut(current) else {
-            return;
-        };
-        state.genre = index
-            .and_then(|i| state.genres.get(i).cloned())
-            .map(Arc::new);
-        if state.sorts.iter().any(|s| s.key == "SortName") {
-            // Issue #37: the landed letters describe the OLD filter combination.
-            state.letters_done = false;
-        }
-        self.requery();
-    }
+    /// **Replace the whole genre filter with one genre, or with none.** This is the Filter MENU's
+    /// semantics: its rows are a radio, so choosing one drops whatever else was on. The Géneros
+    /// panel adds and removes one at a time ([`Store::toggle_genre_by_id`]).
     fn set_genre_by_id(&mut self, id: Option<&str>) -> bool {
         if id.is_some() && self.cur_state().is_some_and(|state| {
             state.library_type != LibraryType::Primary
@@ -884,17 +878,54 @@ impl BrowseState {
         }
         match id {
             None => {
-                self.set_genre(None);
+                self.replace_genres(Vec::new());
                 true
             }
-            Some(id) => match self.genres().iter().position(|genre| genre.id == id) {
-                Some(index) => {
-                    self.set_genre(Some(index));
+            Some(id) => match self.genres().iter().find(|genre| genre.id == id).cloned() {
+                Some(genre) => {
+                    self.replace_genres(vec![Arc::new(genre)]);
                     true
                 }
                 None => false,
             },
         }
+    }
+    /// **Add or remove ONE genre**, which is what a Géneros chip does. Returns whether the filter
+    /// actually changed (a genre the section never advertised is refused).
+    fn toggle_genre_by_id(&mut self, id: &str) -> bool {
+        if self.cur_state().is_some_and(|state| state.library_type != LibraryType::Primary) {
+            return false;
+        }
+        let Some(genre) = self.genres().iter().find(|genre| genre.id == id).cloned() else {
+            return false;
+        };
+        let mut next: Vec<Arc<GenreEntry>> = self
+            .cur_state()
+            .map(|state| state.genre_filter.clone())
+            .unwrap_or_default();
+        let already = next.iter().position(|on| on.id == genre.id);
+        match already {
+            Some(index) => { next.remove(index); }
+            None => next.push(Arc::new(genre)),
+        }
+        self.replace_genres(next);
+        true
+    }
+    /// Install a new genre set and re-query: the letters describe the old filter combination
+    /// (issue #37), so they go too.
+    fn replace_genres(&mut self, next: Vec<Arc<GenreEntry>>) {
+        let current = self.cur();
+        let Some(state) = self.states.get_mut(current) else { return };
+        if state.genre_filter.len() == next.len()
+            && state.genre_filter.iter().zip(&next).all(|(a, b)| a.id == b.id)
+        {
+            return;
+        }
+        state.genre_filter = next;
+        if state.sorts.iter().any(|s| s.key == "SortName") {
+            state.letters_done = false;
+        }
+        self.requery();
     }
     fn set_watched_local(&mut self, sid: ServerId, rk: &str, on: bool) -> bool {
         let mut hit = false;
@@ -1093,7 +1124,9 @@ impl BrowseState {
             let library_type = state.map(|state| state.library_type).unwrap_or_default();
             let filter = LettersFilter {
                 unwatched: state.is_some_and(|state| state.unwatched),
-                genre: state.and_then(|state| state.genre.as_ref().map(|g| g.id.clone())),
+                genres: state.map(|state| {
+                    state.genre_filter.iter().map(|genre| genre.id.clone()).collect()
+                }).unwrap_or_default(),
             };
             let done = done
                 && state.is_some_and(|state| {
@@ -1152,6 +1185,7 @@ impl BrowseState {
                     }
                     Some(QueryEdit::Unwatched(on)) => self.set_unwatched(on),
                     Some(QueryEdit::Genre(id)) => self.set_genre_by_id(id.as_deref()),
+                    Some(QueryEdit::GenreToggle(id)) => self.toggle_genre_by_id(&id),
                     Some(QueryEdit::LibraryType(library_type)) => self.set_library_type(library_type),
                     None => true,
                 }
@@ -1330,9 +1364,9 @@ impl BrowseState {
         // the fixed sort vocabulary ("SortName" never appears on the old backend). Its counts were
         // query-independent and would index the wrong rows, which is why its lane kept the gate.
         let filter_ok = state.sorts.iter().any(|s| s.key == "SortName")
-            || (!state.unwatched && state.genre.is_none());
+            || (!state.unwatched && state.genre_filter.is_empty());
         #[cfg(any())]
-        let filter_ok = !state.unwatched && state.genre.is_none();
+        let filter_ok = !state.unwatched && state.genre_filter.is_empty();
         title_asc && filter_ok && state.letters.len() > 1
     }
     fn discovery_state(&self) -> SecFetch {
@@ -2047,7 +2081,9 @@ impl BrowseState {
                 .unwrap_or_default();
             let sort_desc = state.sort_desc;
             let unwatched = state.unwatched;
-            let genre_ids = state.genre.as_ref().map(|genre| genre.id.clone()).unwrap_or_default();
+            // Jellyfin takes a comma-separated list, which is what makes the panel combinable.
+            let genre_ids = state.genre_filter.iter()
+                .map(|genre| genre.id.as_str()).collect::<Vec<_>>().join(",");
             let kind = section.kind;
             let library_type = state.library_type;
             adapter.fetching.store(true, Ordering::SeqCst);

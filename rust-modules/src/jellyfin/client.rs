@@ -643,7 +643,9 @@ impl JfClient {
     }    /// The fields every LISTING asks for. MediaSources rides along because the direct-play gate
     /// and the codec badges both read it off the row; Overview feeds the hero's blurb. Kept as
     /// one constant so no two listing queries can drift into requesting different row shapes.
-    const LISTING_FIELDS: &'static str = "Overview,MediaSources,OfficialRating,CommunityRating";
+    /// `Genres` rides along since the Home hero states them as a chip beside the rating; the
+    /// row's own quality badge reads the first video stream's frame out of `MediaSources`.
+    const LISTING_FIELDS: &'static str = "Overview,MediaSources,OfficialRating,CommunityRating,Genres";
 
     /// Home's Continue Watching: `/Items/Resume` — in-progress movies and episodes, server-sorted
     /// by last-played, which is the deck's own order.
@@ -864,8 +866,9 @@ impl JfClient {
         if filter.unwatched {
             scope.push_str("&IsPlayed=false");
         }
-        if let Some(genre) = &filter.genre {
-            scope.push_str(&format!("&GenreIds={genre}"));
+        if !filter.genres.is_empty() {
+            // The reference's Géneros panel is combinable: Jellyfin takes a comma-separated list.
+            scope.push_str(&format!("&GenreIds={}", filter.genres.join(",")));
         }
         let mut runs = LetterRuns::default();
         let mut start = 0i64;
@@ -2403,7 +2406,7 @@ mod tests {
             .letter_counts(
                 "view-1",
                 "Series",
-                &crate::browse::LettersFilter { unwatched: true, genre: Some("g-7".into()) },
+                &crate::browse::LettersFilter { unwatched: true, genres: vec!["g-7".into()] },
             )
             .expect("letter table parses");
         assert_eq!(letters, vec![("A".to_string(), 2), ("N".to_string(), 1)]);

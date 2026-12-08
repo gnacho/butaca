@@ -1466,14 +1466,11 @@ fn a_long_synopsis_keeps_the_first_section_one_region_gap_below_the_buttons() {
     let screen = bare(&_guard, sid, "show");
     let detail = screen.detail(test_store().view()).unwrap();
     let chain = screen.hero_chain(&crate::ui::fixture::FixtureMeasure, test_store().view());
-    // The flow starts at the hero's FOOT (the poster's bottom, or the row's, whichever is lower) —
-    // not at the action row, which would put the shelves inside the hero now that the poster is
-    // 75% of the screen.
+    // The flow starts at the hero's FOOT — the poster, the prose or the cast line, whichever is
+    // lowest — never at the action row, which is one line near the top of the column now.
     assert_eq!(
         screen.section_top(1, detail, &crate::ui::fixture::FixtureMeasure),
-        (crate::ui::detail_layout::POSTER_Y + crate::ui::detail_layout::POSTER_H)
-            .max(chain.btn_y + hero::CD)
-            + theme::space::XL
+        chain.foot() + theme::space::XL
     );
     assert_eq!(screen.content_top(&crate::ui::fixture::FixtureMeasure, test_store().view()), screen.section_top(1, detail, &crate::ui::fixture::FixtureMeasure));
     clear();
@@ -3250,11 +3247,19 @@ fn pressing_more_opens_the_synopsis_in_place() {
     assert_eq!(handled, Handled::Yes);
     assert!(screen.synopsis_open, "the press opened the accordion");
     let open = screen.compute_hero_chain(screen.detail(meta), &measure);
+    // **The action row does NOT move**: it sits above the prose, so opening the blurb grows only
+    // what is under it. That is the order the reference draws (controls, then prose).
+    assert_eq!(
+        open.btn_y, closed.btn_y,
+        "the action row holds its line while the blurb opens"
+    );
     assert!(
-        open.btn_y > closed.btn_y,
-        "the action row moves down to make room ({} -> {})",
-        closed.btn_y,
-        open.btn_y
+        open.people_y > closed.people_y && open.foot() >= closed.foot(),
+        "the rows under the blurb make room ({} -> {}, foot {} -> {})",
+        closed.people_y,
+        open.people_y,
+        closed.foot(),
+        open.foot()
     );
     assert!(
         screen.synopsis_more_rect(&measure, meta).is_none(),
@@ -3263,12 +3268,11 @@ fn pressing_more_opens_the_synopsis_in_place() {
     clear();
 }
 
-/// **The arrows reach the shared bar from the hero, and only while the bar is on screen.** The bar
-/// is drawn above this page, so UP from the hero is where the remote goes (the dispatcher composes
-/// the strip's group only when the page answers `strip_reachable`); DOWN is the way back. Full
-/// trailer mode hides the bar, and a control nobody can see must not take the press.
+/// **This page has no shared bar, and BACK is its way out.** The reference strips the bar from the
+/// Detail and puts a disc in the corner; the disc is the dispatcher's Back group (`back_control`),
+/// so it is both drawn and walkable, and there is no strip behind it to reach with an arrow.
 #[test]
-fn the_arrows_reach_the_shared_bar_from_the_hero() {
+fn the_detail_page_has_no_bar_and_its_own_back_disc() {
     let sid = ServerId::UNSET;
     let _guard = install(detail(sid, "show"));
     let mut screen = bare(&_guard, sid, "show");
@@ -3277,22 +3281,95 @@ fn the_arrows_reach_the_shared_bar_from_the_hero() {
     let mut links = Vec::new();
     crate::ui::screen::Screen::<TestHost>::links(&screen, &mut links);
     assert!(
-        links.iter().any(|l| l.from == hero::HERO_GROUP && l.dir == crate::ui::screen::Dir::Up && l.to == strip),
-        "UP from the hero is the bar",
+        links.iter().all(|l| l.from != hero::HERO_GROUP || l.dir != crate::ui::screen::Dir::Up),
+        "UP from the hero does not lead to a bar this page does not draw",
     );
     assert!(
-        links.iter().any(|l| l.from == strip && l.dir == crate::ui::screen::Dir::Down && l.to == hero::HERO_GROUP),
-        "DOWN from the bar is the hero",
+        !crate::ui::screen::Screen::<TestHost>::strip_reachable(&screen),
+        "the bar is not part of this page's input model at all",
     );
-    assert!(crate::ui::screen::Screen::<TestHost>::strip_reachable(&screen),
-        "the bar is on screen, so the remote can stand on it");
+    // The back disc, on the other hand, IS: a rectangle the dispatcher turns into a Back group.
+    let back = crate::ui::screen::Screen::<TestHost>::back_control(
+        &screen, &cx(&crate::ui::fixture::FixtureMeasure, None));
+    let disc = crate::ui::detail_layout::BACK_DISC;
+    assert_eq!(
+        back.map(|r| (r.x, r.y, r.w, r.h)),
+        Some((disc.x, disc.y, disc.w, disc.h)),
+        "the page's disc is its back control",
+    );
+    let _ = strip;
 
+    // A full trailer owns the frame and carries its own icon, so the page stops offering one.
     screen.preview_promoted = true;
     crate::player::preview::force_playing_for_test();
     assert!(screen.full_trailer(), "premise: full-trailer mode");
-    let mut links = Vec::new();
-    crate::ui::screen::Screen::<TestHost>::links(&screen, &mut links);
-    assert!(links.is_empty(), "the bar is hidden by a full trailer, so nothing links to it");
-    assert!(!crate::ui::screen::Screen::<TestHost>::strip_reachable(&screen),
-        "…and it is not reachable either");
+    assert!(
+        crate::ui::screen::Screen::<TestHost>::back_control(
+            &screen, &cx(&crate::ui::fixture::FixtureMeasure, None)).is_none(),
+        "a full trailer keeps no page disc",
+    );
+    clear();
+}
+
+/// **The details table is where a genre becomes reachable.** The reference puts the genre and
+/// studio chips under the hero with a key per row; before that they were drawn inside the identity
+/// line as pointer-only stops, in no focus group. This pins the three things that make the move
+/// real: the rows exist and carry the item's own values, the genre row is a focus group whose chips
+/// PLACE, and pressing one asks the Library for that genre.
+#[test]
+fn the_details_table_carries_genres_and_studios_and_its_genre_row_is_reachable() {
+    let sid = ServerId::UNSET;
+    let _guard = install(Detail {
+        sid,
+        rk: "table".into(),
+        kind: "movie".into(),
+        genres: vec!["Animated".into(), "Short".into()],
+        studios: vec!["Studio One".into()],
+        ..Default::default()
+    });
+    let mut screen = bare(&_guard, sid, "table");
+    let measure = crate::ui::fixture::FixtureMeasure;
+    let d = screen.detail(test_store().view()).unwrap();
+    let chain = screen.compute_hero_chain(Some(d), &measure);
+    assert!(chain.table_h > 0.0, "the item earns a table");
+    let rows = super::table::rows(d, chain.table_y, &measure);
+    assert_eq!(rows.len(), 2, "one row for the genres, one for the studios");
+    assert_eq!(rows[0].chips.len(), 2, "both of the item's genres are drawn");
+    assert_eq!(rows[1].chips.len(), 1, "and its studio");
+    assert!(rows[0].chips.iter().all(|chip| chip.elem.is_some()), "a genre chip is a stop");
+    assert!(rows[1].chips.iter().all(|chip| chip.elem.is_none()),
+        "a studio goes nowhere, so it takes no stop");
+    // The table starts under the poster, never on top of it.
+    assert!(chain.table_y >= crate::ui::detail_layout::POSTER_Y + crate::ui::detail_layout::POSTER_H);
+    // Every genre chip has a frame, and the row's group holds exactly them.
+    for (i, _) in d.genres.iter().enumerate().take(super::table::GENRES_MAX) {
+        let key = super::genre_elem(i);
+        assert!(
+            <DetailScreen as Focusable<TestHost>>::place(&screen, &key,
+                &cx(&measure, None), At::Drawn).is_some(),
+            "genre chip {i} places"
+        );
+    }
+    // A press asks the Library for the genre it names.
+    let (handled, out) = step(&mut screen, &ScreenEvent::Activate(super::genre_elem(0)), None);
+    assert_eq!(handled, Handled::Yes);
+    let asked = out.iter().any(|stamped| matches!(&stamped.fx,
+        Fx::App(AppFx::Library(crate::screens::registry::LibraryReq::OpenGenre(genre)))
+            if genre == "Animated"));
+    assert!(asked, "the chip opens the Library filtered by its genre");
+    clear();
+}
+
+/// **An item with neither genres nor studios takes no table and no height**: the rows are only
+/// drawn when there is a fact to state, so the flow under the hero does not open a gap for one.
+#[test]
+fn an_item_without_genres_or_studios_earns_no_table() {
+    let sid = ServerId::UNSET;
+    let _guard = install(Detail { sid, rk: "bare".into(), kind: "movie".into(), ..Default::default() });
+    let screen = bare(&_guard, sid, "bare");
+    let d = screen.detail(test_store().view()).unwrap();
+    let chain = screen.compute_hero_chain(Some(d), &crate::ui::fixture::FixtureMeasure);
+    assert_eq!((chain.table_y, chain.table_h), (0.0, 0.0));
+    assert!(screen.section_top(1, d, &crate::ui::fixture::FixtureMeasure) > 0.0);
+    clear();
 }

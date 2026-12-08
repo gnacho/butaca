@@ -523,7 +523,7 @@ pub(crate) fn still_overlay(
         measure,
     );
     if let Some(frac) = bar {
-        crate::ui::card_row::resume_bar(p, card, frac, rad);
+        crate::ui::card_row::resume_bar(p, card, frac, rad, None);
     }
 }
 
@@ -813,6 +813,24 @@ pub(crate) fn poster_mark<T: crate::ui::tile::Tile + ?Sized>(m: &T) -> PosterMar
     } else {
         PosterMark::None
     }
+}
+
+/// **The watched disc a poster wears** — the reference's 40px accent circle with a dark tick, in
+/// its top-right corner (`position: absolute; top: 12px; right: 12px`).
+///
+/// A STATEMENT, not a control: it says the item is DONE, which is why it is
+/// [`PosterMark::Watched`] and not "not unwatched" (see [`poster_mark`]). The caller decides
+/// whether the tile earns it; this only draws it, at the scale the tile was built with so it
+/// rides a focus pop instead of sliding out of its corner.
+pub(crate) fn draw_watched_disc(p: Painter, card: Rect, s: f32) {
+    let d = 40.0 * s;
+    let inset = 12.0 * s;
+    let disc = Rect::new(card.x + card.w - d - inset, card.y + inset, d, d);
+    p.rect(disc, d * 0.5, theme::ACCENT, theme::ACCENT, 0.0);
+    let glyph = d * 0.56;
+    crate::ui::icons::draw(p, crate::ui::icons::Icon::Check,
+        Rect::new(disc.x + (d - glyph) * 0.5, disc.y + (d - glyph) * 0.5, glyph, glyph),
+        theme::ACCENT_INK);
 }
 
 /// The same three states asked as the **write-verb** question: which ends of the watch range can
@@ -1179,7 +1197,8 @@ const SCRIM_CORNER_BANDS: usize = 3;
 ///   sum came out brighter than either one alone: a 1–2px light fleck at the corner, which pulsed as
 ///   the focus pop moved the geometry. Splitting the band at the played fraction removes the overlap
 ///   rather than trying to tune around it.
-pub(crate) fn progress_bar(p: Painter, card: Rect, rad: f32, h: f32, frac: f32) {
+pub(crate) fn progress_bar(p: Painter, card: Rect, rad: f32, h: f32, frac: f32, ink: [f32; 4],
+    track: bool) {
     let snap = |y: f32| crate::gfx::snap(y + p.dy) - p.dy;
     let bottom = card.y + card.h;
     let top = snap(bottom - h.min(card.h));
@@ -1194,9 +1213,9 @@ pub(crate) fn progress_bar(p: Painter, card: Rect, rad: f32, h: f32, frac: f32) 
         .clamp(card.x, right);
     if split > card.x {
         p.clip(Rect::new(card.x, top, split - card.x, bottom - top));
-        p.rrect(card, rad, rad, theme::RESUME_FILL);
+        p.rrect(card, rad, rad, ink);
     }
-    if split < right {
+    if track && split < right {
         p.clip(Rect::new(split, top, right - split, bottom - top));
         p.rrect(card, rad, rad, theme::RESUME_TRACK);
     }
@@ -2346,10 +2365,56 @@ pub(crate) fn hero_ground(
     p.hero_ground(tex, r, art_a, ramp, hero_ground_wedge(strength));
 }
 
+/// **The Butaca wordmark, uploaded once.**
+///
+/// The Litefin bar leads with the brand: the supplied `butaca-name.png` (1418x400, the wordmark
+/// with its violet-to-blue gradient) at [`WORDMARK_H`], on the header's 72px margin. The asset is
+/// decoded here rather than through `ui::tex`, which is keyed by server and reserved for the
+/// server's own artwork.
+///
+/// One decode of 17 KB on the first frame that draws the bar, and never again: the login screen
+/// does the same in its `prepare`, and a bar drawn later must not stat a file per paint. A missing
+/// asset answers `None` and the bar simply leads with the pill group, which is the same failure the
+/// login degrades to.
+pub(crate) fn wordmark_tex() -> Option<(u32, f32, f32)> {
+    use std::sync::OnceLock;
+    static TEX: OnceLock<Option<(u32, f32, f32)>> = OnceLock::new();
+    *TEX.get_or_init(|| {
+        let png = std::fs::read(crate::paths::in_app_dir("butaca-name.png")).ok()?;
+        let (mut w, mut h): (std::os::raw::c_int, std::os::raw::c_int) = (0, 0);
+        let px = crate::img::img_decode_rgba(png.as_ptr(), png.len() as _, &mut w, &mut h);
+        if px.is_null() {
+            return None;
+        }
+        let tex = crate::img::img_upload_rgba(px, w, h);
+        crate::img::img_free(px);
+        (tex != 0).then(|| (tex, w.max(0) as f32, h.max(0) as f32))
+    })
+}
+
+/// The wordmark's drawn height: the reference's 44px brand mark, with the name inside it.
+pub(crate) const WORDMARK_H: f32 = 40.0;
+
+/// Paint the wordmark on the bar's left margin, centred on its line.
+pub(crate) fn draw_wordmark(p: Painter) {
+    let Some((tex, w, h)) = wordmark_tex() else { return };
+    if w <= 0.0 || h <= 0.0 {
+        return;
+    }
+    let width = WORDMARK_H * w / h;
+    let r = Rect::new(
+        CHROME_MARGIN_X,
+        (TOP_BAR_H - WORDMARK_H) * 0.5,
+        width,
+        WORDMARK_H,
+    );
+    p.tex(tex, r, 0.0, theme::TEXT_PRIMARY);
+}
+
 /// The profile chip's diameter: ONE control height with the tab pills and the circle-button
 /// family, so the focused chip's capsule — the avatar plus [`TAB_TRACK_PAD`] all round — is
 /// exactly the tab-bar track's band, and the two sit concentric on the top chrome line.
-pub(crate) const CHIP_D: f32 = 46.0;
+pub(crate) const CHIP_D: f32 = 56.0;
 /// Avatar → name air inside the expanded chip, and the capsule's tail past the name. The tail is
 /// bigger so the name isn't crowded against the round end (the tab track reads the same: its own
 /// 8px inset plus the end pill's 18px label padding).
@@ -2371,16 +2436,15 @@ const CHIP_NAME_MAX: f32 = 320.0;
 /// top BAND, and the band's own material (the tab track) is inset the same [`TAB_TRACK_PAD`] from
 /// its pills. Written as `MARGIN_X` flat until 2026-08-23, which put the focused capsule's left edge
 /// at 88, i.e. 8px into the overscan exclusion zone, on the three screens that wear this bar.
-pub(crate) const CHIP_FRAME: Rect = Rect::new(
-    CHROME_MARGIN_X,
-    TOP_BAR_LINE_Y,
-    CHIP_D,
-    CHIP_D,
-);
+/// The back disc's diameter on a page that draws its own (`screens::detail`): the reference's
+/// 64px circle at the top-left corner of a barless header.
+pub(crate) const BACK_DISC_D: f32 = 64.0;
 
-/// The active server's badge, immediately right of the Butaca wordmark. Hidden with one source.
-pub(crate) const INSTANCE_FRAME: Rect = Rect::new(
-    crate::ui::consts::MARGIN_X + 190.0,
+/// See [`BACK_DISC_D`].
+pub(crate) const fn back_disc_h() -> f32 { BACK_DISC_D }
+
+pub(crate) const CHIP_FRAME: Rect = Rect::new(
+    crate::ui::consts::SCR_W - CHROME_MARGIN_X - CLOCK_W - CLOCK_GAP - CHIP_D,
     TOP_BAR_LINE_Y,
     CHIP_D,
     CHIP_D,
@@ -2434,8 +2498,8 @@ pub(crate) enum TopFocus {
     Chip,
     /// the Settings gear at the bar's right edge
     Gear,
-    /// the active server badge beside the wordmark
-    Instance,
+    /// the random disc, one control left of the gear
+    Random,
     /// a pill of the strip, by index (0 = Home)
     Pill(usize),
 }
@@ -2878,9 +2942,34 @@ pub(crate) fn draw_settings_gear(p: Painter, frame: Rect, focused: bool) {
         p.rrect(r, rad, rad, theme::CHROME_TEXT);
         crate::ui::icons::draw(p, crate::ui::icons::Icon::Settings, glyph, theme::CHROME_GROUND);
     } else {
-        let ground = theme::SETTINGS_GROUND;
+        // **The Litefin bar's two discs are ONE object**: `rgba(255,255,255,.08)` under a white
+        // glyph, the random die beside it included, and the accent reaches this control only when
+        // Settings is the active destination (`setBg`). It used to be `SETTINGS_GROUND`, a violet
+        // plate — a colour story the bar's right group no longer tells, and one that read as
+        // "this is lit" while the pointer was nowhere near it. The Settings PAGE keeps
+        // `SETTINGS_GROUND` for its own controls; only the bar's disc changes here.
+        let ground = theme::with_a(theme::CHROME_TEXT, 0.08);
         p.rect_rimmed(r, rad, ground, ground, theme::CHROME_GEAR_RIM, 0.0);
-        crate::ui::icons::draw(p, crate::ui::icons::Icon::Settings, glyph, theme::CHROME_MUTED);
+        crate::ui::icons::draw(p, crate::ui::icons::Icon::Settings, glyph, theme::CHROME_TEXT);
+    }
+}
+
+/// **The bar's random disc** — the Litefin die at [`RANDOM_FRAME`]. Idle it is the reference's
+/// `rgba(255,255,255,.08)` disc under a white glyph; focused it takes the same WHITE plate and
+/// dark ink the Settings gear does, so the right group's two discs answer one focus language.
+pub(crate) fn draw_random_disc(p: Painter, frame: Rect, focused: bool) {
+    /// (disc 56 - the reference's 26px glyph) / 2.
+    const DICE_INSET: f32 = 15.0;
+    let r = if focused { frame.scaled(1.1) } else { frame };
+    let rad = r.h * 0.5;
+    let glyph = r.inset(DICE_INSET);
+    if focused {
+        p.rrect(r, rad, rad, theme::CHROME_TEXT);
+        crate::ui::icons::draw(p, crate::ui::icons::Icon::Dice, glyph, theme::CHROME_GROUND);
+    } else {
+        let ground = theme::with_a(theme::CHROME_TEXT, 0.08);
+        p.rrect(r, rad, rad, ground);
+        crate::ui::icons::draw(p, crate::ui::icons::Icon::Dice, glyph, theme::CHROME_TEXT);
     }
 }
 
@@ -2964,9 +3053,11 @@ pub struct PageDots {
     pub y: f32,
 }
 impl PageDots {
-    const GAP: f32 = 12.0; // equal edge-gap between every element (dot↔dot and dot↔pill)
+    const GAP: f32 = 10.0; // equal edge-gap between every element (dot↔dot and dot↔pill)
     const DOT: f32 = 10.0; // inactive diameter (also the pill height)
-    const PILL: f32 = 24.0; // active pill width
+    /// The active pill's width — the Litefin reference's 34 (`w: 34px` on the current dot), long
+    /// enough to read as "this one, and it is a bar" beside a row of circles.
+    const PILL: f32 = 34.0;
 
     pub fn new(count: usize) -> Self {
         Self {
@@ -3016,10 +3107,14 @@ impl View for PageDots {
             let active = d == self.active;
             let w = if active { Self::PILL } else { Self::DOT };
             // tokens, not a raw literal: full-strength white for the current page, dimmed for the rest
-            let col = crate::ui::theme::with_a(
-                crate::ui::theme::TEXT_PRIMARY,
-                if active { 1.0 } else { 0.35 },
-            );
+            // The current page is the ACCENT (the reference's own rule: the active dot is the
+            // accent, the rest `rgba(255,255,255,.45)`), so the pager reads as part of the page's
+            // colour story rather than as a fourth white mark on the bar.
+            let col = if active {
+                crate::ui::ACCENT
+            } else {
+                crate::ui::theme::with_a(crate::ui::theme::TEXT_PRIMARY, 0.45)
+            };
             p.rect(
                 Rect::new(x, self.y, w, Self::DOT),
                 Self::DOT * 0.5,
@@ -4724,7 +4819,7 @@ impl StripInks {
     /// `#mainnav button` idle `--muted`, `.current` `--text-hi`, `.is-focused` `#2a160c`.
     pub(crate) const MOCKUP: Self = Self {
         idle: theme::CHROME_MUTED,
-        selected: theme::CHROME_INK,
+        selected: theme::CHROME_INK_ON_LIT,
         focused: theme::CHROME_INK_ON_LIT,
     };
     /// The pill's ink at mixes `(focus, selected)`.
@@ -5524,10 +5619,13 @@ impl TabStrip {
         // A TRACKED strip is the shared top bar, and its two capsules are the mockup's own:
         // `button.current` is a 12% --text wash, `button.is-focused` a solid --text with dark ink.
         // A PLATED strip stands bare on artwork and keeps the design system's plate story.
+        // **The Litefin bar marks the ACTIVE tab in the accent** (`button.current` is a solid
+        // violet pill with dark ink), where the previous comp used a 12% white wash. The focus
+        // capsule stays white, so "where I am" and "where the remote is" never read as one state.
         let sel_col = if plated {
             theme::TAB_PLATE_SELECTED_OVER
         } else {
-            theme::CHROME_SELECTED_FILL
+            crate::ui::ACCENT
         };
         // The SELECTION capsule never scales, on either strip. It marks which season you are
         // browsing, which is a fact about the page and not about the control under your thumb — and
@@ -5582,7 +5680,7 @@ impl TabStrip {
                         theme::with_a(theme::TAB_FOCUS_FILL, TAB_FOCUS_GLOW_A),
                     );
                 }
-                cap(&self.foc, theme::TAB_FOCUS_FILL, None, TAB_FOCUS_SCALE, false)
+                cap(&self.foc, theme::CHROME_LIT, None, TAB_FOCUS_SCALE, false)
             }
         }
     }
@@ -5614,11 +5712,14 @@ impl TabStrip {
 /// (`#mainnav button.icon-only { padding: 10px 13px }`), and that 45 is what puts the labelled
 /// items where its DOM has them.
 const TAB_ICON_PILL_W: f32 = 51.0;
+/// Icon → label air inside a named pill, the reference's `#mainnav a { gap: 12px }`. Litefin gives
+/// every destination BOTH a mark and its word, where the previous comp drew a mark alone.
+const TAB_ICON_GAP: f32 = 12.0;
 /// The mark inside it, at 1.15× the strip's own type rung (BODY 28 → 32) — the design system's
 /// `--btn-icon-ratio`, the same ratio every icon-and-label control in the app uses.
 /// The mark's own box: the comp draws a 24px viewBox at 18px inside that button (its ink measures
 /// 17x15 on the capture), not the 32 the app's icon ratio would give a 60px pill.
-const TAB_ICON_D: f32 = 21.0;
+const TAB_ICON_D: f32 = 26.0;
 /// The top chrome band's y — the chip and the pills sit on it (Home and Library alike).
 ///
 /// **Derived from the overscan safe area, not chosen.** It was a bare `44.0` until 2026-08-23, which
@@ -5633,7 +5734,7 @@ pub(crate) const TOP_BAR_Y: f32 = 28.0;
 /// It is NOT the page's [`crate::ui::consts::MARGIN_X`] (96): the reference pulls the chrome out to
 /// 56 while its page copy keeps the wider gutter, and reading the page margin here put the avatar
 /// 40px inboard of the reference and the clock over its own gear.
-pub(crate) const CHROME_MARGIN_X: f32 = 48.0;
+pub(crate) const CHROME_MARGIN_X: f32 = 72.0;
 /// **The bar's own plate height** — the mockup's `#topbar` is 109 tall (`28 + 59 + 22`) and wears a
 /// full-width `linear-gradient(180deg, rgba(19,11,7,.85), transparent)` behind everything in it, the
 /// nav track included. That plate is what makes the reference's chrome read as a band over the
@@ -5644,48 +5745,58 @@ pub(crate) const TOP_BAR_BAND_H: f32 = 109.0;
 /// **The line the bar's 46px controls stand on**, centred in the mockup's 59px content band
 /// (`#topbar` is 109 tall, 28 top + 22 bottom): 28 + (59 - 46)/2. The avatar, the wordmark's box and
 /// the gear all sit on it; the pills sit [`TAB_PILL_Y`] down because they live inside the track.
-pub(crate) const TOP_BAR_LINE_Y: f32 = 16.0;
+pub(crate) const TOP_BAR_LINE_Y: f32 = 28.0;
 /// **The second comp's bar height** — `#topbar { height: 79px }`, one slab with a 1px hairline under
 /// it. The first comp's 109px gradient band is gone.
-pub(crate) const TOP_BAR_H: f32 = 79.0;
+pub(crate) const TOP_BAR_H: f32 = 112.0;
 /// **The mockup's `#mainnav` content box, left edge** — measured off its DOM at 1920x1080
 /// (`nav.x` 700.84 + 1px border + 6px padding). The reference places the row with
 /// `justify-content: space-between`, so this number IS the brand group's width against the clock
 /// group's; it is written down rather than re-derived because the app's two sides are measured at
 /// draw and a 0.5px drift there would move the whole row.
-pub(crate) const TAB_ROW_X: f32 = 114.0;
 /// The mockup's `#clock` box — 48 wide (its `21:34` at 17px/700 with tabular figures) and
 /// right-aligned on the 56px margin, 18px left of the gear.
-pub(crate) const CLOCK_W: f32 = 48.0;
+pub(crate) const CLOCK_W: f32 = 86.0;
 /// `#topbar`'s right group `gap: 18px`, between the gear and the clock.
-pub(crate) const CLOCK_GAP: f32 = 18.0;
+pub(crate) const CLOCK_GAP: f32 = 16.0;
 /// **The gear's left edge** — the mockup's `.iconbtn` at `x 1752.02`: the clock's right edge is the
 /// `56px` margin (`1864`), the clock is 48 wide, then the right group's 18px gap.
-pub(crate) const GEAR_X: f32 = 1760.0;
+pub(crate) const GEAR_X: f32 = 1618.0;
+/// **The random disc's left edge** — the Litefin bar's die, one `CLOCK_GAP` left of the gear and
+/// the same control height as every other stop in the right group (56). Written as the gear's own
+/// expression minus one control and one gap rather than as a number, so the three right-group
+/// discs, the clock and the 72px margin cannot drift apart: the mockup lays them out with
+/// `justify-content: flex-end; gap: 16px` and this is that layout solved once.
+pub(crate) const RANDOM_FRAME: Rect = Rect::new(
+    GEAR_X - CLOCK_GAP - CHIP_D,
+    TOP_BAR_LINE_Y,
+    CHIP_D,
+    CHIP_D,
+);
 /// SAME element, SAME geometry as the detail season tabs (user directive): one control height
 /// (the 60px circle-button CD family) and the season tabs' ±18 label padding — the two rows
 /// must be indistinguishable as a control.
 /// The mockup's `#mainnav button`: `padding: 11px 24px` around a 17px/600 label, i.e. 45 tall.
-pub(crate) const TAB_PILL_H: f32 = 49.0;
+pub(crate) const TAB_PILL_H: f32 = 60.0;
 /// The mockup's button row begins inside the track's 6px padding and 1px border.
-pub(crate) const TAB_PILL_Y: f32 = 20.0;
+pub(crate) const TAB_PILL_Y: f32 = 26.0;
 /// The supplied mockup's own navigation type rung and control padding.
-pub(crate) const TAB_TEXT_SZ: std::os::raw::c_int = 20;
+pub(crate) const TAB_TEXT_SZ: std::os::raw::c_int = 24;
 /// …and the face it is set in: the mockup's `font: 600 17px Manrope`. Manrope 700 (the interface
 /// bold) is a notch too heavy and ~1.5px wider per label, which walks the pill row and the track
 /// that encloses it off the reference, so the 600 cut has a role of its own.
-pub(crate) const TAB_TEXT_ROLE: crate::text::FontRole = crate::text::FontRole::InterfaceMedium;
-const TAB_PILL_PAD: f32 = 21.0;
+pub(crate) const TAB_TEXT_ROLE: crate::text::FontRole = crate::text::FontRole::InterfaceSub;
+const TAB_PILL_PAD: f32 = 26.0;
 /// UNIFORM inset from the tab-bar track to the pills inside it, on every side: the pill (r=30) and
 /// the track (r=38) stay CONCENTRIC (outer radius = inner radius + gap), so an end pill's corner
 /// gap reads even all the way around — 16px ends against 8px verticals looked lopsided on the
 /// selected Home pill. The focused [`profile_chip_with`] wraps itself in the same inset, which is what
 /// makes its capsule and this track one band.
 /// 6px of `#mainnav` padding plus its 1px border: the track's outer edge sits 7px from a pill.
-pub(crate) const TAB_TRACK_PAD: f32 = 0.0;
+pub(crate) const TAB_TRACK_PAD: f32 = 6.0;
 /// `#mainnav button { border-radius: 10px }` — the second comp's tab plates are rounded squares, and
 /// this is the radius the tracked strip draws them at (the season strip keeps its capsule).
-pub(crate) const TAB_PILL_RAD: f32 = 11.5;
+pub(crate) const TAB_PILL_RAD: f32 = 16.0;
 /// `#mainnav button.is-focused { transform: scale(1.07) }`.
 const TAB_FOCUS_SCALE: f32 = 1.07;
 /// …and its `box-shadow: 0 6px 24px -6px rgba(170,92,195,.6)`, as one soft violet penumbra.
@@ -5734,12 +5845,16 @@ pub(crate) fn brand_alpha(scroll: f32) -> f32 {
 /// here already carry — pill edge to pill edge reads the same). Doubles as the scroll-into-view
 /// context margin, exactly as the season tabs use their advance.
 /// The second comp's `#mainnav { gap: 4px }`.
-const TAB_GAP: f32 = 4.0;
+const TAB_GAP: f32 = 6.0;
 /// How wide the pill strip may grow before it starts scrolling. The row stays CENTERED, but it
 /// must never reach the profile chip (a focus stop of its own at `MARGIN_X`), so the viewport is
 /// the screen less a symmetric chip-clearing margin, less the track's own inset on both ends.
-const TAB_SIDE_CLEAR: f32 = crate::ui::consts::MARGIN_X + CHIP_D + theme::space::MD;
-const TAB_VIEW_MAX: f32 = crate::ui::consts::SCR_W - 2.0 * (TAB_SIDE_CLEAR + TAB_TRACK_PAD);
+/// The two flex slots the pill group lives between: the wordmark's 260 plus the header's 40px gap
+/// on the left, and the clock plus the three discs on the right, both on the 72px margin.
+const TAB_SLOT_LEFT: f32 = CHROME_MARGIN_X + 260.0 + 40.0;
+const TAB_SLOT_RIGHT: f32 =
+    CHROME_MARGIN_X + CLOCK_W + 3.0 * CHIP_D + 3.0 * CLOCK_GAP;
+const TAB_VIEW_MAX: f32 = crate::ui::consts::SCR_W - TAB_SLOT_LEFT - TAB_SLOT_RIGHT - 2.0 * TAB_TRACK_PAD;
 /// **The shared top bar's outermost drawn chrome, for the overscan audit**
 /// ([`crate::ui::consts::SAFE`]) — the one band Home, the Library and Search all wear, i.e. the
 /// "main page" LG's checklist item #2 is about.
@@ -5805,8 +5920,8 @@ pub(crate) struct StripRender {
     chip_expand: crate::ui::Spring,
     /// Whether the Settings gear owns the remote this frame. Presentation only, never logical state.
     gear_focused: bool,
-    /// Whether the active-server badge owns the remote this frame. Presentation only.
-    instance_focused: bool,
+    /// Whether the random disc does — the same kind of bit, for the right group's other disc.
+    random_focused: bool,
 }
 
 impl StripRender {
@@ -5816,7 +5931,7 @@ impl StripRender {
             top_strip: TabStrip::new(),
             chip_expand: crate::ui::Spring::at(0.0),
             gear_focused: false,
-            instance_focused: false,
+            random_focused: false,
         }
     }
 
@@ -5836,8 +5951,8 @@ impl StripRender {
         self.gear_focused
     }
 
-    pub(crate) fn instance_focused(&self) -> bool {
-        self.instance_focused
+    pub(crate) fn random_focused(&self) -> bool {
+        self.random_focused
     }
 
 }
@@ -6525,7 +6640,15 @@ const GLASS_TRACK_BUDGET_MAX: f32 = 2.0
 /// The track's geometry budget and the explicit flat-material experiment are the only material
 /// refusals. Occlusion and source eligibility are handled by the frame's layer walk.
 fn tab_glass_on(track_w: f32) -> bool {
-    !flat_tabs_armed() && track_w <= GLASS_TRACK_MAX
+    // **The Litefin bar is a PLATE, not a lens** (owner decision, 2026-12-06). The reference draws
+    // `rgba(16,16,16,.88)` across the whole 112px header with a `rgba(255,255,255,.06)` fill on
+    // the pill track: at 88% opacity there is nothing left worth blurring, and the blur of a
+    // 1920-wide band costs the Mali more per frame than anything else on this screen. The track
+    // therefore never takes the material again. `GLASS_TRACK_MAX` and the band arithmetic below
+    // stay for the gear, which is still glass, and for the day the owner wants the A/B back:
+    // `/tmp/butaca-flattabs` already toggles it without a second binary.
+    let _ = track_w;
+    false
 }
 
 /// Trigger probes are latched; paint must not perform a filesystem stat per surface.
@@ -6585,8 +6708,9 @@ fn tab_metrics_from(labels: &[String], icons: &[Option<crate::ui::icons::Icon>],
     let widths = words.iter().enumerate().map(|(i, word)| {
         // a MARK is a square at the control family's height, because a mark is not measured like
         // a word - the same rule the Search pill has always carried, now keyed on the face.
-        if icons.get(i).copied().flatten().is_some() { TAB_ICON_PILL_W }
-        else { measure(word) + 2.0 * TAB_PILL_PAD }
+        if icons.get(i).copied().flatten().is_some() {
+            TAB_ICON_D + TAB_ICON_GAP + measure(word) + 2.0 * TAB_PILL_PAD
+        } else { measure(word) + 2.0 * TAB_PILL_PAD }
     }).collect();
     (words, widths)
 }
@@ -6713,7 +6837,11 @@ impl TabGeometry<'_> {
 /// The one geometry expression consumed by both paint and the container's keyed members.
 fn tab_geometry(widths: &[f32], scroll: f32) -> TabGeometry<'_> {
     let view_w = tab_view_w(widths);
-    let x0 = TAB_ROW_X;
+    // **The pill group is CENTRED, not anchored** (Litefin, 2026-12-06): the reference lays the
+    // wordmark, the nav and the right-hand discs out as three flex slots with `justify-content:
+    // center` on the middle one, so the group sits on the screen's axis whatever its width is.
+    let track_w = view_w + 2.0 * TAB_TRACK_PAD;
+    let x0 = (crate::ui::consts::SCR_W - track_w) * 0.5 + TAB_TRACK_PAD;
     let clip = Rect::new(x0, TAB_PILL_Y, view_w, TAB_PILL_H);
     TabGeometry {
         widths,
@@ -6771,7 +6899,7 @@ fn tab_scroll_target(widths: &[f32], idx: usize, cur: f32) -> f32 {
 impl StripRender {
     pub(crate) fn update(&mut self, data: TabLabels<'_>, selected: c_int, focus: TopFocus, dt: f32) {
         self.gear_focused = matches!(focus, TopFocus::Gear);
-        self.instance_focused = matches!(focus, TopFocus::Instance);
+        self.random_focused = matches!(focus, TopFocus::Random);
         let focused = focus.pill();
         // The chip is the bar's other stop, so its unfurl is stepped here rather than by whichever
         // screen happens to own the focus this frame — the same reason the capsules and the track's
@@ -7082,18 +7210,30 @@ impl StripRender {
                 // under it (`cap_cover` is the one rule both sides read).
                 let (fm, sm) = self.top_strip.mixes((px, widths[i]));
                 if let Some(icon) = data.mark(i) {
-                    // A MARK takes its ink from exactly the same `mixed_ink` the labels do - so it
-                    // darkens toward ACCENT_INK under the focus capsule in step with its neighbours
-                    // instead of being a separate colour story. The glyph is centred in the square
-                    // pill the widths were laid out for, at the strip's own icon ratio.
+                    // **A mark AND its word** (Litefin): the glyph leads at the pill's padding edge
+                    // and the label follows [`TAB_ICON_GAP`] later, both inked from the same
+                    // `mixed_ink` so the pair darkens under the focus capsule as one object.
                     let d = TAB_ICON_D;
-                    let ir = Rect::new(r.x + (r.w - d) * 0.5, r.y + (r.h - d) * 0.5, d, d);
+                    let ir = Rect::new(r.x + TAB_PILL_PAD, r.y + (r.h - d) * 0.5, d, d);
                     crate::ui::icons::draw(
                         p,
                         icon,
                         ir,
                         TabPill::mixed_ink_with(StripInks::MOCKUP, fm, sm),
                     );
+                    let lead = TAB_PILL_PAD + d + TAB_ICON_GAP;
+                    let lr = Rect::new(
+                        r.x + lead,
+                        r.y,
+                        (r.w - lead - TAB_PILL_PAD).max(1.0),
+                        r.h,
+                    );
+                    TabPill::new(labels[i].as_ptr(), TAB_TEXT_SZ, lr)
+                        .role(TAB_TEXT_ROLE)
+                        .kerned(true)
+                        .inks(StripInks::MOCKUP)
+                        .mix(fm, sm)
+                        .draw(&env, p);
                 } else {
                     TabPill::new(labels[i].as_ptr(), TAB_TEXT_SZ, r)
                         .role(TAB_TEXT_ROLE)

@@ -110,7 +110,7 @@ fn all_grid_caption_band_restores_with_the_saved_viewport() {
     let _guard = crate::testlock::serial();
     let fixture = Fixture::new();
     let mut page = fixture.screen();
-    let key = page.key(page.pair.detail.elem_at(5 * super::layout::COLS).unwrap());
+    let key = page.key(page.pair.detail.elem_at(5 * super::layout::GRID_COLS).unwrap());
     page.relayout(Some(key));
     page.scroll_target = page.target_layout.row_reveal(5);
     page.scroll.jump(page.scroll_target);
@@ -135,7 +135,7 @@ fn saved_last_all_row_opens_before_the_bookmark_scroll_is_clamped() {
     let mut fixture = Fixture::new();
     let saved_scroll = fixture.screen().layout.with_grid_focus(Some(5)).max_scroll();
     fixture.listing = fixture.listing.clone().with_cursor(crate::stores::browse::Cursor {
-        at: crate::stores::browse::CursorAt::SlotIndex(5 * super::layout::COLS), scroll: saved_scroll,
+        at: crate::stores::browse::CursorAt::SlotIndex(5 * super::layout::GRID_COLS), scroll: saved_scroll,
     });
     let mut page = fixture.screen();
     let mut output = Vec::new();
@@ -155,7 +155,7 @@ fn all_grid_moves_open_only_the_destination_band_and_use_settled_reveal() {
     let mut page = fixture.screen();
     page.initial = false;
     let mut engine = FocusEngine::new();
-    let first = page.key(page.pair.detail.elem_at(2 * super::layout::COLS).unwrap());
+    let first = page.key(page.pair.detail.elem_at(2 * super::layout::GRID_COLS).unwrap());
     page.relayout(Some(first));
     engine.set(OWNER, first, Some(page.pair.groups_config().detail), By::Restore);
     direction(&mut page, &mut engine, &fixture, Dir::Down);
@@ -179,7 +179,7 @@ fn grid_paint_window_keeps_cards_above_the_centered_tab_track() {
     let fixture = Fixture::new();
     let mut page = fixture.screen();
     let layout = page.layout;
-    let index = 2 * COLS;
+    let index = 2 * GRID_COLS;
     let y = crate::ui::widgets::TOP_BAR_BOTTOM - crate::ui::consts::CARD_H - 8.0;
     let scroll = layout.row_y(2, 0.0) - y;
     page.pair.detail.set_geometry(layout, scroll, layout, scroll);
@@ -343,13 +343,13 @@ fn down_from_a_missing_final_row_column_clamps_to_the_last_item() {
     let mut fixture = Fixture::new();
     let sid = crate::registry::ServerId::from_raw(0);
     // One card short of a full second row: the last column of the first row has nothing under it.
-    let last = super::layout::COLS + 2;
+    let last = super::layout::GRID_COLS + 2;
     fixture.listing = crate::browse::view::ListingSnapshot::fixture(sid,
         (0..=last).map(|i| Some(crate::catalog::CatalogMovie { sid, rk: format!("{i}"), ..Default::default() })).collect(),
         Vec::new());
     let mut page = fixture.screen();
     let mut engine = FocusEngine::new();
-    let key = page.key(page.pair.detail.elems[super::layout::COLS - 1]);
+    let key = page.key(page.pair.detail.elems[super::layout::GRID_COLS - 1]);
     engine.set(OWNER, key, Some(page.pair.groups_config().detail), By::Restore);
     direction(&mut page, &mut engine, &fixture, Dir::Down);
     assert_eq!(engine.current(OWNER), Some(page.key(page.pair.detail.elems[last])));
@@ -527,8 +527,10 @@ fn owned_card_stops_clip_pointer_hits_and_hold_the_engine_item() {
     let fixture = Fixture::new();
     let mut page = fixture.screen();
     page.initial = false;
-    page.scroll.jump(400.0);
-    page.scroll_target = 400.0;
+    // The head is three lines tall since the reference's tab band, so the grid that must show a
+    // genuinely clipped card sits 96px lower than it used to.
+    page.scroll.jump(500.0);
+    page.scroll_target = 500.0;
     let first = page.key(page.pair.detail.elems[0]);
     let chosen = page.key(page.pair.detail.elems[1]);
     page.relayout(Some(first));
@@ -808,9 +810,11 @@ fn section_grid_memories_do_not_overwrite_one_another() {
     engine.enter(OWNER, &page, FocusTarget::ContainerGroup(group_a), None, &fixture.cx(engine.current(OWNER)));
     assert_eq!(engine.current(OWNER), Some(card_a), "Remembered seating restores the exact section card");
     // Enter the rail through a toolbar: projection must consult only this section's grid memory.
-    engine.set(OWNER, page.key(FILTER), Some(page.toolbar_group()), By::Dir);
-    direction(&mut page, &mut engine, &fixture, Dir::Right);
-    assert_eq!(page.pair.master.start_for_elem(engine.current(OWNER).unwrap().elem), Some(0));
+    // The row's RIGHT end is the last control (`Solo no vistas`); one more RIGHT leaves the row.
+    engine.set(OWNER, page.key(UNWATCHED), Some(page.toolbar_group()), By::Dir);
+    direction(&mut page, &mut engine, &fixture, Dir::Down);
+    assert!(page.pair.detail.elems.contains(&engine.current(OWNER).unwrap().elem),
+        "the row's DOWN door reaches this section's grid");
 }
 
 #[test]
@@ -975,8 +979,9 @@ fn projected_entry_preserves_the_last_item_within_a_letter_then_live_move_jumps(
     let fixture = Fixture::new();
     let mut page = fixture.screen();
     let mut engine = FocusEngine::new();
-    // the last COLUMN of its row, which is where RIGHT leaves the grid for the rail
-    let exact = page.key(page.pair.detail.elem_at(4 * super::layout::COLS - 1).unwrap());
+    // the last COLUMN of its row, which is where RIGHT leaves the grid for the rail — the third
+    // row, so the card sits inside the fixture's first letter (the letters split at 20)
+    let exact = page.key(page.pair.detail.elem_at(3 * super::layout::GRID_COLS - 1).unwrap());
     engine.set(OWNER, exact, Some(page.pair.groups_config().detail), By::Restore);
     assert_eq!(direction(&mut page, &mut engine, &fixture, Dir::Right), 0);
     assert_eq!(engine.current_group(OWNER), Some(page.pair.groups_config().master));
@@ -987,26 +992,31 @@ fn projected_entry_preserves_the_last_item_within_a_letter_then_live_move_jumps(
     direction(&mut page, &mut engine, &fixture, Dir::Right);
     assert_eq!(direction(&mut page, &mut engine, &fixture, Dir::Down), 1);
     direction(&mut page, &mut engine, &fixture, Dir::Left);
-    // DOWN from the rail lands on the row BELOW the remembered card's, which is the rail's own
-    // long-standing rule (`master`'s seat), then LEFT walks to the row's head.
-    assert_eq!(page.grid_position(engine.current(OWNER)), Some((4, 0)));
+    // DOWN walks the rail itself (it is a column of letters), so the second letter is where this
+    // LEFT enters the grid — at that letter's FIRST item, which is item 20 on this fixture and
+    // therefore row 3, column 2 of the six-column lattice.
+    assert_eq!(page.grid_position(engine.current(OWNER)), Some((3, 2)));
 }
 
 #[test]
-fn toolbar_rail_entry_uses_engine_grid_memory_and_returns_to_toolbar() {
+fn walking_the_control_row_leaves_the_grids_own_memory_alone() {
     let _guard = crate::testlock::serial();
     let fixture = Fixture::new();
     let mut page = fixture.screen();
     let mut engine = FocusEngine::new();
     let exact = page.key(page.pair.detail.elem_at(23).unwrap());
     engine.set(OWNER, exact, Some(page.pair.groups_config().detail), By::Restore);
-    engine.set(OWNER, page.key(FILTER), Some(page.toolbar_group()), By::Dir);
-    assert_eq!(direction(&mut page, &mut engine, &fixture, Dir::Right), 0);
-    // the second letter starts at card 20 in the fixture (two letters of twenty)
-    assert_eq!(page.pair.master.start_for_elem(engine.current(OWNER).unwrap().elem), Some(20));
+    // **The row is five controls since the reference's two pills** (`Aleatorio`, `Solo no vistas`),
+    // so its RIGHT edge is the row's own Stop. What matters — and what this pins — is that walking
+    // it never disturbs the grid's remembered card.
+    engine.set(OWNER, page.key(UNWATCHED), Some(page.toolbar_group()), By::Dir);
+    assert_eq!(direction(&mut page, &mut engine, &fixture, Dir::Right), 0, "the row's right edge holds");
+    assert_eq!(engine.current(OWNER), Some(page.key(UNWATCHED)));
     direction(&mut page, &mut engine, &fixture, Dir::Left);
-    assert_eq!(engine.current(OWNER), Some(page.key(FILTER)));
-    assert_eq!(engine.remembered_for(ENTRY).iter().find(|(g, _)| *g == page.pair.groups_config().detail).unwrap().1, exact.elem);
+    assert_eq!(engine.current(OWNER), Some(page.key(ALEATORIO)), "LEFT walks the row");
+    assert_eq!(engine.remembered_for(ENTRY).iter()
+        .find(|(g, _)| *g == page.pair.groups_config().detail).unwrap().1, exact.elem,
+        "the toolbar's own walk leaves the grid's memory alone");
 }
 
 #[test]
@@ -1014,7 +1024,7 @@ fn removed_grid_key_keeps_its_typed_master_detail_reconciliation_path() {
     let _guard = crate::testlock::serial();
     let mut fixture = Fixture::new();
     let mut page = fixture.screen();
-    let original = page.key(page.pair.detail.elem_at(4 * super::layout::COLS - 1).unwrap());
+    let original = page.key(page.pair.detail.elem_at(4 * super::layout::GRID_COLS - 1).unwrap());
     let sid = crate::registry::ServerId::from_raw(0);
     fixture.listing = crate::browse::view::ListingSnapshot::fixture(sid,
         (0..40).map(|i| Some(crate::catalog::CatalogMovie { sid, rk: format!("{}", i + 100), ..Default::default() })).collect(),
@@ -1022,7 +1032,9 @@ fn removed_grid_key_keeps_its_typed_master_detail_reconciliation_path() {
     page.sync(&fixture.cx(Some(original)));
     assert_eq!(<LibraryScreen as Focusable<HostFixture>>::group_of(&page, &original.elem, &fixture.cx(Some(original))), None);
     let recovered = <LibraryScreen as Focusable<HostFixture>>::reconcile(&page, original, &fixture.cx(Some(original)));
-    assert_eq!(page.grid_position(Some(recovered)), Some((3, 4)));
+    // The recovered slot is the remembered index on THIS lattice: item 23 is row 3, column 5 of
+    // the six-column grid (it was row 3, column 4 of the old five).
+    assert_eq!(page.grid_position(Some(recovered)), Some((3, 5)));
 }
 
 #[test]
@@ -1031,7 +1043,7 @@ fn direct_rail_activation_jumps_even_when_the_letter_was_already_selected() {
     let fixture = Fixture::new();
     let mut page = fixture.screen();
     let mut engine = FocusEngine::new();
-    let exact = page.key(page.pair.detail.elem_at(4 * super::layout::COLS - 1).unwrap());
+    let exact = page.key(page.pair.detail.elem_at(3 * super::layout::GRID_COLS - 1).unwrap());
     engine.set(OWNER, exact, Some(page.pair.groups_config().detail), By::Restore);
     direction(&mut page, &mut engine, &fixture, Dir::Right);
     let letter = engine.current(OWNER).unwrap().elem;

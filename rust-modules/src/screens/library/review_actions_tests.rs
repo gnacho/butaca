@@ -165,7 +165,7 @@ fn fresh_bookmarks_follow_stable_items_then_slots_and_keep_the_returned_card_vis
                 rk: if scenario == 2 { "36" } else { "18" }.into(),
                 slot,
             },
-            scroll: original.target_layout.row_reveal(slot / COLS),
+            scroll: original.target_layout.row_reveal(slot / GRID_COLS),
         });
         let mut page = fixture.screen();
         let mut engine = FocusEngine::new();
@@ -458,7 +458,7 @@ fn rail_keyboard_ok_and_back_return_the_exact_engine_remembered_item() {
         let mut page = fixture.screen();
         let mut engine = FocusEngine::new();
         // the last COLUMN of a row: RIGHT is what leaves the grid for the rail
-        let grid = page.key(page.pair.detail.elems[4 * layout::COLS - 1]);
+        let grid = page.key(page.pair.detail.elems[4 * layout::GRID_COLS - 1]);
         engine.set(
             OWNER,
             grid,

@@ -487,11 +487,12 @@ pub(crate) fn hero_btn_rect_at(set: HeroSet, i: usize, y: f32, cw: HeroWidths) -
         HeroCtl::Artwork => cw.disc[6],
         HeroCtl::Version => cw.disc[7],
     };
-    // Justified to the RIGHT margin (the owner's 2026-11-10 pass: "justificados a derecha"): the
-    // row's own total width decides its left edge, so the last control ends on the safe edge.
-    let total: f32 = v[..n].iter().map(|&c| width_of(c)).sum::<f32>()
-        + CGAP * (n.saturating_sub(1)) as f32;
-    let mut x = crate::ui::consts::SCR_W - crate::ui::consts::MARGIN_X - total;
+    // **Aligned to the copy column's left edge**, the reference's own row
+    // (`display: flex; gap: 22px` starting under the title). It used to be justified to the right
+    // margin, which on a 1224-wide column left the controls floating under the far end of the
+    // prose, disconnected from the title they act on.
+    let _ = v[..n].iter().map(|&c| width_of(c)).sum::<f32>();
+    let mut x = crate::ui::detail_layout::HERO_TEXT_X;
     let mut w = cw.pill;
     for (k, &c) in v[..n].iter().enumerate() {
         w = width_of(c);

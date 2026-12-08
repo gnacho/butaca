@@ -416,6 +416,10 @@
     "value": "tone-mapping needs",
     "description": "browse detail tonemap_needs"
   },
+  "browse.detail.studios": {
+    "value": "Studios",
+    "description": "The detail page's table key over the production companies the item names"
+  },
   "browse.detail.trailer": {
     "value": "Trailer",
     "description": "browse detail trailer"
@@ -1591,6 +1595,10 @@
     "value": "Can’t reach your Jellyfin server",
     "description": "browse home failed"
   },
+  "browse.home.my_media": {
+    "value": "My media",
+    "description": "Heading over Home's row of library destination cards"
+  },
   "browse.home.hub.on_deck": {
     "value": "On Deck",
     "description": "Home shelf heading, client-localized override for the server hubIdentifier home.ondeck"
@@ -1813,6 +1821,10 @@
     "value": "Filter by",
     "description": "Library content-type menu heading"
   },
+  "browse.library.genres": {
+    "value": "Genres",
+    "description": "The Library's Géneros panel label, set in caps above the genre chips"
+  },
   "browse.library.genre": {
     "value": "Genre",
     "description": "browse library genre"
@@ -1831,6 +1843,10 @@
   "browse.library.libraries": {
     "value": "Libraries",
     "description": "browse library libraries"
+  },
+  "browse.library.random": {
+    "value": "Random",
+    "description": "The Library's control-row pill that opens one title of the listing at random"
   },
   "browse.library.loading": {
     "value": "Loading…",

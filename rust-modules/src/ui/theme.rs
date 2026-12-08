@@ -421,6 +421,24 @@ pub const CHROME_GROUND_A: f32 = 0.82;
 pub const CHROME_AVATAR_TOP: [f32; 4] = rgb8(0xaa, 0x5c, 0xc3);
 pub const CHROME_AVATAR_BOT: [f32; 4] = rgb8(0x00, 0xa4, 0xdc);
 pub const CHROME_AVATAR_RIM: [f32; 4] = [1.0, 1.0, 1.0, 0.0];
+// ---- "Mis medios": the library destination cards -----------------------------------------------
+//
+// The reference's four hues, one pair per library KIND. A library card has no artwork of its own
+// (the server publishes none), so the gradient IS the card's face — and it is what tells two
+// destinations apart on a page whose pictures belong to the shelves below. Tops and bottoms are
+// roles of their own rather than one colour at two opacities: these are stops of a diagonal wash,
+// not a tint.
+pub const LIBRARY_MOVIE_TOP: [f32; 4] = rgb8(0x2a, 0x16, 0x40);
+pub const LIBRARY_MOVIE_BOT: [f32; 4] = rgb8(0x7a, 0x4f, 0xb0);
+pub const LIBRARY_SHOW_TOP: [f32; 4] = rgb8(0x0f, 0x2a, 0x3a);
+pub const LIBRARY_SHOW_BOT: [f32; 4] = rgb8(0x2f, 0x8f, 0xb5);
+pub const LIBRARY_VIDEO_TOP: [f32; 4] = rgb8(0x3a, 0x1a, 0x0c);
+pub const LIBRARY_VIDEO_BOT: [f32; 4] = rgb8(0xe0, 0x7b, 0x3a);
+/// The card's centred label — `text-shadow` in the reference, so it is white at full strength and
+/// the shadow is what `p.rrect`'s gradient already provides behind it.
+pub const LIBRARY_LABEL: [f32; 4] = rgb8(0xff, 0xff, 0xff);
+/// The caption under the card: `rgba(255,255,255,.85)` in the reference.
+pub const LIBRARY_CAPTION: [f32; 4] = [1.0, 1.0, 1.0, 0.85];
 pub const CHROME_AVATAR_RIM_W: f32 = 0.0;
 pub const CHROME_AVATAR_INK: [f32; 4] = rgb8(0xff, 0xf3, 0xe4);
 pub const CHROME_AVATAR_SZ: std::os::raw::c_int = 19;
@@ -995,6 +1013,10 @@ pub const HAIRLINE: [f32; 4] = with_a(WARM_100, 0.12);
 /// The settings grid's card plate (issue #415): a step ABOVE the panel rather than a colour, so a
 /// row reads as its own object over the page. Every other table keeps drawing rows on the panel.
 pub const TABLE_CARD_FILL: [f32; 4] = with_a(WHITE, 0.05);
+/// **A chip in the detail page's details table** — the reference's
+/// `background: rgba(255,255,255,0.1); border-radius: 12px`. A step above the panel rather than a
+/// colour, like [`TABLE_CARD_FILL`]: the chip is an object on the page, not a tint of it.
+pub const CHIP_FILL: [f32; 4] = with_a(WHITE, 0.10);
 
 
 /// The focused card's edge, drawn as a ring on the same tone.

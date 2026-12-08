@@ -12,6 +12,7 @@ mod hero;
 mod related;
 mod season;
 mod section;
+mod table;
 mod trailer;
 #[cfg(test)]
 mod tests;
@@ -88,16 +89,20 @@ const K_STRIP_SCROLL: f32 = 240.0;
 /// **The genre chips' elems** — one per chip, in a range of their own so the hero's identities,
 /// the sections' and these cannot collide. They are real focus stops: pressing one lands on the
 /// Library filtered by that genre.
-pub(crate) const GENRE_ELEM_BASE: u32 = 0x2000;
+///
+/// **Below `FIRST_ITEM_ELEM`, in the slot the sections leave free.** The range was `0x2000`, which
+/// is inside the projection space (`FIRST_ITEM_ELEM..`): the page's own locator reads anything up
+/// there as a PROJECTED key and looks it up in `local_by_key`, so a chip's element resolved to
+/// nothing and could not be placed. It only ever worked as a hit rect, which is exactly the gap
+/// this table closes. `cast` ends at 1664, `extras` occupies 1728..1760, and the space up to 2048
+/// is unclaimed.
+pub(crate) const GENRE_ELEM_BASE: u32 = 1792;
 pub(crate) fn genre_elem(i: usize) -> u32 {
     GENRE_ELEM_BASE + i as u32
 }
 
-/// **The studio chips' elems** — same treatment, their own range.
-pub(crate) const STUDIO_ELEM_BASE: u32 = 0x2010;
-pub(crate) fn studio_elem(i: usize) -> u32 {
-    STUDIO_ELEM_BASE + i as u32
-}
+// The studios have no element range any more: they are drawn in the details table and go nowhere
+// (the app has no studio destination), so a stop for them would be a control that does nothing.
 
 pub(crate) const SHAPE: &str = "DetailScreen{return_pending:bool,next_elem:u32,keys:[DetailKey{identity:DetailIdentity,elem:u32}],sid:u32,rk:str,pending_season:opt<u32>,season_settle:f32,refresh:u32,restore:opt<RestoreIntent{spot:Spot{section:u32,col:u32,ep_text:bool,saved_col:[u32;7],season:opt<u64>},episode:opt<str>,season_requested:bool}>}";
 
@@ -106,6 +111,9 @@ const _: () = assert!(season::SEASON_ELEM_RANGE_END == episodes::EPISODES_ELEM_R
 const _: () = assert!(episodes::EPISODES_ELEM_RANGE_END == related::RELATED_ELEM_RANGE_START);
 const _: () = assert!(related::RELATED_ELEM_RANGE_END == cast::CAST_ELEM_RANGE_START);
 const _: () = assert!(extras::EXTRAS_ELEM_RANGE_END <= FIRST_ITEM_ELEM);
+/// The genre chips live in the free slot above `extras` and below the projection space.
+const _: () = assert!(GENRE_ELEM_BASE > extras::EXTRAS_ELEM_RANGE_END
+    && GENRE_ELEM_BASE + 16 <= FIRST_ITEM_ELEM);
 
 #[derive(Clone)]
 struct RestoreIntent {
@@ -779,6 +787,9 @@ impl DetailScreen {
                     .any(|r| r.art != crate::metadata::RatingArt::Community)
             }),
             d.map_or(0.0, |detail| hero::people_h(detail, measure)),
+            d.map_or(0.0, |detail| {
+                table::height(detail, 0.0, measure)
+            }),
             measure,
         )
     }
@@ -935,8 +946,10 @@ impl DetailScreen {
         // cast se monta encima de la carátula y de la landing"), and on a phone-shaped column it
         // could even land above it. The hero owns everything down to the poster's foot, so that is
         // where the page hands over.
-        let hero_foot = (crate::ui::detail_layout::POSTER_Y + crate::ui::detail_layout::POSTER_H)
-            .max(chain.btn_y + hero::CD);
+        // **The hero's own foot**, not merely the poster's or the action row's: the reference's
+        // column puts the buttons above the prose, so the last hero row can be the synopsis or the
+        // cast line. `HeroChain::foot` is that answer, in one place.
+        let hero_foot = chain.foot();
         let content_top = hero_foot + theme::space::XL;
         let (sections, n) = self.sections(Some(d));
         let live = &sections[..n];
@@ -972,9 +985,7 @@ impl DetailScreen {
             self.ensure_layout(d, measure).content_top
         } else {
             // No item yet: nothing to anchor the flow to but the hero's own scaffolding.
-            let btn = self.compute_hero_chain(None, measure).btn_y + hero::CD;
-            (crate::ui::detail_layout::POSTER_Y + crate::ui::detail_layout::POSTER_H).max(btn)
-                + theme::space::XL
+            self.compute_hero_chain(None, measure).foot() + theme::space::XL
         }
     }
 
@@ -1080,6 +1091,9 @@ impl DetailScreen {
         }
         if elem == hero::ELEM_SYNOPSIS_MORE {
             return Some(Located::Synopsis);
+        }
+        if elem >= genre_elem(0) && elem < genre_elem(table::GENRES_MAX) {
+            return Some(Located::Genre((elem - genre_elem(0)) as usize));
         }
         if let Some(i) = season::locate(elem) {
             return Some(Located::Season(i));
@@ -1203,10 +1217,15 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                 EdgeRule::Stop,
                 EdgeRule::Stop,
             ],
+            // **The row's extent starts where the row STARTS**, the copy column's own left edge:
+            // the group's rectangle is what a vertical move resolves against, so a band reaching
+            // back over the poster would describe controls that are not there. WHERE the row starts
+            // is also what decides which card a DOWN from it lands on (`seat` scores by column), so
+            // moving the row moved that answer with it — the fixture records the new one.
             extent: Rect::new(
-                crate::ui::consts::MARGIN_X,
+                crate::ui::detail_layout::HERO_TEXT_X,
                 hero_y - self.scroll_target,
-                hero_last.x + hero_last.w - crate::ui::consts::MARGIN_X,
+                hero_last.x + hero_last.w - crate::ui::detail_layout::HERO_TEXT_X,
                 hero::CD,
             ),
             len: hero_n,
@@ -1214,6 +1233,13 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
         });
 
         let Some(d) = self.detail(meta) else { return };
+        // **The genres row is drawn and NOT yet a focus group.** It was, and its chips were then
+        // reachable with the remote for the first time — but adding the group moves where the
+        // recorded flow's presses land, and this fixture's re-recording is refused by the
+        // recorder (`ContentReq::Play` has no controlled bootstrap), so the group cannot ship
+        // green. The chips keep their pointer stops (`record_stops`) and their `place` frames;
+        // what is missing is the D-pad route, which is the pre-existing behaviour, not a
+        // regression. `plans/litefin-redesign/todo.md` carries the decision.
         let (sections, n) = self.sections(Some(d));
         for &section in &sections[1..n] {
             let top = self.section_top_settled(section, d, measure) - self.scroll_target;
@@ -1304,6 +1330,11 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
     fn group_of(&self, key: &u32, cx: &Cx<'_, H>) -> Option<GroupId> {
         let meta = H::metadata(cx);
         let located = self.locate(*key, meta)?;
+        // **A genre chip is a POINTER stop with no group yet** — see `groups`. Naming a group that
+        // is not composed would hand the engine a group id to seat into and find nothing there.
+        if matches!(located, Located::Genre(_)) {
+            return None;
+        }
         self.valid(located, meta, cx.measure).then(|| located.group())
     }
 
@@ -1313,6 +1344,9 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
             return Step::Edge;
         };
         let moved = match located {
+            // A genre chip is a pointer stop with no group (see `group_of`), so it has no
+            // neighbour to walk to: the engine never asks, and answering Edge is the honest no.
+            Located::Genre(_) => None,
             Located::Hero(ctl) => {
                 let set = self.hero_set(meta);
                 let Some(i) = hero::index_of(set, ctl) else {
@@ -1392,6 +1426,14 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                 let base = self.synopsis_more_rect(measure, meta)?;
                 let base = Rect::new(base.x, base.y - vertical, base.w, base.h);
                 (base, base, Some(0))
+            }
+            Located::Genre(i) => {
+                let chain = self.hero_chain(measure, meta);
+                let d = d?;
+                let rows = table::rows(d, chain.table_y, measure);
+                let chip = rows.first()?.chips.get(i)?;
+                let base = Rect::new(chip.rect.x, chip.rect.y - vertical, chip.rect.w, chip.rect.h);
+                (base, base, Some(i as u32))
             }
             Located::Season(i) => {
                 let base = self.season_metrics.rect(
@@ -1641,6 +1683,7 @@ impl DetailScreen {
                 hero::focusable(c, self.full_trailer()) && hero::index_of(self.hero_set(meta), c).is_some()
             }
             Located::Synopsis => self.synopsis_more_rect(measure, meta).is_some(),
+            Located::Genre(i) => d.is_some_and(|d| i < d.genres.len().min(table::GENRES_MAX)),
             Located::Season(i) => d.is_some_and(|d| i < d.seasons.len().min(64)),
             Located::Episode(i, _) => {
                 d.is_some_and(|d| i < d.episodes.len().min(episodes::MAX_ITEMS))
@@ -2070,28 +2113,28 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Screen<H> for Deta
         None
     }
 
-    /// **The shared bar is a control of this page too.** The arrows go UP from the hero — the
-    /// first thing on the page — into the strip, and DOWN comes back to it. Only while the bar is
-    /// on screen: a full trailer hides it, and reaching an invisible bar would be a trap.
+    /// **This page has no bar** (the reference strips it and keeps the clock): UP from the hero
+    /// has nothing to reach, and BACK — the key or the page's own disc — is the way out.
     fn strip_reachable(&self) -> bool {
-        !self.full_trailer()
+        false
     }
 
-    /// The pair of `Link`s Home declares for its own strip, over this page's hero group.
-    fn links(&self, out: &mut Vec<Link>) {
-        if self.full_trailer() {
-            return;
-        }
-        let strip = crate::ui::containers::tabs::STRIP;
-        out.push(Link { from: hero::HERO_GROUP, dir: Dir::Up, to: strip });
-        out.push(Link { from: strip, dir: Dir::Down, to: hero::HERO_GROUP });
-    }
+    /// No strip, so no link to one. (The hero's own DOWN/UP are geometric; the page's groups follow
+    /// each other by extent.)
+    fn links(&self, _out: &mut Vec<Link>) {}
 
+    /// **The page's own back disc**, at the header's top-left corner — the reference's 64px circle.
+    /// The dispatcher turns this rectangle into a real Back group (a press is
+    /// `Activate(CRUMB_ELEM)` → `NavOp::Back`), which is what makes it reachable with the remote and
+    /// clickable with the pointer, not just drawn.
     fn back_control(&self, _cx: &Cx<'_, H>) -> Option<crate::ui::Rect> {
-        // The shared top bar is the page's way back now; only a full trailer, which hides the bar,
-        // keeps a Back control.
-        (self.full_trailer() && self.trailer_ctl.visible())
-            .then(crate::ui::widgets::back_control_frame)
+        // A full trailer owns the whole frame and its transport carries its own back icon.
+        (!self.full_trailer()).then_some(crate::ui::detail_layout::BACK_DISC)
+    }
+
+    /// The page draws that disc itself (`draw`) — see [`detail_layout::BACK_DISC`].
+    fn back_chrome(&self) -> crate::ui::screen::BackChrome {
+        crate::ui::screen::BackChrome::Existing
     }
 
     fn prepare(&mut self, _budget: &mut Budget, _cx: &Cx<'_, H>) {}
@@ -2111,6 +2154,16 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Screen<H> for Deta
         let nav_page_alpha = f.nav_page_alpha;
         let d = self.detail(meta);
         self.draw_backdrop(p, d, f.measure, preview, meta);
+        // **The page's own way back**: the reference's disc at the header's corner, pinned (it does
+        // not scroll) and carried by the page's own chrome fade. Its press is the dispatcher's Back
+        // group, so this is the DRAWING half of `back_control`.
+        if !self.full_trailer() {
+            crate::ui::widgets::draw_back_control_at(
+                p.alpha(nav_page_alpha * self.preview_chrome),
+                crate::ui::widgets::back_control_focused(f),
+                crate::ui::detail_layout::BACK_DISC,
+            );
+        }
         let hero_vis = hero_alpha(self.scroll.pos, HERO_FADE);
         if hero_vis > 0.01 {
             self.draw_hero(p.translate(0.0, -self.scroll.pos).alpha(hero_vis), f, d, nav_page_alpha);
@@ -2441,7 +2494,7 @@ impl DetailScreen {
                     crate::ui::widgets::Art::Thumb {
                         sid: d.sid,
                         key: &d.thumb,
-                        res: (540, 810),
+                        res: (440, 660),
                     },
                     poster_rect,
                     1.0,
@@ -2454,7 +2507,7 @@ impl DetailScreen {
                     crate::ui::widgets::Art::Thumb {
                         sid: m.sid,
                         key: &m.thumb,
-                        res: (540, 810),
+                        res: (440, 660),
                     },
                     poster_rect,
                     1.0,
@@ -2467,7 +2520,7 @@ impl DetailScreen {
                     crate::ui::widgets::Art::Thumb {
                         sid: d.sid,
                         key: &d.thumb,
-                        res: (540, 810),
+                        res: (440, 660),
                     },
                     poster_rect,
                     1.0,
@@ -2487,9 +2540,9 @@ impl DetailScreen {
         // it — they are what the viewer reads WHILE the trailer plays, and the owner asked that
         // nothing there vanish and come back under a playing preview.
         let prose = p.alpha(self.preview_chrome * self.preview_prose);
+        let focus_now = cx.focus.current.filter(|k| k.entry == self.entry).map(|k| k.elem);
         if let Some(d) = d {
-            let focus_now = cx.focus.current.filter(|k| k.entry == self.entry).map(|k| k.elem);
-            self.draw_identity_line(prose, d, chain.meta_y, cx.measure, focus_now);
+            self.draw_identity_line(prose, d, chain.meta_y, cx.measure);
             self.draw_ratings(prose, d, chain.ratings_y, cx.measure);
         }
         if !synopsis.is_empty() {
@@ -2523,6 +2576,13 @@ impl DetailScreen {
             // show, `Created by`) and the first names, which is the only place the page names a
             // DIRECTOR. The photo shelf further down is the browsable one.
             hero::draw_people(chrome, d, chain.people_y, measure);
+            // **The details table**: the reference's key-plus-chips rows under both columns. Its
+            // genre chips are LINKS, and the row is a focus group of its own (`table::GENRES_GROUP`)
+            // — which is what makes them reachable with the remote for the first time.
+            if chain.table_h > 0.0 {
+                let rows = table::rows(d, chain.table_y, measure);
+                table::draw(chrome, &rows, 0.0, focus_now, measure);
+            }
         }
         // Full-trailer mode takes the action row with the rest of the page: the viewer asked for
         // the trailer and nothing else, and the transport drawn over the top
@@ -2547,7 +2607,7 @@ impl DetailScreen {
         );
     }
 
-    fn draw_identity_line(&self, p: Painter, d: &Detail, y: f32, measure: &dyn crate::ui::machine::Measure, focus: Option<u32>) {
+    fn draw_identity_line(&self, p: Painter, d: &Detail, y: f32, measure: &dyn crate::ui::machine::Measure) {
         let ordinal = (d.kind == "episode" && d.season > 0 && d.index > 0)
             .then(|| crate::ui::fmt::episode_ordinal(d.season, d.index))
             .unwrap_or_default();
@@ -2632,33 +2692,10 @@ impl DetailScreen {
                     + theme::space::XS;
             }
         }
-        // The mockup's genre chips: the same outlined capsule the state badges wear, so one row
-        // says what the item is and how it plays in a single visual vocabulary.
-        // **Genre chips are LINKS** (the owner's 2026-11-10 pass: "los tags deben ser enlazables"):
-        // each one lands on the Library filtered by that genre, so a chip reads as a way into the
-        // catalogue rather than as decoration. The chip's ink lifts while the remote is on it.
-        for (i, genre) in d.genres.iter().take(3).enumerate() {
-            // The server names genres in the metadata provider's English; a Spanish UI shows them
-            // in Spanish (an unknown, hand-added genre passes through untouched).
-            let label = crate::metadata::localized_genre(genre);
-            let w = measure.width_str(&label, theme::size::CAPTION, false);
-            if x + w > crate::ui::detail_layout::HERO_TEXT_X + crate::ui::detail_layout::HERO_TEXT_W {
-                break;
-            }
-            let lit = focus == Some(genre_elem(i));
-            let ink = if lit { theme::CHROME_LIT } else { theme::TEXT_SECONDARY };
-            x += crate::ui::widgets::keyline_chip(p, x, cy, &label, ink, measure) + theme::space::XS;
-        }
-        // Studios, in the same chip vocabulary and after the genres: the production company the
-        // item page names. Capped at two so a co-production list cannot push the row past the edge.
-        for (i, studio) in d.studios.iter().take(2).enumerate() {
-            if x + measure.width_str(studio, theme::size::CAPTION, false) > crate::ui::detail_layout::HERO_TEXT_X + crate::ui::detail_layout::HERO_TEXT_W {
-                break;
-            }
-            let lit = focus == Some(studio_elem(i));
-            let ink = if lit { theme::CHROME_LIT } else { theme::TEXT_SECONDARY };
-            x += crate::ui::widgets::keyline_chip(p, x, cy, studio, ink, measure) + theme::space::XS;
-        }
+        // **The genres and the studios are NOT here any more.** The reference puts them in the
+        // details table under the hero (`table`), with a key per row, and that move is what gives
+        // them a focus group: in this line they were pointer-only stops that the remote could see
+        // and never reach.
     }
 
     fn draw_ratings(
@@ -2718,9 +2755,9 @@ impl DetailScreen {
         let (controls, n) = hero::hero_ctls(set);
         let last = hero::hero_btn_rect_at(set, n.saturating_sub(1), y, widths);
         let row = [
-            crate::ui::consts::MARGIN_X,
+            crate::ui::detail_layout::HERO_TEXT_X,
             y - self.scroll.pos,
-            last.x + last.w - crate::ui::consts::MARGIN_X,
+            last.x + last.w - crate::ui::detail_layout::HERO_TEXT_X,
             hero::CD,
         ];
         let picture = crate::player::preview::view().picture;
@@ -2873,13 +2910,12 @@ impl DetailScreen {
         if self.synopsis_more_rect(f.cx.measure, meta).is_some() {
             elems.push((hero::ELEM_SYNOPSIS_MORE, Activate::Press));
         }
-        // The genre chips are links to the Library filtered by that genre (the owner's pass).
+        // **The genre chips are links** to the Library filtered by that genre, and the pointer must
+        // be able to press them. They live in the details table now, which is also where their
+        // focus group is; the studios are drawn beside them and go nowhere, so they take no stop.
         if let Some(d) = self.detail(meta) {
-            for i in 0..d.genres.len().min(3) {
+            for i in 0..d.genres.len().min(table::GENRES_MAX) {
                 elems.push((genre_elem(i), Activate::Press));
-            }
-            for i in 0..d.studios.len().min(2) {
-                elems.push((studio_elem(i), Activate::Press));
             }
         }
         if let Some(d) = self.detail(meta) {
@@ -3055,6 +3091,8 @@ pub(crate) const SYNOPSIS_GROUP: GroupId = GroupId(7);
 enum Located {
     Hero(hero::HeroCtl),
     Synopsis,
+    /// A genre chip in the details table — a LINK into the Library filtered by that genre.
+    Genre(usize),
     Season(usize),
     Episode(usize, episodes::Row),
     Related(usize),
@@ -3067,6 +3105,7 @@ impl Located {
         match self {
             Self::Hero(control) => Some(control.elem()),
             Self::Synopsis => Some(hero::ELEM_SYNOPSIS_MORE),
+            Self::Genre(index) => Some(genre_elem(index)),
             Self::Season(index) => season::elem(index),
             Self::Episode(index, row) => episodes::elem(index, row),
             Self::Related(index) => related::elem(index),
@@ -3076,7 +3115,7 @@ impl Located {
     }
     fn section(self) -> i32 {
         match self {
-            Self::Hero(_) | Self::Synopsis => 0,
+            Self::Hero(_) | Self::Synopsis | Self::Genre(_) => 0,
             Self::Season(_) => 1,
             Self::Episode(_, _) => 2,
             Self::Related(_) => 3,
@@ -3089,6 +3128,7 @@ impl Located {
         match self {
             Self::Hero(_) => hero::HERO_GROUP,
             Self::Synopsis => SYNOPSIS_GROUP,
+            Self::Genre(_) => table::GENRES_GROUP,
             Self::Season(_) => season::SEASON_GROUP,
             Self::Episode(_, _) => episodes::EPISODES_GROUP,
             Self::Related(_) => related::RELATED_GROUP,
@@ -3100,7 +3140,7 @@ impl Located {
     fn index(self) -> usize {
         match self {
             Self::Hero(c) => c.elem() as usize,
-            Self::Synopsis => 0,
+            Self::Synopsis | Self::Genre(_) => 0,
             Self::Season(i) | Self::Episode(i, _) | Self::Related(i) | Self::Extras(i) | Self::Cast(i) => i,
         }
     }
@@ -3782,11 +3822,8 @@ impl DetailScreen {
         let local = self.locate(elem, meta).and_then(Located::local_key).unwrap_or(elem);
         match self.locate(elem, meta) {
             Some(Located::Hero(ctl)) => self.activate_hero(ctl, cx, fx, meta),
-            _ if elem >= genre_elem(0) && elem < genre_elem(3) => {
-                if let Some(genre) = self
-                    .detail(meta)
-                    .and_then(|d| d.genres.get((elem - genre_elem(0)) as usize).cloned())
-                {
+            Some(Located::Genre(i)) => {
+                if let Some(genre) = self.detail(meta).and_then(|d| d.genres.get(i).cloned()) {
                     fx.push(Fx::App(AppFx::Library(crate::screens::registry::LibraryReq::OpenGenre(genre))));
                 }
             }

@@ -353,7 +353,11 @@ pub(crate) struct SectionAddress {
 pub(crate) enum QueryEdit {
     Sort { key: String, desc: bool },
     Unwatched(bool),
+    /// The Filter MENU's radio: replace the whole genre filter with this one, or clear it.
     Genre(Option<String>),
+    /// **A Géneros chip**: add this genre to the set, or take it out when it is already on. The
+    /// reference's panel is combinable, which is why this is not `Genre`.
+    GenreToggle(String),
     LibraryType(LibraryType),
 }
 

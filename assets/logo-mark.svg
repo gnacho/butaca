@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- The launcher tile, from the Litefin reference's own brand mark.
+       The mark is `TopBar.dc.html`'s brand glyph verbatim (arch, base and bar, 48-unit viewBox,
+       3.5 stroke), stroked with the same violet -> blue gradient the wordmark is set in
+       (`#aa5cc3` -> `#00a4dc`), on the descriptor's own `#101014` ground.
+       Geometry: the glyph's INK (x 4.25..43.75 of its 48-unit box, stroke included) is scaled to
+       800px, i.e. 78% of the tile — the mid-pack of the four store icons webOS ships and what
+       `tools/mkicons.py` targets (LG's 126 panel / 115 ink with >=5 padding). That lands the
+       stroke at ~4.5px at the 80px launcher size: a stroke, not a hairline.
+       The tile is a FULL-BLEED SQUARE with no rounding of its own: the launcher supplies the
+       corners, and the corner pixel is then the tile's ground — the one colour `iconColor`
+       repeats behind the icon. -->
+  <defs>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#aa5cc3"/>
+      <stop offset="1" stop-color="#00a4dc"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.42" r="0.62">
+      <stop offset="0" stop-color="#1d1b2b"/>
+      <stop offset="1" stop-color="#101014"/>
+    </radialGradient>
+  </defs>
+  <rect x="0" y="0" width="1024" height="1024" fill="url(#glow)"/>
+  <g transform="translate(26 26) scale(20.25)" fill="none" stroke="url(#brand)"
+     stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M10 38V20a14 14 0 0 1 28 0v18"/>
+    <path d="M6 38h36M16 30h16"/>
+  </g>
+</svg>

@@ -234,8 +234,8 @@ impl SearchScreen {
             fx.push(Fx::App(AppFx::Loop(super::registry::LoopReq::AccountSettings)));
             return Handled::Yes;
         }
-        if elem == crate::ui::dispatch::STRIP_BASE + 8 {
-            fx.push(Fx::App(AppFx::Loop(super::registry::LoopReq::AccountSettings)));
+        if elem == crate::ui::dispatch::STRIP_BASE + 9 {
+            fx.push(Fx::App(AppFx::Loop(super::registry::LoopReq::ChromeRandom)));
             return Handled::Yes;
         }
         if let Some(tab) = elem.checked_sub(crate::ui::dispatch::STRIP_BASE) {

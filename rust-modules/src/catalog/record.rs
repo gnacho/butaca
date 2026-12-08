@@ -111,7 +111,9 @@ mod tests {
         // default in the only test claiming complete row preservation.
         let m = CatalogMovie {
             sid: crate::registry::ServerId::from_raw(3), sec: 8, title: "Episode".into(), year: 2026,
-            rating: "TV-14".into(), dur_ns: i64::MAX, part: "/part".into(), thumb: "/poster".into(),
+            rating: "TV-14".into(), genres: vec!["Drama".into(), "Short".into()],
+            width: 1920, height: 1080,
+            dur_ns: i64::MAX, part: "/part".into(), thumb: "/poster".into(),
             still: "/still".into(), art: "/art".into(), summary: "Summary".into(), rk: "17".into(),
             vcodec: "hevc".into(), acodec: "aac".into(),
             blur: [[-0.0, f32::from_bits(0x7fc01234), f32::INFINITY]; 4], has_blur: true,

@@ -242,6 +242,11 @@ pub(crate) enum LibraryReq {
     ItemMenu { sid: crate::registry::ServerId, rk: String, from_deck: bool },
     Account,
     Tab(HomeTab),
+    /// **A tab from the Library's own band** (the reference's `Películas` / `Colecciones`): the
+    /// listing TYPE to show. A screen may not run an app command, and the menu that owns this
+    /// choice today is presented by the app — so the request carries the type and the loop turns
+    /// it into the same `LibraryCmd::SetType` the menu's row does.
+    Type(crate::browse::LibraryType),
     BackToHome { kind: crate::stores::browse::SecKind },
     /// A detail page's genre chip: open the Library filtered by that genre.
     OpenGenre(String),
@@ -1054,6 +1059,14 @@ pub(crate) trait MetadataLike: AppLike + Sized {
 /// snapshot and is therefore valid for the complete step/draw query without per-frame cloning.
 pub(crate) trait HomeLike: AppLike<Memory = PageMemory> + Sized {
     fn hubs<'a>(cx: &Cx<'a, Self>) -> crate::catalog::HubsView<'a>;
+    /// The retained Browse directory, which Home's "Mis medios" row is built from: one card per
+    /// real library, each opening the kind's destination. A host that publishes hubs and nothing
+    /// else answers `None` and the row is simply absent — the fixture hosts in this crate's tests
+    /// keep that default rather than each learning a directory they never draw.
+    fn browse_directory<'a>(cx: &Cx<'a, Self>) -> Option<crate::stores::browse::DirectoryView<'a>> {
+        let _ = cx;
+        None
+    }
 }
 
 /// A host that publishes this frame's playback session (spec §2.3). The player's owned screens
@@ -1206,6 +1219,12 @@ pub(crate) enum LoopReq {
     /// Settings surface — opening the account menu over that surface. Same page-naming rule as
     /// [`Self::ChromeTab`].
     ChromeAccount,
+    /// **The bar's random disc.** A screen may not name `AppArg`, and only the application holds
+    /// the retained catalog the draw is sampled from, so the press becomes this request and the
+    /// loop opens the detail page of whatever it picked. Answered from every bar-wearing surface:
+    /// the three top pages in their own `activate`, Detail and Settings through
+    /// [`chrome_element_request`].
+    ChromeRandom,
 }
 
 /// The loop request a shared-chrome element on a bar-wearing surface resolves to. The top pages
@@ -1223,6 +1242,7 @@ pub(crate) fn chrome_element_request(elem: u32) -> Option<LoopReq> {
         3 => Some(LoopReq::ChromeTab(HomeTab::Search)),
         4 => Some(LoopReq::ChromeAccount),
         7 => Some(LoopReq::AccountSettings),
+        9 => Some(LoopReq::ChromeRandom),
         _ => None,
     }
 }
@@ -1681,10 +1701,13 @@ impl crate::ui::screen::ScreenArg for AppArg {
         match self {
             AppArg::Home | AppArg::Library | AppArg::Search => Chrome::TabBar,
             AppArg::Content(ContentArg::Collection(id)) if id.is_favorites() => Chrome::TabBar,
-            // Detail and the Settings surface also wear the shared bar (mockup fidelity phase 1).
-            // Detail is a top page; Settings is an opaque ModalStack surface whose chrome is drawn
-            // by the dispatcher's surface path rather than the page path.
-            AppArg::Content(ContentArg::Detail { .. }) | AppArg::Settings(_) => Chrome::TabBar,
+            // **The detail page has NO bar and keeps the clock** (the reference draws a back disc
+            // and the time, nothing else). It wore the shared bar from mockup phase 1; phase 4
+            // takes it off, which is what makes the header's own disc the page's way back.
+            // Settings is still a bar page: it is an opaque ModalStack surface whose chrome is
+            // drawn by the dispatcher's surface path rather than the page path.
+            AppArg::Content(ContentArg::Detail { .. }) => Chrome::Clock,
+            AppArg::Settings(_) => Chrome::TabBar,
             AppArg::Login
             | AppArg::Profiles
             | AppArg::Onboard
@@ -2306,7 +2329,7 @@ pub(crate) const SCREEN_SHAPES: &[&str] = &[
 /// **Bumped 2026-11-26** for the Settings page losing its Interface group: the language picker,
 /// the legal index/documents and About are gone, so the surface's inner stack can no longer hold
 /// them. A schema transition, and the replay fixtures were re-recorded with it.
-const SCREEN_SHAPES_PIN: u64 = 0x888f_00fc_388d_20d8;
+const SCREEN_SHAPES_PIN: u64 = 11741693713171002559;
 
 #[cfg(test)]
 mod arg_tests {
@@ -2377,14 +2400,14 @@ mod arg_tests {
             AppArg::Home,
             AppArg::Library,
             AppArg::Search,
-            AppArg::Content(crate::screens::registry::ContentArg::Detail {
-                sid: crate::registry::ServerId::UNSET, rk: String::new(),
-            }),
             AppArg::Settings(SettingsPage::Root),
         ] {
             assert!((r.chrome() == Chrome::TabBar), "a bar-wearing page carries the chip");
         }
         for r in [
+            AppArg::Content(crate::screens::registry::ContentArg::Detail {
+                sid: crate::registry::ServerId::UNSET, rk: String::new(),
+            }),
             AppArg::Content(crate::screens::registry::ContentArg::Person {
                 sid: crate::registry::ServerId::UNSET, key: String::new(), guid: String::new(),
                 name: String::new(), thumb: String::new(),

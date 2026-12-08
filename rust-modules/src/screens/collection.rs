@@ -218,8 +218,8 @@ impl CollectionScreen {
             fx.push(crate::ui::machine::Fx::App(AppFx::Loop(super::registry::LoopReq::AccountSettings)));
             return Handled::Yes;
         }
-        if elem == crate::ui::dispatch::STRIP_BASE + 8 {
-            fx.push(crate::ui::machine::Fx::App(AppFx::Loop(super::registry::LoopReq::AccountSettings)));
+        if elem == crate::ui::dispatch::STRIP_BASE + 9 {
+            fx.push(crate::ui::machine::Fx::App(AppFx::Loop(super::registry::LoopReq::ChromeRandom)));
             return Handled::Yes;
         }
         let req = match elem.checked_sub(crate::ui::dispatch::STRIP_BASE) {
@@ -575,7 +575,8 @@ impl CollectionScreen {
                 crate::ui::poster_grid::STYLE.tile_radius(rect, scale), persistent, measure);
             if let Some(frac) = resume {
                 card_row::resume_bar(p, rect, frac,
-                    crate::ui::poster_grid::STYLE.tile_radius(rect, scale));
+                    crate::ui::poster_grid::STYLE.tile_radius(rect, scale),
+                    crate::ui::poster_grid::STYLE.bar);
             }
         }
     }
