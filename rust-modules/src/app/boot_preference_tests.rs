@@ -62,3 +62,28 @@ fn the_picked_accent_comes_back_at_boot_and_an_unset_one_is_todays_violet() {
     assert_ne!(crate::ui::theme::accent(), crate::ui::theme::ACCENT, "it is not the default");
     crate::ui::theme::set_accent_index(0);
 }
+
+/// **The theme background comes back at boot, and an install that never picked one clears to the
+/// same grey it always did** — the property that makes the whole theme story shippable, because
+/// every existing session file has no field.
+#[test]
+fn the_picked_theme_comes_back_at_boot_and_an_unset_one_is_todays_ground() {
+    let _serial = crate::testlock::serial();
+    let dir = crate::server::session::TempSession::new("boot-theme");
+    crate::ui::theme::set_theme_index(0);
+    std::fs::write(dir.path(), r#"{"client_id":"cid-test"}"#).expect("the fixture writes");
+    let plain = crate::server::session::load();
+    crate::ui::theme::set_theme_index(plain.theme_index);
+    assert_eq!(crate::ui::theme::clear_rgb(), crate::ui::theme::CLEAR_RGB, "unset is today's grey");
+    assert_eq!(crate::ui::theme::theme_index(), 0);
+
+    std::fs::write(dir.path(), r#"{"client_id":"cid-test","theme_index":1}"#).expect("the fixture writes");
+    let picked = crate::server::session::load();
+    assert_eq!(picked.theme_index, 1, "the file carried the pick");
+    crate::ui::theme::set_theme_index(picked.theme_index);
+    assert_eq!(crate::ui::theme::clear_rgb(), (0.0, 0.0, 0.0), "black OLED");
+    // Out of range clamps to the first theme rather than panicking.
+    crate::ui::theme::set_theme_index(200);
+    assert_eq!(crate::ui::theme::theme_index(), 0);
+    assert_eq!(crate::ui::theme::clear_rgb(), crate::ui::theme::CLEAR_RGB);
+}

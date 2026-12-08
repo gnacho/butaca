@@ -104,7 +104,7 @@ impl LibraryScreen {
         // read-out with `lb.shelves` inside it for the card rows alone; `lb.grid` is the poster
         // wall's windowed rows and `lb.rail` the letter rail.
         crate::ui::profile::phase("lb.clear", || {
-            crate::gfx::frame_clear(theme::CLEAR_RGB.0, theme::CLEAR_RGB.1, theme::CLEAR_RGB.2);
+            crate::gfx::frame_clear_theme();
         });
         // **How far this page has left its head, for the shared bar's brand** - the document's own
         // scroll, the same spring the grid, the shelves and the rail are placed from.

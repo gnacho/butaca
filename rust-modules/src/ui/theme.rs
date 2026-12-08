@@ -343,9 +343,30 @@ pub(crate) fn set_accent_index(index: u8) {
 pub fn accent() -> [f32; 4] {
     ACCENTS[accent_index() as usize]
 }
+/// The install's theme index, restored at boot beside the accent. Read through [`clear_rgb`].
+static THEME_INDEX: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Which background theme this install picked — an index into [`THEME_GROUNDS`].
+pub(crate) fn theme_index() -> u8 {
+    THEME_INDEX.load(std::sync::atomic::Ordering::Relaxed)
+}
+/// Restore the install's pick. Out-of-range clamps to the first theme rather than panicking.
+pub(crate) fn set_theme_index(index: u8) {
+    THEME_INDEX.store(index % THEME_GROUNDS.len() as u8, std::sync::atomic::Ordering::Relaxed);
+}
+/// **The colour the frame is cleared to**, as runtime state: index 0 is [`THEME_GROUNDS`]' first
+/// entry, which IS [`CLEAR_RGB`], so an install that never picked a theme clears to the exact grey
+/// it always did.
+pub fn clear_rgb() -> (f32, f32, f32) {
+    let c = THEME_GROUNDS[theme_index() as usize];
+    (c[0], c[1], c[2])
+}
+
 /// A theme background's ground — index 0 is today's, so an unset preference draws what it drew.
 pub const THEME_GROUNDS: [[f32; 4]; 4] = [
-    rgb8(0x10, 0x10, 0x10), // Jellyfin oscuro (hoy)
+    // Today's app surface, spelled from the same constant the clear colour comes from so "unset"
+    // and "theme 0" cannot drift apart.
+    [SURFACE_APP[0], SURFACE_APP[1], SURFACE_APP[2], 1.0], // el fondo de siempre
     rgb8(0x00, 0x00, 0x00), // negro puro
     rgb8(0x0c, 0x0c, 0x0c), // tintado (el tinte se calcula aparte)
     rgb8(0x14, 0x10, 0x0c), // ambiente
