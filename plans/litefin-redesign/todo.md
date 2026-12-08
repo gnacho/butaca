@@ -331,6 +331,23 @@ updated: "2026-12-07"
      column (that loses the two-column structure the reference draws), and faking the left edge with
      `margin_x` (the viewport would still be symmetric).
 
+- **Ajustes (`reference/project/Ajustes.dc.html`) — the owner's decision of 2026-12-08 is the FULL
+  screen, themes included.** Facts measured before starting:
+  - `locales/en/settings.json` holds 389 keys and **none** about theme/accent/appearance; the accent
+    is `theme::ACCENT` / `theme::CHROME_ACCENT`, both compile-time constants (`ui/theme.rs:316` and
+    `:391`), so the mock's six accent discs and four theme cards are new FUNCTIONALITY, not layout.
+  - The reference is a 460px rail of seven sections (Cuenta, Apariencia, Pantalla de inicio,
+    Reproducción, Subtítulos, Servidor, Acerca de) plus a panel; today's page is a two-column table
+    of groups on one screen (`screens/settings/page.rs`), with no rail and no sections model.
+  - Order that keeps every step shippable: (1) the `Appearance { theme, accent }` setting persisted
+    like every other preference, with `theme::accent()` returning today's violet when unset and
+    `make check-replay` proving `SAME` — no pixels move; (2) the four backgrounds as theme tokens
+    behind the same setting, again with the default identical to today; (3) the rail + sections
+    model over the EXISTING settings rows; (4) the theme cards, accent discs and segmented/toggle
+    controls drawn from the mock, wired to (1) and (2).
+  - Not to be confused with the Library's A-Z rail: this one is a section list, not a `MasterDetail`
+    pane, so it needs no `MasterSide::Top`.
+
 ### Blocked
 
 - **The genre row of the details table cannot be a FOCUS GROUP yet**, so its chips stay pointer
