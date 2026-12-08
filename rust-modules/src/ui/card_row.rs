@@ -48,6 +48,17 @@ pub(crate) struct RowStyle {
     /// A reserve from the physical edge, intersected with the shared safe area;
     /// [`RowStyle::with_right_reserve`] is how a screen declares one.
     pub right_reserve: f32,
+    /// **The row's own viewport width, for a row that does not span the two margins.**
+    ///
+    /// `0.0` — the default, and every row but Buscar's results — means "the panel less both
+    /// margins", which is what [`RowStyle::HOME`] has always meant and what keeps Home and the
+    /// Library exactly as they were. Buscar's results column starts to the RIGHT of a 600px aside,
+    /// so its viewport has a left edge and a width the symmetric rule cannot express: without this,
+    /// `margin_x` alone gives a centred row that would start at x 364 instead of x 656.
+    ///
+    /// It is the VIEWPORT only. A tile's x still comes from `margin_x` ([`tile_rect`]), so a style
+    /// declaring this must set both.
+    pub viewport_w: f32,
     /// **The resume bar this row draws, when it has one of its own.** `None` keeps the shared rule
     /// — 5px against a 375px poster, in [`theme::RESUME_FILL`] — which is what the Library's grid
     /// and the detail page's episode strip draw. The Litefin reference states the bar itself on the
@@ -65,6 +76,16 @@ pub(crate) struct BarSpec {
     /// the part you have watched, laid on the card's own bottom edge.
     pub track: bool,
 }
+/// **A row's viewport in px** — its own declared width when it has one, else the panel less both
+/// margins ([`RowStyle::viewport_w`]). The ONE place that question is answered.
+pub(crate) const fn viewport_w(sty: &RowStyle) -> f32 {
+    if sty.viewport_w > 0.0 {
+        sty.viewport_w
+    } else {
+        SCR_W - 2.0 * sty.margin_x
+    }
+}
+
 impl RowStyle {
     /// This style with `r` px of the panel's right edge reserved — see [`RowStyle::right_reserve`].
     /// A `const fn` so a screen can name the result once, beside the constant it derives it from,
@@ -94,6 +115,7 @@ impl RowStyle {
         k_scroll: K_SCROLL,
         circular: false,
         right_reserve: 0.0,
+        viewport_w: 0.0,
         bar: None,
     };
     /// **"Añadido recientemente" — the reference's 240x360 poster.** Radius 14 and `gap: 32px` are
@@ -114,6 +136,7 @@ impl RowStyle {
         k_scroll: K_SCROLL,
         circular: false,
         right_reserve: 0.0,
+        viewport_w: 0.0,
         bar: None,
     };
     /// **"Continuar viendo" — the reference's 400x225 landscape card, with its own progress bar.**
@@ -132,6 +155,7 @@ impl RowStyle {
         k_scroll: K_SCROLL,
         circular: false,
         right_reserve: 0.0,
+        viewport_w: 0.0,
         bar: Some(BarSpec { h: 8.0, ink: crate::ui::ACCENT, track: false }),
     };
     /// **A shelf of EPISODES: landscape stills.** Same motion as HOME — the spring magnification,
@@ -159,6 +183,7 @@ impl RowStyle {
         k_scroll: K_SCROLL,
         circular: false,
         right_reserve: 0.0,
+        viewport_w: 0.0,
         bar: None,
     };
     /// Detail "Cast & Crew": circular headshots, the tight strip ring. Same motion as HOME (spring
@@ -181,6 +206,7 @@ impl RowStyle {
         k_scroll: K_SCROLL,
         circular: true,
         right_reserve: 0.0,
+        viewport_w: 0.0,
         bar: None,
     };
     /// "Who's watching" profile pictures: big circular avatars with a clear pop. Centered by the
@@ -202,6 +228,7 @@ impl RowStyle {
         k_scroll: K_SCROLL,
         circular: true,
         right_reserve: 0.0,
+        viewport_w: 0.0,
         bar: None,
     };
     /// ring focus scalar denominator — `(s-1)/ring_denom` maps scale∈[1, focus_scale] to [0, 1].
@@ -318,7 +345,7 @@ impl CardRow {
     /// The scroll offset [`scroll_into_view`] wants for `focused` — what `update` steers the
     /// spring to and `settle_lag` measures the live offset against.
     fn scroll_target(&self, focused: usize, n: usize, sty: &RowStyle) -> f32 {
-        let vw = SCR_W - 2.0 * sty.margin_x;
+        let vw = viewport_w(sty);
         scroll_into_view(self.scroll_x.pos, focused, n, sty.w, sty.gap, vw)
     }
     /// Cell `i`'s live focus-pop scale. Cells inside the spring array own a spring each; every cell
@@ -349,7 +376,7 @@ impl CardRow {
     /// Restore a saved viewport without animating from the constructor's origin. Clamp against
     /// current content because the row may have shrunk while its screen was covered or evicted.
     pub(crate) fn restore_scroll(&mut self, scroll: f32, n: usize, sty: &RowStyle) {
-        let viewport = SCR_W - 2.0 * sty.margin_x;
+        let viewport = viewport_w(sty);
         let max = (n as f32 * (sty.w + sty.gap) - sty.gap - viewport).max(0.0);
         self.scroll_x.jump(scroll.clamp(0.0, max));
     }
@@ -1625,6 +1652,22 @@ pub(crate) fn resume_bar(p: Painter, r: Rect, frac: f32, rad: f32, spec: Option<
 // ---------------------------------------------------------------------------------------
 #[cfg(test)]
 mod tests {
+    /// **A row without a declared viewport keeps the symmetric one**, so Home and the Library are
+    /// untouched by the field's arrival; a row WITH one uses exactly its width, which is the only
+    /// way Buscar's results column can start right of its aside. Both halves matter: the default
+    /// alone would pass with a broken declared path, and the declared path alone passes with a
+    /// broken default.
+    #[test]
+    fn a_row_uses_its_own_viewport_only_when_it_declares_one() {
+        let symmetric = super::RowStyle::HOME;
+        assert_eq!(super::viewport_w(&symmetric), super::SCR_W - 2.0 * symmetric.margin_x);
+        let owned = super::RowStyle { margin_x: 656.0, viewport_w: 1192.0, ..super::RowStyle::HOME };
+        assert_eq!(super::viewport_w(&owned), 1192.0);
+        // A stray NEGATIVE is a lie, not a viewport: it falls back to the symmetric rule.
+        let broken = super::RowStyle { viewport_w: -1.0, ..super::RowStyle::HOME };
+        assert_eq!(super::viewport_w(&broken), super::SCR_W - 2.0 * broken.margin_x);
+    }
+
     /// A collection's caption is its size — "1 item", "3 items" — never a year it does not have.
     #[test]
     fn a_collection_caption_counts_its_items() {
