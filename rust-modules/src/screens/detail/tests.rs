@@ -3373,3 +3373,27 @@ fn an_item_without_genres_or_studios_earns_no_table() {
     assert!(screen.section_top(1, d, &crate::ui::fixture::FixtureMeasure) > 0.0);
     clear();
 }
+
+/// **The episode strip is headed by the season it shows.** The reference puts the season's own
+/// title and its counts over the list, and the strip below used to say nothing about which season
+/// was on screen. The heading is a band of its own: the list moves down by exactly its height, and
+/// every placement (hit rects included) reads the same offset.
+#[test]
+fn the_episode_strip_sits_under_a_heading_that_names_its_season() {
+    let sid = ServerId::UNSET;
+    let _guard = install(detail(sid, "show"));
+    let screen = bare(&_guard, sid, "show");
+    let measure = crate::ui::fixture::FixtureMeasure;
+    let d = screen.detail(test_store().view()).unwrap();
+    assert!(episodes::HEAD_H > 0.0, "the band exists");
+    // The still and the text block start one band lower than the section's top.
+    assert_eq!(episodes::still_rect(0, 0.0, 0.0).y, episodes::HEAD_H);
+    // The text block starts under its still, inside the same band (the block is padded UP by its
+    // own text padding, so it is not exactly the still's foot plus the gap).
+    let text = episodes::meta_rect(&d.episodes[0], 0, 0.0, 0.0, &measure).y;
+    assert!(text > episodes::HEAD_H + episodes::H, "the text sits under its still");
+    assert!(text < episodes::HEAD_H + episodes::H + episodes::META_TOP, "…and inside the gap");
+    // …and the block the layout reserves grew by the same band.
+    assert!(episodes::block_h(d, &measure) >= episodes::HEAD_H + episodes::H);
+    clear();
+}

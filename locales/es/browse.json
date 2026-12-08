@@ -66,6 +66,12 @@
     "many": "{count} episodios",
     "other": "{count} episodios"
   },
+  "browse.detail.season_line": "{episodes} · {seen}",
+  "browse.detail.seen": {
+    "one": "{count} visto",
+    "many": "{count} vistos",
+    "other": "{count} vistos"
+  },
   "browse.detail.extent": "{seasons}, {episodes}",
   "browse.detail.extras": "Extras",
   "browse.detail.favorite": "Marcar como favorito",

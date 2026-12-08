@@ -30,6 +30,12 @@ const META_BOTTOM_PAD: f32 = 24.0;
 const TEXT_PAD_X: f32 = theme::space::XS;
 const TEXT_PAD_Y: f32 = theme::space::SM;
 pub(crate) const STALE_ALPHA: f32 = 0.35;
+/// **The band over the strip that names what is in it**: the season's own title and how many of
+/// its chapters are watched. The reference heads its episode list that way, and the strip below
+/// says nothing about which season it is showing.
+pub(crate) const HEAD_H: f32 = 92.0;
+/// The heading's left inset: it stands over the first still, not on the page margin.
+const HEAD_INSET: f32 = 16.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Row {
@@ -82,7 +88,39 @@ pub(crate) fn strip_x(i: usize) -> f32 {
 }
 
 pub(crate) fn still_rect(i: usize, top: f32, scroll: f32) -> Rect {
-    Rect::new(strip_x(i) - scroll, top, W, H)
+    Rect::new(strip_x(i) - scroll, top + HEAD_H, W, H)
+}
+
+/// **The heading over the strip**, drawn at the section's own top: the season's title at the
+/// `HEADLINE` rung and, under it, how many chapters it holds and how many of them are watched.
+fn draw_header(p: Painter, d: &Detail, top: f32, measure: &dyn crate::ui::machine::Measure) {
+    let Some(season) = d.seasons.get(d.cur_season) else { return };
+    let title = if season.title.is_empty() {
+        crate::i18n::msg::browse_detail_season_number(season.index)
+    } else {
+        season.title.clone()
+    };
+    let x = crate::ui::consts::MARGIN_X + HEAD_INSET;
+    if let Ok(text) = CString::new(title) {
+        crate::ui::label::Label::new(text.as_ptr(), theme::size::HEADLINE, theme::TEXT_PRIMARY)
+            .bold()
+            .v(crate::ui::label::VAlign::Middle)
+            .draw(p, Rect::new(x, top, crate::ui::consts::SCR_W - x - crate::ui::consts::MARGIN_X, 40.0));
+    }
+    // The counts come off the season the server sent, and fall back to what is loaded when it sent
+    // none: a heading that states a number nobody can check is worse than the list itself.
+    let leaf = if season.leaf_count > 0 { season.leaf_count } else { d.episodes.len() as i64 };
+    let seen = season.viewed_leaf_count.clamp(0, leaf);
+    let sub = crate::i18n::msg::browse_detail_season_line(
+        &crate::i18n::msg::browse_detail_episodes(leaf),
+        &crate::i18n::msg::browse_detail_seen(seen),
+    );
+    if let Ok(text) = CString::new(sub) {
+        crate::ui::label::Label::new(text.as_ptr(), theme::size::CAPTION, theme::TEXT_SECONDARY)
+            .v(crate::ui::label::VAlign::Middle)
+            .draw(p, Rect::new(x, top + 44.0, crate::ui::consts::SCR_W - x - crate::ui::consts::MARGIN_X, 30.0));
+    }
+    let _ = measure;
 }
 
 pub(crate) fn meta_layout(ep: &Episode, measure: &dyn crate::ui::machine::Measure) -> (f32, f32, f32) {
@@ -122,14 +160,14 @@ pub(crate) fn meta_rect(ep: &Episode, i: usize, top: f32, scroll: f32, measure: 
     let (_, _, h) = meta_layout(ep, measure);
     Rect::new(
         strip_x(i) - scroll - TEXT_PAD_X,
-        top + H + META_TOP - TEXT_PAD_Y,
+        top + HEAD_H + H + META_TOP - TEXT_PAD_Y,
         W + 2.0 * TEXT_PAD_X,
         h + 2.0 * TEXT_PAD_Y,
     )
 }
 
 pub(crate) fn block_h(d: &Detail, measure: &dyn crate::ui::machine::Measure) -> f32 {
-    H + d
+    HEAD_H + H + d
         .episodes
         .iter()
         .map(|e| meta_layout(e, measure).2)
@@ -200,7 +238,8 @@ pub(crate) fn draw(
     } else {
         1.0
     };
-    let p = p.alpha(stale).translate(-scroll, top);
+    draw_header(p.alpha(stale), d, top, measure);
+    let p = p.alpha(stale).translate(-scroll, top + HEAD_H);
     for (i, ep) in d.episodes.iter().take(MAX_ITEMS).enumerate() {
         let x = strip_x(i);
         if !on_axis(x - scroll, W, crate::ui::consts::SCR_W, 0.0) {
@@ -230,7 +269,7 @@ pub(crate) fn draw_focused(
         1.0
     };
     draw_cell(
-        p.alpha(stale).translate(-scroll, top),
+        p.alpha(stale).translate(-scroll, top + HEAD_H),
         d,
         index,
         episode,

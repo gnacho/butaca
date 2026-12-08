@@ -300,6 +300,24 @@
     },
     "description": "browse detail episodes"
   },
+  "browse.detail.season_line": {
+    "value": "{episodes} · {seen}",
+    "args": {
+      "episodes": "str",
+      "seen": "str"
+    },
+    "description": "The episode list's heading sub-line: how many chapters the season holds and how many are watched"
+  },
+  "browse.detail.seen": {
+    "value": {
+      "one": "{count} watched",
+      "other": "{count} watched"
+    },
+    "args": {
+      "count": "i64"
+    },
+    "description": "browse detail seen"
+  },
   "browse.detail.extent": {
     "value": "{seasons}, {episodes}",
     "args": {
