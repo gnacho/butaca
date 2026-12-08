@@ -363,6 +363,22 @@ const TICK_W: f32 = 3.0;
 /// a disc wore when the row was uniform. The row is NOT uniform any more (see the widths below),
 /// so this is the height of everything that takes the row's place, not of the discs themselves.
 const BTN_S: f32 = 64.0;
+/// **The player's own back disc**: the reference's 64px circle at the TOP-LEFT, `MARGIN_Y` of air
+/// above it — the same corner the Detail page puts its own disc in (`detail_layout::BACK_DISC`),
+/// and not the shared `CHIP_FRAME`, which parks a bar-less page's crumb at the top RIGHT beside
+/// where the clock goes.
+pub(crate) const fn back_disc_rect() -> Rect {
+    Rect::new(
+        crate::ui::consts::MARGIN_X,
+        crate::ui::consts::MARGIN_Y,
+        crate::ui::widgets::BACK_DISC_D,
+        crate::ui::widgets::BACK_DISC_D,
+    )
+}
+/// The title column: right of the back disc, with the reference's 28px of air.
+const TITLE_X: f32 = crate::ui::consts::MARGIN_X + crate::ui::widgets::BACK_DISC_D + 28.0;
+/// The kicker line's top and the display title's, on the back disc's own band.
+const TITLE_Y: f32 = crate::ui::consts::MARGIN_Y;
 /// **The row's one centre line.** Every item is centred on it whatever its diameter, so a 108px
 /// Play disc and a 72px tool sit level rather than sharing a top edge.
 ///
@@ -1523,7 +1539,24 @@ pub(crate) fn draw_scrim(p: Painter, back_focused: bool) {
         theme::scrim_black(0.86),
         0.0,
     );
-    crate::ui::widgets::draw_back_control(p, back_focused);
+    crate::ui::widgets::draw_back_control_at(p, back_focused, back_disc_rect());
+    // **The wall clock, top right**, as the reference draws it beside the back disc. The SAME
+    // source the chrome's bar-less clock reads (`ui::fmt`), so a page with the bar and a page
+    // without it cannot disagree about what time it is.
+    if let Some(min) = crate::ui::fmt::wall_minutes() {
+        let text = crate::ui::fmt::wall_clock(min);
+        if let Ok(cs) = CString::new(text.as_str()) {
+            p.text(
+                cs.as_ptr(),
+                SCR_W - crate::ui::consts::MARGIN_X,
+                TITLE_Y + 24.0,
+                theme::size::BODY,
+                theme::TEXT_SECONDARY,
+                2,
+                0,
+            );
+        }
+    }
 }
 
 /// The line over a transport's display title. Non-owning `*const c_char`, the `Label` rule
@@ -1548,9 +1581,8 @@ pub(crate) fn draw_title(p: Painter, kicker: Kicker, title: *const std::os::raw:
     // **The title belongs at the TOP of the frame**, which is where the reference puts it: the
     // bottom of the player is the transport's now, and a 54px title down there collided with the
     // left-aligned discs the moment the row stopped being right-anchored.
-    let top = crate::ui::consts::MARGIN_Y;
-    p.text(text, SB_X, top, theme::size::CAPTION, ink, 0, bold);
-    p.text(title, SB_X, top + 26.0, HUD_TITLE_SZ, theme::TEXT_PRIMARY, 0, 1);
+    p.text(text, TITLE_X, TITLE_Y, theme::size::CAPTION, ink, 0, bold);
+    p.text(title, TITLE_X, TITLE_Y + 26.0, HUD_TITLE_SZ, theme::TEXT_PRIMARY, 0, 1);
 }
 
 /// **The chapter under the playhead**, as its index and the chapter — `None` before the first
@@ -1979,6 +2011,21 @@ pub(crate) fn draw_hud(
             // EMPTY title line instead of skipping it, which is a real (if rare) behavior change.
             if let Ok(title) = CString::new(n.title.clone()) {
                 draw_title(p, Kicker::Episode(kicker.as_ptr()), title.as_ptr());
+            }
+        } else if let Some(n) = meta.now_playing() {
+            // **`Name (year)`**, the reference's own top line. The year is the server's; when it
+            // is missing the title is drawn as it came rather than as a dangling `()`.
+            let title = if n.year > 0 {
+                format!("{} ({})", n.title, n.year)
+            } else {
+                n.title.clone()
+            };
+            if let Ok(title) = CString::new(title) {
+                draw_title(
+                    p,
+                    Kicker::Context(crate::route::ctxline_cptr(ps)),
+                    title.as_ptr(),
+                );
             }
         } else {
             draw_title(

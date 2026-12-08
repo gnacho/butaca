@@ -316,7 +316,12 @@ impl PlayerScreen {
             }
         }
         if hud_drawn && !player_hud::readout_owns_frame(self.busy) {
-            crate::ui::widgets::back_control_stop(f, self.entry, crate::screens::registry::HEADER_CRUMB);
+            crate::ui::widgets::back_control_stop_at(
+                f,
+                self.entry,
+                crate::screens::registry::HEADER_CRUMB,
+                crate::ui::player_hud::back_disc_rect(),
+            );
         }
     }
 
@@ -1980,7 +1985,7 @@ mod step_ladder_tests {
         page.record_stops(&mut f, true);
         let stop = f.stops().iter().find(|stop| stop.key.elem == crate::screens::registry::HEADER_CRUMB)
             .expect("the visible Back control registers a pointer stop");
-        let frame = crate::ui::widgets::CHIP_FRAME;
+        let frame = crate::ui::player_hud::back_disc_rect();
         assert_eq!([stop.rect.x, stop.rect.y, stop.rect.w, stop.rect.h], [frame.x, frame.y, frame.w, frame.h]);
         assert!(matches!(stop.hover, crate::ui::screen::Hover::Focus));
         let (handled, reqs) = click(&mut page, crate::screens::registry::HEADER_CRUMB);

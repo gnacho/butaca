@@ -67,8 +67,10 @@ updated: "2026-12-07"
         its own capture, `make check` and `make check-replay`.
 
 - [ ] **Player (`reference/project/Reproductor.dc.html`)**, measured against `ui/player_hud.rs` today:
-      - Top row (over a 220px gradient): back arrow at x 56 (64), the title `Name (year)` at 36, the
-        clock at 28 on the right. Today: a 54px title and no clock.
+      - Top row: DONE. Back disc at the top-LEFT (`back_disc_rect()`, `MARGIN_X`/`MARGIN_Y`, 64) —
+        its pointer stop moved with it (`back_control_stop_at`) — the title as `Name (year)` at 36
+        right of it, and the wall clock at 28 on the right from `ui::fmt::wall_clock`. The kicker
+        keeps its line above the title for an episode.
       - Transport row: DONE (widths 76/108/76/76/76 + 72px tools, cluster at `SB_X` because the
         5% overscan frame is 96, not the mock's 56/64 — recorded deviation). What landed:
         `Icon::SeekBack/SeekForward/ChapterBack/ChapterNext` (four new assets, the "no rewind
