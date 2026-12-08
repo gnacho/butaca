@@ -66,6 +66,24 @@ updated: "2026-12-07"
         the flow change lands alone and gated; (2) the season column; (3) the episode list. Each with
         its own capture, `make check` and `make check-replay`.
 
+- [ ] **Player (`reference/project/Reproductor.dc.html`)**, measured against `ui/player_hud.rs` today:
+      - Top row (over a 220px gradient): back arrow at x 56 (64), the title `Name (year)` at 36, the
+        clock at 28 on the right. Today: a 54px title and no clock.
+      - Transport row, LEFT-aligned at x 56, over a 360px bottom gradient: rewind-10 (76), play
+        (108, accent disc), forward-10 (76), previous chapter (76), next chapter (76), then
+        `Termina a las HH:MM` (26) and the chapter name (24), a spacer, and four tool discs (72) on
+        the right. Today the row is 64px discs pinned to the RIGHT edge (`CTRL_Y = SCR_H - 288`,
+        `CTRL_RIGHT = SCR_W - MARGIN_X`) with no times and no chapter discs.
+      - Progress row UNDER the transport: elapsed (26, 110 wide) at the left, the bar (8 tall,
+        radius 4) with accent progress, chapter TICKS (3x20, white 70%) at every chapter start and a
+        28px white KNOB at the playhead, then the duration (26, 110, right). Today the bar spans the
+        full width (`sb_w()` = screen less margins), the elapsed label rides UNDER the knob and the
+        duration sits at the right end, with no ticks.
+      - The scrubber's grab band (`SCRUB_BAND`, `SCRUB_HOT`) and `sb_fraction` are computed from
+        `SB_X`/`sb_w()`, so narrowing the bar for the two clocks moves the hit math with it.
+      - Skip pill (right 64, bottom 300, 72 tall) and the up-next card (right 64, bottom 300, 520
+        wide, 20 pad, accent border, 200x112 still) already exist as `skip_pill`/`up_next`.
+
 ### In Progress
 
 - None
