@@ -74,6 +74,29 @@ updated: "2026-12-07"
         `Termina a las HH:MM` (26) and the chapter name (24), a spacer, and four tool discs (72) on
         the right. Today the row is 64px discs pinned to the RIGHT edge (`CTRL_Y = SCR_H - 288`,
         `CTRL_RIGHT = SCR_W - MARGIN_X`) with no times and no chapter discs.
+        **What this row needs, in order, so it is not re-derived:**
+        1. Four marks that do not exist: rewind-10, forward-10, previous chapter, next chapter.
+           `ui/icons.rs` has `Rewind`/`FastForward` as a double triangle and the design system
+           FORBIDS them as buttons ("there is no rewind BUTTON in this app", written where they are
+           declared). The reference draws a circular arrow with a 10 and a bar+triangle pair for the
+           chapters, so the marks are new `path` data, and the rule must be reversed with its
+           reason the way the rail's "no marks" call was.
+        2. `DiscAction` gains `SeekBack10`, `SeekFwd10`, `PrevChapter`, `NextChapter`, and the row
+           table grows to 9 items (10 with next episode). `Stop` and `Next` have nowhere in the
+           reference: keep them as tool discs at the right (`Next`, `Stop`, `Subtitles`, `Audio`,
+           `More`) so no capability is lost, and record that deviation.
+        3. `btn_x`/`disc_hit_rect`/`icon_hit`/`item_rect` must move to one `disc_rect(idx, next)`
+           that knows a per-action WIDTH (76 / 108 / 72) and a shared vertical centre, because the
+           row is no longer uniform. `CTRL_RIGHT`, `CTRL_ROW_W` and the menus that align to them do
+           not move: the tool cluster keeps that edge.
+        4. `app/playback.rs` dispatches the four new actions through `crate::player::request_seek`
+           (10s each way, clamped to `[0, duration]`, and the chapter index from
+           `playing_chapters()` + the playhead via `marker_at`-style lookup).
+        5. Two new catalog keys (`widgets.player.ends_at`, `widgets.player.chapter_now`) in es/en/be,
+           and the two texts are drawn between the transport cluster and the tools, never focusable.
+        6. Vertical placement stays where it is: the reference stacks transport over progress and
+           nothing else, but the app keeps its Info/Capítulos tabs under the bar, so `SB_Y` and
+           `BTN_Y` do not move (recorded deviation).
       - Progress row UNDER the transport: DONE. Elapsed (26, 110 wide) at the left, the bar (8
         tall, radius 4) with ACCENT progress, chapter TICKS (3x20, white 70%) at every chapter start
         (`chapter_tick_x`, first chapter skipped) and a 28px white KNOB at the playhead, then the
