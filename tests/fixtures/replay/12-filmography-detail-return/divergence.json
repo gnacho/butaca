@@ -1,0 +1,12 @@
+{
+  "expected": "0x6dea109daa0579bd",
+  "first_frame": 536,
+  "from_state_fp": 5948154624061394013,
+  "got": "0xdca7dce57dafb5d0",
+  "preceding_event_kinds": [
+    "in",
+    "in"
+  ],
+  "reason": "the detail page lost the shared bar (the reference strips it and keeps the clock), so its chrome and its input model changed: the strip group is no longer composed over this page and the page offers its own back disc instead",
+  "to_state_fp": 5948154624061394013
+}
