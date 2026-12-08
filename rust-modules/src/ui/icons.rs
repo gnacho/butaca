@@ -106,6 +106,26 @@ pub enum Icon {
     /// while this one is pressed. It lives in the transport band (5..19) so it sits optically level
     /// with [`Icon::Pause`] and [`Icon::SkipNext`] in the same row.
     Stop,
+    /// A circular arrow with a closed end — **seek back ten seconds**, the player transport's
+    /// rewind disc.
+    ///
+    /// **This reverses the rule that used to live on [`Icon::Rewind`]**, which said these marks
+    /// exist only as the state read-out and that "there is no rewind BUTTON in this app". The
+    /// Litefin reference draws the transport with a seek-back disc at each side of Play, and the
+    /// reference is the single source of truth for that screen, so the rule is reversed with its
+    /// reason rather than kept in silence. Two things it still means: [`Icon::Rewind`] stays the
+    /// read-out's mark (a double triangle, "hold and keep going"), and this is a different glyph
+    /// for a different promise (one discrete hop, of a stated size) — the same
+    /// discriminability-within-a-row rule that keeps [`Icon::Restart`] beside
+    /// [`Icon::PlayStart`].
+    SeekBack,
+    /// See [`Icon::SeekBack`] — the mirror, ten seconds forward.
+    SeekForward,
+    /// A bar and two triangles pointing left — **previous chapter**. The doubled triangle says
+    /// "jump", not "play": this hop stays inside the item, where [`Icon::SkipNext`] leaves it.
+    ChapterBack,
+    /// See [`Icon::ChapterBack`] — the mirror, next chapter.
+    ChapterNext,
     /// A play triangle with a bar on its right — **skip to the next episode**, drawn on a series
     /// that has one queued. The mirror of [`Icon::PlayStart`], and deliberately not a synonym for
     /// it: play-start restarts the item you are on, this leaves it. Read [`Icon::PlayStart`] before
@@ -301,6 +321,11 @@ pub(crate) const fn ink_x(id: Icon) -> (f32, f32) {
         // so that the triangle's AREA CENTROID lands on the viewBox's x=12 — see [`optical_x`].
         Icon::Play => (7.667 / 24.0, 20.667 / 24.0),
         Icon::Rewind | Icon::FastForward => (2.6 / 24.0, 21.4 / 24.0),
+        // One entry for the mirrored PAIR: the ring is 12 +/- 8.6 and the arrowhead sits inside
+        // it, so both arrows run 3.4..20.6 and the reflection maps that onto itself.
+        Icon::SeekBack | Icon::SeekForward => (3.4 / 24.0, 20.6 / 24.0),
+        // One entry for the mirrored pair: bar at 4.3, far triangle base at 19.7.
+        Icon::ChapterBack | Icon::ChapterNext => (4.3 / 24.0, 19.7 / 24.0),
         // One entry for the mirrored pair: the reflected path has the same ink bounds.
         Icon::Chevron | Icon::ChevronLeft => (7.5 / 24.0, 16.5 / 24.0),
         _ => (0.0, 1.0),
@@ -319,9 +344,15 @@ pub(crate) const fn ink_x(id: Icon) -> (f32, f32) {
 /// and that reading is load-bearing: see the guard there.
 pub(crate) const fn band(id: Icon) -> f32 {
     match id {
-        Icon::Pause | Icon::Rewind | Icon::FastForward | Icon::Stop | Icon::SkipNext => {
-            14.0 / 24.0
-        }
+        Icon::Pause
+        | Icon::Rewind
+        | Icon::FastForward
+        | Icon::Stop
+        | Icon::SkipNext
+        | Icon::SeekBack
+        | Icon::SeekForward
+        | Icon::ChapterBack
+        | Icon::ChapterNext => 14.0 / 24.0,
         Icon::Play => 16.0 / 24.0,
         _ => 1.0,
     }
@@ -410,6 +441,10 @@ fn src(id: Icon) -> &'static str {
         Icon::FastForward => include_str!("../../../assets/icons/fast-forward.svg"),
         Icon::Stop => include_str!("../../../assets/icons/stop.svg"),
         Icon::SkipNext => include_str!("../../../assets/icons/skip-next.svg"),
+        Icon::SeekBack => include_str!("../../../assets/icons/seek-back.svg"),
+        Icon::SeekForward => include_str!("../../../assets/icons/seek-forward.svg"),
+        Icon::ChapterBack => include_str!("../../../assets/icons/chapter-back.svg"),
+        Icon::ChapterNext => include_str!("../../../assets/icons/chapter-next.svg"),
         Icon::Restart => include_str!("../../../assets/icons/restart.svg"),
         Icon::Trailer => include_str!("../../../assets/icons/trailer.svg"),
         Icon::Info => include_str!("../../../assets/icons/info.svg"),

@@ -24,7 +24,7 @@ fn hud_env() -> Env {
 // `theme::size::TITLE`, so it sits OUTSIDE the shared type scale as a documented carve-out (like the
 // subtitle caption in `draw_subtitles`). Both are media chrome with their own legibility contract and
 // both are already well above the couch floor; they're named here rather than left as bare literals.
-const HUD_TITLE_SZ: i32 = 54;
+const HUD_TITLE_SZ: i32 = 36;
 
 /// the shared playback clock ([`crate::ui::fmt::clock`]) with the HUD's leading '-' for remaining
 fn fmt_time(ns: i64, neg: bool) -> String {
@@ -359,9 +359,29 @@ const SB_H: f32 = 8.0;
 const KNOB_R: f32 = 14.0;
 /// A chapter mark's width: the reference's `3px` tick.
 const TICK_W: f32 = 3.0;
-const BTN_S: f32 = 64.0; // right-side control button size (mockup ≈ 68)
-const BTN_GAP: f32 = 22.0;
-const BTN_Y: f32 = SCR_H - 288.0;
+/// The row's STAND-IN band: `ctrl_slot`'s height, the bottom tabs' pill height, and the 64px face
+/// a disc wore when the row was uniform. The row is NOT uniform any more (see the widths below),
+/// so this is the height of everything that takes the row's place, not of the discs themselves.
+const BTN_S: f32 = 64.0;
+/// **The row's one centre line.** Every item is centred on it whatever its diameter, so a 108px
+/// Play disc and a 72px tool sit level rather than sharing a top edge.
+///
+/// It is 22px above where the old 64px band's centre sat, because the Play disc is 108 tall and
+/// has to clear the rail below: 108/2 + 26 of air lands its bottom edge 26px above `SB_Y`.
+const CTRL_CY: f32 = SCR_H - 278.0;
+const BTN_Y: f32 = CTRL_CY - BTN_S * 0.5;
+/// The reference's own widths: a 76px seek disc either side of a 108px Play disc, 76px chapter
+/// discs, and 72px tools. They are SQUARE, so a width is also that item's height.
+const W_SEEK: f32 = 76.0;
+const W_PLAY: f32 = 108.0;
+const W_CHAPTER: f32 = 76.0;
+const W_TOOL: f32 = 72.0;
+/// The gap inside the transport cluster (the reference's `gap: 14px`) and inside the tool cluster.
+const CLUSTER_GAP: f32 = 14.0;
+const TOOL_GAP: f32 = 12.0;
+/// How many items the row holds before the tool cluster: seek back, Play, seek forward, previous
+/// chapter, next chapter — always all five.
+const TRANSPORT_N: i32 = 5;
 
 // The control row, exported for `skip_pill` — while a marker is under the playhead the Skip button
 // STANDS IN for the two discs, and it has to land on exactly their row and right edge or the
@@ -376,13 +396,14 @@ pub(crate) const CTRL_Y: f32 = BTN_Y;
 /// track and `…` panels were aligned to the same 80 (`track_menu`/`more_menu`). All three moved onto
 /// `MARGIN_X` together on 2026-08-23 — they are one right edge by design, so they take one number.
 pub(crate) const CTRL_RIGHT: f32 = SCR_W - crate::ui::consts::MARGIN_X;
-/// How many control discs the row can hold: Play/Pause, Stop, Skip to next episode, Subtitles,
-/// Audio, More.
+/// How many items the row can hold: five transport discs (seek back, Play/Pause, seek forward,
+/// previous chapter, next chapter) and five tools (Skip to next episode, Stop, Subtitles, Audio,
+/// More).
 ///
-/// **The row is not a fixed size any more.** A movie, or the last episode of a series, has nowhere
-/// to skip to, so it draws five; [`ControlSlot::Discs { next: false }`] carries that as data and
+/// **The row is not a fixed size.** A movie, or the last episode of a series, has nowhere to skip
+/// to, so it draws nine; [`ControlSlot::Discs { next: false }`] carries that as data and
 /// [`disc_count`]/[`disc_action`] are the one place the resulting index order is written down.
-const BTN_N: i32 = 6;
+const BTN_N: i32 = 10;
 
 /// The CONTROL ROW's focus pop — one spring per item ([`crate::ui::widgets::CtlPop`]), so the
 /// control being left shrinks while the arriving one grows instead of both snapping.
@@ -524,12 +545,21 @@ pub(crate) const BTN_MORE: i32 = BTN_N - 1;
 /// [`disc_action`] is what the draw, the hit map, the focus cursor and `app::playback` all read.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum DiscAction {
+    /// Back ten seconds — one discrete hop, not a held rewind.
+    SeekBack,
     /// Toggles the transport: Play when paused, Pause when playing. The mark follows the state.
     PlayPause,
-    /// Leaves the item (back to wherever the player was entered from).
-    Stop,
+    /// Forward ten seconds. The pair straddles Play, as the reference draws it.
+    SeekForward,
+    /// The start of this chapter, or of the one before when already into it (see
+    /// [`chapter_target`]).
+    PrevChapter,
+    /// The start of the next chapter.
+    NextChapter,
     /// Starts the next episode. Only ever present when the queue has a successor.
     Next,
+    /// Leaves the item (back to wherever the player was entered from).
+    Stop,
     Subtitles,
     Audio,
     More,
@@ -544,20 +574,38 @@ pub(crate) const fn disc_count(next: bool) -> i32 {
     }
 }
 
+/// How many tools the right-hand cluster holds: Skip to next episode is the conditional one, so
+/// five with a successor and four without. The transport cluster is always [`TRANSPORT_N`].
+pub(crate) const fn tool_count(next: bool) -> i32 {
+    if next {
+        BTN_N - TRANSPORT_N
+    } else {
+        BTN_N - 1 - TRANSPORT_N
+    }
+}
+
 /// Which action disc `idx` performs. `next` shifts the whole row by one, because the skip disc is
 /// drawn FIRST: the three controls that leave or start playback sit together at the left of the
 /// row, and the three that open a panel keep the right edge they have always had.
 pub(crate) fn disc_action(idx: i32, next: bool) -> Option<DiscAction> {
-    const WITH_NEXT: [DiscAction; 6] = [
+    const WITH_NEXT: [DiscAction; 10] = [
+        DiscAction::SeekBack,
         DiscAction::PlayPause,
-        DiscAction::Stop,
+        DiscAction::SeekForward,
+        DiscAction::PrevChapter,
+        DiscAction::NextChapter,
         DiscAction::Next,
+        DiscAction::Stop,
         DiscAction::Subtitles,
         DiscAction::Audio,
         DiscAction::More,
     ];
-    const NO_NEXT: [DiscAction; 5] = [
+    const NO_NEXT: [DiscAction; 9] = [
+        DiscAction::SeekBack,
         DiscAction::PlayPause,
+        DiscAction::SeekForward,
+        DiscAction::PrevChapter,
+        DiscAction::NextChapter,
         DiscAction::Stop,
         DiscAction::Subtitles,
         DiscAction::Audio,
@@ -570,8 +618,10 @@ pub(crate) fn disc_action(idx: i32, next: bool) -> Option<DiscAction> {
     table.get(idx as usize).copied()
 }
 
-/// width the disc row occupies at its widest, the floor for anything replacing it
-pub(crate) const CTRL_ROW_W: f32 = BTN_N as f32 * BTN_S + (BTN_N as f32 - 1.0) * BTN_GAP;
+/// width the TOOL cluster occupies at its widest (five tools), the floor for anything replacing
+/// the row. The transport cluster is wider, but a stand-in replaces the row from its right edge —
+/// the tools' — and the Skip pill / Up Next pair live there.
+pub(crate) const CTRL_ROW_W: f32 = 5.0 * W_TOOL + 4.0 * TOOL_GAP;
 
 /// The shared control-row slot for anything that STANDS IN for the disc pair: right-aligned to the
 /// discs' own edge, and never narrower than the pair it replaces so the row does not visibly shrink
@@ -677,7 +727,7 @@ impl ControlSlot {
             return None;
         }
         Some(match self {
-            ControlSlot::Discs { .. } => disc_hit_rect(idx),
+            ControlSlot::Discs { next } => disc_rect(idx, next)?,
             ControlSlot::Skip(pr) => {
                 let w = ctrl_slot_w(row, pr.label(), measure);
                 Rect::new(CTRL_RIGHT - w, CTRL_Y, w, CTRL_H)
@@ -1210,9 +1260,30 @@ pub(crate) fn scrub_hit_rect() -> Rect {
     Rect::new(SB_BAR_X, SCR_H - 270.0, sb_w(), 160.0)
 }
 
-/// One disc's rect — [`icon_hit`]'s own per-button geometry, exposed for registration.
-pub(crate) fn disc_hit_rect(idx: i32) -> Rect {
-    Rect::new(btn_x(idx), BTN_Y, BTN_S, BTN_S)
+/// **One item of the transport row, at the rect it is DRAWN at** — the one geometry the draw, the
+/// pointer hit-test, `Focusable::place` and the element registry all read.
+///
+/// The row has two pinned ends, exactly as the reference draws it: the TRANSPORT cluster is laid
+/// out leftwards from the app margin ([`SB_X`]) in fixed widths, and the TOOL cluster is laid out
+/// rightwards from [`CTRL_RIGHT`], so a movie's four tools and a series' five share one right edge
+/// instead of the whole row sliding. Everything is square and centred on [`CTRL_CY`].
+pub(crate) fn disc_rect(idx: i32, next: bool) -> Option<Rect> {
+    if idx < 0 || idx >= disc_count(next) {
+        return None;
+    }
+    let (x, d) = if idx < TRANSPORT_N {
+        const WIDTHS: [f32; TRANSPORT_N as usize] = [W_SEEK, W_PLAY, W_SEEK, W_CHAPTER, W_CHAPTER];
+        let mut x = SB_X;
+        for w in WIDTHS.iter().take(idx as usize) {
+            x += w + CLUSTER_GAP;
+        }
+        (x, WIDTHS[idx as usize])
+    } else {
+        let i = idx - TRANSPORT_N;
+        let right = CTRL_RIGHT - (tool_count(next) - 1 - i) as f32 * (W_TOOL + TOOL_GAP);
+        (right - W_TOOL, W_TOOL)
+    };
+    Some(Rect::new(x, CTRL_CY - d * 0.5, d, d))
 }
 
 /// **The control row's band at its floor width** ([`CTRL_ROW_W`]) — the row GROUP's extent only.
@@ -1223,7 +1294,11 @@ pub(crate) fn disc_hit_rect(idx: i32) -> Rect {
 /// left *Watch Credits* (drawn left of it) unclickable and made a click on *Next Episode* land on
 /// item 0, *Watch Credits* (issue #162's audit).
 pub(crate) fn ctrl_row_hit_rect() -> Rect {
-    Rect::new(CTRL_RIGHT - CTRL_ROW_W, CTRL_Y, CTRL_ROW_W, CTRL_H)
+    // **The whole row's extent, not the tool cluster's.** It is the focus GROUP's geometry — what
+    // the spatial map answers "which group is above/below the scrubber" with — and the row now
+    // runs from the app margin to the right edge. Sized on the TALLEST item, so the Play disc's
+    // ring counts as part of the row it visibly belongs to.
+    Rect::new(SB_X, CTRL_CY - W_PLAY * 0.5, CTRL_RIGHT - SB_X, W_PLAY)
 }
 
 /// One bottom tab's rect, matching the left-to-right layout [`draw_hud`] lays the pills out with.
@@ -1302,27 +1377,22 @@ fn draw_failed_readout(
     FailureReadout::now(ps).draw(p, focus, measure);
 }
 
-/// x of control button `idx`, left to right — see [`disc_action`] for what each one does.
-///
-/// The row is RIGHT-anchored — the LAST disc's edge is `CTRL_RIGHT` — so adding a button pushes
-/// the existing ones left instead of moving the row's right margin, which is what keeps the discs
-/// and every stand-in (`ctrl_slot`) sharing one edge.
-fn btn_x(idx: i32) -> f32 {
-    CTRL_RIGHT - BTN_S - (BTN_N - 1 - idx) as f32 * (BTN_S + BTN_GAP)
-}
-
 /// which control button a pointer at (cx,cy) is over, as its index in the row, or None. The single
 /// source of truth for the button rects, shared with draw_hud.
 ///
 /// `slot` is passed in rather than re-derived: while a stand-in owns the row the discs are not on
 /// screen, and a click in that band must not open a track menu the user cannot see.
 pub(crate) fn icon_hit(slot: ControlSlot, cx: f32, cy: f32) -> Option<i32> {
-    if !slot.is_discs() || cy < BTN_Y || cy > BTN_Y + BTN_S {
+    let ControlSlot::Discs { next } = slot else {
+        return None;
+    };
+    // The band is the TALLEST item's (the Play disc), so a click on the empty ring around a
+    // smaller disc still lands on the row it visibly belongs to.
+    if cy < CTRL_CY - W_PLAY * 0.5 || cy > CTRL_CY + W_PLAY * 0.5 {
         return None;
     }
-    (0..slot.items()).find(|&idx| {
-        let x = btn_x(idx);
-        cx >= x && cx <= x + BTN_S
+    (0..disc_count(next)).find(|&idx| {
+        disc_rect(idx, next).is_some_and(|r| cx >= r.x && cx <= r.x + r.w)
     })
 }
 
@@ -1437,6 +1507,15 @@ pub(crate) fn scrub_clamp_target(ns: i64, duration_ns: i64) -> i64 {
 /// The transport's dark ground: transparent at its top edge, `theme::scrim_black(0.86)` at the
 /// panel bottom, [`SCRIM_H`] tall. Drawn under every transport, the player's and the trailer's.
 pub(crate) fn draw_scrim(p: Painter, back_focused: bool) {
+    // The reference's TOP ramp (220px, 75% black at the edge). The title block moved up there, and
+    // over a bright frame a 36px white line with no ground under it is unreadable.
+    p.rect(
+        Rect::new(0.0, 0.0, SCR_W, 220.0),
+        0.0,
+        theme::scrim_black(0.75),
+        theme::scrim_black(0.0),
+        0.0,
+    );
     p.rect(
         Rect::new(0.0, SCR_H - SCRIM_H, SCR_W, SCRIM_H),
         0.0,
@@ -1459,31 +1538,102 @@ pub(crate) enum Kicker {
     Context(*const std::os::raw::c_char),
 }
 
-/// The title block above the playbar: the [`Kicker`] line over the [`HUD_TITLE_SZ`] display
-/// title. (Apple-TV layout.)
+/// The title block at the TOP of the frame: the [`Kicker`] line over the [`HUD_TITLE_SZ`] display
+/// title, at the app's own margin. (Apple-TV layout.)
 pub(crate) fn draw_title(p: Painter, kicker: Kicker, title: *const std::os::raw::c_char) {
     let (text, ink, bold) = match kicker {
         Kicker::Episode(text) => (text, theme::TEXT_PRIMARY, 1),
         Kicker::Context(text) => (text, theme::TEXT_SECONDARY, 0),
     };
-    p.text(
-        text,
-        SB_X,
-        SCR_H - 312.0,
-        theme::size::CAPTION,
-        ink,
-        0,
-        bold,
-    );
-    p.text(
-        title,
-        SB_X,
-        SCR_H - 278.0,
-        HUD_TITLE_SZ,
-        theme::TEXT_PRIMARY,
-        0,
-        1,
-    );
+    // **The title belongs at the TOP of the frame**, which is where the reference puts it: the
+    // bottom of the player is the transport's now, and a 54px title down there collided with the
+    // left-aligned discs the moment the row stopped being right-anchored.
+    let top = crate::ui::consts::MARGIN_Y;
+    p.text(text, SB_X, top, theme::size::CAPTION, ink, 0, bold);
+    p.text(title, SB_X, top + 26.0, HUD_TITLE_SZ, theme::TEXT_PRIMARY, 0, 1);
+}
+
+/// **The chapter under the playhead**, as its index and the chapter — `None` before the first
+/// start, which is a position the server should never publish but a seek can produce.
+pub(crate) fn current_chapter<'a>(
+    chapters: &'a [crate::metadata::Chapter],
+    pos_ms: i64,
+) -> Option<(usize, &'a crate::metadata::Chapter)> {
+    chapters
+        .iter()
+        .enumerate()
+        .rfind(|(_, c)| c.start_ms <= pos_ms)
+}
+
+/// **Where a chapter hop lands**, in nanoseconds — the reference's own rule: back goes to the start
+/// of THIS chapter, or to the previous one's when the playhead is already at its very beginning
+/// (the last three seconds' worth of "I pressed it twice"). Forward goes to the next chapter's
+/// start, and nowhere past the last one. `None` when there are no chapters, or no chapter in that
+/// direction — a hop that cannot happen must not silently seek to zero.
+pub(crate) fn chapter_target(
+    chapters: &[crate::metadata::Chapter],
+    pos_ns: i64,
+    forward: bool,
+) -> Option<i64> {
+    let pos_ms = pos_ns / 1_000_000;
+    let (i, cur) = current_chapter(chapters, pos_ms)?;
+    if forward {
+        chapters.get(i + 1).map(|c| c.start_ms * 1_000_000)
+    } else if pos_ms - cur.start_ms < 3_000 && i > 0 {
+        Some(chapters[i - 1].start_ms * 1_000_000)
+    } else {
+        Some(cur.start_ms * 1_000_000)
+    }
+}
+
+/// The reference's line beside the transport cluster: `Termina a las HH:MM`, then the chapter
+/// playing now. Drawn ONLY while the discs own the row — a Skip pill or the Up Next pair takes the
+/// line's place along with everything else.
+///
+/// Both times come from the live transport (`playpos_ns`/`duration_ns`) and the household's OWN
+/// wall clock ([`crate::ui::fmt::wall_minutes`]), which is the same clock the top bar reads: an
+/// "ends at" that ignored the television's offset would be wrong by an hour and confident about it.
+fn draw_transport_copy(p: Painter, meta: crate::metadata::MetadataView<'_>) {
+    /// The reference's `margin-left: 24px` off the last chapter disc.
+    const COPY_GAP: f32 = 24.0;
+    const RUN_GAP: f32 = 16.0;
+    let mut x = SB_X
+        + (W_SEEK + CLUSTER_GAP)
+        + (W_PLAY + CLUSTER_GAP)
+        + (W_SEEK + CLUSTER_GAP)
+        + (W_CHAPTER + CLUSTER_GAP)
+        + W_CHAPTER
+        + COPY_GAP;
+    let y = CTRL_CY - crate::text::text_height(theme::size::LABEL, 0) * 0.5;
+    let remaining_ms = crate::player::duration_ns() / 1_000_000 - crate::player::playpos_ns() / 1_000_000;
+    if let Some(now_min) = crate::ui::fmt::wall_minutes() {
+        let at = crate::ui::fmt::ends_at(now_min, remaining_ms);
+        let text = crate::i18n::msg::widgets_player_ends_at(&at);
+        if let Ok(cs) = CString::new(text.as_str()) {
+            x += p.text(cs.as_ptr(), x, y, theme::size::LABEL, theme::TEXT_PRIMARY, 0, 0) + RUN_GAP;
+        }
+    }
+    let chapters = meta.playing_chapters();
+    if let Some((i, ch)) = current_chapter(chapters, crate::player::playpos_ns() / 1_000_000) {
+        // An untitled chapter has an address and nothing else; that IS the mockup's
+        // `Capítulo N · name` with the name the server did not send.
+        let text = if ch.title.is_empty() {
+            crate::i18n::msg::widgets_chapters_number(i as i64 + 1)
+        } else {
+            crate::i18n::msg::widgets_player_chapter_now(i as i64 + 1, &ch.title)
+        };
+        if let Ok(cs) = CString::new(text.as_str()) {
+            p.text(
+                cs.as_ptr(),
+                x,
+                y,
+                theme::size::CAPTION,
+                theme::TEXT_SECONDARY,
+                0,
+                0,
+            );
+        }
+    }
 }
 
 /// How the playhead is drawn — see [`draw_playbar`].
@@ -1855,6 +2005,7 @@ pub(crate) fn draw_hud(
                 for i in 0..disc_count(next) {
                     let pop = row.scale(i);
                     let icon = match disc_action(i, next) {
+                        Some(DiscAction::SeekBack) => crate::ui::icons::Icon::SeekBack,
                         Some(DiscAction::PlayPause) => {
                             if paused {
                                 crate::ui::icons::Icon::Play
@@ -1862,13 +2013,17 @@ pub(crate) fn draw_hud(
                                 crate::ui::icons::Icon::Pause
                             }
                         }
-                        Some(DiscAction::Stop) => crate::ui::icons::Icon::Stop,
+                        Some(DiscAction::SeekForward) => crate::ui::icons::Icon::SeekForward,
+                        Some(DiscAction::PrevChapter) => crate::ui::icons::Icon::ChapterBack,
+                        Some(DiscAction::NextChapter) => crate::ui::icons::Icon::ChapterNext,
                         Some(DiscAction::Next) => crate::ui::icons::Icon::SkipNext,
+                        Some(DiscAction::Stop) => crate::ui::icons::Icon::Stop,
                         Some(DiscAction::Subtitles) => crate::ui::icons::Icon::Cc,
                         Some(DiscAction::Audio) => crate::ui::icons::Icon::Audio,
                         Some(DiscAction::More) | None => crate::ui::icons::Icon::More,
                     };
-                    TransportButton::new(i, Rect::new(btn_x(i), BTN_Y, BTN_S, BTN_S))
+                    let Some(frame) = disc_rect(i, next) else { continue };
+                    TransportButton::new(i, frame)
                         .icon(icon)
                         .focused(focus == 1 && btn == i)
                         // The whole control row stands on the VIDEO PLANE — see `ControlGround`. It is
@@ -1879,6 +2034,7 @@ pub(crate) fn draw_hud(
                         .scale(pop)
                         .draw(&e, p);
                 }
+                draw_transport_copy(p, meta);
             }
         }
 
@@ -2058,54 +2214,56 @@ mod tests {
     const SW: f32 = 1000.0;
     const DUR: i64 = 1_000;
 
-    /// The disc row's geometry and its hit-test are ONE definition (`icon_hit` is documented as the
-    /// single source of the rects, shared with the draw), so the property worth asserting is that
-    /// they agree: every disc's own centre must hit-test back to that disc. Added when the row grew
-    /// a third disc — the `…` overflow — because the previous shape hard-coded two positions and a
-    /// `(0..2)` scan, and a third button that draws but cannot be clicked is exactly the kind of
-    /// half-wired control this file's `ControlSlot` note exists to prevent.
-    ///
-    /// Both widths are walked: a movie's five discs and a series' six. The count is the row's own
-    /// (`ControlSlot::items`), so a hit map that scanned a constant would pass on the wide row and
-    /// silently answer past the last disc on the narrow one.
+    /// The row's geometry and its hit-test are ONE definition (`disc_rect` is documented as the
+    /// single source of the rects), so the property worth asserting is that they agree: every
+    /// item's own centre must hit-test back to that item. Both widths are walked — a movie's nine
+    /// items and a series' ten — because the count is the row's own (`ControlSlot::items`), and a
+    /// hit map that scanned a constant would pass on the wide row and silently answer past the last
+    /// item on the narrow one.
     #[test]
     fn every_disc_hit_tests_back_to_itself() {
-        let cy = BTN_Y + BTN_S * 0.5;
         for next in [false, true] {
             let slot = ControlSlot::Discs { next };
             for i in 0..slot.items() {
-                let cx = btn_x(i) + BTN_S * 0.5;
-                assert_eq!(icon_hit(slot, cx, cy), Some(i), "disc {i} centre, next={next}");
+                let r = disc_rect(i, next).expect("a drawn item has a rect");
+                assert_eq!(
+                    icon_hit(slot, r.x + r.w * 0.5, r.y + r.h * 0.5),
+                    Some(i),
+                    "item {i} centre, next={next}"
+                );
             }
         }
     }
 
     /// **The row's order, which three surfaces read**: the draw, the hit map and the OK handler.
-    /// Play/Pause is first because it is the one disc a viewer reaches for without looking, the
-    /// skip disc sits beside it, and the three that open a panel keep the right edge they had
-    /// before the transport controls arrived.
+    /// The reference's transport cluster leads (seek back, Play, seek forward, previous chapter,
+    /// next chapter), then the tools close on the right edge with the panel discs LAST, which is
+    /// what keeps Subtitles/Audio/`…` on `CTRL_RIGHT` when the conditional skip disc comes and
+    /// goes.
     #[test]
-    fn the_disc_row_puts_the_transport_controls_first_and_keeps_the_panel_discs_right() {
+    fn the_disc_row_puts_the_transport_cluster_first_and_keeps_the_panel_discs_right() {
         use DiscAction::*;
-        assert_eq!(disc_count(false), 5);
-        assert_eq!(disc_count(true), 6);
+        assert_eq!(disc_count(false), 9);
+        assert_eq!(disc_count(true), 10);
+        assert_eq!(tool_count(false), 4);
+        assert_eq!(tool_count(true), 5);
         assert_eq!(
             (0..disc_count(false)).map(|i| disc_action(i, false).unwrap()).collect::<Vec<_>>(),
-            vec![PlayPause, Stop, Subtitles, Audio, More],
+            vec![SeekBack, PlayPause, SeekForward, PrevChapter, NextChapter, Stop, Subtitles, Audio, More],
             "a movie: no disc to skip to"
         );
         assert_eq!(
             (0..disc_count(true)).map(|i| disc_action(i, true).unwrap()).collect::<Vec<_>>(),
-            vec![PlayPause, Stop, Next, Subtitles, Audio, More],
+            vec![SeekBack, PlayPause, SeekForward, PrevChapter, NextChapter, Next, Stop, Subtitles, Audio, More],
             "a series with another episode queued"
         );
         // Past the last disc there is no action, on either width — the OK handler falls through to
         // a no-op rather than acting on an index the row never drew.
-        assert_eq!(disc_action(5, false), None);
-        assert_eq!(disc_action(6, true), None);
+        assert_eq!(disc_action(9, false), None);
+        assert_eq!(disc_action(10, true), None);
         assert_eq!(disc_action(-1, true), None);
-        // The panel discs are the LAST three whatever the width, which is what keeps them on
-        // `CTRL_RIGHT`: the row is right-anchored, so an insertion on the right would move them.
+        // The panel discs are the LAST three whatever the width, and they are TOOLS: the row is
+        // anchored at both ends, so an insertion in the middle would move them off that edge.
         for next in [false, true] {
             let n = disc_count(next);
             assert_eq!(disc_action(n - 1, next), Some(More));
@@ -2114,78 +2272,94 @@ mod tests {
         }
     }
 
-    /// The row is right-anchored and does not overlap itself: the LAST disc ends exactly at
-    /// `CTRL_RIGHT`, each disc sits a full `BTN_GAP` clear of its neighbour, and the whole span is
-    /// `CTRL_ROW_W` — which is the floor `ctrl_slot` gives a stand-in, so a drifting span would
-    /// silently let the Skip pill shrink the row.
+    /// **Both ends are pinned and one line is shared.** The transport cluster starts at the app
+    /// margin in the reference's widths; the tool cluster ends at `CTRL_RIGHT`; every item is
+    /// square and centred on `CTRL_CY`; and the 108px Play disc — the tallest, and the reason
+    /// `CTRL_CY` sits where it does — clears the rail below it. A row that shared a TOP edge
+    /// instead would drop the Play disc onto the scrubber.
     #[test]
-    fn the_disc_row_is_right_anchored_and_spans_ctrl_row_w() {
-        assert_eq!(
-            btn_x(BTN_N - 1) + BTN_S,
-            CTRL_RIGHT,
-            "last disc must end at the row's edge"
-        );
-        for i in 1..BTN_N {
-            assert_eq!(
-                btn_x(i) - (btn_x(i - 1) + BTN_S),
-                BTN_GAP,
-                "gap before disc {i}"
-            );
+    fn the_row_pins_its_two_ends_and_its_play_disc_clears_the_rail() {
+        assert_eq!(disc_rect(0, false).unwrap().x, SB_X, "the row starts at the app margin");
+        for i in 1..TRANSPORT_N {
+            let (a, b) = (disc_rect(i - 1, false).unwrap(), disc_rect(i, false).unwrap());
+            assert_eq!(b.x - (a.x + a.w), CLUSTER_GAP, "gap before item {i}");
         }
-        assert_eq!(
-            CTRL_RIGHT - btn_x(0),
-            CTRL_ROW_W,
-            "drawn span vs the stand-in floor"
+        for next in [false, true] {
+            let last = disc_rect(disc_count(next) - 1, next).unwrap();
+            assert_eq!(last.x + last.w, CTRL_RIGHT, "the tools end at the row's edge");
+            for i in (TRANSPORT_N + 1)..disc_count(next) {
+                let (a, b) = (disc_rect(i - 1, next).unwrap(), disc_rect(i, next).unwrap());
+                assert_eq!(b.x - (a.x + a.w), TOOL_GAP, "tool gap before item {i}, next={next}");
+            }
+            for i in 0..disc_count(next) {
+                let r = disc_rect(i, next).unwrap();
+                assert_eq!(r.y + r.h * 0.5, CTRL_CY, "item {i} on the row's centre line");
+            }
+        }
+        let play = disc_rect(1, false).unwrap();
+        assert_eq!((play.w, play.h), (W_PLAY, W_PLAY), "Play is the big disc");
+        assert!(
+            play.y + play.h <= SB_Y - 20.0,
+            "the Play disc must clear the rail: its bottom is {} and the rail starts at {SB_Y}",
+            play.y + play.h
         );
+    }
+
+    /// **A chapter hop lands on a chapter's own start, and nowhere when there is no chapter in
+    /// that direction.** The back disc is the reference's rule: into a chapter it goes to that
+    /// chapter's start, and the second press — once the playhead is already at the very beginning —
+    /// goes to the previous one. Forward at the last chapter does NOT seek: a disc that cannot do
+    /// its job must do nothing, not jump to zero.
+    #[test]
+    fn a_chapter_hop_lands_on_a_start_and_nowhere_past_the_ends() {
+        let ch = |start_ms: i64| crate::metadata::Chapter {
+            index: 1,
+            start_ms,
+            title: String::new(),
+            thumb: String::new(),
+        };
+        let chs = [ch(0), ch(60_000), ch(120_000)];
+        assert_eq!(chapter_target(&chs, 0, false), Some(0), "at the first start it stays there");
+        assert_eq!(chapter_target(&chs, 30_000_000_000, false), Some(0), "into chapter 1");
+        assert_eq!(chapter_target(&chs, 61_000_000_000, false), Some(0), "1s into chapter 2, so the one before");
+        assert_eq!(chapter_target(&chs, 65_000_000_000, false), Some(60_000_000_000), "5s into chapter 2, so its own start");
+        assert_eq!(chapter_target(&chs, 65_000_000_000, true), Some(120_000_000_000));
+        assert_eq!(chapter_target(&chs, 130_000_000_000, true), None, "nowhere past the last chapter");
+        assert_eq!(chapter_target(&[], 1_000_000_000, true), None, "no chapters at all");
     }
 
     /// A point in the row's band but in a GAP, or past either end, belongs to no disc — the click
     /// path falls through to the scrubber there, so a gap that answered `Some` would open a track
-    /// menu from a press on empty chrome.
+    /// menu from a press on empty chrome. The vertical band is the TALLEST item's, so the ring
+    /// around a small disc still belongs to the row it visibly sits in.
     #[test]
     fn gaps_and_the_row_ends_belong_to_no_disc() {
-        let cy = BTN_Y + BTN_S * 0.5;
-        assert_eq!(
-            icon_hit(ControlSlot::Discs { next: false }, btn_x(0) - 1.0, cy),
-            None,
-            "left of the row"
-        );
-        assert_eq!(
-            icon_hit(ControlSlot::Discs { next: false }, CTRL_RIGHT + 1.0, cy),
-            None,
-            "right of the row"
-        );
-        for i in 1..disc_count(false) {
-            let mid = btn_x(i) - BTN_GAP * 0.5;
+        let slot = ControlSlot::Discs { next: false };
+        let first = disc_rect(0, false).unwrap();
+        assert_eq!(icon_hit(slot, first.x - 1.0, CTRL_CY), None, "left of the row");
+        assert_eq!(icon_hit(slot, CTRL_RIGHT + 1.0, CTRL_CY), None, "right of the row");
+        for i in 1..TRANSPORT_N {
+            let (a, b) = (disc_rect(i - 1, false).unwrap(), disc_rect(i, false).unwrap());
             assert_eq!(
-                icon_hit(ControlSlot::Discs { next: false }, mid, cy),
+                icon_hit(slot, (a.x + a.w + b.x) * 0.5, CTRL_CY),
                 None,
-                "gap before disc {i}"
+                "gap before item {i}"
             );
         }
-        // and the band itself is bounded vertically
-        let cx = btn_x(0) + BTN_S * 0.5;
-        assert_eq!(
-            icon_hit(ControlSlot::Discs { next: false }, cx, BTN_Y - 1.0),
-            None,
-            "above the row"
-        );
-        assert_eq!(
-            icon_hit(ControlSlot::Discs { next: false }, cx, BTN_Y + BTN_S + 1.0),
-            None,
-            "below the row"
-        );
+        let cx = first.x + first.w * 0.5;
+        assert_eq!(icon_hit(slot, cx, CTRL_CY - W_PLAY * 0.5 - 1.0), None, "above the row");
+        assert_eq!(icon_hit(slot, cx, CTRL_CY + W_PLAY * 0.5 + 1.0), None, "below the row");
     }
 
     /// While a stand-in owns the row the discs are not on screen, so nothing in that band may
     /// report a disc — the rule `icon_hit`'s `slot` parameter exists for.
     #[test]
     fn a_stand_in_owning_the_row_hides_every_disc_from_the_hit_test() {
-        let cy = BTN_Y + BTN_S * 0.5;
         let slot = slot_for(Some(marker(MarkerKind::Intro, false)), false);
         for i in 0..BTN_N {
+            let r = disc_rect(i, true).unwrap();
             assert_eq!(
-                icon_hit(slot, btn_x(i) + BTN_S * 0.5, cy),
+                icon_hit(slot, r.x + r.w * 0.5, r.y + r.h * 0.5),
                 None,
                 "disc {i} under a stand-in"
             );

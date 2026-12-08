@@ -69,7 +69,18 @@ updated: "2026-12-07"
 - [ ] **Player (`reference/project/Reproductor.dc.html`)**, measured against `ui/player_hud.rs` today:
       - Top row (over a 220px gradient): back arrow at x 56 (64), the title `Name (year)` at 36, the
         clock at 28 on the right. Today: a 54px title and no clock.
-      - Transport row, LEFT-aligned at x 56, over a 360px bottom gradient: rewind-10 (76), play
+      - Transport row: DONE (widths 76/108/76/76/76 + 72px tools, cluster at `SB_X` because the
+        5% overscan frame is 96, not the mock's 56/64 — recorded deviation). What landed:
+        `Icon::SeekBack/SeekForward/ChapterBack/ChapterNext` (four new assets, the "no rewind
+        button" rule reversed where it was written), `DiscAction::{SeekBack,SeekForward,
+        PrevChapter,NextChapter}`, `disc_rect(idx, next)` as the one geometry, `tool_count`,
+        `chapter_target` (pure, tested), the two catalog keys in es/en/be, and the seek dispatch
+        through `player::request_seek` + `scrub_clamp_target`. `Stop` and `Next` stay as tool
+        discs so no capability was lost. The title block moved to the TOP (36px) with a 220px top
+        ramp, because a bottom-left title and a bottom-left transport cannot coexist.
+        STILL OWED: back disc at the top LEFT, the wall clock at the top right, and the year in
+        the title (`Name (year)`).
+      - The reference's own numbers, for the record, LEFT-aligned at x 56, over a 360px bottom gradient: rewind-10 (76), play
         (108, accent disc), forward-10 (76), previous chapter (76), next chapter (76), then
         `Termina a las HH:MM` (26) and the chapter name (24), a spacer, and four tool discs (72) on
         the right. Today the row is 64px discs pinned to the RIGHT edge (`CTRL_Y = SCR_H - 288`,
