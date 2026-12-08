@@ -2148,7 +2148,7 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Screen<H> for Deta
         if preview_punch_through(preview.picture) {
             crate::gfx::frame_clear_through();
         } else {
-            crate::gfx::frame_clear(theme::CLEAR_RGB.0, theme::CLEAR_RGB.1, theme::CLEAR_RGB.2);
+            crate::gfx::frame_clear_theme();
         }
         let p = f.painter;
         let nav_page_alpha = f.nav_page_alpha;

@@ -678,7 +678,7 @@ impl<H: AppLike> Screen<H> for JfLoginScreen {
         self.prepare_logo();
     }
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, H>) {
-        crate::gfx::frame_clear(theme::CLEAR_RGB.0, theme::CLEAR_RGB.1, theme::CLEAR_RGB.2);
+        crate::gfx::frame_clear_theme();
         let p = f.painter;
         // The sign-in screen is the first thing a new user sees, before Home has any artwork to
         // lend it - `Painter::root()`, not `p`, for the ground, the same rule the other route

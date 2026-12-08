@@ -1299,7 +1299,7 @@ impl HomeScreen {
     }
 
     fn draw_page<H: HomeLike>(&mut self, f: &mut DrawFrame<'_, '_, H>) {
-        crate::gfx::frame_clear(theme::CLEAR_RGB.0, theme::CLEAR_RGB.1, theme::CLEAR_RGB.2);
+        crate::gfx::frame_clear_theme();
         // **How far this page has left its head, for the shared bar's brand.** Home's head is the
         // billboard, and two motions leave it: the DIVE (`snap`, 0..1 across the billboard→grid
         // transition, which one wheel tick starts) and the shelf scroll (`scroll_y`, px) once the
