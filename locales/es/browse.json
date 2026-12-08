@@ -511,6 +511,12 @@
   "browse.search.recents": "BÚSQUEDAS RECIENTES",
   "browse.search.results": "RESULTADOS DE BÚSQUEDA",
   "browse.search.searching": "Buscando en {sources}",
+  "browse.search.summary": {
+    "one": "{count} resultado para «{query}» en todas las bibliotecas",
+    "many": "{count} resultados para «{query}» en todas las bibliotecas",
+    "other": "{count} resultados para «{query}» en todas las bibliotecas"
+  },
+  "browse.search.summary_empty": "Escribe para buscar en todas las bibliotecas",
   "browse.search.shared_libraries": {
     "one": "{count} biblioteca compartida",
     "many": "{count} bibliotecas compartidas",
