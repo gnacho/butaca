@@ -392,9 +392,24 @@
     "value": "Direct Stream",
     "description": "Human-readable description of the active playback delivery mode."
   },
+  "widgets.player.chapter_now": {
+    "value": "Chapter {number} · {title}",
+    "description": "Player transport: the chapter now playing, number and its own name.",
+    "args": {
+      "number": "i64",
+      "title": "str"
+    }
+  },
   "widgets.player.chapters": {
     "value": "Chapters",
     "description": "Bottom navigation tab in the player."
+  },
+  "widgets.player.ends_at": {
+    "value": "Ends at {time}",
+    "description": "Player transport, beside the discs: the wall-clock time the item will finish at.",
+    "args": {
+      "time": "str"
+    }
   },
   "widgets.player.info": {
     "value": "Info",

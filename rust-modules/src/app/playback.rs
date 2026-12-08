@@ -1036,6 +1036,43 @@ pub(crate) unsafe fn activate_player_row(
         // that order is how OK on "Stop" ends up opening the subtitle menu.
         use crate::ui::player_hud::DiscAction;
         match crate::ui::player_hud::disc_action(btn, next) {
+            // The two seek discs are a ten-second hop each, clamped to what the pipeline can
+            // prime: `scrub_clamp_target` is the scrubber's own rule (never before zero, never
+            // inside the last three seconds), reused so the discs and the bar cannot disagree
+            // about where an item ends.
+            Some(DiscAction::SeekBack) | Some(DiscAction::SeekForward) => {
+                let delta = if matches!(
+                    crate::ui::player_hud::disc_action(btn, next),
+                    Some(DiscAction::SeekBack)
+                ) {
+                    -10_000_000_000
+                } else {
+                    10_000_000_000
+                };
+                let target = crate::ui::player_hud::scrub_clamp_target(
+                    intended_pos(ps) + delta,
+                    crate::player::duration_ns(),
+                );
+                request_seek(target);
+                resume_if_paused(pa);
+            }
+            // A chapter hop lands on a chapter's OWN start — nowhere at all when there is no
+            // chapter in that direction, which is what stops the last chapter's disc from
+            // seeking to zero.
+            Some(DiscAction::PrevChapter) | Some(DiscAction::NextChapter) => {
+                let forward = matches!(
+                    crate::ui::player_hud::disc_action(btn, next),
+                    Some(DiscAction::NextChapter)
+                );
+                if let Some(ns) = crate::ui::player_hud::chapter_target(
+                    bridge.metadata_view().playing_chapters(),
+                    intended_pos(ps),
+                    forward,
+                ) {
+                    request_seek(ns);
+                    resume_if_paused(pa);
+                }
+            }
             Some(DiscAction::PlayPause) => {
                 // The disc is the transport toggle. `set_transport_paused` is the same door the
                 // PAUSE and PLAY keys use, so the three inputs cannot disagree about what the
