@@ -357,6 +357,8 @@ const SB_Y: f32 = SCR_H - 198.0;
 const SB_H: f32 = 8.0;
 /// The playhead knob's radius: the reference's 28px disc.
 const KNOB_R: f32 = 14.0;
+/// A chapter mark's width: the reference's `3px` tick.
+const TICK_W: f32 = 3.0;
 const BTN_S: f32 = 64.0; // right-side control button size (mockup ≈ 68)
 const BTN_GAP: f32 = 22.0;
 const BTN_Y: f32 = SCR_H - 288.0;
@@ -1341,22 +1343,24 @@ pub(crate) fn scrub_frac_x(mx: f32) -> f32 {
     ((mx - SB_BAR_X) / sb_w()).clamp(0.0, 1.0)
 }
 
-// ---- the rail carries NO marks ------------------------------------------------------------
-// Nothing is drawn on the scrubber but the track, the watched fill and the playhead. Two kinds of
-// mark have been tried here and both were removed, for the same reason and by the same judgement:
+// ---- the rail carries CHAPTER marks, and no segment bands --------------------------------
+// The scrubber draws the track, the watched fill, the playhead and a tick at every chapter start
+// (`draw_playbar`). Two judgements, kept apart because they were made for different reasons:
 //
-//   * chapter-boundary ticks — the rail reads cleaner as one continuous bar. The chapter LIST is
-//     the affordance (`ui/chapters_panel.rs`, off `metadata::playing_chapters()`).
-//   * intro/credits segment bands — removed 2026-08-04. They were `RAIL_MARKER`, white at 0.42
-//     against a 0.20 track, so a credits band on a feature film was a bright unlabelled patch
-//     floating near the right end of an otherwise empty rail. Reviewed cold on a screenshot it
-//     read as a RENDERING ARTIFACT, not as information, which is a complete failure of the thing.
-//
-// Neither loses anything: the Skip Intro / Skip Credits pill (`screens/player/skip_pill.rs`) is driven from
-// the very same `metadata::playing_markers()` and appears exactly when a marker is reachable, so
-// the band was decoration duplicating a control that already announces itself. Do not re-add
-// either as a "cheap win" — the marker data is already in memory, which is precisely what makes
-// drawing it tempting and still wrong.
+//   * chapter-boundary ticks are DRAWN, since the Litefin reference (`Reproductor.dc.html`) draws
+//     them: 3x20 at 70% white on every chapter start. This reverses the earlier "the rail reads
+//     cleaner as one continuous bar" call, and the reason it reverses is the redesign itself —
+//     the reference is the single source of truth for this screen and it puts the marks there.
+//     The chapter LIST (`ui/chapters_panel.rs`, off `metadata::playing_chapters()`) stays the
+//     scrubbing affordance; the ticks only show where a chapter begins.
+//   * intro/credits segment bands stay REMOVED (2026-08-04). They were `RAIL_MARKER`, white at
+//     0.42 against a 0.20 track, so a credits band on a feature film was a bright unlabelled
+//     patch floating near the right end of an otherwise empty rail. Reviewed cold on a
+//     screenshot it read as a RENDERING ARTIFACT, not as information, which is a complete
+//     failure of the thing. The Skip Intro / Skip Credits pill
+//     (`screens/player/skip_pill.rs`) is driven from the very same `metadata::playing_markers()`
+//     and appears exactly when a marker is reachable, so the band was decoration duplicating a
+//     control that already announces itself.
 
 /// draw a clock string centred on `cx` as ONE label box, clamped so it stays inside [lo, hi].
 /// (The old last-':'-anchor read visibly lopsided once the clock grew to H:MM:SS — "1:05" left of
@@ -1498,8 +1502,10 @@ pub(crate) enum Knob {
 /// differently: the player route from its own scrub gesture, seek target and focus ring
 /// ([`Playbar::live`]), and the detail page's full-trailer transport from a preview session that
 /// has none of the three.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct Playbar {
+// `Clone`/`Copy` only: the chapter slice is borrowed from the item's metadata, which implements
+// neither `PartialEq` nor `Debug`, and nothing compares or prints a `Playbar`.
+#[derive(Clone, Copy)]
+pub(crate) struct Playbar<'a> {
     /// the DISPLAYED playhead (a seek target, a scrub preview or the published position)
     pub(crate) pos_ns: i64,
     pub(crate) dur_ns: i64,
@@ -1508,17 +1514,22 @@ pub(crate) struct Playbar {
     pub(crate) mark: TransportMark,
     /// drives the inline spinner's rotation
     pub(crate) now: u32,
+    /// **Every chapter's start, in ms**, for the marks on the rail. Empty for a transport with no
+    /// chapters (the trailer's), which draws none.
+    pub(crate) chapters: &'a [crate::metadata::Chapter],
 }
 
-impl Playbar {
+impl<'a> Playbar<'a> {
     /// The player route's bar: the live scrub preview and seek target over the published
-    /// playhead, the knob from the HUD's own focus ring, and the four-state read-out.
+    /// playhead, the knob from the HUD's own focus ring, the four-state read-out, and the chapter
+    /// marks.
     fn live(
         ps: &crate::route::PlaybackSession,
         busy: Busy,
         focus: i32,
         since_play_ms: Option<u32>,
         now: u32,
+        chapters: &'a [crate::metadata::Chapter],
     ) -> Self {
         let scrub = crate::player::TX.scrub_ns.load(Relaxed);
         // while a seek is loading, freeze the playhead at the target (no wobble through the reopen);
@@ -1559,13 +1570,28 @@ impl Playbar {
             knob,
             mark: transport_mark(paused, busy, scrub >= 0, dispos, livepos, since_play_ms),
             now,
+            chapters,
         }
     }
 }
 
+/// **Where a chapter's mark goes on the rail**, in screen x — `None` when it would say nothing.
+///
+/// A chapter that starts at 0 draws exactly on the bar's own origin, so it is skipped. A zero
+/// duration has no fraction to state either. Everything else is `start / duration` along the bar,
+/// CLAMPED: a server whose last chapter starts past the reported duration would otherwise draw a
+/// mark outside the rail.
+fn chapter_tick_x(start_ms: i64, dur_ns: i64, sx: f32, sw: f32) -> Option<f32> {
+    if start_ms <= 0 || dur_ns <= 0 {
+        return None;
+    }
+    let f = (start_ms as f64 * 1_000_000.0 / dur_ns as f64).clamp(0.0, 1.0) as f32;
+    Some(sx + sw * f)
+}
+
 /// The playbar: scrubber, playhead knob, elapsed/remaining clocks and the state read-out. The
 /// player HUD and the detail page's full-trailer transport both draw it, so the two cannot drift.
-pub(crate) fn draw_playbar(p: Painter, bar: Playbar, measure: &dyn crate::ui::machine::Measure) {
+pub(crate) fn draw_playbar(p: Painter, bar: Playbar<'_>, measure: &dyn crate::ui::machine::Measure) {
     let e = hud_env();
     let white = theme::TEXT_PRIMARY;
     let dim = theme::TEXT_SECONDARY;
@@ -1591,9 +1617,18 @@ pub(crate) fn draw_playbar(p: Painter, bar: Playbar, measure: &dyn crate::ui::ma
     p.rect(Rect::new(sx, sy, sw, sh), sh * 0.5, track, track, 0.0);
     let fw = (sw as f64 * frac) as f32;
     if fw > sh * 0.5 {
-        p.rrect(Rect::new(sx, sy, fw, sh), sh * 0.5, 0.0, white);
+        p.rrect(Rect::new(sx, sy, fw, sh), sh * 0.5, 0.0, theme::ACCENT);
     } else if fw > 0.0 {
-        p.rrect(Rect::new(sx, sy, fw, sh), fw * 0.5, 0.0, white);
+        p.rrect(Rect::new(sx, sy, fw, sh), fw * 0.5, 0.0, theme::ACCENT);
+    }
+    // **A chapter's start is a mark on the rail**: the reference's 3x20 tick at 70% white, centred
+    // on the boundary and drawn OVER the fill so it reads in both states. The first chapter starts
+    // at 0 and would draw on the bar's own origin, where it says nothing.
+    let ink = [1.0f32, 1.0, 1.0, 0.7];
+    for ch in bar.chapters {
+        if let Some(x) = chapter_tick_x(ch.start_ms, dur, sx, sw) {
+            p.rect(Rect::new(x - TICK_W * 0.5, sy - 6.0, TICK_W, 20.0), 0.0, ink, ink, 0.0);
+        }
     }
     // playhead: a focus-glowing knob when the scrubber is focused, a plain knob while scrubbing,
     // else a thin tick.
@@ -1847,7 +1882,7 @@ pub(crate) fn draw_hud(
             }
         }
 
-        draw_playbar(p, Playbar::live(ps, busy, focus, row.since_play_ms(now), now), measure);
+        draw_playbar(p, Playbar::live(ps, busy, focus, row.since_play_ms(now), now, meta.playing_chapters()), measure);
     } // end `if transport`
 
     // bottom tabs as pills — Chapters only appears when the item actually has chapters
@@ -1917,6 +1952,26 @@ mod tests {
     use crate::metadata::{Marker, MarkerKind};
     use crate::screens::player::skip_pill::SkipAction;
 
+    /// **A chapter's mark lands where that chapter starts**, and the two chapter starts that would
+    /// not say anything (the item's own origin, a rail with no length) draw nothing.
+    #[test]
+    fn a_chapter_mark_lands_at_its_start_and_the_origin_draws_none() {
+        let (sx, sw) = (100.0, 1000.0);
+        let dur = 600_000_000_000; // ten minutes in ns
+        assert_eq!(super::chapter_tick_x(0, dur, sx, sw), None, "chapter 1 starts at the origin");
+        assert_eq!(super::chapter_tick_x(300_000, 0, sx, sw), None, "no duration, no fraction");
+        assert_eq!(
+            super::chapter_tick_x(300_000, dur, sx, sw),
+            Some(sx + sw * 0.5),
+            "half way through the item is half way along the rail"
+        );
+        assert_eq!(
+            super::chapter_tick_x(900_000, dur, sx, sw),
+            Some(sx + sw),
+            "a start past the reported duration clamps to the rail's end"
+        );
+    }
+
     /// **The playbar's clocks come from ONE snapshot of the transport** (`player::readout`): the
     /// position, the duration and the pause state are read together, so a clock cannot state a
     /// fresh position against a stale duration — which is what three separate loads of three live
@@ -1953,7 +2008,7 @@ mod tests {
         crate::player::TX.paused.store(true, Relaxed);
 
         let ps = crate::route::PlaybackSession::default();
-        let bar = super::Playbar::live(&ps, super::Busy::None, 1, None, 0);
+        let bar = super::Playbar::live(&ps, super::Busy::None, 1, None, 0, &[]);
         assert_eq!(bar.pos_ns, 120_000_000_000, "the elapsed clock states the snapshot's playhead");
         assert_eq!(bar.dur_ns, 7_200_000_000_000, "…and the snapshot's duration beside it");
         assert!(
