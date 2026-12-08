@@ -899,7 +899,7 @@ pub const RAIL_FILL: [f32; 4] = with_a(WHITE, 0.95);
 /// "this bit is special", and the rail sits straight over moving video.
 // (RAIL_MARKER, white @ 0.42, was the intro/credits band on the scrubber. Removed 2026-08-04 with
 // the band itself — at twice the track's opacity it read as a rendering artifact rather than as
-// information. See the "the rail carries NO marks" note in ui/player_hud.rs.)
+// information. See the "the rail carries CHAPTER marks" note in ui/player_hud.rs.)
 /// The blue ambient envelope for a page with no artwork to key from. The four stops create a
 /// soft directional wash at the same low cost as an UltraBlur gradient, without a blur pass.
 pub const WASH_BLUE_CORNERS: [[f32; 4]; 4] =

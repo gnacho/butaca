@@ -74,11 +74,13 @@ updated: "2026-12-07"
         `Termina a las HH:MM` (26) and the chapter name (24), a spacer, and four tool discs (72) on
         the right. Today the row is 64px discs pinned to the RIGHT edge (`CTRL_Y = SCR_H - 288`,
         `CTRL_RIGHT = SCR_W - MARGIN_X`) with no times and no chapter discs.
-      - Progress row UNDER the transport: elapsed (26, 110 wide) at the left, the bar (8 tall,
-        radius 4) with accent progress, chapter TICKS (3x20, white 70%) at every chapter start and a
-        28px white KNOB at the playhead, then the duration (26, 110, right). Today the bar spans the
-        full width (`sb_w()` = screen less margins), the elapsed label rides UNDER the knob and the
-        duration sits at the right end, with no ticks.
+      - Progress row UNDER the transport: DONE. Elapsed (26, 110 wide) at the left, the bar (8
+        tall, radius 4) with ACCENT progress, chapter TICKS (3x20, white 70%) at every chapter start
+        (`chapter_tick_x`, first chapter skipped) and a 28px white KNOB at the playhead, then the
+        duration (26, 110, right). `SB_BAR_X`/`sb_w()` leave room for the two clocks and the grab
+        band and `scrub_frac_x` moved with them. The old remaining-time label and its collision
+        guard are gone. NOTE the chapter ticks reverse the old "the rail carries NO marks" call,
+        on the reference's own authority (the reason is written where that call lived).
       - The scrubber's grab band (`SCRUB_BAND`, `SCRUB_HOT`) and `sb_fraction` are computed from
         `SB_X`/`sb_w()`, so narrowing the bar for the two clocks moves the hit math with it.
       - Skip pill (right 64, bottom 300, 72 tall) and the up-next card (right 64, bottom 300, 520

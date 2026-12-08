@@ -481,6 +481,8 @@ impl Transport {
                 knob: Knob::Tick,
                 mark: self.mark(paused, live_ns),
                 now: self.now_ms,
+                // A trailer has no chapters, and its bar draws no marks.
+                chapters: &[],
             },
             measure,
         );
