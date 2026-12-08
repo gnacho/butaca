@@ -519,6 +519,14 @@ pub struct Session {
     /// Install-wide subtitle background step (none, box, heavier box), same scope.
     #[serde(default, deserialize_with = "de_soft_u8", skip_serializing_if = "is_zero_u8")]
     pub(crate) subtitle_background: u8,
+    /// **The install's look**: which background theme and which accent, as indices into
+    /// `ui::theme`'s tables. Both default to 0 — today's background and Jellyfin's violet — and are
+    /// skipped on write while 0, so a session persisted before this field existed round-trips
+    /// byte-identical and an install that never opened Ajustes looks exactly as it did.
+    #[serde(default, deserialize_with = "de_soft_u8", skip_serializing_if = "is_zero_u8")]
+    pub(crate) theme_index: u8,
+    #[serde(default, deserialize_with = "de_soft_u8", skip_serializing_if = "is_zero_u8")]
+    pub(crate) accent_index: u8,
     /// What an episode ending does. `Auto` starts the next one when the Up Next countdown runs
     /// out, `Ask` leaves the card up until the user acts on it, and `Off` never offers it, so the
     /// credits roll and the player stays where it is. Skipped on write while `Auto`, so a session
@@ -649,6 +657,10 @@ struct CanonicalSessionPreferences {
     subtitle_position: u8,
     #[serde(default, deserialize_with = "de_soft_u8", skip_serializing_if = "is_zero_u8")]
     subtitle_background: u8,
+    #[serde(default, deserialize_with = "de_soft_u8", skip_serializing_if = "is_zero_u8")]
+    theme_index: u8,
+    #[serde(default, deserialize_with = "de_soft_u8", skip_serializing_if = "is_zero_u8")]
+    accent_index: u8,
     #[serde(default, deserialize_with = "de_soft_up_next_policy", skip_serializing_if = "UpNextPolicy::is_auto")]
     up_next_policy: UpNextPolicy,
     #[serde(default, deserialize_with = "de_soft_up_next_window", skip_serializing_if = "Option::is_none")]
@@ -699,6 +711,8 @@ impl Default for CanonicalSessionPreferences {
             subtitle_scale: 0,
             subtitle_position: 0,
             subtitle_background: 0,
+            theme_index: 0,
+            accent_index: 0,
             up_next_policy: UpNextPolicy::default(),
             up_next_window_s: None,
             marker_policy: MarkerPolicy::default(),
@@ -751,6 +765,8 @@ fn split_public(session: &Session) -> Result<crate::storage::state::PublicPayloa
         subtitle_scale: session.subtitle_scale,
         subtitle_position: session.subtitle_position,
         subtitle_background: session.subtitle_background,
+        theme_index: session.theme_index,
+        accent_index: session.accent_index,
         up_next_policy: session.up_next_policy,
         up_next_window_s: session.up_next_window_s,
         marker_policy: session.marker_policy,
@@ -825,6 +841,8 @@ pub(crate) fn join_canonical(
         subtitle_scale: preferences.subtitle_scale,
         subtitle_position: preferences.subtitle_position,
         subtitle_background: preferences.subtitle_background,
+        theme_index: preferences.theme_index,
+        accent_index: preferences.accent_index,
         up_next_policy: preferences.up_next_policy,
         up_next_window_s: preferences.up_next_window_s,
         marker_policy: preferences.marker_policy,
@@ -859,6 +877,8 @@ fn public_session(public: &crate::storage::state::PublicPayload) -> Session {
         subtitle_scale: preferences.subtitle_scale,
         subtitle_position: preferences.subtitle_position,
         subtitle_background: preferences.subtitle_background,
+        theme_index: preferences.theme_index,
+        accent_index: preferences.accent_index,
         up_next_policy: preferences.up_next_policy,
         up_next_window_s: preferences.up_next_window_s,
         marker_policy: preferences.marker_policy,
