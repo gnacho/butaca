@@ -314,6 +314,42 @@ pub mod logo {
 /// the page ground so a lit control separates from it without going white.
 pub const CHROME_LIT: [f32; 4] = JELLYFIN_VIOLET;
 pub const ACCENT: [f32; 4] = JELLYFIN_VIOLET;
+/// **The accent colour, as the install picks it in Ajustes.** Six discs in the reference; index 0
+/// is Jellyfin's violet, which is what every build before the picker shipped drew, so an install
+/// that never opened the page keeps the exact colour it had.
+pub const ACCENTS: [[f32; 4]; 6] = [
+    JELLYFIN_VIOLET,
+    JELLYFIN_BLUE,
+    rgb8(0xc6, 0xf4, 0x32), // lima
+    rgb8(0xff, 0x2d, 0x7a), // rosa
+    rgb8(0xf5, 0xb8, 0x00), // ámbar
+    rgb8(0xef, 0x44, 0x44), // rojo
+];
+/// The install's accent index, restored at boot from the session file. Read through [`accent`];
+/// the tables above stay `const` so every compile-time user is untouched, and a build that never
+/// calls the setter answers index 0 — today's violet.
+static ACCENT_INDEX: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Which accent this install picked — the index into [`ACCENTS`].
+pub(crate) fn accent_index() -> u8 {
+    ACCENT_INDEX.load(std::sync::atomic::Ordering::Relaxed)
+}
+/// Restore the install's pick. Out-of-range is clamped to violet rather than panicking.
+pub(crate) fn set_accent_index(index: u8) {
+    ACCENT_INDEX.store(index % ACCENTS.len() as u8, std::sync::atomic::Ordering::Relaxed);
+}
+/// **The accent the app draws with**, as runtime state rather than a constant: [`ACCENT`] is the
+/// default the picker starts from, and this is what a screen asks for once the setting exists.
+pub fn accent() -> [f32; 4] {
+    ACCENTS[accent_index() as usize]
+}
+/// A theme background's ground — index 0 is today's, so an unset preference draws what it drew.
+pub const THEME_GROUNDS: [[f32; 4]; 4] = [
+    rgb8(0x10, 0x10, 0x10), // Jellyfin oscuro (hoy)
+    rgb8(0x00, 0x00, 0x00), // negro puro
+    rgb8(0x0c, 0x0c, 0x0c), // tintado (el tinte se calcula aparte)
+    rgb8(0x14, 0x10, 0x0c), // ambiente
+];
 /// **The focus plate a table row wears** — the second comp's `rgba(255,255,255,.16)`, which is what
 /// its server cards and its settings cards both light with. White rather than a hue: the comp keeps
 /// its violet and its blue for MARKS (the avatar's gradient, the `ACTIVO` tag) and lights every

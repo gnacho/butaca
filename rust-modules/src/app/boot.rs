@@ -927,6 +927,8 @@ pub(crate) unsafe fn construct(
     crate::route::restore_show_recently_added(session.show_recently_added());
     crate::route::restore_series_tracks(session.series_tracks.as_slice());
     restore_subtitle_appearance(&session);
+    // The install's look rides the same file and the same moment: a preference, restored once.
+    crate::ui::theme::set_accent_index(session.accent_index);
     // The subtitle tone rides the same file and the same moment: a preference, restored once.
     crate::player::restore_subtitle_tone(session.subtitle_tone());
     crate::player::restore_audio_enhancements(session.audio_enhancements());

@@ -37,3 +37,28 @@ fn a_subtitle_appearance_in_the_file_is_what_the_picker_and_the_composer_read_af
     );
     restore(0, 0, 0);
 }
+
+/// **The install's accent survives a relaunch, and an install that never picked one keeps the
+/// violet it always drew.** Both halves in one test: the second is what makes the first safe to
+/// ship, because every existing install has no field in its file.
+#[test]
+fn the_picked_accent_comes_back_at_boot_and_an_unset_one_is_todays_violet() {
+    let _serial = crate::testlock::serial();
+    let dir = crate::server::session::TempSession::new("boot-accent");
+    // No field at all: the file an install that never opened Ajustes has.
+    std::fs::write(dir.path(), r#"{"client_id":"cid-test"}"#).expect("the fixture writes");
+    crate::ui::theme::set_accent_index(0);
+    let plain = crate::server::session::load();
+    crate::ui::theme::set_accent_index(plain.accent_index);
+    assert_eq!(crate::ui::theme::accent(), crate::ui::theme::ACCENT, "unset is today's violet");
+    assert_eq!(crate::ui::theme::accent_index(), 0, "and it is index 0, not a lucky match");
+
+    // The picker's third disc.
+    std::fs::write(dir.path(), r#"{"client_id":"cid-test","accent_index":3}"#).expect("the fixture writes");
+    let picked = crate::server::session::load();
+    assert_eq!(picked.accent_index, 3, "the file carried the pick");
+    crate::ui::theme::set_accent_index(picked.accent_index);
+    assert_eq!(crate::ui::theme::accent(), crate::ui::theme::ACCENTS[3]);
+    assert_ne!(crate::ui::theme::accent(), crate::ui::theme::ACCENT, "it is not the default");
+    crate::ui::theme::set_accent_index(0);
+}
