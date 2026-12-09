@@ -1122,6 +1122,38 @@ impl JfClient {
         ))
     }
 
+    /// **The playlists write transport seam** — one authed request whose whole answer is the
+    /// status: `Some(body)` on a 2xx (the body is empty for a DELETE and for the Move POST),
+    /// `None` on transport failure or a refusal. The method, path and body are composed by
+    /// `jellyfin::playlists` (remove / move / re-order-replace); this method is the shipping
+    /// transport behind that module's `edit_with` seam, so the write logic stays testable without
+    /// a live client.
+    pub(crate) fn playlist_send(
+        &self,
+        method: http::Method,
+        path: &str,
+        body: Option<&serde_json::Value>,
+    ) -> Option<Vec<u8>> {
+        let headers = self.authed_headers()?;
+        let refs: Vec<&str> = headers.iter().map(String::as_str).collect();
+        let reply = match body {
+            Some(body) => {
+                http::request_post_json(&self.origin, path, &refs, body.to_string().as_bytes())?
+            }
+            None => http::request(&self.origin, path, method, &refs, None)?,
+        };
+        if !reply.ok() {
+            crate::log(&format!(
+                "jellyfin: {} {} answered {}",
+                method_name(method),
+                path.split('?').next().unwrap_or(path),
+                reply.status
+            ));
+            return None;
+        }
+        Some(reply.body)
+    }
+
     /// A show's seasons (`GET /Shows/{id}/Seasons`).
     pub(crate) fn seasons(&self, series_id: &str) -> Option<ItemsResult> {
         let user_id = self.user_id()?;

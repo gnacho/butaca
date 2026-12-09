@@ -2415,7 +2415,14 @@ pub(crate) const SCREEN_SHAPES: &[&str] = &[
 /// rebaseline: the page's two internal views (the list and a playlist's entries) and their cursor
 /// and scroll are state that moves while the page is up, so a recording taken before it could not
 /// tell two of its frames apart. Re-record the replay fixtures.
-const SCREEN_SHAPES_PIN: u64 = 12617680239750661157;
+///
+/// **The playlists entries editor** (0x… → this): `screens::playlists::SHAPE` grows `menu` — the
+/// PressHold context menu's open flag, the entry it is about and the menu table's motion — and
+/// `confirm` — the "Quitar" confirmation sheet's open flag and choice. A schema transition, not a
+/// rebaseline: the menu cursor, the confirmation and the post-write focus follow are state that
+/// moves while those surfaces are up, so a recording taken before it could not tell two of their
+/// frames apart. Re-record the replay fixtures.
+const SCREEN_SHAPES_PIN: u64 = 13540801358429021564;
 
 #[cfg(test)]
 mod arg_tests {

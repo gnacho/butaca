@@ -15,6 +15,11 @@ pub(crate) enum PlaylistsCmd {
     /// OK on a playlist: fetch its entries. `name` is the section header the entries page wears.
     /// No `sid`: the entries always belong to the already-open list's server.
     OpenPlaylist { id: String, name: String },
+    /// Remove one occurrence of the open playlist (the screen confirmed it). `occurrence` is the
+    /// row's `#index:stamp` key when the server duplicated a `PlaylistItemId`, else the wire id.
+    Remove { playlist: String, occurrence: String },
+    /// Move one occurrence of the open playlist to `index` (0-based destination).
+    Move { playlist: String, occurrence: String, index: usize },
     Close,
 }
 

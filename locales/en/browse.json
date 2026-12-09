@@ -1901,6 +1901,26 @@
     "value": "This playlist is empty",
     "description": "A playlist's entries read-out when it holds no rows"
   },
+  "browse.playlists.move_up": {
+    "value": "Move up",
+    "description": "Entries context menu row: move the entry one place up"
+  },
+  "browse.playlists.move_down": {
+    "value": "Move down",
+    "description": "Entries context menu row: move the entry one place down"
+  },
+  "browse.playlists.remove": {
+    "value": "Remove",
+    "description": "Entries context menu row, and the confirmation's destructive verb: remove the entry"
+  },
+  "browse.playlists.remove_question": {
+    "value": "Remove this entry?",
+    "description": "Confirmation question before removing a playlist entry"
+  },
+  "browse.playlists.write_failed": {
+    "value": "Couldn't update the playlist",
+    "description": "Read-out when a move or remove is refused by the server; the list is unchanged"
+  },
   "browse.library.no_episodes": {
     "value": "No episodes in {library}",
     "description": "Empty episode listing in the selected library",

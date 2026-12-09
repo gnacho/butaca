@@ -20,6 +20,25 @@ pub(crate) enum PlaylistsStatus {
     Failed,
 }
 
+/// What a write (remove / move) is doing. The entries page reads it: a rejection is read out
+/// (never silent) and the list is left exactly as it was.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum WritePhase {
+    #[default]
+    Idle,
+    /// A write is queued or in flight. One at a time; a further write is dropped until it lands.
+    Busy,
+    /// The last write was refused, or the order moved under it. The list is unchanged.
+    Rejected,
+}
+
+/// A write the entries page confirmed: remove one occurrence, or move it to `index`.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+enum Write {
+    Remove { playlist: String, occurrence: String },
+    Move { playlist: String, occurrence: String, index: usize },
+}
+
 /// What the playlists page holds: the account's playlists, and — once one is opened — its rows.
 /// The list and the entries are one owner because OK on a playlist READS the same store rather than
 /// pushing a second screen, and the entries must survive BACK to the list exactly as they were.
@@ -32,6 +51,10 @@ pub(crate) struct Playlists {
     pub(crate) open: Option<(String, String)>,
     pub(crate) entries_status: PlaylistsStatus,
     pub(crate) entries: Vec<crate::jellyfin::playlists::PlaylistEntry>,
+    /// The write awaiting its worker turn, if any. Private: the screen reads [`Self::write_phase`].
+    write: Option<Write>,
+    /// What the last write is doing, for the entries page's read-out.
+    pub(crate) write_phase: WritePhase,
 }
 
 impl Playlists {
@@ -43,6 +66,8 @@ impl Playlists {
             open: None,
             entries_status: PlaylistsStatus::Loading,
             entries: Vec::new(),
+            write: None,
+            write_phase: WritePhase::Idle,
         }
     }
 }
@@ -62,17 +87,20 @@ impl<'a> PlaylistsView<'a> {
 enum Job {
     List,
     Entries { id: String },
+    Write(Write),
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Landing {
     List(Vec<crate::jellyfin::playlists::Playlist>),
     Entries(Vec<crate::jellyfin::playlists::PlaylistEntry>),
+    Write { ok: bool },
     Transport,
 }
 
-/// One job on the worker: the two `GET`s the page makes, both answered by the Jellyfin client's
-/// read side. A `None` from either is a transport failure, exactly as the data layer reports it.
+/// One job on the worker: the page's reads, and the two writes its entries page performs — all
+/// answered by the Jellyfin client. A `None` from a read is a transport failure; a write folds its
+/// refusal into `Write { ok: false }`, exactly as the data layer reports it.
 fn run_job(sid: ServerId, job: Job) -> Landing {
     let run = || -> Result<Landing, Landing> {
         Ok(match job {
@@ -83,6 +111,12 @@ fn run_job(sid: ServerId, job: Job) -> Landing {
             Job::Entries { id } => match crate::jellyfin::playlists::entries(sid, &id) {
                 Some(rows) => Landing::Entries(rows),
                 None => Landing::Transport,
+            },
+            Job::Write(Write::Remove { playlist, occurrence }) => Landing::Write {
+                ok: crate::jellyfin::playlists::remove(sid, &playlist, &occurrence),
+            },
+            Job::Write(Write::Move { playlist, occurrence, index }) => Landing::Write {
+                ok: crate::jellyfin::playlists::move_entry(sid, &playlist, &occurrence, index),
             },
         })
     };
@@ -187,6 +221,24 @@ impl PlaylistsState {
                 self.supersede(adapter);
                 self.current.take().is_some()
             }
+            PlaylistsCmd::Remove { playlist, occurrence } => {
+                let Some(current) = self.current.as_mut() else { return false };
+                if current.write_phase == WritePhase::Busy {
+                    return false;
+                }
+                current.write = Some(Write::Remove { playlist, occurrence });
+                current.write_phase = WritePhase::Busy;
+                true
+            }
+            PlaylistsCmd::Move { playlist, occurrence, index } => {
+                let Some(current) = self.current.as_mut() else { return false };
+                if current.write_phase == WritePhase::Busy {
+                    return false;
+                }
+                current.write = Some(Write::Move { playlist, occurrence, index });
+                current.write_phase = WritePhase::Busy;
+                true
+            }
         }
     }
 
@@ -218,6 +270,10 @@ impl PlaylistsState {
 
     fn job(&self) -> Option<Job> {
         let c = self.current.as_ref()?;
+        // A pending write takes priority: it must land before the reload it triggers.
+        if let Some(write) = &c.write {
+            return Some(Job::Write(write.clone()));
+        }
         if c.status == PlaylistsStatus::Loading && c.playlists.is_empty() && c.open.is_none() {
             return Some(Job::List);
         }
@@ -233,15 +289,21 @@ impl PlaylistsState {
         if adapter.fetch.busy() || self.retry_cd > 0 {
             return;
         }
-        let Some(c) = self.current.as_ref() else { return };
         // The installed-client guard is load-bearing: slot 0 is also a valid server slot in this
         // build, and the playlists read only ever answers for the Jellyfin server.
-        if c.sid != crate::jellyfin::SERVER_ID {
-            return;
-        }
+        let sid = match self.current.as_ref() {
+            Some(c) if c.sid == crate::jellyfin::SERVER_ID => c.sid,
+            _ => return,
+        };
         let Some(job) = self.job() else { return };
+        // A write is one-shot: once claimed it must not be offered again (the landing it triggers
+        // re-arms the entries read instead).
+        if matches!(job, Job::Write(_)) {
+            if let Some(c) = self.current.as_mut() {
+                c.write = None;
+            }
+        }
         let generation = self.generation;
-        let sid = c.sid;
         adapter.fetch.claim();
         let worker_adapter = Arc::clone(adapter);
         let request = serde_json::json!({"store":"playlists","slot":0,"gen":generation,
@@ -268,6 +330,20 @@ impl PlaylistsState {
             Landing::Entries(rows) => {
                 c.entries = rows;
                 c.entries_status = if c.entries.is_empty() { PlaylistsStatus::Empty } else { PlaylistsStatus::Ready };
+                true
+            }
+            Landing::Write { ok } => {
+                if ok {
+                    // The list must never lie: after a successful write, re-read the open
+                    // playlist's rows so the page repaints what the server actually holds.
+                    if c.open.is_some() {
+                        c.entries_status = PlaylistsStatus::Loading;
+                        c.entries.clear();
+                    }
+                    c.write_phase = WritePhase::Idle;
+                } else {
+                    c.write_phase = WritePhase::Rejected;
+                }
                 true
             }
             Landing::Transport => {
@@ -361,5 +437,54 @@ mod tests {
         adapter.land(state.generation(), Landing::Transport);
         assert!(state.take_landing_for_test(&adapter));
         assert_eq!(state.view().current().unwrap().status, PlaylistsStatus::Failed);
+    }
+
+    fn opened() -> (Arc<PlaylistsAdapter>, PlaylistsState) {
+        let adapter = Arc::new(PlaylistsAdapter::default());
+        let mut state = PlaylistsState::default();
+        state.run(&adapter, PlaylistsCmd::Open { sid: crate::jellyfin::SERVER_ID });
+        adapter.land(state.generation(), Landing::List(vec![playlist("a", "A")]));
+        assert!(state.take_landing_for_test(&adapter));
+        state.run(&adapter, PlaylistsCmd::OpenPlaylist { id: "a".into(), name: "A".into() });
+        adapter.land(state.generation(), Landing::Entries(vec![entry("1"), entry("2")]));
+        assert!(state.take_landing_for_test(&adapter));
+        (adapter, state)
+    }
+
+    /// A successful write reloads the open playlist's entries (the list must never keep lying),
+    /// and a rejected write leaves the list untouched and marks the phase for the read-out.
+    #[test]
+    fn a_write_reloads_on_success_and_preserves_the_list_on_rejection() {
+        let (adapter, mut state) = opened();
+        assert!(state.run(&adapter, PlaylistsCmd::Remove { playlist: "a".into(), occurrence: "1".into() }));
+        assert_eq!(state.view().current().unwrap().write_phase, WritePhase::Busy);
+        assert!(matches!(state.job(), Some(Job::Write(_))), "the write is the next job");
+
+        adapter.land(state.generation(), Landing::Write { ok: true });
+        assert!(state.take_landing_for_test(&adapter));
+        let view = state.view().current().unwrap();
+        assert_eq!(view.write_phase, WritePhase::Idle);
+        assert_eq!(view.entries_status, PlaylistsStatus::Loading);
+        assert!(view.entries.is_empty(), "the old list must not survive a successful write");
+
+        let (adapter, mut state) = opened();
+        assert!(state.run(&adapter, PlaylistsCmd::Remove { playlist: "a".into(), occurrence: "1".into() }));
+        adapter.land(state.generation(), Landing::Write { ok: false });
+        assert!(state.take_landing_for_test(&adapter));
+        let view = state.view().current().unwrap();
+        assert_eq!(view.write_phase, WritePhase::Rejected);
+        assert_eq!(view.entries.len(), 2, "a rejection leaves the list as it was");
+        assert_eq!(view.entries_status, PlaylistsStatus::Ready);
+    }
+
+    /// One write at a time: a second one is dropped while the first is in flight.
+    #[test]
+    fn a_second_write_is_dropped_while_one_is_in_flight() {
+        let (adapter, mut state) = opened();
+        assert!(state.run(&adapter, PlaylistsCmd::Remove { playlist: "a".into(), occurrence: "1".into() }));
+        assert!(!state.run(&adapter, PlaylistsCmd::Move {
+            playlist: "a".into(), occurrence: "2".into(), index: 0,
+        }), "one write at a time");
+        assert_eq!(state.view().current().unwrap().write_phase, WritePhase::Busy);
     }
 }
