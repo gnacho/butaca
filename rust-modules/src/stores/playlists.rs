@@ -20,6 +20,10 @@ pub(crate) enum PlaylistsCmd {
     Remove { playlist: String, occurrence: String },
     /// Move one occurrence of the open playlist to `index` (0-based destination).
     Move { playlist: String, occurrence: String, index: usize },
+    /// Create a new playlist named `name` (the screen's field already trimmed it for the write).
+    Create { name: String },
+    /// Rename the playlist `playlist` to `name`.
+    Rename { playlist: String, name: String },
     Close,
 }
 

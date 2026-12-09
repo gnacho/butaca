@@ -1921,6 +1921,18 @@
     "value": "Couldn't update the playlist",
     "description": "Read-out when a move or remove is refused by the server; the list is unchanged"
   },
+  "browse.playlists.new": {
+    "value": "New playlist",
+    "description": "The list page's action row that opens the create field"
+  },
+  "browse.playlists.rename": {
+    "value": "Rename",
+    "description": "The playlist context menu's row that opens the rename field"
+  },
+  "browse.playlists.name_placeholder": {
+    "value": "Playlist name",
+    "description": "The name field's placeholder while the draft is empty"
+  },
   "browse.library.no_episodes": {
     "value": "No episodes in {library}",
     "description": "Empty episode listing in the selected library",

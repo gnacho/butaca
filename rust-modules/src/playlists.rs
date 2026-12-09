@@ -32,11 +32,13 @@ pub(crate) enum WritePhase {
     Rejected,
 }
 
-/// A write the entries page confirmed: remove one occurrence, or move it to `index`.
+/// A write the page confirmed: remove or move one occurrence, create a playlist, or rename one.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Write {
     Remove { playlist: String, occurrence: String },
     Move { playlist: String, occurrence: String, index: usize },
+    Create { name: String },
+    Rename { playlist: String, name: String },
 }
 
 /// What the playlists page holds: the account's playlists, and — once one is opened — its rows.
@@ -95,12 +97,16 @@ enum Landing {
     List(Vec<crate::jellyfin::playlists::Playlist>),
     Entries(Vec<crate::jellyfin::playlists::PlaylistEntry>),
     Write { ok: bool },
+    /// A create landed: the list reloads on success.
+    Create { ok: bool },
+    /// A rename landed: the list reloads on success, and the open playlist's name follows.
+    Rename { playlist: String, name: String, ok: bool },
     Transport,
 }
 
-/// One job on the worker: the page's reads, and the two writes its entries page performs — all
-/// answered by the Jellyfin client. A `None` from a read is a transport failure; a write folds its
-/// refusal into `Write { ok: false }`, exactly as the data layer reports it.
+/// One job on the worker: the page's reads, and the writes its list and entries pages perform —
+/// all answered by the Jellyfin client. A `None` from a read is a transport failure; a write folds
+/// its refusal into `ok: false`, exactly as the data layer reports it.
 fn run_job(sid: ServerId, job: Job) -> Landing {
     let run = || -> Result<Landing, Landing> {
         Ok(match job {
@@ -118,6 +124,13 @@ fn run_job(sid: ServerId, job: Job) -> Landing {
             Job::Write(Write::Move { playlist, occurrence, index }) => Landing::Write {
                 ok: crate::jellyfin::playlists::move_entry(sid, &playlist, &occurrence, index),
             },
+            Job::Write(Write::Create { name }) => Landing::Create {
+                ok: crate::jellyfin::playlists::create(sid, &name).is_some(),
+            },
+            Job::Write(Write::Rename { playlist, name }) => {
+                let ok = crate::jellyfin::playlists::rename(sid, &playlist, &name);
+                Landing::Rename { playlist, name: name.trim().to_string(), ok }
+            }
         })
     };
     run().unwrap_or_else(|failed| failed)
@@ -239,6 +252,24 @@ impl PlaylistsState {
                 current.write_phase = WritePhase::Busy;
                 true
             }
+            PlaylistsCmd::Create { name } => {
+                let Some(current) = self.current.as_mut() else { return false };
+                if current.write_phase == WritePhase::Busy {
+                    return false;
+                }
+                current.write = Some(Write::Create { name });
+                current.write_phase = WritePhase::Busy;
+                true
+            }
+            PlaylistsCmd::Rename { playlist, name } => {
+                let Some(current) = self.current.as_mut() else { return false };
+                if current.write_phase == WritePhase::Busy {
+                    return false;
+                }
+                current.write = Some(Write::Rename { playlist, name });
+                current.write_phase = WritePhase::Busy;
+                true
+            }
         }
     }
 
@@ -274,7 +305,7 @@ impl PlaylistsState {
         if let Some(write) = &c.write {
             return Some(Job::Write(write.clone()));
         }
-        if c.status == PlaylistsStatus::Loading && c.playlists.is_empty() && c.open.is_none() {
+        if c.status == PlaylistsStatus::Loading && c.playlists.is_empty() {
             return Some(Job::List);
         }
         if let Some((id, _)) = &c.open {
@@ -340,6 +371,31 @@ impl PlaylistsState {
                         c.entries_status = PlaylistsStatus::Loading;
                         c.entries.clear();
                     }
+                    c.write_phase = WritePhase::Idle;
+                } else {
+                    c.write_phase = WritePhase::Rejected;
+                }
+                true
+            }
+            Landing::Create { ok } => {
+                if ok {
+                    // The list must never lie: after creating, re-read the account's playlists.
+                    c.status = PlaylistsStatus::Loading;
+                    c.playlists.clear();
+                    c.write_phase = WritePhase::Idle;
+                } else {
+                    c.write_phase = WritePhase::Rejected;
+                }
+                true
+            }
+            Landing::Rename { playlist, name, ok } => {
+                if ok {
+                    // The open playlist's header follows the new name; the list reloads either way.
+                    if c.open.as_ref().is_some_and(|(id, _)| id == &playlist) {
+                        c.open = Some((playlist, name));
+                    }
+                    c.status = PlaylistsStatus::Loading;
+                    c.playlists.clear();
                     c.write_phase = WritePhase::Idle;
                 } else {
                     c.write_phase = WritePhase::Rejected;
@@ -486,5 +542,43 @@ mod tests {
             playlist: "a".into(), occurrence: "2".into(), index: 0,
         }), "one write at a time");
         assert_eq!(state.view().current().unwrap().write_phase, WritePhase::Busy);
+    }
+
+    /// A create reloads the list; a rename reloads the list AND follows the open playlist's name.
+    #[test]
+    fn a_create_reloads_the_list_and_a_rename_follows_the_open_name() {
+        // Create: success reloads the list.
+        let (adapter, mut state) = opened();
+        assert!(state.run(&adapter, PlaylistsCmd::Create { name: "New".into() }));
+        assert!(matches!(state.job(), Some(Job::Write(Write::Create { .. }))));
+        // The claim clears the one-shot write (what `maybe_spawn` does before admitting it).
+        state.current.as_mut().unwrap().write = None;
+        adapter.land(state.generation(), Landing::Create { ok: true });
+        assert!(state.take_landing_for_test(&adapter));
+        let view = state.view().current().unwrap();
+        assert_eq!(view.write_phase, WritePhase::Idle);
+        assert_eq!(view.status, PlaylistsStatus::Loading);
+        assert!(view.playlists.is_empty(), "the list reloads after a create");
+        assert!(matches!(state.job(), Some(Job::List)), "the reload is the next job");
+
+        // Rename: the open playlist's name follows, and the list reloads.
+        let (adapter, mut state) = opened();
+        assert!(state.run(&adapter, PlaylistsCmd::Rename { playlist: "a".into(), name: "A2".into() }));
+        adapter.land(state.generation(), Landing::Rename { playlist: "a".into(), name: "A2".into(), ok: true });
+        assert!(state.take_landing_for_test(&adapter));
+        let view = state.view().current().unwrap();
+        assert_eq!(view.write_phase, WritePhase::Idle);
+        assert_eq!(view.open.as_ref().map(|(_, name)| name.as_str()), Some("A2"));
+        assert_eq!(view.status, PlaylistsStatus::Loading);
+
+        // A rejected rename leaves the open name and the list as they were.
+        let (adapter, mut state) = opened();
+        assert!(state.run(&adapter, PlaylistsCmd::Rename { playlist: "a".into(), name: "A2".into() }));
+        adapter.land(state.generation(), Landing::Rename { playlist: "a".into(), name: "A2".into(), ok: false });
+        assert!(state.take_landing_for_test(&adapter));
+        let view = state.view().current().unwrap();
+        assert_eq!(view.write_phase, WritePhase::Rejected);
+        assert_eq!(view.open.as_ref().map(|(_, name)| name.as_str()), Some("A"));
+        assert_eq!(view.status, PlaylistsStatus::Ready);
     }
 }

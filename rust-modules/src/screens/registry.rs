@@ -2422,7 +2422,13 @@ pub(crate) const SCREEN_SHAPES: &[&str] = &[
 /// rebaseline: the menu cursor, the confirmation and the post-write focus follow are state that
 /// moves while those surfaces are up, so a recording taken before it could not tell two of their
 /// frames apart. Re-record the replay fixtures.
-const SCREEN_SHAPES_PIN: u64 = 13540801358429021564;
+///
+/// **The playlists list editor** (0x… → this): `screens::playlists::SHAPE`'s `menu` subject gains
+/// the playlist variant (index, id, name — the list page's Renombrar), and the shape grows
+/// `name_field` — the create/rename field's mode, draft, caret and blink clock. A schema
+/// transition, not a rebaseline: the field's text and caret move while it is up, so a recording
+/// taken before it could not tell two of its frames apart. Re-record the replay fixtures.
+const SCREEN_SHAPES_PIN: u64 = 4103220028811315080;
 
 #[cfg(test)]
 mod arg_tests {

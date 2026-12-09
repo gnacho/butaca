@@ -1620,7 +1620,8 @@ impl JfClient {
         }
     }
 
-    fn user_id(&self) -> Option<String> {
+    /// The signed-in user's id — what every user-scoped write addresses by. `None` before login.
+    pub(crate) fn user_id(&self) -> Option<String> {
         Some(self.token.read().unwrap_or_else(|e| e.into_inner()).as_ref()?.user_id.clone())
     }
 }

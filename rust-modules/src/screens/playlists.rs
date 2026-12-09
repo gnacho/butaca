@@ -16,16 +16,17 @@ use crate::ui::consts::*;
 use crate::ui::decision_alert::{Choice, DecisionAlert, Tone};
 use crate::ui::label::{Label, VAlign};
 use crate::ui::machine::{Canon, Cx, Delivery, Effects, EntryId, FocusKey, Fx, GroupId, Handled,
-    InputEvent, InputKind, Key, LogicalState, Machine};
+    InputEvent, InputKind, Key, LogicalState, Machine, TextEdit};
 use crate::ui::popover::Popover;
 use crate::ui::present::{PresentEvent, Provenance};
 use crate::ui::screen::{Activate, At, AxisMask, Dir, DrawFrame, EdgeRule, ElemKind, Enter,
-    FocusSource, FocusTarget, Focusable, GroupKind, GroupSpec, HitSource, Hover, Placed,
+    FocusSource, FocusTarget, Focusable, GroupKind, GroupSpec, HitSource, Hover, Link, Placed,
     RenderStrategy, Screen, ScreenEvent, Seat, Step, Stop};
 use crate::ui::table::{Row, Section, TableView};
+use crate::ui::text_buffer::TextBuffer;
 use crate::ui::theme;
-use crate::ui::widgets::{Art, StatusKind, StatusOverlay};
-use crate::ui::{Env, Painter, Rect, Spring};
+use crate::ui::widgets::{Art, Button, StatusKind, StatusOverlay};
+use crate::ui::{Env, Painter, Rect, Spring, View};
 
 const HEADER_ELEM: u32 = 0;
 const FIRST_CARD_ELEM: u32 = 0x1000;
@@ -39,6 +40,11 @@ const CONFIRM_GROUP: GroupId = GroupId(3);
 const MENU_ELEM_BASE: u32 = 0x2000;
 const CONFIRM_CANCEL_ELEM: u32 = 0x3000;
 const CONFIRM_CONFIRM_ELEM: u32 = 0x3001;
+/// The list page's "Nueva playlist" action row, and the name field the list and rename menus open.
+const NEW_ELEM: u32 = 0x4000;
+const FIELD_ELEM: u32 = 0x4001;
+const NEW_GROUP: GroupId = GroupId(4);
+const FIELD_GROUP: GroupId = GroupId(5);
 
 // ── Geometry: the list and the entries page share the page's head (a DISPLAY title), and put
 // their content under it. The page is a content page, so it reads inside the same 96 on every side.
@@ -59,18 +65,44 @@ const MENU_MIN_W: f32 = 460.0;
 /// The rejected-write read-out's band, at the bottom of the entries list so the list stays on
 /// screen under it.
 const WRITE_READOUT_FRAME: Rect = Rect { x: MARGIN_X, y: SCR_H - MARGIN_Y - 130.0, w: SCR_W - 2.0 * MARGIN_X, h: 110.0 };
+/// The "Nueva playlist" action row's frame, under the grid at the bottom of the list page.
+const NEW_ROW: Rect = Rect { x: MARGIN_X, y: SCR_H - MARGIN_Y - 120.0, w: 420.0, h: StatusOverlay::CTRL_H };
+/// The name field's frame, under the page title, and its caret's width.
+const NAME_FIELD: Rect = Rect { x: MARGIN_X, y: 160.0, w: SCR_W - 2.0 * MARGIN_X, h: 96.0 };
+const FIELD_CARET_W: f32 = 5.0;
+const BLINK_MS: u32 = 530;
 
 /// Which of the page's two views is up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page { List, Entries }
 
-/// What a row of the entries context menu does. The rows are fixed ("Mover arriba", "Mover abajo",
-/// "Quitar"); `None` marks a row that is dim and inert (the first row on the first entry, the
-/// second row on the last).
+/// What a row of a context menu does. `None` marks a row that is dim and inert.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum MenuAction { MoveUp, MoveDown, Remove }
+enum MenuAction { MoveUp, MoveDown, Remove, Rename }
 
-pub(crate) const SHAPE: &'static str = "PlaylistsScreen{entry:u32,page:u32,next_card_elem:u32,card_keys:[{sid:u32,rk:String,elem:u32}],open:Option<(id:String,name:String)>,scroll:{pos:f32,vel:f32,target:f32},table:TableViewMotion,menu:{open:bool,subject:Option<(index:u32,occurrence:String)>,table:TableViewMotion},confirm:{open:bool,confirm:bool}}";
+/// What the open menu is about: a row of the entries page, or a playlist on the list page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum MenuSubject {
+    Entry { index: usize, occurrence: String },
+    Playlist { index: usize, id: String, name: String },
+}
+
+/// What the name field is for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum NameMode {
+    Create,
+    Rename { playlist: String },
+}
+
+/// The open name field: its draft, its caret and its blink clock.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct NameField {
+    mode: NameMode,
+    buffer: TextBuffer,
+    blink_us: u32,
+}
+
+pub(crate) const SHAPE: &'static str = "PlaylistsScreen{entry:u32,page:u32,next_card_elem:u32,card_keys:[{sid:u32,rk:String,elem:u32}],open:Option<(id:String,name:String)>,scroll:{pos:f32,vel:f32,target:f32},table:TableViewMotion,menu:{open:bool,subject:Option<(tag:u32,index:u32,key:String)>,table:TableViewMotion},confirm:{open:bool,confirm:bool},name_field:Option<(mode:u32,playlist:Option<String>,text:String,caret:u64,blink_us:u32)>}";
 
 pub(crate) struct PlaylistsScreen {
     entry: EntryId,
@@ -92,16 +124,17 @@ pub(crate) struct PlaylistsScreen {
     teardown_closed: bool,
     /// `(list_len, entries_len)` the last sync saw — derived, not logical state.
     synced: Option<(usize, usize)>,
-    /// The entries context menu (PressHold on a row), and the rows/actions it was built from.
+    /// The context menu (PressHold on a row or a playlist), and the rows/actions it was built from.
     menu_pop: Popover,
     menu_table: TableView,
     menu_actions: Vec<Option<MenuAction>>,
-    /// The entry the menu — and any write it submits — is about: its row index and its occurrence.
-    /// Kept through a write so focus follows the row after the reload; cleared when the menu is
-    /// cancelled or the follow has been done.
-    menu_subject: Option<(usize, String)>,
+    /// What the menu is about. Kept through a write so focus follows the row after a reload; cleared
+    /// when the menu is cancelled or the follow has been done.
+    menu_subject: Option<MenuSubject>,
     /// The confirmation sheet "Quitar" opens.
     confirm: DecisionAlert,
+    /// The open name field (create or rename), its draft, caret and blink clock.
+    name_field: Option<NameField>,
 }
 
 impl LogicalState for PlaylistsScreen {
@@ -113,16 +146,24 @@ impl LogicalState for PlaylistsScreen {
         c.f32(self.scroll.pos).f32(self.scroll.vel).f32(self.scroll_target);
         self.table.write_motion(c);
         c.bool(self.menu_pop.is_open());
-        c.option(self.menu_subject.as_ref(), |c, (index, occurrence)| {
-            c.u32(*index as u32).str(occurrence);
+        c.option(self.menu_subject.as_ref(), |c, subject| match subject {
+            MenuSubject::Entry { index, occurrence } => { c.u32(0).u32(*index as u32).str(occurrence); }
+            MenuSubject::Playlist { index, id, name } => { c.u32(1).u32(*index as u32).str(id).str(name); }
         });
         self.menu_table.write_motion(c);
         c.bool(self.confirm.is_open()).bool(self.confirm.choice() == Choice::Destructive);
+        c.option(self.name_field.as_ref(), |c, field| {
+            match &field.mode {
+                NameMode::Create => { c.u32(0); }
+                NameMode::Rename { playlist } => { c.u32(1).str(playlist); }
+            }
+            c.str(field.buffer.text()).u64(field.buffer.caret() as u64).u32(field.blink_us);
+        });
     }
     fn probe(&self, out: &mut String) {
-        out.push_str(&format!("playlists page={:?} playlists={} open={} menu={} confirm={}",
+        out.push_str(&format!("playlists page={:?} playlists={} open={} menu={} confirm={} field={}",
             self.page, self.cards.len(), self.open.is_some(),
-            self.menu_pop.is_open(), self.confirm.is_open()));
+            self.menu_pop.is_open(), self.confirm.is_open(), self.name_field.is_some()));
     }
 }
 
@@ -146,6 +187,7 @@ impl PlaylistsScreen {
             menu_actions: Vec::new(),
             menu_subject: None,
             confirm: DecisionAlert::new(),
+            name_field: None,
         }
     }
 
@@ -281,13 +323,23 @@ impl PlaylistsScreen {
         Some((index, entry))
     }
 
+    /// The playlist the engine's focus is on, if it is one of the list's cards.
+    fn focused_playlist<'a>(
+        &self,
+        view: Option<&'a crate::playlists::Playlists>,
+        cx: &Cx<'_, impl PlaylistsLike>,
+    ) -> Option<(usize, &'a Playlist)> {
+        let key = cx.focus.current.filter(|key| key.entry == self.entry)?;
+        let index = self.index_of(key.elem)?;
+        let playlist = view?.playlists.get(index)?;
+        Some((index, playlist))
+    }
+
     /// Open the entries context menu on the focused row. A write still in flight, or a menu /
-    /// confirmation already up, makes the hold a no-op.
+    /// confirmation / field already up, makes the hold a no-op.
     fn open_menu<H: PlaylistsLike>(&mut self, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> Handled {
         let view = H::playlists(cx).current().filter(|p| p.sid == Self::sid());
-        if self.menu_pop.is_open() || self.confirm.is_open()
-            || view.is_some_and(|v| v.write_phase == WritePhase::Busy)
-        {
+        if self.busy(view) {
             return Handled::Yes;
         }
         let Some((index, entry)) = self.focused_entry(view, cx) else { return Handled::No };
@@ -296,6 +348,28 @@ impl PlaylistsScreen {
         self.seat_group(fx, MENU_GROUP);
         fx.invalidate(Provenance::Input);
         Handled::Yes
+    }
+
+    /// Open the list's context menu on the focused playlist (Renombrar).
+    fn open_list_menu<H: PlaylistsLike>(&mut self, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> Handled {
+        let view = H::playlists(cx).current().filter(|p| p.sid == Self::sid());
+        if self.busy(view) {
+            return Handled::Yes;
+        }
+        let Some((index, playlist)) = self.focused_playlist(view, cx) else { return Handled::No };
+        self.build_list_menu(index, playlist);
+        self.menu_pop.open();
+        self.seat_group(fx, MENU_GROUP);
+        fx.invalidate(Provenance::Input);
+        Handled::Yes
+    }
+
+    /// Is a write, menu, confirmation or name field already up? The gate every menu open shares.
+    fn busy(&self, view: Option<&crate::playlists::Playlists>) -> bool {
+        self.menu_pop.is_open()
+            || self.confirm.is_open()
+            || self.name_field.is_some()
+            || view.is_some_and(|v| v.write_phase == WritePhase::Busy)
     }
 
     /// Build the three-row menu for the entry at `index`: Mover arriba / Mover abajo / Quitar.
@@ -319,14 +393,32 @@ impl PlaylistsScreen {
         self.menu_table.compact = true;
         let opening = self.menu_actions.iter().position(|a| a.is_some()).unwrap_or(0) as i32;
         self.menu_table.set_sections(vec![section], opening, false);
-        self.menu_subject = Some((index, entry.occurrence.clone()));
+        self.menu_subject = Some(MenuSubject::Entry { index, occurrence: entry.occurrence.clone() });
     }
 
-    /// The menu panel, anchored beside the entry it is about, clamped to the screen.
+    /// Build the one-row menu for a playlist: Renombrar.
+    fn build_list_menu(&mut self, index: usize, playlist: &Playlist) {
+        self.menu_actions = vec![Some(MenuAction::Rename)];
+        let section = Section::new("").row(Row::new(crate::i18n::msg::browse_playlists_rename()));
+        self.menu_table.compact = true;
+        self.menu_table.set_sections(vec![section], 0, false);
+        self.menu_subject = Some(MenuSubject::Playlist {
+            index,
+            id: playlist.id.clone(),
+            name: playlist.name.clone(),
+        });
+    }
+
+    /// The menu panel, anchored beside the row or card it is about, clamped to the screen.
     fn menu_frame(&self, measure: &dyn crate::ui::machine::Measure) -> Rect {
-        let anchor = self.menu_subject.as_ref()
-            .and_then(|(index, _)| self.table.row_frame(self.entries_frame(), *index as i32))
-            .unwrap_or_else(|| Rect::new(MARGIN_X, ENTRIES_TOP, SCR_W - 2.0 * MARGIN_X, crate::ui::table::ROW_H));
+        let anchor = match self.menu_subject.as_ref() {
+            Some(MenuSubject::Entry { index, .. }) => self
+                .table
+                .row_frame(self.entries_frame(), *index as i32)
+                .unwrap_or_else(|| Rect::new(MARGIN_X, ENTRIES_TOP, SCR_W - 2.0 * MARGIN_X, crate::ui::table::ROW_H)),
+            Some(MenuSubject::Playlist { index, .. }) => self.cell(*index),
+            None => Rect::new(MARGIN_X, ENTRIES_TOP, SCR_W - 2.0 * MARGIN_X, crate::ui::table::ROW_H),
+        };
         let w = self.menu_table.measured_width(measure).clamp(MENU_MIN_W, SCR_W - 2.0 * MARGIN_X);
         let h = self.menu_table.measured_height().clamp(120.0, SCR_H - 2.0 * MARGIN_Y);
         let gap = theme::space::MD;
@@ -345,13 +437,18 @@ impl PlaylistsScreen {
             MenuAction::MoveUp => self.submit_move(fx, -1),
             MenuAction::MoveDown => self.submit_move(fx, 1),
             MenuAction::Remove => self.open_confirm(fx),
+            MenuAction::Rename => {
+                if let Some(MenuSubject::Playlist { id, name, .. }) = self.menu_subject.clone() {
+                    self.open_name_field(fx, NameMode::Rename { playlist: id }, &name);
+                }
+            }
         }
     }
 
     /// Commit a move: close the menu, hand the write to the store, and seat focus back on the
     /// entry (which has not moved yet; the reload follows it afterward).
     fn submit_move<H: PlaylistsLike>(&mut self, fx: &mut Effects<'_, H>, delta: i32) {
-        let Some((index, occurrence)) = self.menu_subject.clone() else { return };
+        let Some(MenuSubject::Entry { index, occurrence }) = self.menu_subject.clone() else { return };
         let Some((playlist, _)) = self.open.clone() else { return };
         self.menu_pop.dismiss();
         let destination = (index as i32 + delta).max(0) as usize;
@@ -380,7 +477,7 @@ impl PlaylistsScreen {
         }
         self.confirm.dismiss();
         if confirm {
-            let Some((_, occurrence)) = self.menu_subject.clone() else { return };
+            let Some(MenuSubject::Entry { occurrence, .. }) = self.menu_subject.clone() else { return };
             let Some((playlist, _)) = self.open.clone() else { return };
             fx.push(Fx::App(AppFx::Store(
                 StoreId::Playlists,
@@ -395,9 +492,10 @@ impl PlaylistsScreen {
 
     /// After a write, follow the entry the write was about once the entries have reloaded: back
     /// onto that row, or onto its neighbour if it is gone. A rejection leaves the list unchanged
-    /// and simply stops following.
+    /// and simply stops following. A playlist rename has nothing to follow (the list re-seats by
+    /// remembered position).
     fn follow_write<H: PlaylistsLike>(&mut self, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) {
-        let Some((index, occurrence)) = self.menu_subject.clone() else { return };
+        let Some(MenuSubject::Entry { index, occurrence }) = self.menu_subject.clone() else { return };
         let view = H::playlists(cx).current().filter(|p| p.sid == Self::sid());
         match view.map(|v| (v.write_phase, v.entries_status)) {
             None | Some((WritePhase::Busy, _)) | Some((_, PlaylistsStatus::Loading)) => return,
@@ -411,6 +509,120 @@ impl PlaylistsScreen {
                     self.seat_elem(fx, new_index as u32);
                 }
             }
+        }
+    }
+
+    /// Open the name field for `mode`, seeded with `initial`, closing the menu and the keyboard's
+    /// on-screen panel.
+    fn open_name_field<H: PlaylistsLike>(&mut self, fx: &mut Effects<'_, H>, mode: NameMode, initial: &str) {
+        self.menu_pop.dismiss();
+        self.name_field = Some(NameField {
+            mode,
+            buffer: TextBuffer::new(initial.to_string(), initial.len()),
+            blink_us: 0,
+        });
+        self.keyboard(true, fx);
+        self.seat_group(fx, FIELD_GROUP);
+        fx.invalidate(Provenance::Input);
+    }
+
+    /// OK on the field: save the trimmed name if it is non-empty. An empty name does nothing.
+    fn confirm_name<H: PlaylistsLike>(&mut self, fx: &mut Effects<'_, H>) {
+        let Some(field) = self.name_field.as_ref() else { return };
+        if field.buffer.text().trim().is_empty() {
+            return;
+        }
+        let field = self.name_field.take().expect("the field was just present");
+        let name = field.buffer.into_text().trim().to_string();
+        self.keyboard(false, fx);
+        match field.mode {
+            NameMode::Create => fx.push(Fx::App(AppFx::Store(StoreId::Playlists,
+                StoreCmd::Playlists(PlaylistsCmd::Create { name })))),
+            NameMode::Rename { playlist } => fx.push(Fx::App(AppFx::Store(StoreId::Playlists,
+                StoreCmd::Playlists(PlaylistsCmd::Rename { playlist, name })))),
+        }
+        self.seat_group(fx, GRID_GROUP);
+        fx.invalidate(Provenance::Input);
+    }
+
+    /// BACK on the field: discard the draft and close it.
+    fn cancel_name<H: PlaylistsLike>(&mut self, fx: &mut Effects<'_, H>) {
+        self.name_field = None;
+        self.keyboard(false, fx);
+        self.seat_group(fx, GRID_GROUP);
+        fx.invalidate(Provenance::Input);
+    }
+
+    /// Open or close the TV's on-screen keyboard.
+    fn keyboard<H: PlaylistsLike>(&self, up: bool, fx: &mut Effects<'_, H>) {
+        fx.push(Fx::Deliver(fx.from(), Delivery::Keyboard { up }));
+    }
+
+    /// Apply one normalized text edit to the field's draft, re-arming the caret blink.
+    fn name_edit(&mut self, edit: &TextEdit) {
+        if let Some(field) = self.name_field.as_mut() {
+            field.buffer.edit(edit);
+            field.blink_us = 0;
+        }
+    }
+
+    /// Step the caret blink; true when the visible phase flipped.
+    fn step_blink(&mut self, dt_us: u32) -> bool {
+        let Some(field) = self.name_field.as_mut() else { return false };
+        let period = (BLINK_MS * 1000) as u64;
+        let was = (field.blink_us as u64) < period;
+        field.blink_us = ((field.blink_us as u64 + dt_us as u64) % (2 * period)) as u32;
+        was != ((field.blink_us as u64) < period)
+    }
+
+    /// The name field's frame.
+    fn field_frame(&self) -> Rect {
+        NAME_FIELD
+    }
+
+    /// The name field traps all input while it is open: text edits the draft, OK saves, BACK
+    /// cancels, and the system keyboard's state keeps focus on the field.
+    fn name_step<H: PlaylistsLike>(&mut self, ev: &ScreenEvent<H>, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> Handled {
+        match ev {
+            ScreenEvent::Tick(t) => { self.tick(*t, cx, fx); Handled::Yes }
+            ScreenEvent::Activate(_) | ScreenEvent::PressCommit(_) => { self.confirm_name(fx); Handled::Yes }
+            ScreenEvent::Input(input) => match &input.kind {
+                InputKind::Text(edit) => {
+                    self.name_edit(edit);
+                    fx.invalidate(Provenance::Input);
+                    Handled::Yes
+                }
+                InputKind::Key { key, sym, edge, .. }
+                    if *edge == crate::ui::machine::Edge::Down || *edge == crate::ui::machine::Edge::Repeat =>
+                {
+                    if *key == Key::Back {
+                        self.cancel_name(fx);
+                        return Handled::Yes;
+                    }
+                    let edit = match (*key, *sym) {
+                        (Key::Left, _) => Some(TextEdit::Left),
+                        (Key::Right, _) => Some(TextEdit::Right),
+                        (_, crate::ui::consts::SDLK_BACKSPACE) => Some(TextEdit::Backspace),
+                        (_, crate::ui::consts::SDLK_CLEAR) => Some(TextEdit::Clear),
+                        _ => None,
+                    };
+                    if let Some(edit) = edit {
+                        self.name_edit(&edit);
+                        fx.invalidate(Provenance::Input);
+                        Handled::Yes
+                    } else {
+                        Handled::No
+                    }
+                }
+                InputKind::SystemKeyboard(up) => {
+                    if *up {
+                        self.seat_group(fx, FIELD_GROUP);
+                    }
+                    Handled::Yes
+                }
+                _ => Handled::No,
+            },
+            _ => Handled::No,
         }
     }
 
@@ -482,6 +694,10 @@ impl PlaylistsScreen {
             self.menu_pop.update(t.dt());
             self.confirm.update(t.dt());
         }
+        // The name field's caret blink, re-armed on every edit.
+        if self.name_field.is_some() && self.step_blink(t.dt_us) {
+            fx.invalidate(Provenance::Input);
+        }
         self.scroll.step(self.scroll_target, K_SCROLL, t.dt());
         if (self.scroll.pos - self.scroll_target).abs() > 0.25 || self.scroll.vel.abs() > 0.5 {
             fx.note(PresentEvent::Motion);
@@ -537,11 +753,70 @@ impl PlaylistsScreen {
                 rect, rest_rect: self.cell(index), clip: Rect::FULL, hover: Hover::Focus, activate: Activate::Press });
         }
     }
+
+    /// The list page's "Nueva playlist" action row and its focus stop.
+    fn draw_new_row<H: PlaylistsLike>(&self, f: &mut DrawFrame<'_, '_, H>, view: Option<&crate::playlists::Playlists>) {
+        let _ = view;
+        let focused = f.focus.current == Some(crate::ui::machine::FocusKey { entry: self.entry, elem: NEW_ELEM });
+        let p = f.painter.alpha(f.page_alpha);
+        Button::new(crate::i18n::msg::browse_playlists_new_c().as_ptr(), theme::size::BODY, NEW_ROW)
+            .focused(focused)
+            .draw(&Env::inert(), p);
+        f.stop(p, Stop { key: crate::ui::machine::FocusKey { entry: self.entry, elem: NEW_ELEM },
+            rect: NEW_ROW, rest_rect: NEW_ROW, clip: Rect::FULL, hover: Hover::Focus, activate: Activate::Press });
+    }
+
+    /// The name field, its text and its caret (when the blink is in the shown phase).
+    fn draw_name_field<H: PlaylistsLike>(&mut self, f: &mut DrawFrame<'_, '_, H>) {
+        let Some(field) = self.name_field.as_ref() else { return };
+        let rect = self.field_frame();
+        let text = field.buffer.text();
+        let caret = field.buffer.caret();
+        let p = f.painter.alpha(f.page_alpha);
+        p.rect_rimmed(rect, 22.0, theme::SURFACE_PANEL, theme::SURFACE_PANEL, theme::CHROME_LIT, 0.0);
+        let blank = text.trim().is_empty();
+        let ink = if blank { theme::TEXT_TERTIARY } else { theme::FIELD_EDITING_INK };
+        let run = if blank {
+            crate::i18n::msg::browse_playlists_name_placeholder().to_string()
+        } else {
+            text.to_string()
+        };
+        let run = CString::new(run).unwrap_or_default();
+        let pad = 30.0;
+        let text_x = rect.x + pad;
+        let text_w = rect.w - 2.0 * pad;
+        let (cap_top, cap_base) = crate::text::text_cap_band(theme::size::HEADLINE, 1);
+        let text_y = crate::text::text_vcenter_y(theme::size::HEADLINE, 1, rect.cy());
+        {
+            let _clip = f.clip(p, Rect::new(text_x, rect.y, text_w, rect.h));
+            Label::new(run.as_ptr(), theme::size::HEADLINE, ink).bold()
+                .draw(p, Rect::new(text_x, rect.y, text_w, rect.h));
+            if !blank && field.blink_us < BLINK_MS * 1000 {
+                // The caret sits after the measured head (the text up to the caret).
+                let head = &text[..caret.min(text.len())];
+                let head_w = if head.is_empty() { 0.0 } else {
+                    let c = CString::new(head).unwrap_or_default();
+                    f.measure.width(&c, theme::size::HEADLINE, true)
+                };
+                p.rect(Rect::new(text_x + head_w, text_y + cap_top, FIELD_CARET_W, cap_base - cap_top),
+                    0.0, theme::TEXT_PRIMARY, theme::TEXT_PRIMARY, 0.0);
+            }
+        }
+        f.stop(Painter::root(), Stop { key: crate::ui::machine::FocusKey { entry: self.entry, elem: FIELD_ELEM },
+            rect, rest_rect: rect, clip: Rect::FULL, hover: Hover::Focus, activate: Activate::Press });
+    }
 }
 
 impl<H: PlaylistsLike> Focusable<H> for PlaylistsScreen {
     fn groups(&self, cx: &Cx<'_, H>, out: &mut Vec<GroupSpec>) {
         let view = H::playlists(cx).current().filter(|p| p.sid == Self::sid());
+        // The name field owns the whole focus model while it is up.
+        if self.name_field.is_some() {
+            out.push(GroupSpec { id: FIELD_GROUP, kind: GroupKind::Row { wrap: false },
+                seat: Seat::First, reachable: AxisMask::BOTH, edge: [EdgeRule::Stop; 4],
+                extent: self.field_frame(), len: 1, elem: ElemKind::Bare });
+            return;
+        }
         // The confirmation sheet owns the whole focus model while it is up.
         if self.confirm.is_open() {
             out.push(GroupSpec { id: CONFIRM_GROUP, kind: GroupKind::Row { wrap: false },
@@ -549,7 +824,7 @@ impl<H: PlaylistsLike> Focusable<H> for PlaylistsScreen {
                 extent: self.confirm_rect(cx.measure), len: 2, elem: ElemKind::Control });
             return;
         }
-        // The entries menu likewise.
+        // The context menu likewise.
         if self.menu_pop.is_open() {
             out.push(GroupSpec { id: MENU_GROUP, kind: GroupKind::Column,
                 seat: Seat::First, reachable: AxisMask::VERTICAL, edge: [EdgeRule::Stop; 4],
@@ -559,14 +834,22 @@ impl<H: PlaylistsLike> Focusable<H> for PlaylistsScreen {
             return;
         }
         match self.page {
-            Page::List if Self::playlists_len(view) > 0 => {
-                out.push(GroupSpec { id: GRID_GROUP,
-                    kind: GroupKind::Grid { cols: crate::ui::poster_grid::COLS, holes: &[] },
-                    seat: Seat::Remembered, reachable: AxisMask::BOTH,
-                    edge: [EdgeRule::Geometric; 4],
-                    extent: Rect::new(MARGIN_X, GRID_TOP - self.scroll.pos,
-                        SCR_W - 2.0 * MARGIN_X, CARD_H),
-                    len: Self::playlists_len(view), elem: ElemKind::Card });
+            Page::List => {
+                if Self::playlists_len(view) > 0 {
+                    out.push(GroupSpec { id: GRID_GROUP,
+                        kind: GroupKind::Grid { cols: crate::ui::poster_grid::COLS, holes: &[] },
+                        seat: Seat::Remembered, reachable: AxisMask::BOTH,
+                        edge: [EdgeRule::Geometric; 4],
+                        extent: Rect::new(MARGIN_X, GRID_TOP - self.scroll.pos,
+                            SCR_W - 2.0 * MARGIN_X, CARD_H),
+                        len: Self::playlists_len(view), elem: ElemKind::Card });
+                }
+                // The "Nueva playlist" action row, whenever the list has finished loading.
+                if view.is_some_and(|v| v.status == PlaylistsStatus::Ready) {
+                    out.push(GroupSpec { id: NEW_GROUP, kind: GroupKind::Row { wrap: false },
+                        seat: Seat::First, reachable: AxisMask::BOTH, edge: [EdgeRule::Stop; 4],
+                        extent: NEW_ROW, len: 1, elem: ElemKind::Control });
+                }
             }
             Page::Entries if Self::entries_len(view) > 0 => {
                 out.push(GroupSpec { id: ENTRIES_GROUP, kind: GroupKind::Column,
@@ -580,6 +863,9 @@ impl<H: PlaylistsLike> Focusable<H> for PlaylistsScreen {
 
     fn group_of(&self, key: &u32, cx: &Cx<'_, H>) -> Option<GroupId> {
         let _ = cx;
+        if self.name_field.is_some() {
+            return (*key == FIELD_ELEM).then_some(FIELD_GROUP);
+        }
         if self.confirm.is_open() {
             return matches!(*key, CONFIRM_CANCEL_ELEM | CONFIRM_CONFIRM_ELEM).then_some(CONFIRM_GROUP);
         }
@@ -588,6 +874,7 @@ impl<H: PlaylistsLike> Focusable<H> for PlaylistsScreen {
         }
         match self.page {
             Page::List if self.index_of(*key).is_some() => Some(GRID_GROUP),
+            Page::List if *key == NEW_ELEM => Some(NEW_GROUP),
             Page::Entries if self.entry_index(*key).is_some() => Some(ENTRIES_GROUP),
             _ => None,
         }
@@ -595,6 +882,9 @@ impl<H: PlaylistsLike> Focusable<H> for PlaylistsScreen {
 
     fn neighbour(&self, key: crate::ui::machine::FocusKey<u32>, dir: Dir, cx: &Cx<'_, H>) -> Step<u32> {
         let _ = cx;
+        if self.name_field.is_some() {
+            return Step::Edge;
+        }
         if self.confirm.is_open() {
             let elem = match (key.elem, dir) {
                 (CONFIRM_CANCEL_ELEM, Dir::Right) => CONFIRM_CONFIRM_ELEM,
@@ -640,6 +930,11 @@ impl<H: PlaylistsLike> Focusable<H> for PlaylistsScreen {
     }
 
     fn place(&self, key: &u32, cx: &Cx<'_, H>, _at: At) -> Option<Placed> {
+        if self.name_field.is_some() {
+            if *key != FIELD_ELEM { return None; }
+            let rect = self.field_frame();
+            return Some(Placed { rect, rest_rect: rect, clip: Rect::FULL, index: Some(0) });
+        }
         if self.confirm.is_open() {
             if !matches!(*key, CONFIRM_CANCEL_ELEM | CONFIRM_CONFIRM_ELEM) { return None; }
             let rect = self.confirm_frame(*key == CONFIRM_CONFIRM_ELEM, cx.measure);
@@ -655,6 +950,9 @@ impl<H: PlaylistsLike> Focusable<H> for PlaylistsScreen {
         }
         match self.page {
             Page::List => {
+                if *key == NEW_ELEM {
+                    return Some(Placed { rect: NEW_ROW, rest_rect: NEW_ROW, clip: Rect::FULL, index: Some(0) });
+                }
                 let index = self.index_of(*key)?;
                 let rect = self.cell(index);
                 Some(Placed { rect: rect.scaled(crate::ui::poster_grid::STYLE.focus_scale),
@@ -670,6 +968,9 @@ impl<H: PlaylistsLike> Focusable<H> for PlaylistsScreen {
 
     fn reconcile(&self, want: crate::ui::machine::FocusKey<u32>, cx: &Cx<'_, H>) -> crate::ui::machine::FocusKey<u32> {
         let view = H::playlists(cx).current().filter(|p| p.sid == Self::sid());
+        if self.name_field.is_some() {
+            return crate::ui::machine::FocusKey { entry: self.entry, elem: FIELD_ELEM };
+        }
         if self.confirm.is_open() {
             let elem = match self.confirm.choice() {
                 Choice::Destructive => CONFIRM_CONFIRM_ELEM,
@@ -685,8 +986,13 @@ impl<H: PlaylistsLike> Focusable<H> for PlaylistsScreen {
         match self.page {
             Page::List => {
                 if self.index_of(want.elem).is_some() { return want; }
+                if want.elem == NEW_ELEM && view.is_some_and(|v| v.status == PlaylistsStatus::Ready) {
+                    return want;
+                }
                 if Self::playlists_len(view) > 0 {
                     crate::ui::machine::FocusKey { entry: self.entry, elem: self.card_at(0).unwrap_or(HEADER_ELEM) }
+                } else if view.is_some_and(|v| v.status == PlaylistsStatus::Ready) {
+                    crate::ui::machine::FocusKey { entry: self.entry, elem: NEW_ELEM }
                 } else { crate::ui::machine::FocusKey { entry: self.entry, elem: HEADER_ELEM } }
             }
             Page::Entries => {
@@ -700,6 +1006,12 @@ impl<H: PlaylistsLike> Focusable<H> for PlaylistsScreen {
 
     fn seat(&self, group: GroupId, from: Placed, cx: &Cx<'_, H>) -> crate::ui::machine::FocusKey<u32> {
         let _ = cx;
+        if group == FIELD_GROUP {
+            return crate::ui::machine::FocusKey { entry: self.entry, elem: FIELD_ELEM };
+        }
+        if group == NEW_GROUP {
+            return crate::ui::machine::FocusKey { entry: self.entry, elem: NEW_ELEM };
+        }
         if group == CONFIRM_GROUP {
             return crate::ui::machine::FocusKey { entry: self.entry, elem: CONFIRM_CANCEL_ELEM };
         }
@@ -722,6 +1034,10 @@ impl<H: PlaylistsLike> Focusable<H> for PlaylistsScreen {
 impl<H: PlaylistsLike> Machine<H> for PlaylistsScreen {
     type Ev = ScreenEvent<H>;
     fn step(&mut self, ev: &Self::Ev, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> Handled {
+        // The name field traps all input while it is open.
+        if self.name_field.is_some() {
+            return self.name_step(ev, cx, fx);
+        }
         // The confirmation sheet traps its own input while it is up.
         if self.confirm.visible() {
             match ev {
@@ -766,7 +1082,8 @@ impl<H: PlaylistsLike> Machine<H> for PlaylistsScreen {
                     if *edge == crate::ui::machine::Edge::Down => {
                     self.menu_pop.dismiss();
                     self.menu_subject = None;
-                    self.seat_group(fx, ENTRIES_GROUP);
+                    let group = match self.page { Page::List => GRID_GROUP, Page::Entries => ENTRIES_GROUP };
+                    self.seat_group(fx, group);
                     fx.invalidate(Provenance::Input);
                     return Handled::Yes;
                 }
@@ -786,7 +1103,10 @@ impl<H: PlaylistsLike> Machine<H> for PlaylistsScreen {
                 Handled::Yes
             }
             ScreenEvent::PressHold(_) => {
-                if self.page == Page::Entries { self.open_menu(cx, fx) } else { Handled::No }
+                match self.page {
+                    Page::Entries => self.open_menu(cx, fx),
+                    Page::List => self.open_list_menu(cx, fx),
+                }
             }
             ScreenEvent::Activate(elem) if *elem == crate::screens::registry::HEADER_CRUMB => {
                 if self.page == Page::Entries {
@@ -831,6 +1151,10 @@ impl PlaylistsScreen {
         let view = H::playlists(cx).current().filter(|p| p.sid == Self::sid());
         match self.page {
             Page::List => {
+                if elem == NEW_ELEM {
+                    self.open_name_field(fx, NameMode::Create, "");
+                    return Handled::Yes;
+                }
                 let Some(index) = self.index_of(elem) else { return Handled::No };
                 let Some(playlist) = view.and_then(|p| p.playlists.get(index)) else { return Handled::No };
                 self.open = Some((playlist.id.clone(), playlist.name.clone()));
@@ -872,6 +1196,13 @@ impl<H: PlaylistsLike> Screen<H> for PlaylistsScreen {
     fn state(&self) -> &dyn LogicalState { self }
     fn crumb(&self, _cx: &Cx<'_, H>) -> Option<std::borrow::Cow<'_, str>> { None }
     fn back_control(&self, _cx: &Cx<'_, H>) -> Option<Rect> { Some(crate::ui::widgets::back_control_frame()) }
+    /// DOWN off the grid's last row reaches "Nueva playlist"; UP from it returns to the grid.
+    fn links(&self, out: &mut Vec<Link>) {
+        if self.page == Page::List && self.name_field.is_none() {
+            out.push(Link { from: GRID_GROUP, dir: Dir::Down, to: NEW_GROUP });
+            out.push(Link { from: NEW_GROUP, dir: Dir::Up, to: GRID_GROUP });
+        }
+    }
     fn prepare(&mut self, _budget: &mut crate::ui::frame::Budget, _cx: &Cx<'_, H>) {}
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, H>) {
         let p = f.painter.alpha(f.page_alpha);
@@ -883,6 +1214,13 @@ impl<H: PlaylistsLike> Screen<H> for PlaylistsScreen {
                 match Self::list_status(view) {
                     PlaylistsStatus::Ready => {
                         if let Some(v) = view { self.draw_grid(f, v); }
+                        self.draw_new_row(f, view);
+                        // A rejected write is read out over the unchanged list, never silent.
+                        if view.is_some_and(|v| v.write_phase == WritePhase::Rejected) {
+                            let overlay = StatusOverlay::new(WRITE_READOUT_FRAME,
+                                crate::i18n::msg::browse_playlists_write_failed_c(), StatusKind::Failed);
+                            overlay.draw_measured(&Env::inert(), p, f.measure);
+                        }
                     }
                     status => {
                         let overlay = Self::status_overlay(status, f.cx.tick.ms, crate::i18n::msg::browse_playlists_empty_c());
@@ -944,6 +1282,10 @@ impl<H: PlaylistsLike> Screen<H> for PlaylistsScreen {
                         rect, rest_rect: rect, clip: Rect::FULL, hover: Hover::Focus, activate: Activate::Press });
                 }
             }
+        }
+        // The name field, on top of everything, while create/rename is being typed.
+        if self.name_field.is_some() {
+            self.draw_name_field(f);
         }
     }
     fn render(&self) -> RenderStrategy { RenderStrategy::Page }
@@ -1165,7 +1507,7 @@ mod tests {
         step(&mut screen, ScreenEvent::PressHold(crate::ui::machine::PressId(1)),
             &cx(store.view(), Some(focus)));
         assert!(screen.menu_pop.is_open());
-        assert_eq!(screen.menu_subject, Some((0, "o1".to_string())));
+        assert_eq!(screen.menu_subject, Some(MenuSubject::Entry { index: 0, occurrence: "o1".to_string() }));
     }
 
     /// A move row hands the store a Move with the row's own occurrence and the destination index;
@@ -1245,5 +1587,82 @@ mod tests {
             crate::ui::machine::Fx::App(AppFx::Store(StoreId::Playlists,
                 StoreCmd::Playlists(PlaylistsCmd::Remove { playlist, occurrence })))
                 if playlist == "a" && occurrence == "o1")));
+    }
+
+    /// A committed text edit, as the SDL text input drains it.
+    fn text_event(text: &str) -> ScreenEvent<PlaylistsHost> {
+        ScreenEvent::Input(crate::ui::machine::InputEvent {
+            at: Tick::default(), source: crate::ui::machine::Source::Script,
+            kind: InputKind::Text(TextEdit::Commit(text.into())),
+        })
+    }
+
+    /// The "Nueva playlist" row opens the create field, and OK with a name writes the create.
+    #[test]
+    fn the_new_playlist_row_opens_the_field_and_a_name_creates() {
+        let (mut store, mut screen) = seeded();
+        store.install_for_test(vec![playlist("a", "A", None)]);
+        screen.sync(&cx(store.view(), None));
+        step(&mut screen, ScreenEvent::Activate(NEW_ELEM), &cx(store.view(), None));
+        assert!(screen.name_field.is_some());
+        assert!(matches!(screen.name_field.as_ref().map(|f| &f.mode), Some(NameMode::Create)));
+
+        // Empty text: OK does nothing, no write.
+        let out = step(&mut screen, ScreenEvent::Activate(FIELD_ELEM), &cx(store.view(), None));
+        assert!(screen.name_field.is_some(), "empty does not confirm");
+        assert!(!out.iter().any(|e| matches!(&e.fx,
+            crate::ui::machine::Fx::App(AppFx::Store(_, StoreCmd::Playlists(PlaylistsCmd::Create { .. }))))));
+
+        // Type a name and OK: the create is written, trimmed.
+        step(&mut screen, text_event("  Mi lista  "), &cx(store.view(), None));
+        let out = step(&mut screen, ScreenEvent::Activate(FIELD_ELEM), &cx(store.view(), None));
+        assert!(screen.name_field.is_none());
+        assert!(out.iter().any(|e| matches!(&e.fx,
+            crate::ui::machine::Fx::App(AppFx::Store(StoreId::Playlists,
+                StoreCmd::Playlists(PlaylistsCmd::Create { name })))
+                if name == "Mi lista")));
+    }
+
+    /// PressHold on a playlist opens the one-row rename menu about that playlist.
+    #[test]
+    fn press_hold_on_a_playlist_opens_the_rename_menu() {
+        let (mut store, mut screen) = seeded();
+        store.install_for_test(vec![playlist("a", "A", None), playlist("b", "B", None)]);
+        screen.sync(&cx(store.view(), None));
+        let elem = screen.card_at(0).unwrap();
+        step(&mut screen, ScreenEvent::PressHold(crate::ui::machine::PressId(1)),
+            &cx(store.view(), Some(crate::ui::machine::FocusKey { entry: EntryId(9), elem })));
+        assert!(screen.menu_pop.is_open());
+        assert_eq!(screen.menu_actions, vec![Some(MenuAction::Rename)]);
+        assert_eq!(screen.menu_subject, Some(MenuSubject::Playlist { index: 0, id: "a".to_string(), name: "A".to_string() }));
+    }
+
+    /// Renombrar opens the field seeded with the current name, and OK writes the rename.
+    #[test]
+    fn the_rename_menu_opens_the_field_with_the_current_name_and_writes() {
+        let (mut store, mut screen) = seeded();
+        store.install_for_test(vec![playlist("a", "A", None)]);
+        screen.sync(&cx(store.view(), None));
+        let elem = screen.card_at(0).unwrap();
+        step(&mut screen, ScreenEvent::PressHold(crate::ui::machine::PressId(1)),
+            &cx(store.view(), Some(crate::ui::machine::FocusKey { entry: EntryId(9), elem })));
+        step(&mut screen, ScreenEvent::Activate(MENU_ELEM_BASE), &cx(store.view(), None));
+        assert!(screen.name_field.is_some());
+        assert_eq!(screen.name_field.as_ref().unwrap().buffer.text(), "A", "the draft is the current name");
+        assert!(matches!(screen.name_field.as_ref().map(|f| &f.mode),
+            Some(NameMode::Rename { playlist }) if playlist == "a"));
+
+        // OK writes the rename with the new name.
+        step(&mut screen, ScreenEvent::Input(crate::ui::machine::InputEvent {
+            at: Tick::default(), source: crate::ui::machine::Source::Script,
+            kind: InputKind::Text(TextEdit::Clear),
+        }), &cx(store.view(), None));
+        step(&mut screen, text_event("B"), &cx(store.view(), None));
+        let out = step(&mut screen, ScreenEvent::Activate(FIELD_ELEM), &cx(store.view(), None));
+        assert!(screen.name_field.is_none());
+        assert!(out.iter().any(|e| matches!(&e.fx,
+            crate::ui::machine::Fx::App(AppFx::Store(StoreId::Playlists,
+                StoreCmd::Playlists(PlaylistsCmd::Rename { playlist, name })))
+                if playlist == "a" && name == "B")));
     }
 }

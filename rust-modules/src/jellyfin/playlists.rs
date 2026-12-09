@@ -288,6 +288,84 @@ pub(crate) fn move_entry(sid: ServerId, playlist: &str, occurrence: &str, index:
     ok
 }
 
+/// `POST /Playlists` with the exact create body: the trimmed name, no ids, `MediaType=Video`, the
+/// viewer's id and a private playlist. `Some(id)` on success; `None` on an empty name or a
+/// refusal. The tests grade the exact method/path/body; the shipping wrapper backs it with
+/// [`super::client`].
+fn create_with(
+    send: &mut dyn FnMut(Method, &str, Option<serde_json::Value>) -> Option<Vec<u8>>,
+    user_id: &str,
+    name: &str,
+) -> Option<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let body = serde_json::json!({
+        "Name": name, "Ids": [], "MediaType": "Video", "UserId": user_id, "IsPublic": false,
+    });
+    let bytes = send(Method::Post, "/Playlists", Some(body))?;
+    #[derive(serde::Deserialize)]
+    struct Created {
+        #[serde(rename = "Id")]
+        id: String,
+    }
+    let created: Created = serde_json::from_slice(&bytes).ok()?;
+    (!created.id.is_empty()).then_some(created.id)
+}
+
+/// `POST /Playlists/{playlist}` with ONLY `{"Name": <trim>}` — the omitted fields preserve the
+/// membership, shares and visibility. `true` on a 2xx, `false` on an empty name or a refusal.
+fn rename_with(
+    send: &mut dyn FnMut(Method, &str, Option<serde_json::Value>) -> Option<Vec<u8>>,
+    playlist: &str,
+    name: &str,
+) -> bool {
+    let name = name.trim();
+    if name.is_empty() {
+        return false;
+    }
+    send(
+        Method::Post,
+        &format!("/Playlists/{playlist}"),
+        Some(serde_json::json!({"Name": name})),
+    )
+    .is_some()
+}
+
+/// Create a video playlist with `name` (trimmed). Returns the new playlist's id, or `None` on an
+/// empty name, a transport failure or a refusal.
+pub(crate) fn create(sid: ServerId, name: &str) -> Option<String> {
+    let client = super::client()?;
+    let user_id = client.user_id()?;
+    let id = create_with(
+        &mut |method, path, body| client.playlist_send(method, path, body.as_ref()),
+        &user_id,
+        name,
+    );
+    crate::log(&format!(
+        "playlists: sid={sid:?} create {name:?} -> {}",
+        id.as_deref().unwrap_or("(refused)")
+    ));
+    id
+}
+
+/// Rename a playlist to `name` (trimmed). `true` when the server took it.
+pub(crate) fn rename(sid: ServerId, playlist: &str, name: &str) -> bool {
+    let Some(client) = super::client() else {
+        return false;
+    };
+    let ok = rename_with(
+        &mut |method, path, body| client.playlist_send(method, path, body.as_ref()),
+        playlist,
+        name,
+    );
+    crate::log(&format!(
+        "playlists: sid={sid:?} id={playlist} rename {name:?} -> {ok}"
+    ));
+    ok
+}
+
 /// The PRIMARY version's play fields, when the item has one. `versions_from_dto` is the same
 /// reader `route::plan` uses to pick the primary version, so a playlist row and the resolver cannot
 /// disagree about which file a press plays.
@@ -490,5 +568,64 @@ mod tests {
                 Some(serde_json::json!({"Ids": [a, b]})),
             )
         );
+    }
+
+    /// Create posts the exact body (trimmed name, no ids, Video, the viewer, private) and returns
+    /// the id; an empty or whitespace-only name is refused locally without a write.
+    #[test]
+    fn create_posts_the_exact_body_and_rejects_an_empty_name() {
+        let mut calls = Vec::new();
+        let id = create_with(
+            &mut |method, path, body| {
+                calls.push((method, path.to_string(), body.clone()));
+                Some(br#"{"Id":"new-guid"}"#.to_vec())
+            },
+            "user-1",
+            "  My list  ",
+        );
+        assert_eq!(id.as_deref(), Some("new-guid"));
+        assert_eq!(
+            calls,
+            vec![(
+                Method::Post,
+                "/Playlists".to_string(),
+                Some(serde_json::json!({
+                    "Name": "My list", "Ids": [], "MediaType": "Video",
+                    "UserId": "user-1", "IsPublic": false,
+                })),
+            )]
+        );
+        assert_eq!(
+            create_with(&mut |_, _, _| panic!("must not write"), "user-1", "   "),
+            None,
+            "an empty name is refused locally"
+        );
+    }
+
+    /// Rename posts ONLY the name to the playlist's route, and refuses an empty name locally.
+    #[test]
+    fn rename_posts_only_the_name_and_rejects_an_empty_name() {
+        let mut calls = Vec::new();
+        assert!(rename_with(
+            &mut |method, path, body| {
+                calls.push((method, path.to_string(), body.clone()));
+                Some(Vec::new())
+            },
+            "p",
+            "  New name  ",
+        ));
+        assert_eq!(
+            calls,
+            vec![(
+                Method::Post,
+                "/Playlists/p".to_string(),
+                Some(serde_json::json!({"Name": "New name"})),
+            )]
+        );
+        assert!(!rename_with(
+            &mut |_, _, _| panic!("must not write"),
+            "p",
+            "  ",
+        ));
     }
 }
