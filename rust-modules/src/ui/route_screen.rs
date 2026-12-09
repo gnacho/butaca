@@ -747,6 +747,10 @@ pub(crate) struct RouteLayout {
     /// measured line box. `0.0` = flow. The Settings page needs this: the mockup gives the title a
     /// 62px BOX while a 44px Fraunces line measures 72, so a flowing copy lands 20px low.
     pub(crate) copy_y: f32,
+    /// **The most copy lines this route's narrative can hold**, which is a geometry fact and not a
+    /// style: the Settings page's narrative is the rail's own 340px column, so its copy runs out at
+    /// the first section stop rather than off the bottom of the screen.
+    pub(crate) copy_lines: u32,
 }
 
 impl RouteLayout {
@@ -780,6 +784,7 @@ impl RouteLayout {
             action,
             copy_gap: theme::space::MD,
             copy_y: 0.0,
+            copy_lines: 12,
         }
     }
 
@@ -788,6 +793,35 @@ impl RouteLayout {
     /// (the `sibling` gate), and so a card in *Vídeo y reproducción* is the width of a card on the
     /// root rather than the second column of a different layout.
     pub(crate) const SETTINGS_MEASURE: f32 = 1616.0;
+
+    /// **The Settings rail's column width** — the reference's own `flex: 0 0 460px`.
+    pub(crate) const SETTINGS_RAIL_W: f32 = 460.0;
+    /// Where the rail's first stop starts. Below the page's sub-line rather than level with the
+    /// content column: the sub-line is the widest thing this column carries, and a stop that began
+    /// under it would draw over its third line in the longer locales.
+    pub(crate) const SETTINGS_RAIL_TOP: f32 = 260.0;
+    /// One stop's plate height, and the step from one stop's top to the next: the reference's
+    /// 72px button with 8px of air.
+    pub(crate) const SETTINGS_RAIL_H: f32 = 72.0;
+    pub(crate) const SETTINGS_RAIL_PITCH: f32 = 80.0;
+
+    /// The rail's panel box: full height down the left edge, so the page reads as the reference's
+    /// `nav` + `main` split rather than as a list with a gap beside it.
+    pub(crate) fn settings_rail() -> Rect {
+        Rect::new(0.0, 0.0, Self::SETTINGS_RAIL_W, 1080.0)
+    }
+
+    /// One rail stop's plate: the reference's 72px row with 8px between stops, starting where the
+    /// page's content starts.
+    ///
+    /// The plate's LEFT edge is [`crate::ui::consts::MARGIN_ART_X`] (a plate, like a card's, is
+    /// frame rather than text) and its LABEL is drawn at [`crate::ui::consts::MARGIN_X`], which is
+    /// what keeps a read run out of the overscan zone. 40px of air remains between the plate and
+    /// the rail's edge, so the panel never looks like it is clipping its own buttons.
+    pub(crate) fn settings_rail_stop(i: usize) -> Rect {
+        const X: f32 = crate::ui::consts::MARGIN_ART_X;
+        Rect::new(X, Self::SETTINGS_RAIL_TOP + Self::SETTINGS_RAIL_PITCH * i as f32, Self::SETTINGS_RAIL_W - X - 40.0, Self::SETTINGS_RAIL_H)
+    }
 
     /// **The Settings page's box, measured off the redesign mockup's DOM** (1920x1080): margins of
     /// 56 — the same 56 the top bar's avatar and clock already sit on — the title at 120, the
@@ -799,6 +833,17 @@ impl RouteLayout {
     pub(crate) fn settings() -> Self {
         const MARGIN: f32 = 56.0;
         const W: f32 = 1920.0 - 2.0 * MARGIN;
+        /// **The section rail's own column**, from the reference's 460px `nav`.
+        ///
+        /// The rail is the page's table of contents, so the rows it jumps to live beside it and not
+        /// under it: [`Self::settings`] moves `content` one [`crate::ui::consts::MARGIN_X`] past the
+        /// rail's right edge. That margin, not the reference's 72, is what a text run keeps from the
+        /// 5% overscan exclusion (LG checklist item 2), and it is the same number the rail's own
+        /// labels sit on — so the column's edge, the first label and the rows all line up on one
+        /// vertical rule instead of three.
+        const RAIL_W: f32 = RouteLayout::SETTINGS_RAIL_W;
+        const CONTENT_X: f32 = RAIL_W + crate::ui::consts::MARGIN_X;
+        const CONTENT_W: f32 = 1920.0 - crate::ui::consts::MARGIN_X - CONTENT_X;
         /// The mockup's `.page-title` BOX is at 120; its caps start 12 lower, and the label draws
         /// cap-top at the rect it is handed, so the narrative rect carries the ink's own y.
         const TITLE_INK_Y: f32 = 132.0;
@@ -809,8 +854,17 @@ impl RouteLayout {
         const GRID_Y: f32 = 230.0;
         const FOOT: f32 = 80.0;
         Self {
-            narrative: Rect::new(MARGIN, TITLE_INK_Y, W, TITLE_H),
-            content: Rect::new(MARGIN, GRID_Y, W, 1080.0 - FOOT - GRID_Y),
+            // **The title belongs to the rail** (the reference's `nav` holds its `h1`), so the
+            // narrative is the rail's own text column: it starts on the same 96px rule the stop
+            // labels keep and it ends before the panel, which is what stops the page's sub-line
+            // from running across the rows beside it.
+            narrative: Rect::new(
+                crate::ui::consts::MARGIN_X,
+                TITLE_INK_Y,
+                RAIL_W - crate::ui::consts::MARGIN_X - 24.0,
+                TITLE_H,
+            ),
+            content: Rect::new(CONTENT_X, GRID_Y, CONTENT_W, 1080.0 - FOOT - GRID_Y),
             // This page draws no action row; the band is where the ladder puts it so a future
             // status overlay still lands inside the page's own box.
             action: Rect::new(MARGIN, 1080.0 - FOOT - ACTION_H, W, ACTION_H),
@@ -818,6 +872,8 @@ impl RouteLayout {
             // `.page-sub`'s ink sits at 186 on the comp; the copy block draws its first line's cap
             // top at the rect it is handed, so the rect carries the ink's y.
             copy_y: 186.0,
+            // 186 + three 18px lines ends at 240, before the rail's first stop at 260.
+            copy_lines: 3,
         }
     }
 
@@ -850,7 +906,7 @@ impl RouteLayout {
         let action = Rect::new(x, top + head, w, ACTION_H);
         let content_top = top + head + theme::space::MD;
         let content = Rect::new(x, content_top, w, (bottom - content_top).max(0.0));
-        Self { narrative, content, action, copy_gap: theme::space::MD, copy_y: 0.0 }
+        Self { narrative, content, action, copy_gap: theme::space::MD, copy_y: 0.0, copy_lines: 12 }
     }
 
     /// Allocate enough narrative width for an unbreakable title word at HERO size, while
@@ -1173,7 +1229,7 @@ impl RouteLayout {
         let copy_bottom = self.action.y;
         TextView::new(copy, copy_size, theme::TEXT_READING)
             .leading(copy_size as f32 + theme::space::XS)
-            .max_lines(12)
+            .max_lines(self.copy_lines as usize)
             .draw(
                 p,
                 Rect::new(

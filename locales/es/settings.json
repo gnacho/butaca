@@ -1,5 +1,9 @@
 {
  "settings.title": "Ajustes",
+ "settings.rail.account": "Cuenta",
+ "settings.rail.home": "Pantalla de inicio",
+ "settings.rail.playback": "Reproducción",
+ "settings.rail.subtitles": "Subtítulos",
  "settings.libraries.section": "Bibliotecas",
  "settings.libraries.title": "Bibliotecas favoritas",
  "settings.libraries.detail": "Las bibliotecas que muestra este televisor.",

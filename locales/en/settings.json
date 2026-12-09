@@ -3,6 +3,22 @@
   "value": "Settings",
   "description": "Settings, account, onboarding or privacy UI: settings.title"
  },
+ "settings.rail.account": {
+  "value": "Account",
+  "description": "Settings section rail: the server account this television is signed in with."
+ },
+ "settings.rail.home": {
+  "value": "Home screen",
+  "description": "Settings section rail: what the Home screen leads with."
+ },
+ "settings.rail.playback": {
+  "value": "Playback",
+  "description": "Settings section rail: quality, direct play and the playback knobs."
+ },
+ "settings.rail.subtitles": {
+  "value": "Subtitles",
+  "description": "Settings section rail: the size, position and background of the subtitle tracks the app composes."
+ },
  "settings.libraries.section": {
   "value": "Libraries",
   "description": "Settings, account, onboarding or privacy UI: settings.libraries.section"
