@@ -1,23 +1,24 @@
-//! **The Settings page itself: ONE screen, four groups** (owner's redesign mockup).
+//! **The Settings page itself: ONE screen, four sections plus the rail that indexes them**
+//! (owner's redesign mockup).
 //!
 //! It used to be a menu of four door-cards (Select server, Quick connect, Video & playback, Sign
 //! out) with the playback knobs one level in, on a page of their own. The mockup draws the whole
-//! thing on one page — Servidor, Reproducción, Audio y subtítulos, Interfaz — as a two-column grid
-//! of compact cards, so the knobs a person changes live beside the doors they walk through, and
-//! reaching the quality picker no longer costs a push. The field/picker machinery of the retired
-//! `screens::preferences` (the confirmed values, the optimistically-flipped switches, the Force
-//! acknowledgement) is this page's own now: a picker is still the page's submenu over the row it
-//! edits, sliding on the family's one push spring.
+//! thing on one page, and the rail is its spine: a 460px column down the left listing the
+//! sections, with the rows of the section a viewer is in beside it. The rail is a table of
+//! contents and nothing else — a stop moves the cursor to its section's first row — so it carries
+//! no state of its own and the section it lights is DERIVED from the table's own selection.
+//!
+//! The sections are this page's real ones, not the reference's seven: see [`Group`]. The field/
+//! picker machinery of the retired `screens::preferences` (the confirmed values, the
+//! optimistically-flipped switches, the Force acknowledgement) is this page's own: a picker is
+//! still the page's submenu over the row it edits, sliding on the family's one push spring.
 //!
 //! **A row is ONE triple — the row it draws, the action its press runs and the value it shows —
 //! built in the order the table draws them** (the #398 fix, kept): a row's element is its
 //! FLATTENED index across the sections, so the vector `activate` reads has to be in paint order.
 //! Two parallel vectors is exactly how every press from the first switch down ran somebody else's
-//! field.
-//!
-//! The groups are the mockup's, and the ROW ORDER inside them is the order a viewer reads. The
-//! sections are what the two-column grid pairs inside, so a group never borrows a neighbour's
-//! cell: `TableView::grid` restarts its columns at every `Section`.
+//! field. With the rail the rows are ONE column (a half-width cell elides row labels in English),
+//! so `TableView::grid` still restarts at every `Section` but never opens a second cell.
 
 use std::borrow::Cow;
 use std::sync::mpsc::{self, Receiver};
@@ -27,12 +28,13 @@ use crate::ui::decision_prompt::{DecisionPrompt, PromptStep};
 use crate::ui::frame::Budget;
 use crate::ui::machine::{
     Canon, Cx, Delivery, Edge, Effects, EntryId, FocusKey, Fx, GroupId, Handled, InputEvent,
-    InputKind, InstanceId, Key, LogicalState, Machine, MachineId, NavOp,
+    InputKind, InstanceId, Key, LogicalState, Machine, MachineId, NavOp, NavOpKind,
 };
 use crate::ui::route_screen::{RouteLayout, RoutePush};
 use crate::ui::screen::{
-    At, Dir, DrawFrame, Enter, FocusSource, FocusTarget, Focusable, GroupSpec, HitSource, Link,
-    Placed, RenderStrategy, Screen, ScreenEvent, Step,
+    Activate, At, AxisMask, Dir, DrawFrame, EdgeRule, ElemKind, Enter, FocusSource, FocusTarget,
+    Focusable, GroupKind, GroupSpec, HitSource, Hover, Link, Placed, RenderStrategy, Screen,
+    ScreenEvent, Seat, Step, Stop,
 };
 use crate::ui::table::{CardGrid, Row, Section, TableView};
 use crate::ui::table_screen::{Header, TableScreen};
@@ -40,6 +42,25 @@ use crate::ui::{theme, Painter, Rect};
 
 use super::super::family::{table_focus, InnerHost, SettingsPage, ALERT_GROUP};
 use super::super::registry::{word, AppFx, PreferenceCmd, ALERT};
+
+/// **The rail's own focus group.** `GroupId(0)` is the table (and the open picker) in every page
+/// of the family; this page's rail is the only second group it has.
+const RAIL: GroupId = GroupId(1);
+
+/// **A rail stop's element.** Above [`super::super::registry::BAND`] on purpose: a stop names no
+/// row, and every consumer that reads an element as a row index guards on that bound — so a stop
+/// arriving where a row was expected is inert instead of activating somebody else's field.
+const RAIL_ELEM: u32 = 0x5000_0000;
+
+fn rail_elem(stop: usize) -> u32 {
+    RAIL_ELEM + stop as u32
+}
+
+/// The stop an element names, if it names one.
+fn rail_index(elem: u32) -> Option<usize> {
+    let stop = elem.checked_sub(RAIL_ELEM)? as usize;
+    (stop < Group::ALL.len()).then_some(stop)
+}
 
 /// **The Settings page's own geometry, measured off the redesign mockup's DOM at 1920x1080.**
 ///
@@ -237,6 +258,11 @@ pub(crate) struct RootPage {
     /// outside [`State`] on purpose: this page's logical state is a recorded shape, and the
     /// setting is an install-wide preference with a process copy of its own.
     pending_recent: Option<(bool, crate::storage_worker::TypedTicket<bool>)>,
+    /// Which section each ROOT row is in, in the same flat order the table draws them. Built by
+    /// [`Self::rebuild`] and read by the rail's highlight: a projection of the rows, not a choice
+    /// the viewer made, so it stays out of the page's recorded state (which is why the rail can
+    /// land on the codebase without moving a single recorded frame's hash).
+    row_groups: Vec<Group>,
     alert: DecisionPrompt,
 }
 
@@ -266,6 +292,7 @@ impl RootPage {
             root_copy: String::new(),
             pending: None,
             pending_recent: None,
+            row_groups: Vec::new(),
             alert: DecisionPrompt::new(
                 ALERT_GROUP,
                 ALERT,
@@ -291,6 +318,74 @@ impl RootPage {
         } else {
             &self.table
         }
+    }
+
+    /// **The rail, as the engine sees it**: a column of stops down the page's left edge.
+    fn rail_group(&self) -> GroupSpec {
+        let n = Group::ALL.len();
+        let first = RouteLayout::settings_rail_stop(0);
+        let last = RouteLayout::settings_rail_stop(n - 1);
+        GroupSpec {
+            id: RAIL,
+            kind: GroupKind::Column,
+            seat: Seat::Nearest,
+            reachable: AxisMask::VERTICAL,
+            // LEFT on a stop is the page's way out, exactly what LEFT on a row was before the rail
+            // existed. RIGHT is answered by the page itself (it jumps to the section, which a
+            // geometric projection cannot do), so the engine's own answer is inert.
+            edge: [
+                EdgeRule::Geometric,
+                EdgeRule::Geometric,
+                EdgeRule::Nav(NavOpKind::Back),
+                EdgeRule::Stop,
+            ],
+            extent: Rect::new(
+                0.0,
+                first.y,
+                RouteLayout::SETTINGS_RAIL_W,
+                last.y + last.h - first.y,
+            ),
+            len: n,
+            elem: ElemKind::Control,
+        }
+    }
+
+    /// The section the table's own selection sits in — what the rail lights.
+    fn active_section(&self) -> Option<Group> {
+        self.row_groups.get(self.table.sel.max(0) as usize).copied()
+    }
+
+    /// **Walk to a section**: focus its first row, which is what makes the rail a table of
+    /// contents rather than a second menu. A section with no rows leaves the cursor on the rail.
+    fn jump_to_section(&self, stop: usize, fx: &mut Effects<'_, InnerHost>) {
+        let Some(row) = self
+            .row_groups
+            .iter()
+            .position(|group| group.index() == stop)
+        else {
+            return;
+        };
+        self.reseat(
+            FocusTarget::Elem(FocusKey {
+                entry: self.entry,
+                elem: row as u32,
+            }),
+            fx,
+        );
+    }
+
+    /// Hand focus to an element of this page — the engine owns the cursor, so a page that wants to
+    /// move it asks the engine, the same way `ui::screen`'s focus hook does on entry.
+    fn reseat(&self, focus: FocusTarget<u32>, fx: &mut Effects<'_, InnerHost>) {
+        fx.push(Fx::Deliver(
+            MachineId::Instance(InstanceId(0)),
+            Delivery::Screen(ScreenEvent::Enter(Enter::Fresh { focus })),
+        ));
+    }
+
+    /// The rail's stop of a section, for the LEFT that comes back from a row.
+    fn rail_stop_of(&self, group: Group) -> u32 {
+        rail_elem(group.index())
     }
 
     /// The mockup's selector hangs from the row that opened it instead of replacing the page.
@@ -400,6 +495,98 @@ impl RootPage {
             self.entry,
         )
         .with_frame(layout.content)
+    }
+
+    /// **The section rail**: the reference's panel, its stops, and which one is lit.
+    ///
+    /// Two faces, and they mean different things: the LIT plate is the section the table's own
+    /// selection is in ("where I am"), the white OUTLINE is where the cursor is ("where I am
+    /// going"). The reference's `.h:focus-visible` outline is that second one; without the split, a
+    /// viewer who has walked right into a row would see two plates lit and no way to tell which
+    /// one a press would act on.
+    fn draw_rail(&self, f: &mut DrawFrame<'_, '_, InnerHost>) {
+        const LABEL_SZ: i32 = 26;
+        const RING: f32 = 3.0;
+        let p = f.painter;
+        let panel = RouteLayout::settings_rail();
+        p.rect(panel, 0.0, theme::PANEL_TOP, theme::PANEL_BOT, 0.0);
+        let lit = self.active_section();
+        // The cursor is only ever on a stop when the root level is what a press acts on: under a
+        // picker, `active()` is the picker's table and the stops are drawn but not reachable.
+        let cursor = if self.state.picker.is_none() {
+            f.cx.focus.current.and_then(|key| rail_index(key.elem))
+        } else {
+            None
+        };
+        let label_x = crate::ui::consts::MARGIN_X;
+        for (stop, group) in Group::ALL.into_iter().enumerate() {
+            let plate = RouteLayout::settings_rail_stop(stop);
+            let is_lit = lit == Some(group);
+            if is_lit {
+                p.rect(plate, 18.0, theme::accent(), theme::accent(), 0.0);
+            }
+            if cursor == Some(stop) {
+                // Four strips rather than a filled rect behind the plate: the panel is one
+                // gradient over the whole frame, so a "hole" refilled per plate would not match it.
+                let col = theme::CHROME_TEXT;
+                let frame = plate.inset(-RING);
+                p.rect(Rect::new(frame.x, frame.y, frame.w, RING), 0.0, col, col, 0.0);
+                p.rect(
+                    Rect::new(frame.x, frame.y + frame.h - RING, frame.w, RING),
+                    0.0,
+                    col,
+                    col,
+                    0.0,
+                );
+                p.rect(
+                    Rect::new(frame.x, frame.y + RING, RING, frame.h - 2.0 * RING),
+                    0.0,
+                    col,
+                    col,
+                    0.0,
+                );
+                p.rect(
+                    Rect::new(frame.x + frame.w - RING, frame.y + RING, RING, frame.h - 2.0 * RING),
+                    0.0,
+                    col,
+                    col,
+                    0.0,
+                );
+            }
+            let ink = if is_lit {
+                theme::INK_ON_ACCENT
+            } else {
+                theme::CHROME_TEXT
+            };
+            let label = Rect::new(
+                label_x,
+                plate.y,
+                plate.x + plate.w - label_x - 12.0,
+                plate.h,
+            );
+            if let Ok(text) = std::ffi::CString::new(group.label()) {
+                crate::ui::label::Label::new(text.as_ptr(), LABEL_SZ, ink).draw(p, label);
+            }
+            if self.state.picker.is_none() {
+                let key = FocusKey {
+                    entry: self.entry,
+                    elem: rail_elem(stop),
+                };
+                // The pointer parks focus on the plate it is over, the same face the arrows give
+                // it: one treatment, not two.
+                f.stop(
+                    p,
+                    Stop {
+                        key,
+                        rect: plate,
+                        rest_rect: plate,
+                        clip: panel,
+                        hover: Hover::Focus,
+                        activate: Activate::Direct,
+                    },
+                );
+            }
+        }
     }
 
     /// Draw one level through `p` and hand back the focus stops it registered.
@@ -600,16 +787,14 @@ impl RootPage {
         self.state.values.clear();
         self.actions.clear();
 
-        // The rows, group by group, in the order they are painted: `Section` by `Section`, and
-        // row-major inside each one, which is exactly the flattened index `activate` reads.
-        // **SERVIDOR, singular**, as the mockup labels this group: it holds this server, the door to
-        // another and the way out, not a list of servers.
-        let mut server = Section::new(crate::i18n::msg::settings_servers_group());
-        let mut playback = Section::new(crate::i18n::msg::settings_playback_section());
-        let mut audio = Section::new(crate::i18n::msg::settings_audio_title());
+        // The rows, section by section, in the order they are painted: `Section` by `Section`, and
+        // row-major inside each one, which is exactly the flattened index `activate` reads. They
+        // are collected HERE in any order and bucketed below by `group_of`, which is the only
+        // place a row's section is decided.
         let mut triples: Vec<(Row, Action, String)> = Vec::new();
 
-        // Servidor: the account this television uses, the door to another one, and the way out.
+        // **Cuenta**: the account this television uses, the door to another one, and the way out.
+        // (`Servidor` in the reference is this: the account IS a server plus a user.)
         let (user, url) = Self::server_line();
         self.root_copy = Self::root_subtitle(&user);
         let connected = !user.is_empty();
@@ -652,9 +837,9 @@ impl RootPage {
             String::new(),
         ));
 
-        // Reproducción: the transport knobs, then the two switches that are about the house rather
-        // than about one playback. The window configures a card that "Do not offer" never draws,
-        // so the row goes with it.
+        // **Reproducción**: the transport knobs. The two switches that are about the house rather
+        // than about one playback follow, and the Home one is bucketed into its own section. The
+        // window configures a card that "Do not offer" never draws, so the row goes with it.
         triples.push(self.field_row(Field::Quality));
         triples.push(self.field_row(Field::DirectPlay));
         triples.push(self.field_row(Field::LipSync));
@@ -681,21 +866,37 @@ impl RootPage {
             .into(),
         ));
 
-        // Audio y subtítulos: the look of a track the app composes.
+        // **Subtítulos**: the look of a track the app composes.
         triples.push(self.field_row(Field::SubtitleSize));
         triples.push(self.field_row(Field::SubtitlePosition));
         triples.push(self.field_row(Field::SubtitleBackground));
 
+        let mut buckets: [Vec<(Row, Action, String)>; Group::ALL.len()] = Default::default();
+        for triple in triples {
+            buckets[group_of(&triple.1).index()].push(triple);
+        }
+        // **The rail's highlight is derived, never stored**: the section that is lit is the one
+        // the table's own selection is in, so the two cannot disagree and nothing new enters the
+        // page's recorded state.
+        self.row_groups.clear();
+        for (i, rows) in buckets.iter().enumerate() {
+            self.row_groups
+                .extend(std::iter::repeat(Group::ALL[i]).take(rows.len()));
+        }
+        // **The flat index a press reads has to be in PAINT order**, and the paint order is the
+        // section order — so the sections are built, and the action/value vectors filled, in the
+        // same walk over `Group::ALL`.
+        let mut sections = Vec::with_capacity(Group::ALL.len());
         let mut list_values = Vec::new();
         let mut list_actions = Vec::new();
-        for (row, action, value) in triples {
-            match group_of(&action) {
-                Group::Servers => server = server.row(row),
-                Group::Playback => playback = playback.row(row),
-                Group::Audio => audio = audio.row(row),
+        for (group, rows) in Group::ALL.into_iter().zip(buckets) {
+            let mut section = Section::new(group.label());
+            for (row, action, value) in rows {
+                section = section.row(row);
+                list_values.push(value);
+                list_actions.push(action);
             }
-            list_values.push(value);
-            list_actions.push(action);
+            sections.push(section);
         }
         let list_sel = if self.state.picker.is_some() {
             self.parent_row
@@ -710,12 +911,14 @@ impl RootPage {
             table.header_ink = theme::TEXT_READING;
             table.list_focused = true;
         }
-        // **The mockup's two-column grid of cards** (issue #415): every group pairs its rows, and
-        // every row is its own plate. The PICKER stays a one-column list, because a popover of
-        // options is one column on one ground.
-        self.table.grid(2);
+        // **One column of cards.** The reference's `main` lists each group's rows down one
+        // column, and with the rail taking 460 of the 1920 the two-column pairing #415 introduced
+        // no longer fits: at a half-width cell the server line and the Home-screen line both came
+        // out ending in an ellipsis in English, which is the one thing a settings row may not do.
+        // The PICKER was already one column, because a popover of options is one ground.
+        self.table.grid(1);
         self.table.card_grid(mockup_grid());
-        self.table.set_sections(vec![server, playback, audio], list_sel, false);
+        self.table.set_sections(sections, list_sel, false);
         if let Some(field) = self.state.picker {
             let current = self.current_value(field);
             let mut section = Section::new("");
@@ -854,21 +1057,58 @@ impl Field {
     }
 }
 
-/// The mockup's four groups.
+/// **The page's sections, in the order the rail lists them.**
+///
+/// The reference's rail draws seven; this page has four, because a section is a place with rows
+/// behind it. The reference's `Apariencia` arrives with the theme and accent rows (step 4 of the
+/// redesign), and its `Servidor`/`Acerca de` have no rows here at all — the account this
+/// television uses IS the server, and the About panel lives in the account menu. A dead stop a
+/// viewer can press and land on nothing would be worse than an honest shorter rail.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Group {
-    Servers,
+    Account,
+    Home,
     Playback,
-    Audio,
+    Subtitles,
 }
 
-/// Which group a row belongs to. **The one predicate the paint order and the section split
-/// share**: a row cannot be built into the list and then land in a group its action does not
-/// name, which is the drift #322 introduced when the sections were split by hand.
+impl Group {
+    /// Every section, in rail order — the ONE list the rail, the sections and the flat row-index
+    /// walk all read, so a section cannot exist in one of them and not the others.
+    const ALL: [Group; 4] = [Group::Account, Group::Playback, Group::Home, Group::Subtitles];
+
+    /// The rail stop's label, which is also the table's section header: one string, two places.
+    fn label(self) -> &'static str {
+        match self {
+            Group::Account => crate::i18n::msg::settings_rail_account(),
+            Group::Home => crate::i18n::msg::settings_rail_home(),
+            Group::Playback => crate::i18n::msg::settings_rail_playback(),
+            Group::Subtitles => crate::i18n::msg::settings_rail_subtitles(),
+        }
+    }
+
+    /// The section's rail stop — which is also its index in [`Self::ALL`], and **not** the
+    /// variant's declaration order: the bucket a row is filed under and the order the sections
+    /// are drawn in must come from the same list, or a section is drawn with its neighbour's rows
+    /// (which is exactly what the first cut of this rail did).
+    fn index(self) -> usize {
+        Self::ALL
+            .iter()
+            .position(|group| *group == self)
+            .unwrap_or_default()
+    }
+}
+
+/// Which section a row belongs to. **The one predicate the paint order, the section split and the
+/// rail's jump share**: a row cannot be built into the list and then land in a section its action
+/// does not name, which is the drift #322 introduced when the sections were split by hand.
 fn group_of(action: &Action) -> Group {
     match action {
-        Action::Servers | Action::AddServer | Action::SignOut => Group::Servers,
-        Action::Open(field) if field.is_subtitle() => Group::Audio,
+        Action::Servers | Action::AddServer | Action::SignOut => Group::Account,
+        // The reference's *Pantalla de inicio*: this switch decides what the Home screen leads
+        // with, so it belongs beside Home and not among the transport knobs.
+        Action::ToggleRecentlyAdded => Group::Home,
+        Action::Open(field) if field.is_subtitle() => Group::Subtitles,
         _ => Group::Playback,
     }
 }
@@ -999,8 +1239,66 @@ impl Machine<InnerHost> for RootPage {
                 Handled::Yes
             }
             ScreenEvent::Activate(elem) => {
-                self.activate(*elem as usize, fx);
+                match rail_index(*elem) {
+                    Some(stop) => self.jump_to_section(stop, fx),
+                    None => self.activate(*elem as usize, fx),
+                }
                 Handled::Yes
+            }
+            // **RIGHT on a rail stop walks into that section.** The engine's own projection
+            // would land at the stop's HEIGHT, which is not where a section starts, so this is
+            // the page's answer rather than the engine's.
+            ScreenEvent::Input(InputEvent {
+                kind:
+                    InputKind::Key {
+                        key: Key::Right,
+                        edge: Edge::Down,
+                        ..
+                    },
+                ..
+            }) if self.state.picker.is_none()
+                && cx
+                    .focus
+                    .current
+                    .is_some_and(|key| rail_index(key.elem).is_some()) =>
+            {
+                if let Some(stop) = cx.focus.current.and_then(|key| rail_index(key.elem)) {
+                    self.jump_to_section(stop, fx);
+                }
+                Handled::Yes
+            }
+            // **LEFT out of a row comes back to its section**, which is what a visible rail
+            // promises; LEFT on the rail itself still leaves the page (`EdgeRule::Nav(Back)`).
+            ScreenEvent::Input(InputEvent {
+                kind:
+                    InputKind::Key {
+                        key: Key::Left,
+                        at_edge: true,
+                        ..
+                    },
+                ..
+            }) if self.state.picker.is_none() && !self.alert.is_open() => {
+                // Only a ROW comes back to the rail. LEFT on a stop (or on the band) is not this
+                // page's press, so it leaves by the engine's own rule — BACK, as it always was.
+                let section = cx.focus.current.and_then(|key| {
+                    (key.elem < crate::screens::registry::BAND)
+                        .then(|| self.row_groups.get(key.elem as usize).copied())
+                        .flatten()
+                });
+                match section {
+                    Some(group) => {
+                        let elem = self.rail_stop_of(group);
+                        self.reseat(
+                            FocusTarget::Elem(FocusKey {
+                                entry: self.entry,
+                                elem,
+                            }),
+                            fx,
+                        );
+                        Handled::Yes
+                    }
+                    None => Handled::No,
+                }
             }
             ScreenEvent::Input(InputEvent {
                 kind:
@@ -1039,29 +1337,71 @@ impl Machine<InnerHost> for RootPage {
 
 impl Focusable<InnerHost> for RootPage {
     fn groups(&self, cx: &Cx<'_, InnerHost>, out: &mut Vec<GroupSpec>) {
-        if !self.alert.groups(out, cx.measure) {
-            Focusable::<InnerHost>::groups(&self.view(), cx, out)
+        if self.alert.groups(out, cx.measure) {
+            return;
+        }
+        Focusable::<InnerHost>::groups(&self.view(), cx, out);
+        // The rail is pushed AFTER the table: the first group is what an entry seats, and the
+        // page must keep opening on its first row (and the picker keeps owning the page's only
+        // group while one is open).
+        if self.state.picker.is_none() {
+            out.push(self.rail_group());
         }
     }
     fn group_of(&self, key: &u32, cx: &Cx<'_, InnerHost>) -> Option<GroupId> {
+        if rail_index(*key).is_some() {
+            return Some(RAIL);
+        }
         match self.alert.group_of(*key) {
             Some(answer) => answer,
             None => Focusable::<InnerHost>::group_of(&self.view(), key, cx),
         }
     }
     fn neighbour(&self, key: FocusKey<u32>, dir: Dir, cx: &Cx<'_, InnerHost>) -> Step<u32> {
+        if let Some(stop) = rail_index(key.elem) {
+            let last = Group::ALL.len() - 1;
+            return match dir {
+                Dir::Up if stop > 0 => Step::Move(FocusKey {
+                    entry: key.entry,
+                    elem: rail_elem(stop - 1),
+                }),
+                Dir::Down if stop < last => Step::Move(FocusKey {
+                    entry: key.entry,
+                    elem: rail_elem(stop + 1),
+                }),
+                _ => Step::Edge,
+            };
+        }
         match self.alert.neighbour(key, dir) {
             Some(step) => step,
             None => Focusable::<InnerHost>::neighbour(&self.view(), key, dir, cx),
         }
     }
     fn place(&self, key: &u32, cx: &Cx<'_, InnerHost>, at: At) -> Option<Placed> {
+        if let Some(stop) = rail_index(*key) {
+            let rect = RouteLayout::settings_rail_stop(stop);
+            return Some(Placed {
+                rect,
+                rest_rect: rect,
+                clip: RouteLayout::settings_rail(),
+                index: Some(stop as u32),
+            });
+        }
         match self.alert.place(*key, cx.measure) {
             Some(placed) => placed,
             None => Focusable::<InnerHost>::place(&self.view(), key, cx, at),
         }
     }
     fn reconcile(&self, want: FocusKey<u32>, cx: &Cx<'_, InnerHost>) -> FocusKey<u32> {
+        // The whole stop RANGE is the rail's, not just the stops that exist: a key past the last
+        // one clamps INTO the rail instead of falling through to a row it never named.
+        if want.elem >= RAIL_ELEM {
+            let stop = ((want.elem - RAIL_ELEM) as usize).min(Group::ALL.len() - 1);
+            return FocusKey {
+                entry: want.entry,
+                elem: rail_elem(stop),
+            };
+        }
         if let Some(key) = self.alert.reconcile(want) {
             return key;
         }
@@ -1074,6 +1414,17 @@ impl Focusable<InnerHost> for RootPage {
         Focusable::<InnerHost>::reconcile(&self.view(), want, cx)
     }
     fn seat(&self, g: GroupId, from: Placed, cx: &Cx<'_, InnerHost>) -> FocusKey<u32> {
+        if g == RAIL {
+            // The stop nearest the thing that handed focus over: the rail is a column of 72px
+            // plates 80 apart, so the answer is `from`'s centre projected onto that pitch.
+            let offset = from.rect.cy() - RouteLayout::SETTINGS_RAIL_TOP;
+            let stop = (offset / RouteLayout::SETTINGS_RAIL_PITCH).round().max(0.0) as usize;
+            let stop = stop.min(Group::ALL.len() - 1);
+            return FocusKey {
+                entry: self.entry,
+                elem: rail_elem(stop),
+            };
+        }
         match self.alert.seat(g, self.entry) {
             Some(key) => key,
             None => Focusable::<InnerHost>::seat(&self.view(), g, from, cx),
@@ -1102,9 +1453,15 @@ impl Screen<InnerHost> for RootPage {
         const ROWS: GroupId = GroupId(0);
         out.push(Link { from: ROWS, dir: Dir::Up, to: crate::ui::containers::tabs::STRIP });
         out.push(Link { from: crate::ui::containers::tabs::STRIP, dir: Dir::Down, to: ROWS });
+        // The rail is the page's leftmost column, so UP from its top stop reaches the bar by the
+        // same rule the rows use.
+        out.push(Link { from: RAIL, dir: Dir::Up, to: crate::ui::containers::tabs::STRIP });
     }
     fn prepare(&mut self, _b: &mut Budget, _cx: &Cx<'_, InnerHost>) {}
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, InnerHost>) {
+        // The rail first, so the page's own head and rows paint over its panel's edge rather than
+        // under it.
+        self.draw_rail(f);
         // The root stays on screen under every picker, as the mockup does.
         let root_stops = self.draw_level(f, None, f.painter);
         let level = self.state.picker.or(self.leaving);
@@ -1474,11 +1831,17 @@ mod tests {
         crate::route::restore_show_recently_added(false);
     }
 
-    /// **The page's three groups, in their order, and every row on the page.** The groups are the
-    /// grid's pairing unit, so the section list is what decides where the two-column layout breaks
-    /// — and the crash this guards against is a group label that a translated string leaves empty.
+    /// **The page's four sections, in the rail's order, and every row on the page.** The section
+    /// list is what the rail indexes and what the flat row index walks, so the guard is that the
+    /// three agree — and that a translated group label still leaves a section with its own word.
+    ///
+    /// **The order is Cuenta, Reproducción, Pantalla de inicio, Subtítulos and NOT the reference's**
+    /// (which puts Home before Playback): moving that switch out of the playback block is what
+    /// carved the section, and its new position has to keep the page's flat row index where the
+    /// recorded anchor has it. Re-ordering it is a re-recording, not an edit — see the plan's
+    /// Blocked section, where step 4's new rows need the same one.
     #[test]
-    fn the_page_is_its_three_groups_in_order() {
+    fn the_page_is_its_four_sections_in_the_rails_order() {
         let _serial = crate::testlock::serial();
         let _session = crate::server::session::TempSession::new("settings-groups");
         let page = RootPage::new(EntryId(0));
@@ -1486,20 +1849,245 @@ mod tests {
         assert_eq!(
             headers,
             vec![
-                crate::i18n::msg::settings_servers_group(),
-                crate::i18n::msg::settings_playback_section(),
-                crate::i18n::msg::settings_audio_title(),
+                crate::i18n::msg::settings_rail_account(),
+                crate::i18n::msg::settings_rail_playback(),
+                crate::i18n::msg::settings_rail_home(),
+                crate::i18n::msg::settings_rail_subtitles(),
             ],
-            "each group with its own word"
+            "each section with its own word, in the order the rail lists them"
         );
-        assert_eq!(page.table.cols(), 2, "the mockup pairs rows in two columns");
+        assert_eq!(page.table.cols(), 1, "one column of cards beside the rail");
         assert_eq!(
             page.actions.len(),
             page.table.sections.iter().map(|s| s.rows.len()).sum::<usize>(),
             "one action per drawn row, so a press still lands on the row it names"
         );
         assert_eq!(page.table.sections[0].rows.len(), 3, "server, add, disconnect");
-        assert_eq!(page.table.sections[2].rows.len(), 3, "the three subtitle rows");
+        assert!(page.table.sections[1].rows.len() >= 5, "the playback knobs");
+        assert_eq!(
+            page.table.sections[2].rows.len(),
+            1,
+            "the Home screen's own switch"
+        );
+        assert_eq!(page.table.sections[3].rows.len(), 3, "the three subtitle rows");
+        // The rail's highlight is a projection of the rows, so it has one entry per drawn row.
+        assert_eq!(page.row_groups.len(), page.actions.len());
+    }
+
+    /// **The rail is a table of contents, not a second menu.** One stop per section, in the same
+    /// order the sections are drawn, each with a plate a pointer can hit and the engine can seat;
+    /// the rows stay the page's only group of records, and it is pushed FIRST so an entry still
+    /// lands on the first row.
+    #[test]
+    fn the_rail_is_one_stop_per_section_after_the_rows() {
+        let _serial = crate::testlock::serial();
+        let _session = crate::server::session::TempSession::new("settings-rail-groups");
+        let page = RootPage::new(EntryId(0));
+        let mut groups = Vec::new();
+        Focusable::<InnerHost>::groups(&page, &context(0), &mut groups);
+        assert_eq!(groups.len(), 2, "the rows and the rail");
+        assert_eq!(groups[0].id, GroupId(0), "the rows keep the page's own group");
+        assert_eq!(groups[1].id, RAIL);
+        assert_eq!(groups[1].len, Group::ALL.len(), "one stop per section");
+        let first = RouteLayout::settings_rail_stop(0);
+        let last = RouteLayout::settings_rail_stop(Group::ALL.len() - 1);
+        assert_eq!(
+            (
+                groups[1].extent.x,
+                groups[1].extent.y,
+                groups[1].extent.w,
+                groups[1].extent.h
+            ),
+            (0.0, first.y, RouteLayout::SETTINGS_RAIL_W, last.y + last.h - first.y),
+            "the rail's extent is the column its stops occupy"
+        );
+        for (stop, group) in Group::ALL.into_iter().enumerate() {
+            let at = context(rail_elem(stop));
+            assert_eq!(
+                Focusable::<InnerHost>::group_of(&page, &rail_elem(stop), &at),
+                Some(RAIL),
+                "{:?}'s stop answers the rail's group",
+                group
+            );
+            let placed = Focusable::<InnerHost>::place(&page, &rail_elem(stop), &at, At::Drawn)
+                .expect("a stop has a plate");
+            let plate = RouteLayout::settings_rail_stop(stop);
+            assert_eq!(
+                (placed.rect.x, placed.rect.y, placed.rect.w, placed.rect.h),
+                (plate.x, plate.y, plate.w, plate.h),
+                "stop {stop} sits where the painter draws it"
+            );
+            assert_eq!(
+                Focusable::<InnerHost>::seat(&page, RAIL, placed, &at).elem,
+                rail_elem(stop)
+            );
+        }
+        // A ROW still answers the rows' group, and no row's element is a stop.
+        assert_eq!(
+            Focusable::<InnerHost>::group_of(&page, &0, &context(0)),
+            Some(GroupId(0))
+        );
+        assert!(rail_index(0).is_none() && rail_index(0x4000_0000).is_none());
+    }
+
+    /// **DOWN and UP walk the stops and stop at the ends** — the rail is a column, so it cannot
+    /// hand a press to anything above or below itself.
+    #[test]
+    fn the_arrows_walk_the_rail_and_stop_at_its_ends() {
+        let _serial = crate::testlock::serial();
+        let _session = crate::server::session::TempSession::new("settings-rail-arrows");
+        let page = RootPage::new(EntryId(0));
+        let key = |stop: usize| FocusKey {
+            entry: EntryId(0),
+            elem: rail_elem(stop),
+        };
+        for stop in 0..Group::ALL.len() - 1 {
+            assert!(
+                matches!(
+                    Focusable::<InnerHost>::neighbour(&page, key(stop), Dir::Down, &context(0)),
+                    Step::Move(k) if k.elem == rail_elem(stop + 1)
+                ),
+                "DOWN from stop {stop}"
+            );
+            assert!(
+                matches!(
+                    Focusable::<InnerHost>::neighbour(&page, key(stop + 1), Dir::Up, &context(0)),
+                    Step::Move(k) if k.elem == rail_elem(stop)
+                ),
+                "UP from stop {}",
+                stop + 1
+            );
+        }
+        assert!(
+            matches!(
+                Focusable::<InnerHost>::neighbour(&page, key(0), Dir::Up, &context(0)),
+                Step::Edge
+            ),
+            "UP at the top leaves the column (the page's Link sends it to the bar)"
+        );
+        let last = Group::ALL.len() - 1;
+        assert!(matches!(
+            Focusable::<InnerHost>::neighbour(&page, key(last), Dir::Down, &context(0)),
+            Step::Edge
+        ));
+        assert_eq!(
+            Focusable::<InnerHost>::reconcile(
+                &page,
+                FocusKey {
+                    entry: EntryId(0),
+                    elem: rail_elem(last + 7)
+                },
+                &context(0)
+            )
+            .elem,
+            rail_elem(last),
+            "an out-of-range stop clamps instead of landing on a row"
+        );
+    }
+
+    /// **OK on a rail stop walks to that section's first row**, and so does RIGHT — the two ways a
+    /// remote owner of the same intent. The rail is the section list, so the cursor has to arrive
+    /// where the section STARTS rather than at the plate's own height.
+    #[test]
+    fn ok_on_a_rail_stop_seats_that_sections_first_row() {
+        let _serial = crate::testlock::serial();
+        let _session = crate::server::session::TempSession::new("settings-rail-jump");
+        let mut page = RootPage::new(EntryId(0));
+        let seat_of = |out: &[crate::ui::machine::Stamped<InnerHost>]| {
+            out.iter().find_map(|st| match &st.fx {
+                Fx::Deliver(_, Delivery::Screen(ScreenEvent::Enter(Enter::Fresh { focus }))) => {
+                    Some(*focus)
+                }
+                _ => None,
+            })
+        };
+        for stop in 0..Group::ALL.len() {
+            let want = page
+                .row_groups
+                .iter()
+                .position(|group| group.index() == stop)
+                .expect("every section on this page has rows");
+            for press in [Key::Ok, Key::Right] {
+                let mut out = Vec::new();
+                let mut present = Present::new();
+                let mut fx =
+                    Effects::new(&mut out, MachineId::Instance(InstanceId(0)), &mut present);
+                let ev = match press {
+                    Key::Ok => ScreenEvent::Activate(rail_elem(stop)),
+                    _ => ScreenEvent::Input(InputEvent {
+                        at: crate::ui::machine::Tick::default(),
+                        source: crate::ui::machine::Source::Sdl,
+                        kind: InputKind::Key {
+                            key: Key::Right,
+                            sym: 0,
+                            wcode: 0,
+                            edge: Edge::Down,
+                            at_edge: true,
+                        },
+                    }),
+                };
+                assert_eq!(
+                    Machine::step(&mut page, &ev, &context(rail_elem(stop)), &mut fx),
+                    Handled::Yes,
+                    "{press:?} on stop {stop} is the page's press"
+                );
+                assert!(
+                    matches!(seat_of(&out), Some(FocusTarget::Elem(k)) if k.elem == want as u32),
+                    "{press:?} on stop {stop} seats row {want}"
+                );
+            }
+        }
+    }
+
+    /// **LEFT out of a row comes back to its own section's stop**, which is what a visible rail
+    /// promises; LEFT on the rail itself is untouched, so the page still leaves by the same key
+    /// it always did.
+    #[test]
+    fn left_from_a_row_returns_to_its_section() {
+        let _serial = crate::testlock::serial();
+        let _session = crate::server::session::TempSession::new("settings-rail-left");
+        let mut page = RootPage::new(EntryId(0));
+        let subtitles = page
+            .row_groups
+            .iter()
+            .position(|group| *group == Group::Subtitles)
+            .expect("the subtitle section has rows");
+        let mut out = Vec::new();
+        let mut present = Present::new();
+        let mut fx = Effects::new(&mut out, MachineId::Instance(InstanceId(0)), &mut present);
+        let ev = ScreenEvent::Input(InputEvent {
+            at: crate::ui::machine::Tick::default(),
+            source: crate::ui::machine::Source::Sdl,
+            kind: InputKind::Key {
+                key: Key::Left,
+                sym: 0,
+                wcode: 0,
+                edge: Edge::Down,
+                at_edge: true,
+            },
+        });
+        assert_eq!(
+            Machine::step(&mut page, &ev, &context(subtitles as u32), &mut fx),
+            Handled::Yes
+        );
+        let seat = out.iter().find_map(|st| match &st.fx {
+            Fx::Deliver(_, Delivery::Screen(ScreenEvent::Enter(Enter::Fresh { focus }))) => {
+                Some(*focus)
+            }
+            _ => None,
+        });
+        assert!(
+            matches!(seat, Some(FocusTarget::Elem(k)) if k.elem == rail_elem(Group::Subtitles.index())),
+            "LEFT from a subtitle row lands on the Subtitles stop"
+        );
+        // …but LEFT **on** the rail is not the page's press: it is the page's way out.
+        let mut out = Vec::new();
+        let mut present = Present::new();
+        let mut fx = Effects::new(&mut out, MachineId::Instance(InstanceId(0)), &mut present);
+        assert_eq!(
+            Machine::step(&mut page, &ev, &context(rail_elem(0)), &mut fx),
+            Handled::No
+        );
     }
 
     #[test]

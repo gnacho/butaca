@@ -366,6 +366,43 @@ updated: "2026-12-07"
   - The rail's labels go at `MARGIN_X` (not the reference's 72) for the same 5% overscan reason the
     Buscar field did — `ui::consts`' safe-area audit is what catches it.
 
+- **Ajustes step 3, AS BUILT (2026-12-09): four sections, not the reference's seven.** Supersedes the
+  "five un-modelled sections are honest empty states" line above, which was the wrong call once the
+  page's real content was read closely:
+  - The rail lists the sections this page HAS, in the reference's own look (460px panel, 72px
+    plates, 8px apart): **Cuenta** (the server account: current, add, disconnect), **Reproducción**
+    (the transport knobs), **Pantalla de inicio** (show recently added, whose own detail line says
+    it leads the Home screen) and **Subtítulos** (three subtitle rows). **Home comes AFTER Playback
+    here, and that is not the reference's order**: moving that switch out of the playback block is
+    what carved its section, and the flat row index is part of the recorded anchor's state hash.
+    Re-ordering it needs a re-recording, the same one step 4 needs for its new rows (see Blocked).
+    `Apariencia` arrives with step 4, where the theme cards and accent discs it names exist;
+    `Servidor` is `Cuenta` in this app (the account IS the server), and `Acerca de` lives in the
+    account menu. A stop a viewer can press and get nothing from would be worse than a shorter rail.
+  - **The rail carries no state**: the stop it lights is derived from the table's own selection
+    (`RootPage::row_groups`), and a stop's job is to move the cursor to that section's first row
+    (OK and RIGHT), while LEFT out of a row comes back to its section and LEFT on the rail still
+    leaves the page. `State::write` is untouched, which is what keeps the recorded settings anchor's
+    state hashes valid.
+  - **The rows went to ONE column.** Two columns in a 1268px pane elide the server line and the
+    Home-screen line in English (`387px in a 380px column`, `511px in a 469px column`), and a
+    settings row that ends in an ellipsis on the television is the one thing the fit tests exist to
+    forbid. The reference's `main` is one column of groups anyway.
+  - `RouteLayout::settings()` now gives `content = (556, 230, 1268, 770)`: the rail's 460 plus
+    `MARGIN_X`, with the same margin on the right. Rail plates start at `MARGIN_ART_X` (72) and their
+    LABELS at `MARGIN_X` (96), so every read run keeps the 5% overscan clearance while the panel
+    still reaches the frame's own edge.
+  - Four catalog keys (`settings.rail.*`) in es/en/be, which are at once the rail's labels and the
+    table's section headers: one string, two places, so they cannot drift.
+  - Tests: the rail's group and plates, the arrows' walk and their ends, OK/RIGHT seating the
+    section's first row, and LEFT returning to the section (all in `settings/page.rs`'s module).
+  - **The first cut filed rows into buckets by the enum's VARIANT ORDER while drawing sections in
+    `Group::ALL`'s order**, so the playback section was drawn with the Home row on top and the
+    recorded anchor diverged on 527 frames while every unit test stayed green (they only counted
+    rows). `index()` now answers from `ALL`, which is the one list the rail, the sections and the
+    flat walk all read. `make check-replay` is what caught it, and it is the reason the anchor is
+    re-graded on every PR that touches this page.
+
 ### Blocked
 
 - **The genre row of the details table cannot be a FOCUS GROUP yet**, so its chips stay pointer

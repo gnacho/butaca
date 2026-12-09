@@ -41,17 +41,18 @@ fn mounting_the_surface_names_its_root_page() {
 /// "no están los ajustes como el mockup"; the Interface group went when the language became the
 /// television's and the licence and About documents stayed in the repository.
 #[test]
-fn the_root_is_the_mockups_one_page_of_three_groups() {
+fn the_root_is_the_mockups_one_page_of_four_sections() {
     let _g = crate::testlock::serial();
     let _sess = scratch_session("jellyfin-root-rows");
     let root = RootPage::new(EntryId(0));
     let headers: Vec<&str> = root.table.sections.iter().map(|s| s.header.as_str()).collect();
-    assert_eq!(headers.len(), 3, "servidor, reproducción, audio y subtítulos");
+    assert_eq!(headers.len(), 4, "cuenta, reproducción, pantalla de inicio, subtítulos");
     assert_eq!(root.table.sections[0].rows.len(), 3, "server, add another, disconnect");
-    assert_eq!(root.table.sections[2].rows.len(), 3, "the three subtitle rows");
-    assert!(root.table.sections[1].rows.len() >= 6,
-        "quality, direct play, audio sync, next episode, skip, recently added");
-    assert_eq!(root.table.cols(), 2, "the mockup's two-column grid");
+    assert!(root.table.sections[1].rows.len() >= 5,
+        "quality, direct play, audio sync, next episode, skip");
+    assert_eq!(root.table.sections[2].rows.len(), 1, "show recently added");
+    assert_eq!(root.table.sections[3].rows.len(), 3, "the three subtitle rows");
+    assert_eq!(root.table.cols(), 1, "one column of cards beside the rail");
 }
 
 #[test]

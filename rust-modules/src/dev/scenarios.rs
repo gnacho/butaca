@@ -941,10 +941,12 @@ fn settings_boot_arm(app: &mut App, fr: &mut Frame) {
 
 /// `/tmp/butaca-settingspicker` — open a named Settings picker through the real D-pad/OK path, so
 /// the 1920x1080 capture shows the ANCHORED selector, not one pushed programmatically. It opens the
-/// root (the same door `settings_boot_arm` uses), then walks the root's column DOWN to the picker's
-/// row one press per frame, then OK. The row depths are the root's flat column order: the three
-/// *Servidor* rows, then the *Reproducción* knobs (Quality third), then the *Audio* knobs
-/// (Subtitle size first).
+/// root (the same door `settings_boot_arm` uses), then walks the root's one column DOWN to the
+/// picker's row one press per frame, then OK. **The row depths are the root's flat order, which is
+/// the rail's own section order**: *Cuenta* (server, add, disconnect), *Pantalla de inicio* (show
+/// recently added), *Reproducción* (quality first) and *Subtítulos* (subtitle size first). A depth
+/// that no longer matches lands OK on a different row — on `quality` it used to land on *Add
+/// server*, which asked the loop for the sign-in form and made the capture show the login page.
 fn settingspicker_arm(app: &mut App, fr: &mut Frame) {
     if app.scenarios.settingspicker_tried {
         return;
@@ -954,8 +956,11 @@ fn settingspicker_arm(app: &mut App, fr: &mut Frame) {
         return;
     };
     let steps: u8 = match target.trim() {
-        "quality" => 2,
-        "subtitle-size" => 6,
+        // Three *Cuenta* rows, then quality.
+        "quality" => 3,
+        // …three account rows, five playback knobs (quality, direct play, audio sync, next episode
+        // and the card-timing row), skip markers, the Home-screen switch, then subtitle size.
+        "subtitle-size" => 10,
         _other => {
             #[cfg(feature = "devtriggers")]
             crate::log(&format!("BADTRIGGER settingspicker target {_other:?} unknown"));

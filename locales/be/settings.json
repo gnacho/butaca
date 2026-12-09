@@ -1,5 +1,9 @@
 {
  "settings.title": "Налады",
+ "settings.rail.account": "Уліковы запіс",
+ "settings.rail.home": "Галоўны экран",
+ "settings.rail.playback": "Прайграванне",
+ "settings.rail.subtitles": "Субцітры",
  "settings.libraries.section": "Бібліятэкі",
  "settings.libraries.title": "Абраныя бібліятэкі",
  "settings.libraries.detail": "Якія бібліятэкі паказвае гэты тэлевізар.",
