@@ -162,6 +162,12 @@ pub(crate) enum PlayerReq {
     /// take the playback session's `&mut`, which a screen never has (§2.2) — so the panel decides
     /// and the loop performs, exactly as every other request in this enum.
     CommitTrack(crate::ui::track_menu::TrackCommit),
+    /// **Re-read the playing item's subtitle list.** A subtitle downloaded from a provider is
+    /// indexed by the server asynchronously, so the record the track menu reads is stale the moment
+    /// the POST returns; the panel that downloaded it asks for this and the loop runs the store's
+    /// command. No payload: the ids are the SESSION's (`route::cur_rk`/`cur_sid`/`cur_media_source`),
+    /// which only the loop may read whole.
+    RefreshPlayingSubs,
     /// **Present one of the player's overlays directly** (restructure phase 12) — the tabs row's OK
     /// (`OverlayKind::Info`/`::Chapters`, the old `key_ok`'s `focus == 2` arm) and the failure
     /// read-out's own recovery escape (`OverlayKind::More { quality: true }`, the old
@@ -1634,7 +1640,7 @@ pub(crate) enum AppArg {
 }
 
 pub(crate) const ARG_SHAPE: &str = "AppArg{Login,Profiles,Onboard,Home,Library,Search,Player,Content:{Detail{sid:u32,rk:str},Person{sid:u32,key:str,guid:str,name:str,thumb:str},Filmography{sid:u32,key:str},Collection{sid:u32,rk:str,sec:i64,tag:i64,name:str}},Settings:SettingsPage{Root,Favourites,Servers},LibraryMenu{host:u32,target:{epoch:u32,sid:u32,section:u64},kind:u32,anchor:[u32;4]},\
-     PlayerOverlay{Tracks(tab:i32),Info,Chapters,More(quality:bool)},\
+     PlayerOverlay{Tracks(tab:i32),Info,Chapters,More(quality:bool),Subtitles},\
      AltSources{host:u32,sid:u32,rk:str,anchor:[u32;4]},\
      TracksPanel{page:i32},AboutPanel,PersonBio,CollectionAbout,AccountMenu,\
      TrackPick{host:u32,audio:u8,chosen:i64,anchor:[u32;4]},\
@@ -2329,7 +2335,11 @@ pub(crate) const SCREEN_SHAPES: &[&str] = &[
 /// **Bumped 2026-11-26** for the Settings page losing its Interface group: the language picker,
 /// the legal index/documents and About are gone, so the surface's inner stack can no longer hold
 /// them. A schema transition, and the replay fixtures were re-recorded with it.
-const SCREEN_SHAPES_PIN: u64 = 11741693713171002559;
+///
+/// **Bumped 2026-12-09** for the online subtitle search: `ARG_SHAPE`'s `PlayerOverlay` grows a
+/// sixth panel (`Subtitles`), whose cursor and phase are state that moves while it is up. A schema
+/// transition, and the replay fixtures were re-recorded with it.
+const SCREEN_SHAPES_PIN: u64 = 13423793139063867508;
 
 #[cfg(test)]
 mod arg_tests {

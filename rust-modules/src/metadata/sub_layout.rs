@@ -47,6 +47,9 @@ pub(crate) enum RowTarget {
     Sub(usize),
     Timing,
     Color,
+    /// Open the online subtitle search (`ui::subtitles_panel`). The screen turns it into the panel
+    /// hand-off (`TrackOk::OpenSubtitles`), exactly as `Timing` becomes `OpenTiming`.
+    Search,
 }
 
 /// The one badge a track row may show — never more than one (`player.html:954`'s priority:
@@ -102,6 +105,10 @@ pub(crate) enum SubRow {
     InLanguage(SubTrack),
     Timing,
     Color,
+    /// The way out of the picker to the online provider search. Offered only where a search can
+    /// run at all (the signed-in Jellyfin server with a client), which is the caller's fact, not
+    /// the model's.
+    Search,
 }
 
 impl SubRow {
@@ -111,6 +118,7 @@ impl SubRow {
             SubRow::Flat(t) | SubRow::InLanguage(t) => RowTarget::Sub(t.i),
             SubRow::Timing => RowTarget::Timing,
             SubRow::Color => RowTarget::Color,
+            SubRow::Search => RowTarget::Search,
         }
     }
 }
@@ -200,13 +208,16 @@ fn sub_tracks(
 /// `subs` is the playing item's FULL subtitle list; `offered` is the subset this route offers
 /// (sidecars only where they can be drawn or burned); `names` is the demuxer's own tag list;
 /// `yours` is "your languages" in PREFERENCE order; `show_timing` is `!is_transcoding` (a
-/// transcode burns captions server-side, so no client offset can reach them).
+/// transcode burns captions server-side, so no client offset can reach them); `search_online`
+/// says whether the online provider search can run for this playback (the signed-in Jellyfin
+/// server with a client), because a row that opens nothing must not be drawn.
 pub(crate) fn sub_sections(
     subs: &[Stream],
     offered: &[usize],
     names: &crate::player::TrackNames,
     yours: &[String],
     show_timing: bool,
+    search_online: bool,
 ) -> Vec<SubSection> {
     // Each "yours" entry's canonical language, once: a track is "yours" when its own key is one
     // of these, and a "yours" language ranks by the first position that names it.
@@ -264,11 +275,14 @@ pub(crate) fn sub_sections(
 
     // 3. A headerless section: Timing (omitted under transcode), then Color — always a NEW
     // section, never folded into whatever came before.
-    let mut settings = Vec::with_capacity(2);
+    let mut settings = Vec::with_capacity(3);
     if show_timing {
         settings.push(SubRow::Timing);
     }
     settings.push(SubRow::Color);
+    if search_online {
+        settings.push(SubRow::Search);
+    }
     sections.push(SubSection { header: SubHeader::Bare, rows: settings });
 
     // 4. "Other languages": flat rows, sorted by language name then rank, with the count of
@@ -306,7 +320,7 @@ mod tests {
 
     fn layout(subs: &[Stream], codes: &[&str]) -> Vec<SubSection> {
         let offered: Vec<usize> = (0..subs.len()).collect();
-        sub_sections(subs, &offered, &TrackNames::new(), &yours(codes), true)
+        sub_sections(subs, &offered, &TrackNames::new(), &yours(codes), true, false)
     }
 
     fn headers(sections: &[SubSection]) -> Vec<SubHeader> {

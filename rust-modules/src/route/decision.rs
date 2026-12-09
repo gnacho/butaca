@@ -227,6 +227,12 @@ pub(crate) struct PlaybackSession {
     /// ratingKey of the currently-playing item (movie or episode), so an audio-track
     /// switch can force a fresh transcode of the same item.
     cur_rk: String,
+    /// The MediaSource id this playback plays — the item's chosen VERSION (issue #453), which is
+    /// what the server's own URLs and per-version stream lists are addressed by. Empty when the plan
+    /// never resolved one. A version's streams have their own index space, so the subtitle
+    /// provider's AFTER read (`client::subtitle_stream_indices`) must name it rather than let the
+    /// server fall back to the item's first source.
+    cur_source: String,
     /// The SERVER the currently-playing item came from — the other half of its identity.
     ///
     /// A ratingKey names an item only within one server: `1` is a real item on our own server and a
@@ -397,6 +403,7 @@ impl PlaybackSession {
         auto_bootstrap_rung: None,
         cur_rk: String::new(),
         cur_sid: ServerId::UNSET,
+        cur_source: String::new(),
         cur_audio: None,
         cur_sub_sid: 0,
         cur_sub_pref_lang: None,
@@ -461,6 +468,7 @@ impl PlaybackSession {
             auto_bootstrap_rung,
             cur_rk,
             cur_sid,
+            cur_source,
             cur_audio,
             cur_sub_sid,
             cur_sub_pref_lang,
@@ -506,6 +514,7 @@ impl PlaybackSession {
             auto_bootstrap_rung: *auto_bootstrap_rung,
             cur_rk: cur_rk.clone(),
             cur_sid: *cur_sid,
+            cur_source: cur_source.clone(),
             cur_audio: cur_audio.clone(),
             cur_sub_sid: *cur_sub_sid,
             cur_sub_pref_lang: cur_sub_pref_lang.clone(),
@@ -3622,6 +3631,13 @@ pub(crate) fn cur_sub_pref_lang(ps: &PlaybackSession) -> Option<&str> {
 pub(crate) fn cur_rk(ps: &PlaybackSession) -> String {
     ps.cur_rk.clone()
 }
+/// The MediaSource id of the currently-playing VERSION (empty when the plan never resolved one).
+/// The subtitle provider's AFTER read pins its stream list with this: one item's versions carry
+/// separate stream lists and separate index spaces, so reading the first source's list would
+/// attribute a downloaded track to a different file. MAIN THREAD, handed to a worker by value.
+pub(crate) fn cur_media_source(ps: &PlaybackSession) -> &str {
+    &ps.cur_source
+}
 /// The server the currently-playing item came from — see [`PlaybackSession::cur_sid`]. MAIN THREAD.
 ///
 /// A worker must be handed this by value at its spawn site, never call it: read on a worker it is
@@ -5997,6 +6013,9 @@ fn apply_plan(ps: &mut PlaybackSession, meta: &mut crate::stores::metadata::Meta
             // the 10 s progress reporter engine.rs is about to spawn) resolves its server from it.
             cur_rk: rk.to_string(),
             cur_sid: plan.sid,
+            // The chosen version's own id (#453): the id the server's URLs were built for, and the
+            // version whose stream list a later subtitle download changes.
+            cur_source: plan.part,
             // The carried track, as `build_stream` froze it from the fetched stream. `None` = the
             // plan names the server default, or its track list was never fetched.
             cur_audio: plan.audio,

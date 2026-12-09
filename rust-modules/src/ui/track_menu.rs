@@ -173,6 +173,10 @@ pub(crate) enum TrackOk {
     /// Open the Timing capsule overlay: `screens::player::overlay`'s `activate` dismisses the
     /// Tracks panel and asks for `OverlayKind::Timing` in its place.
     OpenTiming,
+    /// Open the online subtitle search, the same hand-off shape as [`TrackOk::OpenTiming`]:
+    /// `screens::player::overlay`'s `activate` dismisses this panel and asks for
+    /// `OverlayKind::Subtitles` in its place.
+    OpenSubtitles,
     /// The dim Timing row while subtitles are Off: OK does nothing, and so must not close the
     /// panel either.
     Inert,
@@ -390,6 +394,7 @@ impl TrackMenuState {
                 }
                 TrackOk::Commit { commit: TrackCommit::SubtitleTone(self.tone), keep_open: true }
             }
+            Some(RowTarget::Search) => TrackOk::OpenSubtitles,
             Some(RowTarget::Timing) if self.active_sub >= 0 => TrackOk::OpenTiming,
             Some(RowTarget::Timing) => TrackOk::Inert, // dim and inert while subtitles are Off
             target => {
@@ -494,7 +499,14 @@ impl TrackMenuState {
         let subs: &[metadata::Stream] = item.map(|t| t.subs.as_slice()).unwrap_or(&[]);
         let offered = visible_subs(ps, meta);
         let names = crate::player::SHARED.track_names.lock().unwrap();
-        let model = sub_layout::sub_sections(subs, &offered, &names, &self.yours, !crate::route::is_transcoding(ps));
+        let model = sub_layout::sub_sections(
+            subs,
+            &offered,
+            &names,
+            &self.yours,
+            !crate::route::is_transcoding(ps),
+            search_online_here(ps),
+        );
         table_sections(&model, self.active_sub, self.offset_ms, self.tone)
     }
 
@@ -762,6 +774,13 @@ fn visible_subs(ps: &crate::route::PlaybackSession, meta: metadata::MetadataView
         .unwrap_or_default()
 }
 
+/// Whether the online provider search can run for THIS playback: the signed-in Jellyfin server
+/// (the only backend whose provider API this client speaks) with a live client. A row that opens a
+/// panel which cannot search is a row that does nothing, so the model does not get one.
+fn search_online_here(ps: &crate::route::PlaybackSession) -> bool {
+    crate::route::cur_sid(ps) == crate::jellyfin::SERVER_ID && crate::jellyfin::client().is_some()
+}
+
 /// Resolve the typed tone at the UI boundary; persisted values and technical logs stay stable.
 fn tone_label(tone: SubtitleTone) -> &'static str {
     match tone {
@@ -788,7 +807,7 @@ fn sel_for_targets(targets: &[RowTarget], active_sub: c_int) -> c_int {
         .position(|t| match t {
             RowTarget::Off => active_sub < 0,
             RowTarget::Sub(i) => active_sub >= 0 && *i == active_sub as usize,
-            RowTarget::Timing | RowTarget::Color => false,
+            RowTarget::Timing | RowTarget::Color | RowTarget::Search => false,
         })
         .unwrap_or(0) as c_int
 }
@@ -931,6 +950,8 @@ fn table_sections(
                         .chevron(true)
                         .dim(active_sub < 0),
                     SubRow::Color => Row::new(msg::widgets_tracks_color()).value(tone_label(tone)),
+                    // A destination, like Timing: the chevron says a surface is behind the row.
+                    SubRow::Search => Row::new(msg::widgets_subs_provider_search()).chevron(true),
                 });
             }
             out
@@ -979,7 +1000,7 @@ mod tests {
         tone: SubtitleTone,
     ) -> (Vec<Section>, Vec<RowTarget>) {
         let yours: Vec<String> = yours.iter().map(|y| y.to_string()).collect();
-        let model = sub_layout::sub_sections(subs, offered, names, &yours, show_timing);
+        let model = sub_layout::sub_sections(subs, offered, names, &yours, show_timing, false);
         table_sections(&model, active_sub, offset_ms, tone)
     }
 

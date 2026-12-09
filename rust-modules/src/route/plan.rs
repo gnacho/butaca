@@ -763,6 +763,11 @@ pub(crate) struct Plan {
     /// whatever became current while the worker ran. `UNSET` only on the default `Plan` a panicking
     /// resolve lands, which carries no URL either and so never starts an engine.
     pub sid: ServerId,
+    /// The MediaSource id this plan PLAYS — the chosen version, after issue #453's version pick, and
+    /// the id the server's own URLs are built for. Empty on a plan that never resolved one. Installed
+    /// as [`crate::route::cur_media_source`]; the subtitle provider's AFTER read needs it, because
+    /// one item's versions carry separate stream lists and therefore separate index spaces.
+    pub part: String,
     pub url: String,
     pub tsession: String,
     pub sess: String,
@@ -1537,6 +1542,9 @@ fn build_stream_jellyfin(
         .map(|v| v.id.clone())
         .filter(|id| !id.is_empty())
         .unwrap_or_else(|| part.to_string());
+    // Published for the session's own readers (the subtitle provider's AFTER read): this IS the
+    // version the URLs below are built for, so it is the version whose stream list a download changes.
+    plan.part = part.clone();
     let vcodec = chosen
         .as_ref()
         .map(|v| v.vcodec.clone())

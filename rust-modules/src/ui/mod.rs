@@ -86,6 +86,7 @@ pub(crate) mod rec; // RESTRUCTURE (spec §5.3): the recorder — format, bounde
 pub(crate) mod replay; // RESTRUCTURE (spec §5.5): `--targets` replay of a recording over the dispatcher
 pub(crate) mod screen; // RESTRUCTURE spike (spec §6.1, §7.1): Screen, Focusable, Composed/Part, DrawFrame
 pub mod source_list; // the Sources ROW MODEL, shared by the Library panel and that route
+pub mod subtitles_panel; // the player's online subtitle search (languages → provider results → download)
 pub mod table;
 pub mod table_screen; // Header / TableScreen / DocumentScreen — the route family's screens as components (phase 5a)
 pub(crate) mod tex; // RESTRUCTURE spike (spec §10): TexCache — the render-resource half of image caching

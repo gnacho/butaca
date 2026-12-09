@@ -53,6 +53,7 @@ use crate::ui::screen::{
     Screen, ScreenEvent, Step,
 };
 use crate::ui::timing_capsule::{CapsuleOut, TimingCapsule};
+use crate::ui::subtitles_panel::SubtitlesPanelPart;
 use crate::ui::track_menu::{TrackMenuPart, TrackOk};
 
 use super::HudPolicy;
@@ -87,6 +88,11 @@ pub(crate) enum OverlayKind {
     /// overlay whose [`Self::hud_policy`] is [`HudPolicy::Hidden`] — the capsule sits where the
     /// transport's caption band and scrubber would, so the two must never be up together.
     Timing,
+    /// **The online subtitle search** (`ui/subtitles_panel.rs`) — the Subtitles panel's last row
+    /// hands off here (`ui::track_menu::TrackOk::OpenSubtitles`) the way Timing does, because a
+    /// download is a server-side request with its own phases and does not belong in the picker's
+    /// row set. Offered only on the signed-in Jellyfin server.
+    Subtitles,
 }
 
 impl OverlayKind {
@@ -95,12 +101,13 @@ impl OverlayKind {
     /// navigation tests), so a new kind is added here once rather than to each of them.
     /// `every_kind_is_listed_once` fails to compile when a variant is added and not listed.
     #[cfg(test)]
-    pub(crate) const ALL: [OverlayKind; 5] = [
+    pub(crate) const ALL: [OverlayKind; 6] = [
         OverlayKind::Tracks { tab: 0 },
         OverlayKind::Info,
         OverlayKind::Chapters,
         OverlayKind::More { quality: false },
         OverlayKind::Timing,
+        OverlayKind::Subtitles,
     ];
 
     /// The heartbeat's `overlay=` word. These spellings are the ones `tests/manifest.json`'s
@@ -124,6 +131,7 @@ impl OverlayKind {
             OverlayKind::Chapters => 2,
             OverlayKind::More { .. } => 3,
             OverlayKind::Timing => 4,
+            OverlayKind::Subtitles => 5,
         }
     }
 
@@ -134,6 +142,7 @@ impl OverlayKind {
             OverlayKind::Chapters => "chapters",
             OverlayKind::More { .. } => "more",
             OverlayKind::Timing => "timing",
+            OverlayKind::Subtitles => "subtitles",
         }
     }
 
@@ -146,9 +155,11 @@ impl OverlayKind {
     pub(crate) fn hud_policy(self) -> HudPolicy {
         match self {
             OverlayKind::Timing => HudPolicy::Hidden,
-            OverlayKind::Tracks { .. } | OverlayKind::Info | OverlayKind::Chapters | OverlayKind::More { .. } => {
-                HudPolicy::Lifted
-            }
+            OverlayKind::Tracks { .. }
+            | OverlayKind::Info
+            | OverlayKind::Chapters
+            | OverlayKind::More { .. }
+            | OverlayKind::Subtitles => HudPolicy::Lifted,
         }
     }
 
@@ -200,7 +211,7 @@ impl LogicalState for PlayerOverlayArg {
             OverlayKind::More { quality } => {
                 c.bool(quality);
             }
-            OverlayKind::Info | OverlayKind::Chapters | OverlayKind::Timing => {}
+            OverlayKind::Info | OverlayKind::Chapters | OverlayKind::Timing | OverlayKind::Subtitles => {}
         }
     }
     fn probe(&self, out: &mut String) {
@@ -215,6 +226,7 @@ pub(crate) enum Panel {
     Chapters(crate::ui::chapters_panel::ChaptersState),
     More(crate::ui::more_menu::MoreMenuState),
     Timing(TimingCapsule),
+    Subtitles(crate::ui::subtitles_panel::SubtitlesPanelState),
 }
 
 pub(crate) struct PlayerOverlayScreen {
@@ -298,6 +310,9 @@ impl PlayerOverlayScreen {
                 let (lo, hi) = crate::player::subtitle_offset_range_ms();
                 Panel::Timing(TimingCapsule::new(crate::player::subtitle_offset_ms(), lo, hi))
             }
+            OverlayKind::Subtitles => {
+                Panel::Subtitles(crate::ui::subtitles_panel::SubtitlesPanelState::new(ps))
+            }
         };
         Self {
             entry,
@@ -344,6 +359,7 @@ impl PlayerOverlayScreen {
             // Timing exposes no rows and no cursor — the capsule is driven entirely by its own
             // `key()`, never by the engine's focus movement.
             Panel::Timing(_) => 0,
+            Panel::Subtitles(p) => p.sel(),
         }
     }
 
@@ -379,7 +395,7 @@ impl PlayerOverlayScreen {
             p.focus_row(row);
             return match p.on_ok(meta) {
                 TrackOk::Commit { commit, .. } => Some(commit),
-                TrackOk::Dismiss | TrackOk::OpenTiming | TrackOk::Inert => None,
+                TrackOk::Dismiss | TrackOk::OpenTiming | TrackOk::OpenSubtitles | TrackOk::Inert => None,
             };
         }
         None
@@ -461,7 +477,25 @@ impl PlayerOverlayScreen {
                         self.closing(fx);
                     }
                 }
+                // The Tracks→Subtitles hand-off: the same shape as Timing's, and for a related
+                // reason — the provider search has its own phases and its own cursor, so it is a
+                // panel of its own rather than a third row set inside the picker.
+                TrackOk::OpenSubtitles => {
+                    let next = OverlayKind::Subtitles;
+                    self.dismiss(fx);
+                    Self::ask(fx, PlayerReq::OpenOverlay(next));
+                    if next.extends_hud() {
+                        self.closing(fx);
+                    }
+                }
             },
+            Panel::Subtitles(p) => {
+                // Every press in this panel either starts an op (`Inert`, the panel stays up with
+                // its own status) or moves between its two lists. There is nothing to commit on
+                // the session, so nothing dismisses here: BACK is the way out.
+                p.on_ok();
+                self.moved(fx);
+            }
             Panel::More(p) => {
                 let action = p.on_ok();
                 self.dismiss(fx);
@@ -674,6 +708,7 @@ impl<H: crate::screens::registry::PlayerLike + crate::screens::registry::Metadat
                     // every press and always returns `Handled::Yes`, so this arm is unreached for
                     // it in practice.
                     Panel::Timing(_) => {}
+                    Panel::Subtitles(p) => p.set_sel(i),
                 }
                 self.moved(fx);
                 Handled::No
@@ -697,12 +732,24 @@ impl<H: crate::screens::registry::PlayerLike + crate::screens::registry::Metadat
             }
             ScreenEvent::Tick(tick) => {
                 let dt = tick.dt();
+                let mut refresh_subs = false;
                 match &mut self.panel {
                     Panel::Tracks(p) => p.update(dt, ps, H::metadata(cx)),
                     Panel::Info(p) => p.update(dt),
                     Panel::Chapters(p) => p.update(dt, H::metadata(cx)),
                     Panel::More(p) => p.update(dt),
                     Panel::Timing(p) => p.update(dt),
+                    Panel::Subtitles(p) => {
+                        p.update(dt);
+                        // The one op in flight is polled on the frame thread (a `try_recv`, never a
+                        // wait), and an accepted download asks the loop to re-read the item: the
+                        // server indexes it on its own schedule and the track menu must list it.
+                        p.poll(crate::route::cur_sub_pref_lang(ps));
+                        refresh_subs = p.take_refresh();
+                    }
+                }
+                if refresh_subs {
+                    Self::ask(fx, PlayerReq::RefreshPlayingSubs);
                 }
                 // The transport must not auto-hide out from under a panel a viewer is reading —
                 // the rule `app/run.rs` kept as "keep the HUD alive while the track menu / Info
@@ -736,6 +783,7 @@ impl PlayerOverlayScreen {
             // Timing owns its own key ladder and never asks the engine for focus, so it has no
             // per-row geometry to register — `draw`, below, paints the capsule itself.
             Panel::Timing(_) => {}
+            Panel::Subtitles(p) => SubtitlesPanelPart { state: p, entry: self.entry, group: Self::GROUP }.draw(f, Rect::FULL),
         }
     }
 }
@@ -760,6 +808,7 @@ impl<H: crate::screens::registry::PlayerLike + crate::screens::registry::Metadat
             // Timing declares no group at all — the capsule's own `key()` swallows every press
             // (`Handled::Yes`) before the engine's focus machinery ever sees one.
             Panel::Timing(_) => {}
+            Panel::Subtitles(p) => SubtitlesPanelPart { state: p, entry: self.entry, group: Self::GROUP }.groups(cx, out),
         }
     }
     fn group_of(&self, key: &u32, cx: &Cx<'_, H>) -> Option<GroupId> {
@@ -768,6 +817,7 @@ impl<H: crate::screens::registry::PlayerLike + crate::screens::registry::Metadat
             Panel::Info(p) => InfoPanelPart { state: p, entry: self.entry, group: Self::GROUP }.group_of(key, cx),
             Panel::Chapters(p) => ChaptersPart { state: p, entry: self.entry, group: Self::GROUP }.group_of(key, cx),
             Panel::More(p) => MoreMenuPart { state: p, entry: self.entry, group: Self::GROUP }.group_of(key, cx),
+            Panel::Subtitles(p) => SubtitlesPanelPart { state: p, entry: self.entry, group: Self::GROUP }.group_of(key, cx),
             Panel::Timing(_) => None,
         }
     }
@@ -777,6 +827,7 @@ impl<H: crate::screens::registry::PlayerLike + crate::screens::registry::Metadat
             Panel::Info(p) => InfoPanelPart { state: p, entry: self.entry, group: Self::GROUP }.neighbour(key, dir, cx),
             Panel::Chapters(p) => ChaptersPart { state: p, entry: self.entry, group: Self::GROUP }.neighbour(key, dir, cx),
             Panel::More(p) => MoreMenuPart { state: p, entry: self.entry, group: Self::GROUP }.neighbour(key, dir, cx),
+            Panel::Subtitles(p) => SubtitlesPanelPart { state: p, entry: self.entry, group: Self::GROUP }.neighbour(key, dir, cx),
             Panel::Timing(_) => Step::Edge,
         }
     }
@@ -786,6 +837,7 @@ impl<H: crate::screens::registry::PlayerLike + crate::screens::registry::Metadat
             Panel::Info(p) => InfoPanelPart { state: p, entry: self.entry, group: Self::GROUP }.place(key, cx, at),
             Panel::Chapters(p) => ChaptersPart { state: p, entry: self.entry, group: Self::GROUP }.place(key, cx, at),
             Panel::More(p) => MoreMenuPart { state: p, entry: self.entry, group: Self::GROUP }.place(key, cx, at),
+            Panel::Subtitles(p) => SubtitlesPanelPart { state: p, entry: self.entry, group: Self::GROUP }.place(key, cx, at),
             Panel::Timing(_) => None,
         }
     }
@@ -795,6 +847,7 @@ impl<H: crate::screens::registry::PlayerLike + crate::screens::registry::Metadat
             Panel::Info(p) => InfoPanelPart { state: p, entry: self.entry, group: Self::GROUP }.reconcile(want, cx),
             Panel::Chapters(p) => ChaptersPart { state: p, entry: self.entry, group: Self::GROUP }.reconcile(want, cx),
             Panel::More(p) => MoreMenuPart { state: p, entry: self.entry, group: Self::GROUP }.reconcile(want, cx),
+            Panel::Subtitles(p) => SubtitlesPanelPart { state: p, entry: self.entry, group: Self::GROUP }.reconcile(want, cx),
             Panel::Timing(_) => want,
         }
     }
@@ -804,6 +857,7 @@ impl<H: crate::screens::registry::PlayerLike + crate::screens::registry::Metadat
             Panel::Info(p) => InfoPanelPart { state: p, entry: self.entry, group: Self::GROUP }.seat(g, from, cx),
             Panel::Chapters(p) => ChaptersPart { state: p, entry: self.entry, group: Self::GROUP }.seat(g, from, cx),
             Panel::More(p) => MoreMenuPart { state: p, entry: self.entry, group: Self::GROUP }.seat(g, from, cx),
+            Panel::Subtitles(p) => SubtitlesPanelPart { state: p, entry: self.entry, group: Self::GROUP }.seat(g, from, cx),
             Panel::Timing(_) => FocusKey { entry: self.entry, elem: 0 },
         }
     }
@@ -846,7 +900,8 @@ impl<H: crate::screens::registry::PlayerLike + crate::screens::registry::Metadat
         }
         match self.panel {
             Panel::Tracks(_) => crate::ui::screen::Scrim::over_video(DIM_PLAYER, self.corners),
-            Panel::More(_) => crate::ui::screen::Scrim::over_video(DIM_SHEET, self.corners),
+            // The provider search stands where the track menu does, on the same ground.
+            Panel::More(_) | Panel::Subtitles(_) => crate::ui::screen::Scrim::over_video(DIM_SHEET, self.corners),
             // The capsule sits over the video like the Info card and the Chapters strip — no dim.
             Panel::Info(_) | Panel::Chapters(_) | Panel::Timing(_) => crate::ui::screen::Scrim::NONE,
         }
@@ -870,6 +925,7 @@ impl<H: crate::screens::registry::PlayerLike + crate::screens::registry::Metadat
             Panel::More(p) => p.draw(appear, measure),
             // Fixed y, never the live caption's own baseline — see `player_hud::CAPSULE_BOTTOM_Y`.
             Panel::Timing(p) => p.draw(crate::ui::player_hud::CAPSULE_BOTTOM_Y, appear),
+            Panel::Subtitles(p) => p.draw(appear, measure),
         }
         self.record_stops(f);
     }

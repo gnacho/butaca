@@ -634,6 +634,7 @@ mod tests {
         probe("account_menu", &crate::screens::account_menu::overscan_rects);
         probe("track_menu", &crate::ui::track_menu::overscan_rects);
         probe("more_menu", &crate::ui::more_menu::overscan_rects);
+        probe("subtitles_panel", &crate::ui::subtitles_panel::overscan_rects);
         probe("stats", &crate::app::diagnostics::overscan_rects);
         drop(probe);
 
