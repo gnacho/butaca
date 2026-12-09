@@ -403,6 +403,18 @@ updated: "2026-12-07"
     flat walk all read. `make check-replay` is what caught it, and it is the reason the anchor is
     re-graded on every PR that touches this page.
 
+### The recipe to re-record a Settings anchor (step 4 and the rail's order)
+
+`tests/record_fixture.py` is the working driver: it reads the committed fixture for its world and
+its flow, boots the simulator in the recorder's controlled mode against `tests/mock_jf.py`, drives
+the recorded presses through the remote FIFO and leaves a recording that passes
+`tools/butaca-rec check`. `python3 tests/record_fixture.py --fixture 6-settings-family` for this
+one. What it never does is decide: after reading the divergence, the replacement is
+`tools/butaca-rec rebaseline <dir> 6-settings-family --log <events.log> --reason <token>` (an anchor
+needs the record and the written reason), or `rerecord` when the state SHAPE moved. Both preserve
+the anchor flag. So step 4's new rows and the rail's reference order are a re-record, not a
+blocker: the flow is unchanged, only what it draws.
+
 ### Blocked
 
 - **The genre row of the details table cannot be a FOCUS GROUP yet**, so its chips stay pointer
