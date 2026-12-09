@@ -555,12 +555,14 @@ mod tests {
 
     struct PlaylistsHost;
     impl Host for PlaylistsHost {
-        type Arg = crate::screens::family::SettingsPage;
+        // The host fixture is the shared one (`ui::fixture`), never a sibling screen's argument
+        // types: `screens/<a>.rs` may not name `screens/<b>` (`ci/check-deps.sh`'s sibling gate).
+        type Arg = crate::ui::fixture::FixtureArg;
         type Fx = AppFx;
         type Msg = crate::screens::registry::AppMsg;
         type Elem = u32;
         type Views<'a> = crate::playlists::PlaylistsView<'a>;
-        type Init = crate::screens::family::NoInit;
+        type Init = crate::ui::fixture::FixtureInit;
         type Memory = crate::screens::registry::PageMemory;
     }
     impl PlaylistsLike for PlaylistsHost {
