@@ -220,12 +220,14 @@ impl Resource {
             if !(reference.starts_with("http://") || reference.starts_with("https://")) {
                 return Err(Error::InvalidUri("unsupported URI scheme"));
             }
-            let child_origin =
-                Origin::parse(reference).ok_or(Error::InvalidUri("malformed absolute URI"))?;
-            if child_origin != self.origin {
+            // `split`, not `parse`: a media URL names a resource, and its own path (the server's
+            // subpath prefix included) is returned separately. Comparing with `same_server`
+            // ignores the prefix the playing origin may carry, which the resource's path already
+            // spells out.
+            let (child_origin, path) = origin::split(reference);
+            if !child_origin.same_server(&self.origin) {
                 return Err(Error::CrossOrigin);
             }
-            let (_, path) = origin::split(reference);
             return Resource::new(child_origin, if path.is_empty() { "/" } else { path });
         }
 
