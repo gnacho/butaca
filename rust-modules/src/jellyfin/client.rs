@@ -1042,6 +1042,34 @@ impl JfClient {
         }
     }
 
+    /// A provider search for subtitles of ONE item in ONE language
+    /// (`GET /Items/{id}/RemoteSearch/Subtitles/{language}`). The language is whatever the caller
+    /// picked from `/Localization/Cultures` (Jellyfin's three-letter form); an item id is enough,
+    /// because the subtitle API takes the item and has no mediaSourceId parameter.
+    ///
+    /// Candidates without an `Id` are dropped here: the download POST takes that id, and a row
+    /// that cannot be downloaded is not a result.
+    #[allow(dead_code)] // consumed by the subtitle picker screen, which lands next
+    pub(crate) fn remote_subtitles(
+        &self,
+        item_id: &str,
+        language: &str,
+    ) -> Option<Vec<super::dto::RemoteSubtitleDto>> {
+        let path = format!("/Items/{item_id}/RemoteSearch/Subtitles/{language}");
+        let list: Vec<super::dto::RemoteSubtitleDto> = self.get_json(&path)?;
+        Some(list.into_iter().filter(|c| !c.id.is_empty()).collect())
+    }
+
+    /// Queue the download of one provider result (`POST` on the same route with the subtitle id).
+    /// Jellyfin queues a library scan and answers 204 even when the provider itself failed, so a
+    /// `true` here means "accepted", not "the track exists": the caller re-reads the item's
+    /// streams to see what actually arrived.
+    #[allow(dead_code)] // consumed by the subtitle picker screen, which lands next
+    pub(crate) fn download_subtitle(&self, item_id: &str, subtitle_id: &str) -> bool {
+        let path = format!("/Items/{item_id}/RemoteSearch/Subtitles/{subtitle_id}");
+        self.post_status(&path, &serde_json::json!({}))
+    }
+
     /// A show's seasons (`GET /Shows/{id}/Seasons`).
     pub(crate) fn seasons(&self, series_id: &str) -> Option<ItemsResult> {
         let user_id = self.user_id()?;
@@ -2597,6 +2625,30 @@ mod tests {
         assert!(!version_at_least("10.8", 10, 9));
         assert!(!version_at_least("", 10, 8));
         assert!(!version_at_least("not-a-version", 10, 8));
+    }
+
+    /// Remote subtitles: the search drops a candidate with no id (it cannot be downloaded), and
+    /// the download POSTs the chosen id on the same route. The server answers 204 and indexes
+    /// asynchronously, so the client reports "accepted" and the caller re-reads the streams.
+    #[test]
+    fn remote_subtitles_parses_the_providers_and_posts_the_chosen_id() {
+        let body = r#"[{"Id":"abc","Name":"Spanish","ProviderName":"OpenSubtitles","ThreeLetterISOLanguageName":"spa","Format":"srt"},{"Name":"no id to download with","ProviderName":"x"}]"#;
+        let server = MockServer::start(vec![(200, AUTH_OK), (200, body), (204, "")]);
+        let client = JfClient::new(Origin::http("127.0.0.1", server.port as i32), "dev-1".into());
+        client.authenticate_by_name("demo", "").unwrap();
+
+        let list = client.remote_subtitles("mv-1", "spa").expect("the search answers");
+        assert_eq!(list.len(), 1, "a candidate with no id is not a result");
+        assert_eq!((list[0].id.as_str(), list[0].format.as_str()), ("abc", "srt"));
+        assert!(client.download_subtitle("mv-1", "abc"));
+
+        let reqs = server.finish();
+        assert!(reqs[1].starts_with("GET /Items/mv-1/RemoteSearch/Subtitles/spa HTTP/1.1"), "{}", reqs[1]);
+        assert!(
+            reqs[2].starts_with("POST /Items/mv-1/RemoteSearch/Subtitles/abc HTTP/1.1"),
+            "{}",
+            reqs[2]
+        );
     }
 
     /// Trickplay: the manifest parses from the item detail, an empty one answers None, and the

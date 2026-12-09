@@ -216,6 +216,30 @@ pub(crate) struct TrickplayInfoDto {
     pub(crate) bandwidth: i32,
 }
 
+/// One provider result from `GET /Items/{id}/RemoteSearch/Subtitles/{language}`. Every field is
+/// optional because the providers disagree on what they send; `Id` is what the download POST takes
+/// and is the only one a candidate cannot work without.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub(crate) struct RemoteSubtitleDto {
+    #[serde(default)]
+    pub(crate) id: String,
+    #[serde(default)]
+    pub(crate) name: String,
+    #[serde(default)]
+    pub(crate) provider_name: String,
+    #[serde(rename = "ThreeLetterISOLanguageName", default)]
+    pub(crate) language: String,
+    #[serde(default)]
+    pub(crate) format: String,
+    #[serde(default)]
+    pub(crate) forced: bool,
+    #[serde(default)]
+    pub(crate) hearing_impaired: bool,
+    #[serde(default)]
+    pub(crate) is_hash_match: bool,
+}
+
 #[derive(Debug, Deserialize)]
 pub(crate) struct UserDataDto {
     /// Fully watched, the direct counterpart of the retired `viewCount > 0` for a leaf, and of
