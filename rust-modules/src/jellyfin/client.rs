@@ -1070,6 +1070,16 @@ impl JfClient {
         self.post_status(&path, &serde_json::json!({}))
     }
 
+    /// The subtitle stream indices of one item's playback source. This is the AFTER side of a
+    /// download: the POST only means "accepted", and the scan that adds the track is asynchronous,
+    /// so the caller reads this before the POST and again after, and the new index is the
+    /// difference. `source` pins the version (Jellyfin's `MediaSourceId`); empty takes the first.
+    #[allow(dead_code)] // consumed by the subtitle picker screen, which lands next
+    pub(crate) fn subtitle_stream_indices(&self, item_id: &str, source: &str) -> Option<Vec<i32>> {
+        let detail = self.item_detail(item_id)?;
+        Some(subtitle_indices_in(&detail, source))
+    }
+
     /// A show's seasons (`GET /Shows/{id}/Seasons`).
     pub(crate) fn seasons(&self, series_id: &str) -> Option<ItemsResult> {
         let user_id = self.user_id()?;
@@ -1686,6 +1696,26 @@ pub(crate) fn absolute_http_url(url: &str) -> Option<(crate::origin::Origin, &st
     // (443/80), never this client's legacy 32400 for a Jellyfin server. See `origin::split_external`.
     let (origin, path) = crate::origin::split_external(url);
     (!path.is_empty()).then_some((origin, path))
+}
+
+/// The subtitle indices of `source` in a parsed item: the pure half of
+/// [`JfClient::subtitle_stream_indices`], split out so the version-pinning rule can be graded
+/// without a server. An empty or unknown source falls back to the first source, never to "none".
+fn subtitle_indices_in(detail: &super::dto::BaseItemDto, source: &str) -> Vec<i32> {
+    let Some(sources) = detail.media_sources.as_ref() else { return Vec::new() };
+    let picked = sources
+        .iter()
+        .find(|s| !source.is_empty() && s.id == source)
+        .or_else(|| sources.first());
+    picked
+        .map(|s| {
+            s.streams
+                .iter()
+                .filter(|st| st.kind == "Subtitle")
+                .filter_map(|st| st.index)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -2649,6 +2679,28 @@ mod tests {
             "{}",
             reqs[2]
         );
+    }
+
+    /// The post-download refresh compares subtitle INDICES of the played source: the scan adds a
+    /// stream asynchronously, so the new one is whatever the second read has that the first did
+    /// not. A version that is not the item id is pinned, and an unknown id falls back to the first
+    /// source instead of reporting "no subtitles".
+    /// The post-download refresh compares subtitle INDICES of the played source, and an empty or
+    /// unknown source falls back to the first one instead of reporting "no subtitles".
+    #[test]
+    fn subtitle_indices_track_the_source_before_and_after_a_download() {
+        let body = r#"{"Id":"mv-1","Name":"Movie","Type":"Movie","MediaSources":[
+            {"Id":"src-9","MediaStreams":[
+                {"Type":"Video","Index":0,"IsDefault":true,"IsForced":false,"IsExternal":false},
+                {"Type":"Audio","Index":1,"IsDefault":true,"IsForced":false,"IsExternal":false},
+                {"Type":"Subtitle","Index":3,"IsDefault":false,"IsForced":false,"IsExternal":false}]},
+            {"Id":"src-other","MediaStreams":[
+                {"Type":"Subtitle","Index":7,"IsDefault":false,"IsForced":false,"IsExternal":false}]}]}"#;
+        let detail: super::super::dto::BaseItemDto = serde_json::from_str(body).expect("the item parses");
+        assert_eq!(subtitle_indices_in(&detail, "src-9"), vec![3], "the pinning source wins");
+        assert_eq!(subtitle_indices_in(&detail, "src-other"), vec![7]);
+        assert_eq!(subtitle_indices_in(&detail, ""), vec![3], "empty means the first source");
+        assert_eq!(subtitle_indices_in(&detail, "gone"), vec![3], "unknown falls back, never to none");
     }
 
     /// Trickplay: the manifest parses from the item detail, an empty one answers None, and the
