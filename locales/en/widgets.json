@@ -752,6 +752,10 @@
     "description": "Read-out when a download was accepted but the server has not indexed the subtitle yet.",
     "value": "The server is still indexing it"
   },
+  "widgets.subs.provider.download_failed": {
+    "description": "Read-out when a downloaded subtitle could not be saved by the server (a refusal, or the item could not be re-read).",
+    "value": "Couldn’t download the subtitle"
+  },
   "widgets.subs.provider.refresh": {
     "description": "Row that re-reads the item to see whether a pending subtitle download has landed.",
     "value": "Check again"

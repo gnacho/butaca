@@ -177,6 +177,7 @@
   "widgets.subs.provider.language": "Idioma",
   "widgets.subs.provider.loading": "Cargando idiomas…",
   "widgets.subs.provider.pending": "El servidor aún lo está indexando",
+  "widgets.subs.provider.download_failed": "No se pudo descargar el subtítulo",
   "widgets.subs.provider.refresh": "Comprobar de nuevo",
   "widgets.subs.provider.search": "Buscar subtítulos en línea",
   "widgets.subs.provider.searching": "Buscando…",

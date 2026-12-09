@@ -69,8 +69,12 @@ enum Stage {
     Added(i32),
     /// The download was accepted and the scan outlasted the wait.
     Pending,
-    /// An op failed: the languages, the search, or the POST itself.
+    /// The languages or the search failed: the providers did not answer.
     Failed,
+    /// The download itself failed (a refusal, or the item could not be re-read). A different
+    /// sentence from [`Stage::Failed`]'s: the providers DID answer, and telling a viewer they did
+    /// not would send them looking in the wrong place.
+    DownloadFailed,
 }
 
 /// One worker's answer. Each variant names the op that produced it, which is what lets the panel
@@ -256,6 +260,13 @@ impl SubtitlesPanelState {
             .copied()
     }
 
+    /// No row to walk — the busy phases draw a status and nothing else. The screen swallows
+    /// directions then: the engine has no element of this panel to move onto, and letting it
+    /// answer would walk focus off a panel that is still up.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
     /// Take the "the item's subtitle list changed" flag, once.
     pub(crate) fn take_refresh(&mut self) -> bool {
         std::mem::take(&mut self.refresh)
@@ -305,7 +316,7 @@ impl SubtitlesPanelState {
                 self.rebuild();
             }
             Answer::Download(None) => {
-                self.stage = Stage::Failed;
+                self.stage = Stage::DownloadFailed;
                 self.rebuild();
             }
         }
@@ -336,6 +347,10 @@ impl SubtitlesPanelState {
             Stage::Failed => (
                 crate::i18n::msg::widgets_subs_provider_failed().to_string(),
                 vec![Act::Retry, Act::ChangeLanguage],
+            ),
+            Stage::DownloadFailed => (
+                crate::i18n::msg::widgets_subs_provider_download_failed().to_string(),
+                vec![Act::ChangeLanguage],
             ),
         };
         // An empty results list is not a list of zero rows: it reads out that nothing was found,
@@ -635,6 +650,13 @@ mod tests {
         s.stage = Stage::Failed;
         s.rebuild();
         assert_eq!(s.rows, vec![Act::Retry, Act::ChangeLanguage]);
+        s.stage = Stage::DownloadFailed;
+        s.rebuild();
+        assert_eq!(
+            s.rows,
+            vec![Act::ChangeLanguage],
+            "a refused download offers no retry: the same POST would be refused the same way"
+        );
         s.stage = Stage::Busy;
         s.rebuild();
         assert!(s.rows.is_empty(), "a busy panel offers nothing to press");
@@ -731,6 +753,7 @@ mod tests {
                 Stage::Added(3),
                 Stage::Pending,
                 Stage::Failed,
+                Stage::DownloadFailed,
                 Stage::Busy,
             ] {
                 let mut s = landed(stage);

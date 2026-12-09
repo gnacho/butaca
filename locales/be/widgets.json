@@ -177,6 +177,7 @@
   "widgets.subs.provider.language": "Мова",
   "widgets.subs.provider.loading": "Загрузка моў…",
   "widgets.subs.provider.pending": "Сервер яшчэ індэксуе",
+  "widgets.subs.provider.download_failed": "Не ўдалося спампаваць субцітры",
   "widgets.subs.provider.refresh": "Праверыць зноў",
   "widgets.subs.provider.search": "Шукаць субцітры анлайн",
   "widgets.subs.provider.searching": "Пошук…",

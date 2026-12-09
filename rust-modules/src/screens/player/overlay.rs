@@ -621,6 +621,12 @@ impl PlayerOverlayScreen {
         // A held direction is paced; a FRESH press is never swallowed by the cadence before it.
         let directional = matches!(key, Key::Up | Key::Down | Key::Left { .. } | Key::Right { .. });
         if directional {
+            // The provider search's own busy phases draw a status and no rows. Swallow the
+            // direction then: the engine has no element of this panel to move onto, and its
+            // focus clamp would otherwise walk focus off a surface that is still up.
+            if matches!(&self.panel, Panel::Subtitles(p) if p.is_empty()) {
+                return Handled::Yes;
+            }
             match edge {
                 Edge::Down => self.repeat.rearm(now),
                 Edge::Repeat if !self.repeat.ready_every(now, PANEL_REPEAT_MS) => {
