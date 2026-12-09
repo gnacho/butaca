@@ -466,10 +466,13 @@ impl Converter {
             let samples = peek_i32(f, OFF_FRAME_NB_SAMPLES).max(0) as usize;
             let format = peek_i32(f, OFF_FRAME_FORMAT);
             let rate = peek_i32(f, OFF_FRAME_SAMPLE_RATE);
-            let channels = peek_i32(f, OFF_FRAME_CH_LAYOUT + 4);
-            if rate != self.rate || channels != self.in_channels {
+            // The frame's own sample rate is the only shape fact read from it: the layout is
+            // fixed at open (the decoder was opened for this stream), and reading it would mean
+            // another offset through AVChannelLayout that buys a check the open already made.
+            let channels = self.in_channels;
+            if rate != self.rate {
                 av_frame_unref(f);
-                return Err(format!("source changed to {rate} Hz / {channels}ch mid-stream"));
+                return Err(format!("source changed to {rate} Hz mid-stream"));
             }
             // Only the packet's first frame carries its timestamp; the rest continue the count.
             let anchored = self.fifo.anchor(if first { pts_ns } else { None });

@@ -719,18 +719,17 @@ const OFF_FRAME_HEIGHT: usize = 72;
 const OFF_FRAME_FORMAT: usize = 80;
 #[cfg(target_pointer_width = "32")]
 const OFF_FRAME_PTS: usize = 96;
-// Audio half of the same struct, read and written by `ff_audio_convert.rs`: the decoded frame's
-// sample count and format, the plane pointers (planar audio uses one per channel), the sample
-// rate, and the channel layout the decoder reports. Proven per width by `ci/ffabi-assert.c`,
-// which compiles against the bundled FFmpeg 9 headers for 32- and 64-bit pointers.
-#[cfg(target_pointer_width = "32")]
-const OFF_FRAME_EXTENDED_DATA: usize = 64;
+// Audio half of the same struct, read by `ff_audio_convert.rs`: the decoded frame's sample count
+// and the rate it reports. Both sit before the first 8-aligned field, so the ARM EABI pad that
+// moves `pts` does not move them, and `ci/ffabi-assert.c` pins them per pointer width.
 #[cfg(target_pointer_width = "32")]
 const OFF_FRAME_NB_SAMPLES: usize = 76;
 #[cfg(target_pointer_width = "32")]
 const OFF_FRAME_SAMPLE_RATE: usize = 132;
+// Written on the encoder's frame, never read back: `AVChannelLayout` is 8-ALIGNED (its `u_mask`
+// is a u64), so ARM EABI puts it after the 4-byte pad the x86-32 layout does not have.
 #[cfg(target_pointer_width = "32")]
-const OFF_FRAME_CH_LAYOUT: usize = 252;
+const OFF_FRAME_CH_LAYOUT: usize = 256;
 // 64-bit: `data` is eight POINTERS rather than eight 32-bit ones, so `linesize` doubles and
 // everything after it follows. `pts` needs no pad here — it is already 8-aligned — which is the
 // ARM EABI quirk described above seen from the side where it does not bite.
@@ -744,8 +743,6 @@ const OFF_FRAME_HEIGHT: usize = 108;
 const OFF_FRAME_FORMAT: usize = 116;
 #[cfg(target_pointer_width = "64")]
 const OFF_FRAME_PTS: usize = 136;
-#[cfg(target_pointer_width = "64")]
-const OFF_FRAME_EXTENDED_DATA: usize = 96;
 #[cfg(target_pointer_width = "64")]
 const OFF_FRAME_NB_SAMPLES: usize = 112;
 #[cfg(target_pointer_width = "64")]
