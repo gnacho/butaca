@@ -1881,6 +1881,26 @@
     },
     "description": "Empty collection listing in the selected library"
   },
+  "browse.library.playlists": {
+    "value": "Playlists",
+    "description": "The Library type menu's row that opens the playlists page"
+  },
+  "browse.playlists.title": {
+    "value": "Playlists",
+    "description": "The playlists page title, on its list view"
+  },
+  "browse.playlists.loading": {
+    "value": "Loading playlists…",
+    "description": "Playlists page read-out while its first answer is pending"
+  },
+  "browse.playlists.empty": {
+    "value": "No playlists",
+    "description": "Playlists page read-out when the account has no playlists"
+  },
+  "browse.playlists.entries_empty": {
+    "value": "This playlist is empty",
+    "description": "A playlist's entries read-out when it holds no rows"
+  },
   "browse.library.no_episodes": {
     "value": "No episodes in {library}",
     "description": "Empty episode listing in the selected library",

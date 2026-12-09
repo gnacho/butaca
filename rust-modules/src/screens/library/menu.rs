@@ -31,6 +31,8 @@ enum Action {
     Genre,
     Select(SectionAddress),
     Recheck,
+    /// The Playlists row: a destination, not a listing type or a source.
+    Playlists,
 }
 
 struct MenuRow {
@@ -247,7 +249,8 @@ fn listing_kind(
         .map_or(SecKind::Movie, |section| section.kind)
 }
 
-/// The TYPE menu: every [`LibraryType`] the section's kind offers, the current one checked.
+/// The TYPE menu: every [`LibraryType`] the section's kind offers, the current one checked, and a
+/// trailing Playlists row that opens the playlists page (a destination, not a type).
 fn type_draft(section_kind: SecKind, current: LibraryType) -> MenuDraft {
     let mut section = Section::new(crate::i18n::msg::browse_library_filter_by());
     let mut rows = Vec::new();
@@ -257,10 +260,14 @@ fn type_draft(section_kind: SecKind, current: LibraryType) -> MenuDraft {
         rows.push((format!("type:{}", kind.code()), Action::Edit(QueryEdit::LibraryType(kind)), index as i32));
         if kind == current { selected = index as i32; }
     }
+    let playlists_index = rows.len() as i32;
+    section = section.row(Row::new(crate::i18n::msg::browse_library_playlists()));
+    rows.push(("playlists".into(), Action::Playlists, playlists_index));
     let mut stamp = Stamp::default();
     stamp.tag(13);
     stamp.tag(match section_kind { SecKind::Movie => 0, SecKind::Show => 1, SecKind::Video => 2 });
     stamp.u32(current.code());
+    stamp.tag(14); // the trailing Playlists row is present on every type menu
     MenuDraft { stamp: stamp.finish(), sections: vec![section], rows, selected }
 }
 
@@ -518,6 +525,13 @@ impl LibraryMenu {
                 StoreId::Browse,
                 StoreCmd::Browse(BrowseCmd::RecheckShares),
             ))),
+            Action::Playlists => {
+                fx.push(Fx::Deliver(
+                    MachineId::Instance(self.arg.host),
+                    Delivery::Screen(ScreenEvent::App(AppMsg::PlaylistsSelect)),
+                ));
+                fx.push(Fx::Nav(NavOp::Dismiss(self.entry)));
+            }
         }
     }
 }
@@ -920,24 +934,27 @@ mod tests {
             let draft = type_draft(SecKind::Show, current);
             assert_eq!(draft.selected, selected as i32);
             assert_eq!(draft.sections[0].rows.iter().map(|row| row.label.as_str()).collect::<Vec<_>>(),
-                ["TV Shows", "Seasons", "Episodes", "Collections"]);
+                ["TV Shows", "Seasons", "Episodes", "Collections", "Playlists"]);
             for (index, row) in draft.sections[0].rows.iter().enumerate() {
                 assert_eq!(row.checked, index == selected);
             }
             assert!(matches!(draft.rows[selected].1, Action::Edit(QueryEdit::LibraryType(kind)) if kind == current));
+            // The trailing row is a destination, never a listing type.
+            assert!(matches!(draft.rows.last().unwrap().1, Action::Playlists));
         }
         assert_ne!(type_draft(SecKind::Show, LibraryType::Primary).stamp,
             type_draft(SecKind::Show, LibraryType::Episodes).stamp);
     }
 
     #[test]
-    fn movie_type_menu_offers_movies_and_collections() {
+    fn movie_type_menu_offers_movies_collections_and_playlists() {
         for (selected, current) in [LibraryType::Primary, LibraryType::Collections].into_iter().enumerate() {
             let draft = type_draft(SecKind::Movie, current);
             assert_eq!(draft.selected, selected as i32);
             assert_eq!(draft.sections[0].rows.iter().map(|row| row.label.as_str()).collect::<Vec<_>>(),
-                ["Movies", "Collections"]);
+                ["Movies", "Collections", "Playlists"]);
             assert!(matches!(draft.rows[selected].1, Action::Edit(QueryEdit::LibraryType(kind)) if kind == current));
+            assert!(matches!(draft.rows.last().unwrap().1, Action::Playlists));
         }
         // The same checked row names a different menu in the other kind of library.
         assert_ne!(type_draft(SecKind::Movie, LibraryType::Collections).stamp,

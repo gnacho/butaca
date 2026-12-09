@@ -1,0 +1,365 @@
+//! Playlist-page data model: read-only, one physically owned state machine, one generation-stamped
+//! mailbox and one small worker at a time. The two pages — the account's playlists, and one
+//! playlist's entries — are two jobs. All network work runs off the frame thread; landings are
+//! applied by [`PlaylistsState::pump_with_gate`].
+
+use crate::registry::ServerId;
+use std::panic::catch_unwind;
+use std::sync::Arc;
+
+const RETRY_FRAMES: u32 = 120;
+
+/// What one of the page's two reads is doing. Both the list and a playlist's entries answer with
+/// the same four states; the page maps them onto its own read-outs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum PlaylistsStatus {
+    #[default]
+    Loading,
+    Ready,
+    Empty,
+    Failed,
+}
+
+/// What the playlists page holds: the account's playlists, and — once one is opened — its rows.
+/// The list and the entries are one owner because OK on a playlist READS the same store rather than
+/// pushing a second screen, and the entries must survive BACK to the list exactly as they were.
+pub(crate) struct Playlists {
+    pub(crate) sid: ServerId,
+    pub(crate) status: PlaylistsStatus,
+    pub(crate) playlists: Vec<crate::jellyfin::playlists::Playlist>,
+    /// The playlist whose entries are open, if any: its id and its display name (the section
+    /// header the entries page wears).
+    pub(crate) open: Option<(String, String)>,
+    pub(crate) entries_status: PlaylistsStatus,
+    pub(crate) entries: Vec<crate::jellyfin::playlists::PlaylistEntry>,
+}
+
+impl Playlists {
+    fn list_loading(sid: ServerId) -> Self {
+        Self {
+            sid,
+            status: PlaylistsStatus::Loading,
+            playlists: Vec::new(),
+            open: None,
+            entries_status: PlaylistsStatus::Loading,
+            entries: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct PlaylistsView<'a> {
+    current: Option<&'a Playlists>,
+}
+
+impl<'a> PlaylistsView<'a> {
+    pub(crate) fn current(self) -> Option<&'a Playlists> {
+        self.current
+    }
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+enum Job {
+    List,
+    Entries { id: String },
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+enum Landing {
+    List(Vec<crate::jellyfin::playlists::Playlist>),
+    Entries(Vec<crate::jellyfin::playlists::PlaylistEntry>),
+    Transport,
+}
+
+/// One job on the worker: the two `GET`s the page makes, both answered by the Jellyfin client's
+/// read side. A `None` from either is a transport failure, exactly as the data layer reports it.
+fn run_job(sid: ServerId, job: Job) -> Landing {
+    let run = || -> Result<Landing, Landing> {
+        Ok(match job {
+            Job::List => match crate::jellyfin::playlists::playlists(sid) {
+                Some(list) => Landing::List(list),
+                None => Landing::Transport,
+            },
+            Job::Entries { id } => match crate::jellyfin::playlists::entries(sid, &id) {
+                Some(rows) => Landing::Entries(rows),
+                None => Landing::Transport,
+            },
+        })
+    };
+    run().unwrap_or_else(|failed| failed)
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Mail {
+    gen: u32,
+    what: Landing,
+}
+
+pub(crate) fn validate_record(slot: u32, value: &serde_json::Value) -> Result<(), &'static str> {
+    if slot != 0 {
+        return Err("invalid playlists slot");
+    }
+    let mail: Mail = serde_json::from_value(value.clone()).map_err(|_| "invalid playlists reply")?;
+    if mail.gen == 0 {
+        return Err("invalid playlists reply generation");
+    }
+    if serde_json::to_value(&mail).ok().as_ref() != Some(value) {
+        return Err("noncanonical playlists reply");
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+pub(crate) struct PlaylistsAdapter {
+    fetch: crate::stores::Fetch<Mail>,
+}
+
+impl PlaylistsAdapter {
+    fn land(&self, generation: u32, what: Landing) {
+        self.fetch.post(Mail { gen: generation, what }, |old| old.gen < generation);
+    }
+}
+
+pub(crate) struct PlaylistsState {
+    current: Option<Playlists>,
+    generation: u32,
+    retry_cd: u32,
+}
+
+impl Default for PlaylistsState {
+    fn default() -> Self {
+        Self { current: None, generation: 0, retry_cd: 0 }
+    }
+}
+
+impl PlaylistsState {
+    pub(crate) fn view(&self) -> PlaylistsView<'_> {
+        PlaylistsView { current: self.current.as_ref() }
+    }
+
+    fn supersede(&mut self, adapter: &PlaylistsAdapter) {
+        self.generation = self.generation.checked_add(1).expect("playlists generation exhausted");
+        adapter.fetch.clear();
+        self.retry_cd = 0;
+    }
+
+    pub(crate) fn run(
+        &mut self,
+        adapter: &Arc<PlaylistsAdapter>,
+        cmd: crate::stores::playlists::PlaylistsCmd,
+    ) -> bool {
+        use crate::stores::playlists::PlaylistsCmd;
+        match cmd {
+            PlaylistsCmd::Open { sid } => {
+                if let Some(current) = self.current.as_mut().filter(|c| c.sid == sid) {
+                    let retry = current.status == PlaylistsStatus::Failed;
+                    if retry {
+                        current.status = PlaylistsStatus::Loading;
+                        self.retry_cd = 0;
+                    }
+                    return retry;
+                }
+                self.supersede(adapter);
+                self.current = Some(Playlists::list_loading(sid));
+                true
+            }
+            PlaylistsCmd::OpenPlaylist { id, name } => {
+                let Some(current) = self.current.as_mut() else { return false };
+                if current.open.as_ref().map(|(open, _)| open) == Some(&id) {
+                    let retry = current.entries_status == PlaylistsStatus::Failed;
+                    if retry {
+                        current.entries_status = PlaylistsStatus::Loading;
+                        self.retry_cd = 0;
+                    }
+                    return retry;
+                }
+                current.open = Some((id, name));
+                current.entries_status = PlaylistsStatus::Loading;
+                current.entries.clear();
+                // The entries read supersedes any in-flight list job: both land through the one
+                // mailbox, and a stale list landing must not clobber the entries now on screen.
+                self.generation = self.generation.checked_add(1).expect("playlists generation exhausted");
+                adapter.fetch.clear();
+                self.retry_cd = 0;
+                true
+            }
+            PlaylistsCmd::Close => {
+                self.supersede(adapter);
+                self.current.take().is_some()
+            }
+        }
+    }
+
+    pub(crate) fn pump_with_gate(
+        &mut self,
+        adapter: &Arc<PlaylistsAdapter>,
+        gate: &crate::ui::landgate::Gate,
+    ) -> bool {
+        let mut changed = false;
+        if self.retry_cd > 0 {
+            self.retry_cd -= 1;
+        }
+        let reply = crate::app::bootstrap::stores::take_store_landing(
+            gate,
+            crate::stores::StoreId::Playlists,
+            "playlists",
+            0,
+            &adapter.fetch,
+        );
+        if let Some(reply) = reply {
+            crate::ui::idle::invalidate();
+            if reply.gen == self.generation {
+                changed |= self.apply(reply.what);
+            }
+        }
+        self.maybe_spawn(adapter);
+        changed
+    }
+
+    fn job(&self) -> Option<Job> {
+        let c = self.current.as_ref()?;
+        if c.status == PlaylistsStatus::Loading && c.playlists.is_empty() && c.open.is_none() {
+            return Some(Job::List);
+        }
+        if let Some((id, _)) = &c.open {
+            if c.entries_status == PlaylistsStatus::Loading && c.entries.is_empty() {
+                return Some(Job::Entries { id: id.clone() });
+            }
+        }
+        None
+    }
+
+    fn maybe_spawn(&mut self, adapter: &Arc<PlaylistsAdapter>) {
+        if adapter.fetch.busy() || self.retry_cd > 0 {
+            return;
+        }
+        let Some(c) = self.current.as_ref() else { return };
+        // The installed-client guard is load-bearing: slot 0 is also a valid server slot in this
+        // build, and the playlists read only ever answers for the Jellyfin server.
+        if c.sid != crate::jellyfin::SERVER_ID {
+            return;
+        }
+        let Some(job) = self.job() else { return };
+        let generation = self.generation;
+        let sid = c.sid;
+        adapter.fetch.claim();
+        let worker_adapter = Arc::clone(adapter);
+        let request = serde_json::json!({"store":"playlists","slot":0,"gen":generation,
+            "sid":sid.raw(),"client":0,"job":job});
+        let spawned = crate::app::bootstrap::stores::admit(request, || {
+            crate::task::spawn_small("playlists", move || {
+                let what = catch_unwind(|| run_job(sid, job)).unwrap_or(Landing::Transport);
+                worker_adapter.land(generation, what);
+            })
+        });
+        if !spawned {
+            adapter.fetch.release();
+        }
+    }
+
+    fn apply(&mut self, landing: Landing) -> bool {
+        let Some(c) = self.current.as_mut() else { return false };
+        match landing {
+            Landing::List(list) => {
+                c.playlists = list;
+                c.status = if c.playlists.is_empty() { PlaylistsStatus::Empty } else { PlaylistsStatus::Ready };
+                true
+            }
+            Landing::Entries(rows) => {
+                c.entries = rows;
+                c.entries_status = if c.entries.is_empty() { PlaylistsStatus::Empty } else { PlaylistsStatus::Ready };
+                true
+            }
+            Landing::Transport => {
+                self.retry_cd = RETRY_FRAMES;
+                if c.open.is_some() {
+                    if c.entries.is_empty() {
+                        c.entries_status = PlaylistsStatus::Failed;
+                    }
+                } else if c.playlists.is_empty() {
+                    c.status = PlaylistsStatus::Failed;
+                }
+                true
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn generation(&self) -> u32 {
+        self.generation
+    }
+
+    #[cfg(test)]
+    pub(crate) fn install_for_test(&mut self, playlists: Vec<crate::jellyfin::playlists::Playlist>) {
+        let Some(c) = self.current.as_mut() else { return };
+        c.playlists = playlists;
+        c.status = if c.playlists.is_empty() { PlaylistsStatus::Empty } else { PlaylistsStatus::Ready };
+    }
+
+    #[cfg(test)]
+    pub(crate) fn install_entries_for_test(&mut self, rows: Vec<crate::jellyfin::playlists::PlaylistEntry>) {
+        let Some(c) = self.current.as_mut() else { return };
+        c.entries = rows;
+        c.entries_status = if c.entries.is_empty() { PlaylistsStatus::Empty } else { PlaylistsStatus::Ready };
+    }
+
+    #[cfg(test)]
+    pub(crate) fn take_landing_for_test(&mut self, adapter: &Arc<PlaylistsAdapter>) -> bool {
+        let Some(mail) = adapter.fetch.take() else { return false };
+        mail.gen == self.generation && self.apply(mail.what)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stores::playlists::PlaylistsCmd;
+
+    fn playlist(id: &str, name: &str) -> crate::jellyfin::playlists::Playlist {
+        crate::jellyfin::playlists::Playlist {
+            id: id.into(),
+            name: name.into(),
+            ..Default::default()
+        }
+    }
+
+    fn entry(id: &str) -> crate::jellyfin::playlists::PlaylistEntry {
+        crate::jellyfin::playlists::PlaylistEntry { id: id.into(), line: id.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn opening_lists_then_a_playlists_entries_then_closing_supersedes() {
+        let adapter = Arc::new(PlaylistsAdapter::default());
+        let mut state = PlaylistsState::default();
+        assert!(state.run(&adapter, PlaylistsCmd::Open { sid: crate::jellyfin::SERVER_ID }));
+        assert!(matches!(state.job(), Some(Job::List)));
+        let generation = state.generation();
+        adapter.land(generation, Landing::List(vec![playlist("a", "A"), playlist("b", "B")]));
+        assert!(state.take_landing_for_test(&adapter));
+        assert_eq!(state.view().current().unwrap().status, PlaylistsStatus::Ready);
+        assert_eq!(state.view().current().unwrap().playlists.len(), 2);
+
+        assert!(state.run(&adapter, PlaylistsCmd::OpenPlaylist { id: "a".into(), name: "A".into() }));
+        assert_ne!(state.generation(), generation, "opening entries supersedes the list job");
+        assert!(matches!(state.job(), Some(Job::Entries { id }) if id == "a"));
+        adapter.land(state.generation(), Landing::Entries(vec![entry("1"), entry("2")]));
+        assert!(state.take_landing_for_test(&adapter));
+        let view = state.view().current().unwrap();
+        assert_eq!(view.entries_status, PlaylistsStatus::Ready);
+        assert_eq!(view.entries.len(), 2);
+        assert_eq!(view.open.as_ref().map(|(_, name)| name.as_str()), Some("A"));
+
+        assert!(state.run(&adapter, PlaylistsCmd::Close));
+        assert!(state.view().current().is_none());
+    }
+
+    #[test]
+    fn a_transport_failure_marks_the_open_read_failed() {
+        let adapter = Arc::new(PlaylistsAdapter::default());
+        let mut state = PlaylistsState::default();
+        state.run(&adapter, PlaylistsCmd::Open { sid: crate::jellyfin::SERVER_ID });
+        adapter.land(state.generation(), Landing::Transport);
+        assert!(state.take_landing_for_test(&adapter));
+        assert_eq!(state.view().current().unwrap().status, PlaylistsStatus::Failed);
+    }
+}

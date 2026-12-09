@@ -2338,6 +2338,7 @@ pub(crate) unsafe fn update(app: &mut App, fr: &mut Frame) {
         app.bridge.viewstate_pump();
         app.bridge.person_pump();
         app.bridge.collection_pump();
+        app.bridge.playlists_pump();
         if let Some(target) = app.bridge.take_detail_refresh() {
             refresh_content(&mut app.pages, &mut app.bridge, target);
         }
@@ -2644,6 +2645,9 @@ pub(crate) unsafe fn report(app: &mut App, fr: &mut Frame) {
                 AppArg::Content(crate::screens::registry::ContentArg::Collection(_)) =>
                     crate::focusprobe::Screen::Collection,
                 AppArg::Search => crate::focusprobe::Screen::Search,
+                // The playlists page has no focusprobe variant of its own yet; it reads as Home
+                // until the fingerprint grows a dedicated screen.
+                AppArg::Playlists(_) => crate::focusprobe::Screen::Home,
                 // The same words the heartbeat's `overlay=` uses, and — since phase 9 — from the
                 // same place: the SURFACE that is up. There is no second table; see
                 // `heartbeat_word_tests::focusprobe_player_overlay_delegates_to_the_shared_overlay_word_function`.

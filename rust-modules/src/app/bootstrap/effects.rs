@@ -212,6 +212,7 @@ pub(crate) fn app(effect: &AppFx) -> Result<Value, &'static str> {
         AppFx::Library(_) => return Err("unsupported Library application effect"),
         AppFx::Search(_) => return Err("unsupported Search application effect"),
         AppFx::Player(_) => return Err("unsupported Player application effect"),
+        AppFx::Playlists(_) => return Err("unsupported Playlists application effect"),
     })
 }
 

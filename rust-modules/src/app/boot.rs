@@ -1373,6 +1373,7 @@ pub(crate) unsafe fn construct(
     let quality_playing_since: Option<u32> = None;
     let detail_tried = false;
     let collection_tried = false;
+    let playlists_tried = false;
     let play_tried = false;
     let menu_tried = false;
     let menupick_tried = false;
@@ -1488,6 +1489,7 @@ pub(crate) unsafe fn construct(
             quality_playing_since,
             detail_tried,
             collection_tried,
+            playlists_tried,
             content_boot: None,
             play_tried,
             play_await: None,

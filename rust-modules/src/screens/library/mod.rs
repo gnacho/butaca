@@ -1092,6 +1092,12 @@ impl<H: LibraryLike> Machine<H> for LibraryScreen {
                     }
                 }
             }
+            // The menu's Playlists row: the menu named the destination, the page navigates through
+            // the loop's own request (a page never pushes an `AppArg` itself).
+            ScreenEvent::App(AppMsg::PlaylistsSelect) => {
+                fx.push(Fx::App(AppFx::Library(LibraryReq::Playlists)));
+                return Handled::Yes;
+            }
             ScreenEvent::FocusMoved { from, to, by } => {
                 let grid_focus = Some(*to).filter(|key| key.entry == self.entry)
                     .and_then(|key| self.pair.detail.index_of(key.elem));

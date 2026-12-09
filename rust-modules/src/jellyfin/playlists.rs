@@ -17,7 +17,7 @@
 use crate::registry::ServerId;
 
 /// One playlist, as the picker lists it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Playlist {
     /// Jellyfin's item id (a GUID). The route's address.
     pub(crate) id: String,
@@ -31,7 +31,7 @@ pub(crate) struct Playlist {
 }
 
 /// One row of a playlist.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct PlaylistEntry {
     /// The media item's id — what a play addresses.
     pub(crate) id: String,
@@ -46,6 +46,19 @@ pub(crate) struct PlaylistEntry {
     /// The item's Primary image tag (empty when it has none).
     pub(crate) thumb_tag: String,
     pub(crate) series_id: String,
+    /// What a play of this row needs beyond its id — the PRIMARY version's MediaSource id and its
+    /// source codecs. Resolved HERE, on the worker, from the same GET that lists the rows
+    /// (`Fields=MediaSources`): the frame thread must never fetch to answer an OK press, and a row
+    /// that carries no source is a row this client opens instead of playing.
+    pub(crate) play: Option<PlayTarget>,
+}
+
+/// The three fields `PlayIntent::Item` needs that a playlist row does not otherwise have.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct PlayTarget {
+    pub(crate) part: String,
+    pub(crate) vcodec: String,
+    pub(crate) acodec: String,
 }
 
 /// The playlists this account can see, in the server's own `SortName` order.
@@ -95,6 +108,7 @@ pub(crate) fn entries(sid: ServerId, playlist: &str) -> Option<Vec<PlaylistEntry
             runtime_ms: item.run_time_ticks.map(|t| t / 10_000).filter(|ms| *ms > 0),
             thumb_tag: item.image_tags.get("Primary").cloned().unwrap_or_default(),
             series_id: item.series_id.clone().unwrap_or_default(),
+            play: play_target(item),
         })
         .collect();
     crate::log(&format!(
@@ -102,6 +116,18 @@ pub(crate) fn entries(sid: ServerId, playlist: &str) -> Option<Vec<PlaylistEntry
         rows.len()
     ));
     Some(rows)
+}
+
+/// The PRIMARY version's play fields, when the item has one. `versions_from_dto` is the same
+/// reader `route::plan` uses to pick the primary version, so a playlist row and the resolver cannot
+/// disagree about which file a press plays.
+fn play_target(item: &super::dto::BaseItemDto) -> Option<PlayTarget> {
+    let version = super::detail::versions_from_dto(item).into_iter().next()?;
+    (!version.id.is_empty()).then(|| PlayTarget {
+        part: version.id,
+        vcodec: version.vcodec,
+        acodec: version.acodec,
+    })
 }
 
 /// An episode reads "Show · S01E02 · Pilot"; anything else reads as its own name. Season and
