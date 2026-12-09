@@ -1080,6 +1080,24 @@ impl JfClient {
         Some(subtitle_indices_in(&detail, source))
     }
 
+    /// The subtitle search's language list (`GET /Localization/Cultures`), as
+    /// (three-letter code, display name), supported entries only and deduplicated by code. The
+    /// three-letter form is what `remote_subtitles` takes.
+    #[allow(dead_code)] // consumed by the subtitle picker screen, which lands next
+    pub(crate) fn subtitle_languages(&self) -> Option<Vec<(String, String)>> {
+        let list: Vec<super::dto::CultureDto> = self.get_json("/Localization/Cultures")?;
+        let mut out: Vec<(String, String)> = Vec::new();
+        for c in list {
+            let code = c.three_letter.to_ascii_lowercase();
+            if !c.is_supported || code.is_empty() || out.iter().any(|(c, _)| *c == code) {
+                continue;
+            }
+            let label = if c.display_name.is_empty() { c.name } else { c.display_name };
+            out.push((code, label));
+        }
+        Some(out)
+    }
+
     /// A show's seasons (`GET /Shows/{id}/Seasons`).
     pub(crate) fn seasons(&self, series_id: &str) -> Option<ItemsResult> {
         let user_id = self.user_id()?;
@@ -2701,6 +2719,22 @@ mod tests {
         assert_eq!(subtitle_indices_in(&detail, "src-other"), vec![7]);
         assert_eq!(subtitle_indices_in(&detail, ""), vec![3], "empty means the first source");
         assert_eq!(subtitle_indices_in(&detail, "gone"), vec![3], "unknown falls back, never to none");
+    }
+
+    /// The language list is what the picker shows and what `remote_subtitles` is called with:
+    /// three-letter codes, supported entries only, no duplicates, and a display label.
+    #[test]
+    fn subtitle_languages_are_three_letter_supported_and_deduplicated() {
+        let body = r#"[{"Name":"Spanish","DisplayName":"Español","ThreeLetterISOLanguageName":"spa","TwoLetterISOLanguageName":"es","IsSupported":true},{"Name":"Spanish again","DisplayName":"Spanish","ThreeLetterISOLanguageName":"SPA","IsSupported":true},{"Name":"Klingon","DisplayName":"Klingon","ThreeLetterISOLanguageName":"tlh","IsSupported":false},{"Name":"No code","DisplayName":"x","IsSupported":true}]"#;
+        let server = MockServer::start(vec![(200, AUTH_OK), (200, body)]);
+        let client = JfClient::new(Origin::http("127.0.0.1", server.port as i32), "dev-1".into());
+        client.authenticate_by_name("demo", "").unwrap();
+        assert_eq!(
+            client.subtitle_languages(),
+            Some(vec![("spa".to_string(), "Español".to_string())])
+        );
+        let reqs = server.finish();
+        assert!(reqs[1].starts_with("GET /Localization/Cultures HTTP/1.1"), "{}", reqs[1]);
     }
 
     /// Trickplay: the manifest parses from the item detail, an empty one answers None, and the

@@ -216,6 +216,24 @@ pub(crate) struct TrickplayInfoDto {
     pub(crate) bandwidth: i32,
 }
 
+/// One culture from `GET /Localization/Cultures`: the language picker's list. Jellyfin's subtitle
+/// API takes the THREE-letter code, which is the field this carries.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub(crate) struct CultureDto {
+    #[serde(default)]
+    pub(crate) name: String,
+    #[serde(default)]
+    pub(crate) display_name: String,
+    #[serde(rename = "ThreeLetterISOLanguageName", default)]
+    pub(crate) three_letter: String,
+    #[serde(rename = "TwoLetterISOLanguageName", default)]
+    pub(crate) two_letter: String,
+    #[serde(default = "yes")]
+    pub(crate) is_supported: bool,
+}
+fn yes() -> bool { true }
+
 /// One provider result from `GET /Items/{id}/RemoteSearch/Subtitles/{language}`. Every field is
 /// optional because the providers disagree on what they send; `Id` is what the download POST takes
 /// and is the only one a candidate cannot work without.
