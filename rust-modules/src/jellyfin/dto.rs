@@ -186,6 +186,16 @@ pub(crate) struct BaseItemDto {
     /// Season/folder only: how many leaves it holds (the retired `leafCount`).
     #[serde(rename = "ChildCount")]
     pub(crate) child_count: Option<i64>,
+    /// `MediaType` — "Video" / "Audio". Distinct from [`Self::kind`] (`Type`): a playlist's Type is
+    /// "Playlist" whether it holds films or songs, and only this says which, which is why the
+    /// playlists picker filters on it.
+    #[serde(rename = "MediaType")]
+    pub(crate) media_type: Option<String>,
+    /// The occurrence id a playlist row carries (`GET /Playlists/{id}/Items`): the same film can
+    /// appear twice and only this tells the two rows apart. Absent outside a playlist, and on a
+    /// server old enough not to send it, which is why it is an `Option`.
+    #[serde(rename = "PlaylistItemId")]
+    pub(crate) playlist_item_id: Option<String>,
     /// The trickplay manifest, present only when the server generated trickplay images AND the
     /// query asked for them (`Fields=Trickplay`). Outer key is the tile width as a string ("320"),
     /// inner key the sprite-sheet index; each value describes one sheet's grid and interval.

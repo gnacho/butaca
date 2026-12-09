@@ -1098,6 +1098,31 @@ impl JfClient {
         Some(out)
     }
 
+    /// Every VIDEO playlist this account can see (`GET /Items?IncludeItemTypes=Playlist`), sorted
+    /// by name, carrying the count and the overview the picker draws. Audio playlists are filtered
+    /// out by the caller: this client plays video, and a music playlist opened here would be a
+    /// list of rows that cannot be played.
+    #[allow(dead_code)] // consumed by the playlists screen, which lands next
+    pub(crate) fn playlists(&self) -> Option<ItemsResult> {
+        let user_id = self.user_id()?;
+        self.get_json(&format!(
+            "/Items?userId={user_id}&Recursive=true&IncludeItemTypes=Playlist&SortBy=SortName\
+             &SortOrder=Ascending&Fields=ChildCount,Overview&EnableImages=true\
+             &EnableImageTypes=Primary&ImageTypeLimit=1&EnableUserData=false&Limit=200"
+        ))
+    }
+
+    /// One playlist's rows (`GET /Playlists/{id}/Items`), in the server's own order. Each row
+    /// carries its `PlaylistItemId` — the OCCURRENCE — which is what tells two copies of one film
+    /// apart and what a later editor would move or remove by.
+    #[allow(dead_code)] // consumed by the playlists screen, which lands next
+    pub(crate) fn playlist_items(&self, playlist: &str) -> Option<ItemsResult> {
+        let user_id = self.user_id()?;
+        self.get_json(&format!(
+            "/Playlists/{playlist}/Items?userId={user_id}&Fields=Overview&EnableImages=true"
+        ))
+    }
+
     /// A show's seasons (`GET /Shows/{id}/Seasons`).
     pub(crate) fn seasons(&self, series_id: &str) -> Option<ItemsResult> {
         let user_id = self.user_id()?;

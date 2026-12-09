@@ -86,6 +86,7 @@ pub(crate) mod images;
 pub(crate) mod intros;
 mod dto;
 pub(crate) mod profile;
+pub(crate) mod playlists;
 pub(crate) mod play_on;
 pub(crate) mod search;
 pub(crate) mod subtitles;
