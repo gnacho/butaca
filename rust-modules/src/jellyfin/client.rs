@@ -969,6 +969,23 @@ impl JfClient {
         reply.ok().then_some(reply.body)
     }
 
+    /// One authed GET whose body is bytes, not JSON — a trickplay sprite sheet. [`get_bytes`] is
+    /// the UNauthed twin (a metadata provider's picture); a Jellyfin media path needs the token in
+    /// the `Authorization` header, and it carries the item and sheet in the path, so the log line
+    /// names neither.
+    ///
+    /// [`get_bytes`]: Self::get_bytes
+    pub(crate) fn get_media_bytes(&self, path: &str) -> Option<Vec<u8>> {
+        let headers = self.authed_headers()?;
+        let refs: Vec<&str> = headers.iter().map(String::as_str).collect();
+        let reply = http::request(&self.origin, path, http::Method::Get, &refs, None)?;
+        if !reply.ok() {
+            crate::log(&format!("trickplay: the sheet answered {}", reply.status));
+            return None;
+        }
+        Some(reply.body)
+    }
+
     /// A person's filmography: `/Users/{uid}/Items` scoped by `PersonIds`, one page of one kind.
     /// `include_types` names the shelf ("Movie" or "Series" - or both, which is what the roles
     /// worker asks, since a credit can sit on either); `fields` rides the same vocabulary every
