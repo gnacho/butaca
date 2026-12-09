@@ -109,6 +109,18 @@ SAME64(offsetof(AVFrame, format), 116, "OFF_FRAME_FORMAT != 80 [host]");
    the reason the FFmpeg 9 bump did not ship a wrong PTS: it fired here, on a desk. */
 SAME32(offsetof(AVFrame, pts), 96, "OFF_FRAME_PTS != 96 (ARM EABI int64 alignment)");
 SAME64(offsetof(AVFrame, pts), 136, "OFF_FRAME_PTS != 96 (ARM EABI int64 alignment) [host]");
+/* The audio half of AVFrame, read and written by ff_audio_convert.rs: sample count and format,
+   the plane pointers planar audio uses one per channel, the rate, and the layout the decoder
+   reports. `extended_data` aliases `data` for eight channels or fewer, which is why the converter
+   reads planes from `data`, but pinning the alias point is what makes that assumption checkable. */
+SAME32(offsetof(AVFrame, extended_data), 64, "OFF_FRAME_EXTENDED_DATA != 64");
+SAME64(offsetof(AVFrame, extended_data), 96, "OFF_FRAME_EXTENDED_DATA != 64 [host]");
+SAME32(offsetof(AVFrame, nb_samples), 76, "OFF_FRAME_NB_SAMPLES != 76");
+SAME64(offsetof(AVFrame, nb_samples), 112, "OFF_FRAME_NB_SAMPLES != 76 [host]");
+SAME32(offsetof(AVFrame, sample_rate), 132, "OFF_FRAME_SAMPLE_RATE != 132");
+SAME64(offsetof(AVFrame, sample_rate), 180, "OFF_FRAME_SAMPLE_RATE != 132 [host]");
+SAME32(offsetof(AVFrame, ch_layout), 252, "OFF_FRAME_CH_LAYOUT != 252");
+SAME64(offsetof(AVFrame, ch_layout), 384, "OFF_FRAME_CH_LAYOUT != 252 [host]");
 
 /* --- AVPacket: modelled field-by-field in ff.rs. Never allocated by us (av_packet_alloc does),
        but a short model would be a silent overread. sizeof went 72 -> 80 at FFmpeg 5.0:

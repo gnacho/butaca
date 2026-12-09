@@ -1190,7 +1190,13 @@ fn start_bufferfeed_inner(
             // wrong string leaves the audio ES unconfigured, and with audioSync the video
             // sink slaves to the dead audio clock and stalls (verified: video-only plays).
             let codec = crate::route::stream_acodec(ps);
-            let Some((ac, diagnostic)) = audio_payload_codec(&codec) else {
+            // A codec the app converts on the TV is DECLARED as AC-3: that is what the demux
+            // thread feeds (`ff_audio_convert.rs`), and a Load naming the source format would
+            // configure the wrong decoder and leave the audio ES dead.
+            let converted = crate::devcaps::converted_audio(&codec);
+            let Some((ac, diagnostic)) = audio_payload_codec(&codec)
+                .or_else(|| converted.then_some(("AC3", 1)))
+            else {
                 log(&format!("start_bufferfeed: unsupported audio codec {codec:?}; refusing incorrect Load declaration"));
                 SHARED.demux_failed.store(true, Ordering::Release);
                 return Err(crate::route::RouteStartResult::StartFailed);
