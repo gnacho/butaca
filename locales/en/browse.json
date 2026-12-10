@@ -1933,6 +1933,22 @@
     "value": "Playlist name",
     "description": "The name field's placeholder while the draft is empty"
   },
+  "browse.playlists.add_title": {
+    "value": "Add to a playlist",
+    "description": "The picker header while adding an item to a playlist"
+  },
+  "browse.playlists.added": {
+    "value": "Added",
+    "description": "Read-out after the item was added to the chosen playlist"
+  },
+  "browse.playlists.already_present": {
+    "value": "Already in this playlist",
+    "description": "Read-out when the item is already a member (a result, not an error)"
+  },
+  "browse.playlists.add_failed": {
+    "value": "Couldn't add the item",
+    "description": "Read-out when the add is refused by the server"
+  },
   "browse.library.no_episodes": {
     "value": "No episodes in {library}",
     "description": "Empty episode listing in the selected library",
@@ -2091,6 +2107,10 @@
   "browse.menu.remove_deck": {
     "value": "Remove from Deck",
     "description": "browse menu remove_deck"
+  },
+  "browse.menu.add_to_playlist": {
+    "value": "Add to Playlist",
+    "description": "The item context menu's row that opens the playlist picker"
   },
   "browse.person.age": {
     "description": "Age in years of a person, e.g. 'Age 63'.",

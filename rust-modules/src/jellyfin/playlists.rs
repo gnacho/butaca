@@ -366,6 +366,55 @@ pub(crate) fn rename(sid: ServerId, playlist: &str, name: &str) -> bool {
     ok
 }
 
+/// What adding an item to a playlist resolved to: the write landed, the item was already there (a
+/// result, not an error), or the write was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) enum AddOutcome {
+    Added,
+    AlreadyPresent,
+    Rejected,
+}
+
+/// Idempotency first: re-read the playlist's membership and compare NORMALIZED ids; if the item is
+/// already there, no write happens. Otherwise `POST /Playlists/{id}/Items?ids={guid}` with the raw
+/// id. The tests grade the exact method/path; the shipping wrapper backs it with [`super::client`].
+fn add_with(
+    send: &mut dyn FnMut(Method, &str, Option<serde_json::Value>) -> Option<Vec<u8>>,
+    playlist: &str,
+    item: &str,
+) -> AddOutcome {
+    let path = format!("/Playlists/{playlist}");
+    let Some(membership) = membership_with(send, &path) else {
+        return AddOutcome::Rejected;
+    };
+    if membership.iter().any(|id| normalize(id) == normalize(item)) {
+        return AddOutcome::AlreadyPresent;
+    }
+    let add_path = format!("/Playlists/{playlist}/Items?ids={item}");
+    if send(Method::Post, &add_path, None).is_some() {
+        AddOutcome::Added
+    } else {
+        AddOutcome::Rejected
+    }
+}
+
+/// Add `item` (a media id) to `playlist`. `Added` on success, `AlreadyPresent` when it is already a
+/// member (no write), `Rejected` on a refusal or transport failure.
+pub(crate) fn add(sid: ServerId, playlist: &str, item: &str) -> AddOutcome {
+    let Some(client) = super::client() else {
+        return AddOutcome::Rejected;
+    };
+    let outcome = add_with(
+        &mut |method, path, body| client.playlist_send(method, path, body.as_ref()),
+        playlist,
+        item,
+    );
+    crate::log(&format!(
+        "playlists: sid={sid:?} id={playlist} add {item} -> {outcome:?}"
+    ));
+    outcome
+}
+
 /// The PRIMARY version's play fields, when the item has one. `versions_from_dto` is the same
 /// reader `route::plan` uses to pick the primary version, so a playlist row and the resolver cannot
 /// disagree about which file a press plays.
@@ -627,5 +676,47 @@ mod tests {
             "p",
             "  ",
         ));
+    }
+
+    /// Add re-reads the membership first: an item already present (normalized comparison) performs
+    /// no write; a new item POSTs the exact `?ids={guid}` route; a failed membership rejects.
+    #[test]
+    fn add_is_idempotent_and_posts_the_guid_once() {
+        let guid = "abcdef01-2345-6789-abcd-0123456789ab";
+        // Already present: the membership GET answers, no POST follows.
+        let mut calls = Vec::new();
+        let outcome = add_with(
+            &mut |method, path, body| {
+                calls.push((method, path.to_string(), body.clone()));
+                Some(serde_json::json!({"ItemIds": [guid.to_uppercase()]}).to_string().into_bytes())
+            },
+            "p",
+            guid,
+        );
+        assert_eq!(outcome, AddOutcome::AlreadyPresent);
+        assert_eq!(calls, vec![(Method::Get, "/Playlists/p".to_string(), None)]);
+
+        // New item: GET then POST the raw id.
+        let mut calls = Vec::new();
+        let outcome = add_with(
+            &mut |method, path, body| {
+                calls.push((method, path.to_string(), body.clone()));
+                if calls.len() == 1 {
+                    Some(serde_json::json!({"ItemIds": []}).to_string().into_bytes())
+                } else {
+                    Some(Vec::new())
+                }
+            },
+            "p",
+            guid,
+        );
+        assert_eq!(outcome, AddOutcome::Added);
+        assert_eq!(calls, [
+            (Method::Get, "/Playlists/p".to_string(), None),
+            (Method::Post, format!("/Playlists/p/Items?ids={guid}"), None),
+        ]);
+
+        // A failed membership rejects without a write.
+        assert_eq!(add_with(&mut |_, _, _| None, "p", guid), AddOutcome::Rejected);
     }
 }

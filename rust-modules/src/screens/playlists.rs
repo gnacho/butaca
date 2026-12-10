@@ -71,6 +71,8 @@ const NEW_ROW: Rect = Rect { x: MARGIN_X, y: SCR_H - MARGIN_Y - 120.0, w: 420.0,
 const NAME_FIELD: Rect = Rect { x: MARGIN_X, y: 160.0, w: SCR_W - 2.0 * MARGIN_X, h: 96.0 };
 const FIELD_CARET_W: f32 = 5.0;
 const BLINK_MS: u32 = 530;
+/// Frames the add selector shows its read-out before popping back, after a successful add.
+const ADD_CLOSE_FRAMES: u32 = 60;
 
 /// Which of the page's two views is up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,6 +137,12 @@ pub(crate) struct PlaylistsScreen {
     confirm: DecisionAlert,
     /// The open name field (create or rename), its draft, caret and blink clock.
     name_field: Option<NameField>,
+    /// The item to add to a playlist, if the page was opened as the "add" selector: the item's
+    /// server and id. `Some` turns the list page's OK into an add, and shows the picker header.
+    add: Option<(crate::registry::ServerId, String)>,
+    /// The pending auto-close countdown after a successful add (the selector shows its read-out,
+    /// then pops). `None` = not closing.
+    close_cd: Option<u32>,
 }
 
 impl LogicalState for PlaylistsScreen {
@@ -188,6 +196,8 @@ impl PlaylistsScreen {
             menu_subject: None,
             confirm: DecisionAlert::new(),
             name_field: None,
+            add: arg.add.clone(),
+            close_cd: None,
         }
     }
 
@@ -243,9 +253,11 @@ impl PlaylistsScreen {
         view.map(|p| p.entries_status).unwrap_or(PlaylistsStatus::Loading)
     }
 
-    /// The page title: "Playlists" on the list, the playlist's name on the entries page.
+    /// The page title: "Playlists" on the list, the picker's own header in add mode, the playlist's
+    /// name on the entries page.
     fn title(&self) -> CString {
         let text = match self.page {
+            Page::List if self.add.is_some() => crate::i18n::msg::browse_playlists_add_title().to_string(),
             Page::List => crate::i18n::msg::browse_playlists_title().to_string(),
             Page::Entries => self.open.as_ref()
                 .map(|(_, name)| name.as_str())
@@ -698,6 +710,21 @@ impl PlaylistsScreen {
         if self.name_field.is_some() && self.step_blink(t.dt_us) {
             fx.invalidate(Provenance::Input);
         }
+        // In "add" mode, a successful add shows its read-out, then pops the selector.
+        if self.add.is_some() {
+            let outcome = view.and_then(|v| v.add_outcome);
+            if self.close_cd.is_none() && matches!(outcome, Some(crate::jellyfin::playlists::AddOutcome::Added | crate::jellyfin::playlists::AddOutcome::AlreadyPresent)) {
+                self.close_cd = Some(ADD_CLOSE_FRAMES);
+            }
+            if let Some(cd) = self.close_cd.as_mut() {
+                if *cd == 0 {
+                    self.close_cd = None;
+                    fx.push(Fx::App(AppFx::Content(ContentReq::Back)));
+                } else {
+                    *cd -= 1;
+                }
+            }
+        }
         self.scroll.step(self.scroll_target, K_SCROLL, t.dt());
         if (self.scroll.pos - self.scroll_target).abs() > 0.25 || self.scroll.vel.abs() > 0.5 {
             fx.note(PresentEvent::Motion);
@@ -844,8 +871,9 @@ impl<H: PlaylistsLike> Focusable<H> for PlaylistsScreen {
                             SCR_W - 2.0 * MARGIN_X, CARD_H),
                         len: Self::playlists_len(view), elem: ElemKind::Card });
                 }
-                // The "Nueva playlist" action row, whenever the list has finished loading.
-                if view.is_some_and(|v| v.status == PlaylistsStatus::Ready) {
+                // The "Nueva playlist" action row, whenever the list has finished loading. Absent
+                // in "add" mode: the picker is about choosing an existing playlist.
+                if self.add.is_none() && view.is_some_and(|v| v.status == PlaylistsStatus::Ready) {
                     out.push(GroupSpec { id: NEW_GROUP, kind: GroupKind::Row { wrap: false },
                         seat: Seat::First, reachable: AxisMask::BOTH, edge: [EdgeRule::Stop; 4],
                         extent: NEW_ROW, len: 1, elem: ElemKind::Control });
@@ -1105,7 +1133,9 @@ impl<H: PlaylistsLike> Machine<H> for PlaylistsScreen {
             ScreenEvent::PressHold(_) => {
                 match self.page {
                     Page::Entries => self.open_menu(cx, fx),
-                    Page::List => self.open_list_menu(cx, fx),
+                    // In "add" mode a hold does nothing: there is nothing to rename here.
+                    Page::List if self.add.is_none() => self.open_list_menu(cx, fx),
+                    Page::List => Handled::Yes,
                 }
             }
             ScreenEvent::Activate(elem) if *elem == crate::screens::registry::HEADER_CRUMB => {
@@ -1157,6 +1187,15 @@ impl PlaylistsScreen {
                 }
                 let Some(index) = self.index_of(elem) else { return Handled::No };
                 let Some(playlist) = view.and_then(|p| p.playlists.get(index)) else { return Handled::No };
+                // In "add" mode, OK on a playlist ADDS the item to it instead of opening its rows.
+                if let Some((_, item)) = self.add.clone() {
+                    fx.push(Fx::App(AppFx::Store(
+                        StoreId::Playlists,
+                        StoreCmd::Playlists(PlaylistsCmd::Add { playlist: playlist.id.clone(), item }),
+                    )));
+                    fx.invalidate(Provenance::Input);
+                    return Handled::Yes;
+                }
                 self.open = Some((playlist.id.clone(), playlist.name.clone()));
                 self.page = Page::Entries;
                 self.request_playlist(&playlist.id, &playlist.name, fx);
@@ -1196,9 +1235,10 @@ impl<H: PlaylistsLike> Screen<H> for PlaylistsScreen {
     fn state(&self) -> &dyn LogicalState { self }
     fn crumb(&self, _cx: &Cx<'_, H>) -> Option<std::borrow::Cow<'_, str>> { None }
     fn back_control(&self, _cx: &Cx<'_, H>) -> Option<Rect> { Some(crate::ui::widgets::back_control_frame()) }
-    /// DOWN off the grid's last row reaches "Nueva playlist"; UP from it returns to the grid.
+    /// DOWN off the grid's last row reaches "Nueva playlist"; UP from it returns to the grid. No
+    /// link in "add" mode (the row is absent there).
     fn links(&self, out: &mut Vec<Link>) {
-        if self.page == Page::List && self.name_field.is_none() {
+        if self.page == Page::List && self.name_field.is_none() && self.add.is_none() {
             out.push(Link { from: GRID_GROUP, dir: Dir::Down, to: NEW_GROUP });
             out.push(Link { from: NEW_GROUP, dir: Dir::Up, to: GRID_GROUP });
         }
@@ -1214,9 +1254,24 @@ impl<H: PlaylistsLike> Screen<H> for PlaylistsScreen {
                 match Self::list_status(view) {
                     PlaylistsStatus::Ready => {
                         if let Some(v) = view { self.draw_grid(f, v); }
-                        self.draw_new_row(f, view);
-                        // A rejected write is read out over the unchanged list, never silent.
-                        if view.is_some_and(|v| v.write_phase == WritePhase::Rejected) {
+                        if self.add.is_none() {
+                            self.draw_new_row(f, view);
+                        }
+                        // In "add" mode, the add outcome is read out over the list.
+                        if self.add.is_some() {
+                            if let Some(outcome) = view.and_then(|v| v.add_outcome) {
+                                let (caption, kind) = match outcome {
+                                    crate::jellyfin::playlists::AddOutcome::Added =>
+                                        (crate::i18n::msg::browse_playlists_added_c(), StatusKind::Empty),
+                                    crate::jellyfin::playlists::AddOutcome::AlreadyPresent =>
+                                        (crate::i18n::msg::browse_playlists_already_present_c(), StatusKind::Empty),
+                                    crate::jellyfin::playlists::AddOutcome::Rejected =>
+                                        (crate::i18n::msg::browse_playlists_add_failed_c(), StatusKind::Failed),
+                                };
+                                let overlay = StatusOverlay::new(WRITE_READOUT_FRAME, caption, kind);
+                                overlay.draw_measured(&Env::inert(), p, f.measure);
+                            }
+                        } else if view.is_some_and(|v| v.write_phase == WritePhase::Rejected) {
                             let overlay = StatusOverlay::new(WRITE_READOUT_FRAME,
                                 crate::i18n::msg::browse_playlists_write_failed_c(), StatusKind::Failed);
                             overlay.draw_measured(&Env::inert(), p, f.measure);
@@ -1360,7 +1415,7 @@ mod tests {
         let mut store = crate::stores::playlists::PlaylistsStore::default();
         store.run(PlaylistsCmd::Open { sid: crate::jellyfin::SERVER_ID });
         store.install_for_test(vec![playlist("a", "A", Some(3)), playlist("b", "B", None)]);
-        let mut screen = PlaylistsScreen::new(EntryId(9), PlaylistsArg { playlist: None });
+        let mut screen = PlaylistsScreen::new(EntryId(9), PlaylistsArg { playlist: None, add: None });
         screen.sync(&cx(store.view(), None));
         (store, screen)
     }
@@ -1664,5 +1719,29 @@ mod tests {
             crate::ui::machine::Fx::App(AppFx::Store(StoreId::Playlists,
                 StoreCmd::Playlists(PlaylistsCmd::Rename { playlist, name })))
                 if playlist == "a" && name == "B")));
+    }
+
+    /// In "add" mode, OK on a playlist hands the store an Add with the item's id, and the list has
+    /// no "Nueva playlist" row (a picker chooses an existing playlist).
+    #[test]
+    fn the_add_selector_adds_the_item_on_ok_and_hides_the_new_row() {
+        let mut store = crate::stores::playlists::PlaylistsStore::default();
+        store.run(PlaylistsCmd::Open { sid: crate::jellyfin::SERVER_ID });
+        store.install_for_test(vec![playlist("a", "A", None), playlist("b", "B", None)]);
+        let mut screen = PlaylistsScreen::new(EntryId(9), PlaylistsArg {
+            playlist: None,
+            add: Some((crate::jellyfin::SERVER_ID, "item-rk".to_string())),
+        });
+        screen.sync(&cx(store.view(), None));
+        let elem = screen.card_at(0).unwrap();
+        let out = step(&mut screen, ScreenEvent::Activate(elem), &cx(store.view(), None));
+        assert!(out.iter().any(|e| matches!(&e.fx,
+            crate::ui::machine::Fx::App(AppFx::Store(StoreId::Playlists,
+                StoreCmd::Playlists(PlaylistsCmd::Add { playlist, item })))
+                if playlist == "a" && item == "item-rk")));
+        // No "Nueva playlist" row in add mode.
+        let mut groups = Vec::new();
+        Focusable::<PlaylistsHost>::groups(&screen, &cx(store.view(), None), &mut groups);
+        assert!(groups.iter().all(|g| g.id != NEW_GROUP));
     }
 }

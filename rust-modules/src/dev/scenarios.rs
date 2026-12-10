@@ -1212,7 +1212,7 @@ fn playlists_arm(app: &mut App, fr: &mut Frame) -> bool {
     let Some(value) = crate::dev::read("playlists") else { return true };
     let playlist = (!value.is_empty()).then_some(value);
     crate::app::bridge::nav_push(&mut app.pages, AppArg::Playlists(
-        crate::screens::registry::PlaylistsArg { playlist }));
+        crate::screens::registry::PlaylistsArg { playlist, add: None }));
     #[cfg(feature = "devtriggers")]
     crate::log("butaca-playlists: start");
     true

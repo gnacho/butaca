@@ -32,13 +32,15 @@ pub(crate) enum WritePhase {
     Rejected,
 }
 
-/// A write the page confirmed: remove or move one occurrence, create a playlist, or rename one.
+/// A write the page confirmed: remove or move one occurrence, create a playlist, rename one, or
+/// add an item to one.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Write {
     Remove { playlist: String, occurrence: String },
     Move { playlist: String, occurrence: String, index: usize },
     Create { name: String },
     Rename { playlist: String, name: String },
+    Add { playlist: String, item: String },
 }
 
 /// What the playlists page holds: the account's playlists, and — once one is opened — its rows.
@@ -57,6 +59,8 @@ pub(crate) struct Playlists {
     write: Option<Write>,
     /// What the last write is doing, for the entries page's read-out.
     pub(crate) write_phase: WritePhase,
+    /// The last add's outcome, read out by the add-mode selector before it closes.
+    pub(crate) add_outcome: Option<crate::jellyfin::playlists::AddOutcome>,
 }
 
 impl Playlists {
@@ -70,6 +74,7 @@ impl Playlists {
             entries: Vec::new(),
             write: None,
             write_phase: WritePhase::Idle,
+            add_outcome: None,
         }
     }
 }
@@ -101,6 +106,8 @@ enum Landing {
     Create { ok: bool },
     /// A rename landed: the list reloads on success, and the open playlist's name follows.
     Rename { playlist: String, name: String, ok: bool },
+    /// An add landed: the selector reads the outcome and closes.
+    Add { outcome: crate::jellyfin::playlists::AddOutcome },
     Transport,
 }
 
@@ -131,6 +138,9 @@ fn run_job(sid: ServerId, job: Job) -> Landing {
                 let ok = crate::jellyfin::playlists::rename(sid, &playlist, &name);
                 Landing::Rename { playlist, name: name.trim().to_string(), ok }
             }
+            Job::Write(Write::Add { playlist, item }) => Landing::Add {
+                outcome: crate::jellyfin::playlists::add(sid, &playlist, &item),
+            },
         })
     };
     run().unwrap_or_else(|failed| failed)
@@ -270,6 +280,16 @@ impl PlaylistsState {
                 current.write_phase = WritePhase::Busy;
                 true
             }
+            PlaylistsCmd::Add { playlist, item } => {
+                let Some(current) = self.current.as_mut() else { return false };
+                if current.write_phase == WritePhase::Busy {
+                    return false;
+                }
+                current.write = Some(Write::Add { playlist, item });
+                current.write_phase = WritePhase::Busy;
+                current.add_outcome = None;
+                true
+            }
         }
     }
 
@@ -400,6 +420,11 @@ impl PlaylistsState {
                 } else {
                     c.write_phase = WritePhase::Rejected;
                 }
+                true
+            }
+            Landing::Add { outcome } => {
+                c.write_phase = WritePhase::Idle;
+                c.add_outcome = Some(outcome);
                 true
             }
             Landing::Transport => {
@@ -580,5 +605,23 @@ mod tests {
         assert_eq!(view.write_phase, WritePhase::Rejected);
         assert_eq!(view.open.as_ref().map(|(_, name)| name.as_str()), Some("A"));
         assert_eq!(view.status, PlaylistsStatus::Ready);
+    }
+
+    /// An add lands as its outcome, recorded for the selector's read-out; it does not reload the
+    /// list (the selector closes and the count is re-read when the page is opened normally).
+    #[test]
+    fn an_add_lands_as_its_outcome() {
+        let (adapter, mut state) = opened();
+        assert!(state.run(&adapter, PlaylistsCmd::Add { playlist: "a".into(), item: "i".into() }));
+        assert!(matches!(state.job(), Some(Job::Write(Write::Add { .. }))));
+        assert_eq!(state.view().current().unwrap().add_outcome, None, "a fresh add clears the last outcome");
+        state.current.as_mut().unwrap().write = None;
+        adapter.land(state.generation(), Landing::Add {
+            outcome: crate::jellyfin::playlists::AddOutcome::AlreadyPresent,
+        });
+        assert!(state.take_landing_for_test(&adapter));
+        let view = state.view().current().unwrap();
+        assert_eq!(view.write_phase, WritePhase::Idle);
+        assert_eq!(view.add_outcome, Some(crate::jellyfin::playlists::AddOutcome::AlreadyPresent));
     }
 }

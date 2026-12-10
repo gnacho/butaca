@@ -896,7 +896,7 @@ fn library_requests(app: &mut App, now: u32) {
             // account's playlists.
             LibraryReq::Playlists => {
                 bridge::nav_push_with_return(&mut app.pages,
-                    AppArg::Playlists(crate::screens::registry::PlaylistsArg { playlist: None }), ret);
+                    AppArg::Playlists(crate::screens::registry::PlaylistsArg { playlist: None, add: None }), ret);
             }
             LibraryReq::BackToHome { kind } => {
                 bridge::nav_tab(&mut app.pages, &mut app.bridge, HomeTab::Home,

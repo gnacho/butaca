@@ -85,7 +85,7 @@ pub(crate) fn every_route() -> [AppArg; 10] {
         AppArg::Content(ContentArg::Collection(crate::collection::CollectionRef { sid, rk: String::new(), sec: 0, tag: 1, name: String::new() })),
         AppArg::Search,
         AppArg::Player,
-        AppArg::Playlists(crate::screens::registry::PlaylistsArg { playlist: None }),
+        AppArg::Playlists(crate::screens::registry::PlaylistsArg { playlist: None, add: None }),
     ]
 }
 

@@ -310,15 +310,19 @@ impl crate::ui::machine::LogicalState for LibraryMenuArg {
 
 /// **The playlists page's argument.** It carries an optional playlist id: `None` opens the list of
 /// the account's playlists (the Library menu's destination), and `Some(id)` boots straight into one
-/// playlist's entries — the dev trigger's deep link, not a navigation the page performs.
+/// playlist's entries — the dev trigger's deep link, not a navigation the page performs. `add` is a
+/// "add this item to a playlist" request: the item's server and id, which turns the list page's OK
+/// into an ADD instead of an open.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PlaylistsArg {
     pub(crate) playlist: Option<String>,
+    pub(crate) add: Option<(crate::registry::ServerId, String)>,
 }
 
 impl crate::ui::machine::LogicalState for PlaylistsArg {
     fn write(&self, c: &mut crate::ui::machine::Canon) {
         c.option(self.playlist.as_ref(), |c, id| { c.str(id); });
+        c.option(self.add.as_ref(), |c, (sid, rk)| { c.u32(u32::from(sid.raw())).str(rk); });
     }
     fn probe(&self, out: &mut String) { out.push_str("playlists_arg"); }
 }
@@ -1693,7 +1697,7 @@ pub(crate) enum AppArg {
     Settings(SettingsPage),
 }
 
-pub(crate) const ARG_SHAPE: &str = "AppArg{Login,Profiles,Onboard,Home,Library,Search,Playlists{playlist:Option<str>},Player,Content:{Detail{sid:u32,rk:str},Person{sid:u32,key:str,guid:str,name:str,thumb:str},Filmography{sid:u32,key:str},Collection{sid:u32,rk:str,sec:i64,tag:i64,name:str}},Settings:SettingsPage{Root,Favourites,Servers},LibraryMenu{host:u32,target:{epoch:u32,sid:u32,section:u64},kind:u32,anchor:[u32;4]},\
+pub(crate) const ARG_SHAPE: &str = "AppArg{Login,Profiles,Onboard,Home,Library,Search,Playlists{playlist:Option<str>,add:Option<(sid:u32,rk:str)>},Player,Content:{Detail{sid:u32,rk:str},Person{sid:u32,key:str,guid:str,name:str,thumb:str},Filmography{sid:u32,key:str},Collection{sid:u32,rk:str,sec:i64,tag:i64,name:str}},Settings:SettingsPage{Root,Favourites,Servers},LibraryMenu{host:u32,target:{epoch:u32,sid:u32,section:u64},kind:u32,anchor:[u32;4]},\
      PlayerOverlay{Tracks(tab:i32),Info,Chapters,More(quality:bool),Subtitles},\
      AltSources{host:u32,sid:u32,rk:str,anchor:[u32;4]},\
      TracksPanel{page:i32},AboutPanel,PersonBio,CollectionAbout,AccountMenu,\
@@ -2428,7 +2432,13 @@ pub(crate) const SCREEN_SHAPES: &[&str] = &[
 /// `name_field` — the create/rename field's mode, draft, caret and blink clock. A schema
 /// transition, not a rebaseline: the field's text and caret move while it is up, so a recording
 /// taken before it could not tell two of its frames apart. Re-record the replay fixtures.
-const SCREEN_SHAPES_PIN: u64 = 4103220028811315080;
+///
+/// **The add-to-playlist selector** (0x… → this): `ARG_SHAPE`'s `Playlists{…}` gains
+/// `add:Option<(sid:u32,rk:str)>` — the "add this item to a playlist" mode the item menu's
+/// *Añadir a playlist* row opens. A schema transition, not a rebaseline: the picker's header and
+/// the item it is adding are state a recording taken before it could not name. Re-record the
+/// replay fixtures.
+const SCREEN_SHAPES_PIN: u64 = 61162437110141440;
 
 #[cfg(test)]
 mod arg_tests {

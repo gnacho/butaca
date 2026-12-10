@@ -24,6 +24,8 @@ pub(crate) enum PlaylistsCmd {
     Create { name: String },
     /// Rename the playlist `playlist` to `name`.
     Rename { playlist: String, name: String },
+    /// Add the item `item` (a media id) to the playlist `playlist`.
+    Add { playlist: String, item: String },
     Close,
 }
 
