@@ -1558,10 +1558,11 @@ fn the_preview_tells_a_container_remux_apart_from_a_re_encode() {
         playback_preview(&item("h264", MOV, "aac")),
         Some(Preview::Remux)
     );
-    // …and so it does for a streamable container whose only audio track has to be converted
+    // …but a streamable container whose only audio track is converted ON the set (TrueHD ->
+    // AC-3, ff_audio_convert.rs) is a plain direct play: nothing on the server moves.
     assert_eq!(
         playback_preview(&item("h264", MKV, "truehd")),
-        Some(Preview::Remux)
+        Some(Preview::DirectPlay)
     );
     // a codec the pipeline cannot decode at all is the only real re-encode
     assert_eq!(

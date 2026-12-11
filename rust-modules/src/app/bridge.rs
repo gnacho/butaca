@@ -99,6 +99,7 @@ pub(crate) struct AppViews<'a> {
     pub(crate) search: crate::search::view::SearchView<'a>,
     pub(crate) person: crate::person::PersonView<'a>,
     pub(crate) collection: crate::collection::CollectionView<'a>,
+    pub(crate) playlists: crate::playlists::PlaylistsView<'a>,
     /// Stage A of the store-ownership migration (`docs/stores-as-machines.md`): the owner's
     /// borrowed read handle, shaped like [`crate::person::PersonView`]. It still reads the
     /// process-wide `metadata` statics underneath — see `crate::metadata::MetadataView`'s doc.
@@ -124,7 +125,8 @@ impl Bridge {
         AppViews { hubs: self.hubs.view(), listing: self.listing.view(),
             directory: self.directory.view(), section_hubs: self.section_hubs.view(),
             search: self.search.view(), metadata: self.stores.metadata_view(),
-            person: self.stores.person_view(), collection: self.stores.collection_view(), session }
+            person: self.stores.person_view(), collection: self.stores.collection_view(),
+            playlists: self.stores.playlists_view(), session }
     }
 }
 
@@ -175,6 +177,12 @@ impl HomeLike for AppHost {
 impl crate::screens::registry::CollectionLike for AppHost {
     fn collection<'a>(cx: &Cx<'a, Self>) -> crate::collection::CollectionView<'a> {
         cx.views.collection
+    }
+}
+
+impl crate::screens::registry::PlaylistsLike for AppHost {
+    fn playlists<'a>(cx: &Cx<'a, Self>) -> crate::playlists::PlaylistsView<'a> {
+        cx.views.playlists
     }
 }
 
@@ -266,6 +274,7 @@ pub(crate) struct Bridge {
     content_reqs: Vec<(MachineId, ContentReq, ReturnState<u32, PageMemory>)>,
     home_reqs: Vec<(MachineId, HomeReq, ReturnState<u32, PageMemory>)>,
     library_reqs: Vec<(MachineId, LibraryReq, ReturnState<u32, PageMemory>)>,
+    playlists_reqs: Vec<(MachineId, crate::screens::registry::PlaylistsReq, ReturnState<u32, PageMemory>)>,
     search_reqs: Vec<(MachineId, crate::screens::registry::SearchReq, ReturnState<u32, PageMemory>)>,
     /// What the player's overlay surfaces asked of the loop this frame (§14) — drained by
     /// `playback::player_requests`, which holds the `MainThread` token they cannot.
@@ -517,6 +526,7 @@ impl Bridge {
             content_reqs: Vec::new(),
             home_reqs: Vec::new(),
             library_reqs: Vec::new(),
+            playlists_reqs: Vec::new(),
             search_reqs: Vec::new(),
             player_reqs: Vec::new(),
             item_menu_reqs: Vec::new(),
@@ -560,6 +570,10 @@ impl Bridge {
 
     pub(crate) fn take_library_reqs(&mut self) -> Vec<(MachineId, LibraryReq, ReturnState<u32, PageMemory>)> {
         std::mem::take(&mut self.library_reqs)
+    }
+
+    pub(crate) fn take_playlists_reqs(&mut self) -> Vec<(MachineId, crate::screens::registry::PlaylistsReq, ReturnState<u32, PageMemory>)> {
+        std::mem::take(&mut self.playlists_reqs)
     }
 
     pub(crate) fn take_player_reqs(&mut self) -> Vec<crate::screens::registry::PlayerReq> {
@@ -1124,6 +1138,12 @@ impl Bridge {
 
     pub(crate) fn collection_pump(&mut self) -> bool { self.stores.collection_pump() }
 
+    pub(crate) fn playlists_run(&mut self, cmd: crate::stores::playlists::PlaylistsCmd) -> bool {
+        self.stores.playlists_run(cmd)
+    }
+
+    pub(crate) fn playlists_pump(&mut self) -> bool { self.stores.playlists_pump() }
+
     pub(crate) fn metadata_mut(&mut self) -> &mut crate::stores::metadata::MetadataStore {
         &mut self.stores.metadata
     }
@@ -1463,7 +1483,7 @@ impl Rig<AppHost> for Bridge {
             views: AppViews { hubs: self.hubs.view(),
                 listing: self.listing.view(),
                 directory: self.directory.view(),
-                section_hubs: self.section_hubs.view(), search: self.search.view(), metadata: self.stores.metadata_view(), person: self.stores.person_view(), collection: self.stores.collection_view(), session: &self.playback,
+                section_hubs: self.section_hubs.view(), search: self.search.view(), metadata: self.stores.metadata_view(), person: self.stores.person_view(), collection: self.stores.collection_view(), playlists: self.stores.playlists_view(), session: &self.playback,
             },
             measure: &self.measure,
         }
@@ -1476,7 +1496,7 @@ impl Rig<AppHost> for Bridge {
             }
             let cx = parts.cx::<AppHost>(AppViews {
                 hubs: self.hubs.view(), listing: self.listing.view(), directory: self.directory.view(),
-                section_hubs: self.section_hubs.view(), search: self.search.view(), metadata: self.stores.metadata_view(), person: self.stores.person_view(), collection: self.stores.collection_view(), session: &self.playback,
+                section_hubs: self.section_hubs.view(), search: self.search.view(), metadata: self.stores.metadata_view(), person: self.stores.person_view(), collection: self.stores.collection_view(), playlists: self.stores.playlists_view(), session: &self.playback,
             }, &self.measure);
             return self.session.step(event, &cx, fx);
         }
@@ -1534,6 +1554,10 @@ impl Rig<AppHost> for Bridge {
             }
             AppMsg::Store(StoreCmd::Collection(command)) => {
                 self.collection_run(command.clone());
+                return Handled::Yes;
+            }
+            AppMsg::Store(StoreCmd::Playlists(command)) => {
+                self.playlists_run(command.clone());
                 return Handled::Yes;
             }
             AppMsg::Store(StoreCmd::ViewState(command)) => {
@@ -1665,6 +1689,7 @@ impl Bridge {
             AppFx::Content(req) => self.content_reqs.push((from, req, self.effect_return.clone())),
             AppFx::Home(req) => self.home_reqs.push((from, req, self.effect_return.clone())),
             AppFx::Library(req) => self.library_reqs.push((from, req, self.effect_return.clone())),
+            AppFx::Playlists(req) => self.playlists_reqs.push((from, req, self.effect_return.clone())),
             AppFx::Search(req) => self.search_reqs.push((from, req, self.effect_return.clone())),
             AppFx::Player(req) => self.player_reqs.push(req),
             AppFx::ItemMenu(req) => self.item_menu_reqs.push(req),
@@ -1746,6 +1771,7 @@ fn step_store(cmd: &StoreCmd, _cx: &Cx<'_, AppHost>, _fx: &mut Effects<'_, AppHo
         StoreCmd::Search(_) => unreachable!("Search is stepped by Bridge with its Browse directory"),
         StoreCmd::Person(_) => unreachable!("Person is stepped by Bridge's owned store"),
         StoreCmd::Collection(_) => unreachable!("Collection is stepped by Bridge's owned store"),
+        StoreCmd::Playlists(_) => unreachable!("Playlists is stepped by Bridge's owned store"),
         StoreCmd::ViewState(_) => unreachable!("ViewState is stepped by Bridge with its Browse owner"),
     }
 }

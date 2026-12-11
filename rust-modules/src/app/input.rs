@@ -677,6 +677,18 @@ pub(super) unsafe fn apply_item_action<R: super::playback::PlaybackResources>(
                 playback.0,
             );
         }
+        Action::AddToPlaylist(rk) => {
+            // A destination, not a write here: the loop pushes the playlists page in "add" mode,
+            // which lists the account's playlists and adds this item to the one chosen. The write
+            // itself runs on the playlists worker.
+            super::bridge::nav_push(
+                pages,
+                crate::screens::registry::AppArg::Playlists(crate::screens::registry::PlaylistsArg {
+                    playlist: None,
+                    add: Some((sid, rk)),
+                }),
+            );
+        }
     }
 }
 

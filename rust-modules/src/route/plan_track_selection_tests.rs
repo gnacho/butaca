@@ -12,8 +12,13 @@ fn an_empty_track_list_falls_back_to_the_codec_default() {
         Some((-1, "ac3".into()))
     );
     assert!(
-        pick_dp_audio(&[], "truehd").is_none(),
+        pick_dp_audio(&[], "dca").is_none(),
         "a non-direct-playable default must transcode"
+    );
+    assert_eq!(
+        pick_dp_audio(&[], "truehd").map(|(i, c, _)| (i, c)),
+        Some((-1, "truehd".into())),
+        "a format the app converts to AC-3 direct-plays"
     );
 }
 
@@ -64,17 +69,17 @@ fn the_flagged_default_wins_over_an_earlier_track() {
 
 #[test]
 fn smart_dp_takes_a_playable_sibling_over_a_non_playable_default() {
-    // A 4K HEVC item: TrueHD default + an AC3 sibling — direct-play beats the server's
-    // video-downscaling transcode.
-    let tracks = [trk(1, "truehd", "eng", true), trk(2, "ac3", "eng", false)];
-    assert_eq!(pick_dp_audio(&tracks, "truehd"), Some((1, "ac3".into(), 2)));
+    // A 4K HEVC item: a DTS default + an AC3 sibling — direct-play beats the server's
+    // video-downscaling transcode. TrueHD is not this case any more: the app converts it.
+    let tracks = [trk(1, "dca", "eng", true), trk(2, "ac3", "eng", false)];
+    assert_eq!(pick_dp_audio(&tracks, "dca"), Some((1, "ac3".into(), 2)));
 }
 
 
 #[test]
 fn no_direct_playable_track_means_transcode() {
-    let tracks = [trk(1, "truehd", "eng", true), trk(2, "dts", "eng", false)];
-    assert!(pick_dp_audio(&tracks, "truehd").is_none());
+    let tracks = [trk(1, "dca", "eng", true), trk(2, "dts", "eng", false)];
+    assert!(pick_dp_audio(&tracks, "dca").is_none());
 }
 
 
@@ -185,19 +190,19 @@ fn the_audio_ladder_walks_its_rungs_in_order() {
         (
             "rung 4: a selected non-DP track with only a foreign DP sibling — smart-DP",
             vec![
-                server_selected(trk(1, "truehd", "eng", false)),
+                server_selected(trk(1, "dca", "eng", false)),
                 trk(2, "ac3", "fra", false),
             ],
-            "truehd",
+            "dca",
             Some((1, "ac3".into(), 2)),
         ),
         (
             "nothing direct-playable, selected or not → transcode",
             vec![
-                server_selected(trk(1, "truehd", "eng", false)),
+                server_selected(trk(1, "dca", "eng", false)),
                 trk(2, "dts", "rus", true),
             ],
-            "truehd",
+            "dca",
             None,
         ),
     ];
@@ -348,8 +353,9 @@ fn an_empty_tag_only_matches_on_the_id() {
 
 #[test]
 fn a_remembered_audio_that_cannot_direct_play_is_not_offered() {
-    // TrueHD does not direct play: the plan must not carry it just because it was chosen once.
-    let tracks = [trk(101, "truehd", "spa", false), trk(102, "aac", "eng", true)];
+    // DTS does not direct play on this set: the plan must not carry it just because it was
+    // chosen once. TrueHD would be offered now: the app converts it to AC-3.
+    let tracks = [trk(101, "dca", "spa", false), trk(102, "aac", "eng", true)];
     assert_eq!(remembered_audio(&tracks, &remembered("series9", "spa", 101)), None);
 }
 

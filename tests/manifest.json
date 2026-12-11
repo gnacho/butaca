@@ -589,6 +589,20 @@
       "_fps_ceiling_note": "The page settles; this guards a retry/spinner/scroll path reporting frames forever. MEASURED on the dev set 2026-09-28: robust_max 1, median 0 after settle. Ceiling moved 5 -> 3 to match home-idle/library-idle's settled-scene ceiling (ui::idle's KEEPALIVE_MS backstop is 2s, i.e. 0.5/s, so 3 leaves room for a late poster landing without letting a regression through)."
     },
     {
+      "name": "playlists-page",
+      "tier": "ui",
+      "route": "playlists",
+      "loop_floor": 50,
+      "run_secs": 20,
+      "warmup_s": 6,
+      "comment": "Direct Playlists-page boot (`butaca-playlists`, empty value) onto the list of the account's playlists, loaded through the real playlists store, which settles after the posters and the grid's scroll motion. An account with no playlists settles on the Empty read-out and passes the ceiling vacuously.",
+      "triggers": {
+        "butaca-playlists": true
+      },
+      "fps_ceiling": 3,
+      "_fps_ceiling_note": "The page settles; this guards a retry/spinner/scroll path reporting frames forever, mirroring collection-page's ceiling."
+    },
+    {
       "name": "detail-collection-shelf",
       "tier": "ui",
       "route": "detail",

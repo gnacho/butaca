@@ -720,6 +720,54 @@
     "description": "A subtitle track that is plain text (restylable) rather than an image.",
     "value": "Text"
   },
+  "widgets.subs.provider.added": {
+    "description": "Read-out after a subtitle was downloaded from a provider and the server indexed it.",
+    "value": "Subtitle added"
+  },
+  "widgets.subs.provider.change_language": {
+    "description": "Row that returns to the language list of the subtitle provider search.",
+    "value": "Change language"
+  },
+  "widgets.subs.provider.downloading": {
+    "description": "Read-out while a chosen provider result is being downloaded.",
+    "value": "Downloading…"
+  },
+  "widgets.subs.provider.empty": {
+    "description": "Read-out when no provider offered a subtitle in the chosen language.",
+    "value": "No subtitle found in this language"
+  },
+  "widgets.subs.provider.failed": {
+    "description": "Read-out when the subtitle provider search or the download could not reach the server.",
+    "value": "The subtitle providers did not answer"
+  },
+  "widgets.subs.provider.language": {
+    "description": "Row that opens the language list of the subtitle provider search.",
+    "value": "Language"
+  },
+  "widgets.subs.provider.loading": {
+    "description": "Read-out while the languages a subtitle search supports are being loaded.",
+    "value": "Loading languages…"
+  },
+  "widgets.subs.provider.pending": {
+    "description": "Read-out when a download was accepted but the server has not indexed the subtitle yet.",
+    "value": "The server is still indexing it"
+  },
+  "widgets.subs.provider.download_failed": {
+    "description": "Read-out when a downloaded subtitle could not be saved by the server (a refusal, or the item could not be re-read).",
+    "value": "Couldn’t download the subtitle"
+  },
+  "widgets.subs.provider.refresh": {
+    "description": "Row that re-reads the item to see whether a pending subtitle download has landed.",
+    "value": "Check again"
+  },
+  "widgets.subs.provider.search": {
+    "description": "Row in the player's subtitle menu that opens the online subtitle search.",
+    "value": "Search subtitles online"
+  },
+  "widgets.subs.provider.searching": {
+    "description": "Read-out while the subtitle providers are being searched.",
+    "value": "Searching…"
+  },
   "widgets.toggle.off": {
     "value": "Off",
     "description": "Trailing value of an on/off settings switch."

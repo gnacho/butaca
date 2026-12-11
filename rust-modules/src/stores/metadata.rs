@@ -232,6 +232,15 @@ pub(crate) enum MetadataCmd {
     /// **The local intros** (#370): read the clips the Local Intros plugin would play before this
     /// item. Read-only, and asked once per mount by the pre-playback window.
     IntrosLoad { sid: ServerId, rk: String },
+    /// **The playing item's subtitle list, re-read.** A provider download is ACCEPTED by the server
+    /// and indexed later, so the record the track menu reads is stale the moment the POST returns.
+    /// `source` is the played version (`route::cur_media_source`): one item's versions carry
+    /// separate stream lists, and reading the first source's list would republish another file's.
+    RefreshPlayingSubs {
+        sid: ServerId,
+        rk: String,
+        source: String,
+    },
 }
 
 /// One Metadata owner: logical state, the worker adapter every current fetch captures, and
@@ -326,7 +335,8 @@ impl MetadataStore {
         let identify = self.pump_identify(gate);
         let images = self.pump_images(gate);
         let intros = self.pump_intros(gate);
-        detail || season || alt || identify || images || intros
+        let subs = self.pump_playing_subs(gate);
+        detail || season || alt || identify || images || intros || subs
     }
 
     /// The async detail landing alone — `app/run.rs`'s own call site, pumped before season.
@@ -371,6 +381,13 @@ impl MetadataStore {
     /// download's verdict.
     pub(crate) fn pump_images(&mut self, gate: &crate::ui::landgate::Gate) -> bool {
         let changed = crate::metadata::pump_images(&mut self.state, &self.adapter, gate);
+        if changed { self.bump(); }
+        changed
+    }
+
+    /// The playing item's subtitle list, re-read after a provider download was accepted.
+    pub(crate) fn pump_playing_subs(&mut self, gate: &crate::ui::landgate::Gate) -> bool {
+        let changed = crate::metadata::pump_playing_subs(&mut self.state, &self.adapter, gate);
         if changed { self.bump(); }
         changed
     }

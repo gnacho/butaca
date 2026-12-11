@@ -606,6 +606,16 @@ pub(crate) fn player_requests(
                 commit_track(ps, commit);
                 remember_series_pick(ps, bridge);
             }
+            // A provider download was accepted: the server indexes it on its own schedule, so the
+            // record the track menu reads is re-read here rather than at the next open of the menu.
+            PlayerReq::RefreshPlayingSubs => {
+                let cmd = crate::stores::metadata::MetadataCmd::RefreshPlayingSubs {
+                    sid: crate::route::cur_sid(ps),
+                    rk: crate::route::cur_rk(ps),
+                    source: crate::route::cur_media_source(ps).to_string(),
+                };
+                bridge.metadata_mut().run(cmd);
+            }
             PlayerReq::ArmInfoPress => {
                 press.begin_ctl(now);
                 *ok_armed = true;

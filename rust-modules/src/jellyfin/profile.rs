@@ -58,8 +58,8 @@ pub(crate) fn device_profile(ceiling: Option<crate::playback::Ceiling>) -> serde
         // spelled Jellyfin's way. Anything else (avi, mov, wtv…) must come back as a transcode,
         // where Jellyfin remuxes-or-encodes as its own transcoder decides.
         "DirectPlayProfiles": [
-            {"Type": "Video", "Container": "mkv", "VideoCodec": video_codecs, "AudioCodec": caps.audio},
-            {"Type": "Video", "Container": "mp4,m4v", "VideoCodec": video_codecs, "AudioCodec": caps.audio},
+            {"Type": "Video", "Container": "mkv", "VideoCodec": video_codecs, "AudioCodec": caps.dp_audio_profile()},
+            {"Type": "Video", "Container": "mp4,m4v", "VideoCodec": video_codecs, "AudioCodec": caps.dp_audio_profile()},
             {"Type": "Audio", "Container": "mp3,aac,flac,ogg", "AudioCodec": "mp3,aac,flac,vorbis"}
         ],
         "TranscodingProfiles": [

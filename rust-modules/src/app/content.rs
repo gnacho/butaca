@@ -478,6 +478,7 @@ pub(crate) fn content_requests(app: &mut App, fr: &Frame) {
     home_requests(app, fr.now);
     library_requests(app, fr.now);
     search_requests(app);
+    playlists_requests(app);
     // The player's overlays are surfaces on its own stack, so what they decide reaches the
     // loop the same way every other owned screen's decision does — as requests, drained here,
     // after the dispatcher and before the frame's own arms (`playback::player_requests`).
@@ -753,12 +754,50 @@ fn search_requests(app: &mut App) {
     }
 }
 
+/// Bounded actions emitted by the owned Playlists page, performed by the loop: OK on an entry
+/// plays it with the `ContentReq::Play` start ritual.
+///
+/// **Every field the play needs travels on the request.** The row's `part`/`vcodec`/`acodec` were
+/// resolved by the playlists worker from the entries GET (`Fields=MediaSources`), so this drain
+/// touches no network: `fetch_playing_item` here would be an HTTP read on the frame thread, which
+/// is exactly what the frame budget forbids (and what this drain did for one revision).
+fn playlists_requests(app: &mut App) {
+    use crate::screens::registry::{PlayIntent, PlaylistsReq};
+    for (source, request, ret) in app.bridge.take_playlists_reqs() {
+        let MachineId::Instance(instance) = source else { continue };
+        let Some(entry) = app.pages.nav.entry_of_instance(instance) else { continue };
+        if app.pages.nav.input_owner() != Some(InputOwner::Entry(entry))
+            || !matches!(app.route(), AppArg::Playlists(_)) { continue; }
+        let PlaylistsReq::Play { sid, rk, part, vcodec, acodec, resume_ns, title, context } = request;
+        if part.is_empty() {
+            // A row the server gave no source for: open its page rather than a dead press. This is
+            // the same fallback the screen applies before emitting (a row without a target).
+            bridge::nav_push_with_return(&mut app.pages,
+                AppArg::Content(ContentArg::Detail { sid, rk }), ret);
+            continue;
+        }
+        let play = PlayIntent::Item { sid, rk, part, vcodec, acodec, title, context };
+        let mounted = bridge::player(&app.pages).is_some();
+        if !clear_engine_for_play(&mut app.player.session, &mut app.adapters.player, mounted) {
+            hold_feature(play, resume_ns, crate::route::StartTracks::NONE, Some(ret));
+            continue;
+        }
+        if app.pages.nav.is_surface(entry) {
+            app.pages.request(source, NavOp::Dismiss(entry));
+        }
+        if !request_play_intent(&mut app.player.session, app.bridge.metadata_mut(), &play, crate::route::StartTracks::NONE) { continue; }
+        start_playback(&mut app.player.session, &mut app.adapters.player, resume_ns,
+            super::playback::Origin::Here,
+            if crate::dev::scenarios::detailplay_forces_headless_hud() { HUD_HEADLESS_MS } else { HUD_LINGER_MS },
+            Some(ret), &mut app.pages, &mut app.bridge);
+    }
+}
+
 #[cfg(test)]
 mod search_action_tests {
     use super::*;
     use crate::screens::registry::SearchReq;
     use crate::search::{Item, TagHit};
-
     #[test]
     fn owned_search_targets_validate_retained_identity_and_use_retained_labels() {
         let _serial = crate::testlock::serial();
@@ -852,6 +891,12 @@ fn library_requests(app: &mut App, now: u32) {
             LibraryReq::OpenGenre(ref genre) => {
                 app.bridge.open_library_genre(genre);
                 bridge::nav_select_tab(&mut app.pages, AppArg::Library);
+            }
+            // The Library's Playlists row: push the playlists page, which opens the list of the
+            // account's playlists.
+            LibraryReq::Playlists => {
+                bridge::nav_push_with_return(&mut app.pages,
+                    AppArg::Playlists(crate::screens::registry::PlaylistsArg { playlist: None, add: None }), ret);
             }
             LibraryReq::BackToHome { kind } => {
                 bridge::nav_tab(&mut app.pages, &mut app.bridge, HomeTab::Home,

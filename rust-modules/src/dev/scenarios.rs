@@ -120,6 +120,8 @@ pub(crate) struct Scenarios {
     pub(crate) detail_tried: bool,
     /// `/tmp/butaca-collection=<ratingKey>` — direct Collection-page boot.
     pub(crate) collection_tried: bool,
+    /// `/tmp/butaca-playlists[=<id>]` — direct Playlists-page boot (the list, or one playlist).
+    pub(crate) playlists_tried: bool,
     /// The headless detail-page walk (`butaca-detail`/`-play`), see [`ContentBoot`].
     pub(crate) content_boot: Option<ContentBoot>,
     pub(crate) play_tried: bool,
@@ -1202,6 +1204,20 @@ fn collection_arm(app: &mut App, fr: &mut Frame) -> bool {
     true
 }
 
+/// `/tmp/butaca-playlists[=<id>]` — mount the Playlists page. A value deep-links into one
+/// playlist's entries; an empty value opens the list. The store supplies the rows asynchronously.
+fn playlists_arm(app: &mut App, fr: &mut Frame) -> bool {
+    if app.scenarios.playlists_tried || fr.now.wrapping_sub(app.t0) <= 500 { return true; }
+    app.scenarios.playlists_tried = true;
+    let Some(value) = crate::dev::read("playlists") else { return true };
+    let playlist = (!value.is_empty()).then_some(value);
+    crate::app::bridge::nav_push(&mut app.pages, AppArg::Playlists(
+        crate::screens::registry::PlaylistsArg { playlist, add: None }));
+    #[cfg(feature = "devtriggers")]
+    crate::log("butaca-playlists: start");
+    true
+}
+
 /// `/tmp/butaca-play=<rk>` — fetch that item and play its leaf, headless. TWO frames at least,
 /// since phase 11: the request goes off-thread on the arming frame and the play is dispatched on
 /// the frame its landing arrives.
@@ -1767,6 +1783,9 @@ pub(crate) unsafe fn each_frame(app: &mut App, fr: &mut Frame) -> bool {
         return false;
     }
     if !collection_arm(app, fr) {
+        return false;
+    }
+    if !playlists_arm(app, fr) {
         return false;
     }
     if !play_arm(app, fr) {

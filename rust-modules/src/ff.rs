@@ -430,6 +430,12 @@ crate::dynlib! {
     fn avcodec_receive_packet(ctx: *mut AVCodecContext, pkt: *mut AVPacket) -> c_int;
     fn avcodec_parameters_from_context(par: *mut AVCodecParameters, ctx: *const AVCodecContext) -> c_int;
     fn av_packet_rescale_ts(pkt: *mut AVPacket, tb_src: AVRational, tb_dst: AVRational);
+    // Audio conversion (`ff_audio_convert.rs`): decode the lossless/raw formats the set refuses
+    // and re-encode them to AC-3. The send/receive pair is the ONE audio decode API this app
+    // uses; no deprecated avcodec_decode_audio4 anywhere.
+    fn avcodec_send_packet(ctx: *mut AVCodecContext, pkt: *const AVPacket) -> c_int;
+    fn avcodec_receive_frame(ctx: *mut AVCodecContext, frame: *mut c_void) -> c_int;
+    fn avcodec_flush_buffers(ctx: *mut AVCodecContext);
 }}
 crate::dynlib! {
     // avformat_version lives in libavformat, not libavutil — but it was declared here and the
@@ -448,6 +454,7 @@ crate::dynlib! {
     fn av_frame_free(frame: *mut *mut c_void);
     fn av_frame_get_buffer(frame: *mut c_void, align: c_int) -> c_int;
     fn av_frame_make_writable(frame: *mut c_void) -> c_int;
+    fn av_frame_unref(frame: *mut c_void);
     fn av_opt_set(obj: *mut c_void, name: *const c_char, val: *const c_char, search_flags: c_int) -> c_int;
     fn av_get_pix_fmt(name: *const c_char) -> c_int;
     // Container tags. Borrowed, never freed: the entry belongs to the dictionary, which belongs to
@@ -712,6 +719,17 @@ const OFF_FRAME_HEIGHT: usize = 72;
 const OFF_FRAME_FORMAT: usize = 80;
 #[cfg(target_pointer_width = "32")]
 const OFF_FRAME_PTS: usize = 96;
+// Audio half of the same struct, read by `ff_audio_convert.rs`: the decoded frame's sample count
+// and the rate it reports. Both sit before the first 8-aligned field, so the ARM EABI pad that
+// moves `pts` does not move them, and `ci/ffabi-assert.c` pins them per pointer width.
+#[cfg(target_pointer_width = "32")]
+const OFF_FRAME_NB_SAMPLES: usize = 76;
+#[cfg(target_pointer_width = "32")]
+const OFF_FRAME_SAMPLE_RATE: usize = 132;
+// Written on the encoder's frame, never read back: `AVChannelLayout` is 8-ALIGNED (its `u_mask`
+// is a u64), so ARM EABI puts it after the 4-byte pad the x86-32 layout does not have.
+#[cfg(target_pointer_width = "32")]
+const OFF_FRAME_CH_LAYOUT: usize = 256;
 // 64-bit: `data` is eight POINTERS rather than eight 32-bit ones, so `linesize` doubles and
 // everything after it follows. `pts` needs no pad here — it is already 8-aligned — which is the
 // ARM EABI quirk described above seen from the side where it does not bite.
@@ -725,6 +743,12 @@ const OFF_FRAME_HEIGHT: usize = 108;
 const OFF_FRAME_FORMAT: usize = 116;
 #[cfg(target_pointer_width = "64")]
 const OFF_FRAME_PTS: usize = 136;
+#[cfg(target_pointer_width = "64")]
+const OFF_FRAME_NB_SAMPLES: usize = 112;
+#[cfg(target_pointer_width = "64")]
+const OFF_FRAME_SAMPLE_RATE: usize = 180;
+#[cfg(target_pointer_width = "64")]
+const OFF_FRAME_CH_LAYOUT: usize = 384;
 const SWS_BILINEAR: c_int = 2;
 const VENC_TB: AVRational = AVRational { num: 1, den: 30 };
 
@@ -8608,6 +8632,33 @@ pub(crate) fn demux(
                         "ff: AAC → ADTS reframing on (freq_idx={fi} ch={ch})"
                     ));
                 }
+                // Audio the set refuses: decode it here and feed AC-3 instead of letting the
+                // server convert (the route picked this track because `devcaps::converted_audio`
+                // said so, and the Load declared AC-3). A converter that will not open fails the
+                // source, exactly as an unfeedable DTS core does, so the route recovers with a
+                // server transcode rather than playing a silent film.
+                let mut converter: Option<audio_convert::Converter> =
+                    if ai >= 0 && FEED_AUDIO.load(Ordering::Relaxed) && audio_convert::wants_conversion(&acodec) {
+                        let acp = stream_codecpar(*streams.add(ai as usize));
+                        match audio_convert::Converter::open(acp) {
+                            Ok(c) => {
+                                crate::player::log(&format!("ff: audio convert {}", c.desc));
+                                Some(c)
+                            }
+                            Err(e) => {
+                                crate::player::log(&format!(
+                                    "ff: audio convert refused the track ({e}); failing the source so the route can transcode"
+                                ));
+                                SHARED.demux_failed.store(true, Ordering::Release);
+                                SHARED.demux_io_failed.store(true, Ordering::Release);
+                                avformat_close_input(&mut fmt);
+                                free_avio(avio);
+                                break;
+                            }
+                        }
+                    } else {
+                        None
+                    };
                 let dur = fmt_duration(fmt);
                 if dur > 0 {
                     SHARED
@@ -8803,6 +8854,11 @@ pub(crate) fn demux(
                             "ff: seek {}s rv={sr}",
                             seek_ns / 1_000_000_000
                         ));
+                        // The converter's decoder state and the samples in hand describe the OLD
+                        // position: re-anchor on the first packet after the seek.
+                        if let Some(c) = converter.as_mut() {
+                            c.reset();
+                        }
                         // A seek restarts the video reach: the audio gate's `fail_at_ceiling` must
                         // judge the NEW position, not the pre-seek span.
                         video_reach = VideoReach::default();
@@ -8872,7 +8928,43 @@ pub(crate) fn demux(
                         // The audio lane runs past its soft cap while the video lane is starved
                         // ([`AUDIO_AHEAD_HEADROOM`]); the gate is what makes that decision, here.
                         let gate = audio_push_gate(aq_p, video_reach.reach_ns());
-                        let pushed = if let Some((freq_idx, chan_cfg)) = aac_adts {
+                        let pushed = if let Some(conv) = converter.as_mut() {
+                            // The AC-3 path: one decoded packet becomes zero or more whole AC-3
+                            // frames, each pushed with the content time the sample count hands it.
+                            let ast = *streams.add(ai as usize);
+                            let pts = pts_ns(pkt, ast);
+                            let mut frames = Vec::new();
+                            match conv.push(pkt, Some(pts), &mut frames) {
+                                Err(e) => {
+                                    crate::player::log(&format!(
+                                        "ff: audio convert failed mid-stream ({e}); failing the source"
+                                    ));
+                                    SHARED.demux_failed.store(true, Ordering::Release);
+                                    SHARED.demux_io_failed.store(true, Ordering::Release);
+                                    av_packet_unref(pkt);
+                                    break;
+                                }
+                                Ok(()) => {
+                                    let mut rc = 0;
+                                    for (ns, bytes) in frames {
+                                        rc = crate::aq::aq_push_gated(
+                                            aqa_p,
+                                            bytes.as_ptr(),
+                                            bytes.len() as c_int,
+                                            ns,
+                                            1,
+                                            2,
+                                            gate,
+                                            || state.drain_wire(),
+                                        );
+                                        if rc != 0 {
+                                            break;
+                                        }
+                                    }
+                                    rc
+                                }
+                            }
+                        } else if let Some((freq_idx, chan_cfg)) = aac_adts {
                             // prepend a 7-byte ADTS header so LG's decoder can frame the raw AAC
                             let plen = (*pkt).size as usize;
                             let mut framed = Vec::with_capacity(7 + plen);
@@ -9255,3 +9347,8 @@ mod redirect_tests;
 #[cfg(test)]
 #[path = "ff_body_heal_tests.rs"]
 mod body_heal_tests;
+
+/// Audio the set refuses, decoded and re-encoded to AC-3 on this thread (`ff_audio_convert.rs`).
+/// A child of this module because every FFmpeg ABI detail lives here.
+#[path = "ff_audio_convert.rs"]
+mod audio_convert;

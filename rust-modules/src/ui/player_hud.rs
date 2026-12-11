@@ -1694,6 +1694,12 @@ pub(crate) struct Playbar<'a> {
     pub(crate) knob: Knob,
     /// the state read-out beside the elapsed clock, from [`transport_mark`]
     pub(crate) mark: TransportMark,
+    /// The playhead is a live scrub (a seek preview is being dragged), so the bar is showing a
+    /// DESTINATION rather than the published position. The trickplay preview rides this: no scrub,
+    /// no thumbnail.
+    pub(crate) scrubbing: bool,
+    /// The trickplay thumbnail that answers this frame's scrub position, when one has arrived.
+    pub(crate) preview: Option<crate::ui::trickplay_preview::Preview>,
     /// drives the inline spinner's rotation
     pub(crate) now: u32,
     /// **Every chapter's start, in ms**, for the marks on the rail. Empty for a transport with no
@@ -1751,6 +1757,8 @@ impl<'a> Playbar<'a> {
             dur_ns: transport.duration_ns,
             knob,
             mark: transport_mark(paused, busy, scrub >= 0, dispos, livepos, since_play_ms),
+            scrubbing: scrub >= 0,
+            preview: None,
             now,
             chapters,
         }
@@ -1769,6 +1777,34 @@ fn chapter_tick_x(start_ms: i64, dur_ns: i64, sx: f32, sw: f32) -> Option<f32> {
     }
     let f = (start_ms as f64 * 1_000_000.0 / dur_ns as f64).clamp(0.0, 1.0) as f32;
     Some(sx + sw * f)
+}
+
+/// Width of the scrub preview, in screen pixels. The tile is usually 320 px wide; scaling it to
+/// 240 keeps it a preview rather than a second poster and stays crisp on the 1080p canvas.
+const PREVIEW_W: f32 = 240.0;
+/// Gap between the preview's bottom edge and the rail's top edge.
+const PREVIEW_GAP: f32 = 16.0;
+
+/// Draw the trickplay still above the playhead: centred on it, clamped so it never leaves the
+/// rail, and lifted clear of the bar. `frac` is the same 0..1 the rail uses, so knob and picture
+/// cannot disagree.
+fn draw_scrub_preview(
+    p: Painter,
+    preview: crate::ui::trickplay_preview::Preview,
+    sx: f32,
+    sw: f32,
+    frac: f64,
+    sy: f32,
+) {
+    if preview.tex == 0 || preview.w == 0 || preview.h == 0 {
+        return;
+    }
+    let h = (PREVIEW_W * preview.h as f32 / preview.w as f32).round();
+    let cx = sx + sw * frac as f32;
+    let max_x = (sx + sw - PREVIEW_W).max(sx);
+    let x = (cx - PREVIEW_W / 2.0).clamp(sx, max_x).round();
+    let y = (sy - h - PREVIEW_GAP).round();
+    p.tex(preview.tex, Rect::new(x, y, PREVIEW_W, h), 4.0, [1.0, 1.0, 1.0, 1.0]);
 }
 
 /// The playbar: scrubber, playhead knob, elapsed/remaining clocks and the state read-out. The
@@ -1790,12 +1826,15 @@ pub(crate) fn draw_playbar(p: Painter, bar: Playbar<'_>, measure: &dyn crate::ui
     } else {
         0.0
     };
-    // Trickplay thumbnail (issue #65) - the preview still that would sit ABOVE the playhead while
-    // scrubbing, fed from the scrub fraction `frac`. NOT drawn here: the data layer exists
-    // (Jellyfin `jellyfin::client::trickplay_info`), but drawing it needs (1) an async fetch plus
-    // a decode of the one frame, `/Videos/{id}/Trickplay/{width}/{index}.jpg`, which must not
-    // block this draw thread, and (2) a cached texture just above `(hx, sy)` shown only while
-    // `bar.knob` is `Held`. Until that lands the scrubber keeps its numeric clock only.
+    // Trickplay thumbnail (issue #463): the preview still that sits ABOVE the playhead while
+    // scrubbing, centred on it and clamped to the rail. The fetch and the decode happen on the
+    // preview worker; this draw only uploads (once per crossed thumbnail) and blits the texture
+    // that answers the CURRENT scrub position.
+    if bar.scrubbing {
+        if let Some(preview) = bar.preview {
+            draw_scrub_preview(p, preview, sx, sw, frac, sy);
+        }
+    }
     p.rect(Rect::new(sx, sy, sw, sh), sh * 0.5, track, track, 0.0);
     let fw = (sw as f64 * frac) as f32;
     if fw > sh * 0.5 {
@@ -2085,7 +2124,22 @@ pub(crate) fn draw_hud(
             }
         }
 
-        draw_playbar(p, Playbar::live(ps, busy, focus, row.since_play_ms(now), now, meta.playing_chapters()), measure);
+        let mut bar = Playbar::live(ps, busy, focus, row.since_play_ms(now), now, meta.playing_chapters());
+        // Trickplay preview (issue #463): asked for while the playhead is a live scrub, answered
+        // from a worker, drawn only when the still on the GPU is the one THIS position maps to.
+        // The signed-in Jellyfin client is the only server whose sheets can be addressed here, and
+        // the media source is the item id in every single-version item.
+        if bar.scrubbing
+            && crate::jellyfin::client().is_some()
+            && crate::route::cur_sid(ps) == crate::jellyfin::SERVER_ID
+        {
+            let item = crate::route::cur_rk(ps);
+            let ms = (bar.pos_ns / 1_000_000).max(0);
+            let seq = crate::ui::trickplay_preview::request(&item, &item, ms);
+            crate::ui::trickplay_preview::prepare();
+            bar.preview = crate::ui::trickplay_preview::texture_for(seq);
+        }
+        draw_playbar(p, bar, measure);
     } // end `if transport`
 
     // bottom tabs as pills — Chapters only appears when the item actually has chapters

@@ -186,6 +186,16 @@ pub(crate) struct BaseItemDto {
     /// Season/folder only: how many leaves it holds (the retired `leafCount`).
     #[serde(rename = "ChildCount")]
     pub(crate) child_count: Option<i64>,
+    /// `MediaType` — "Video" / "Audio". Distinct from [`Self::kind`] (`Type`): a playlist's Type is
+    /// "Playlist" whether it holds films or songs, and only this says which, which is why the
+    /// playlists picker filters on it.
+    #[serde(rename = "MediaType")]
+    pub(crate) media_type: Option<String>,
+    /// The occurrence id a playlist row carries (`GET /Playlists/{id}/Items`): the same film can
+    /// appear twice and only this tells the two rows apart. Absent outside a playlist, and on a
+    /// server old enough not to send it, which is why it is an `Option`.
+    #[serde(rename = "PlaylistItemId")]
+    pub(crate) playlist_item_id: Option<String>,
     /// The trickplay manifest, present only when the server generated trickplay images AND the
     /// query asked for them (`Fields=Trickplay`). Outer key is the tile width as a string ("320"),
     /// inner key the sprite-sheet index; each value describes one sheet's grid and interval.
@@ -214,6 +224,48 @@ pub(crate) struct TrickplayInfoDto {
     pub(crate) interval: i32,
     #[serde(rename = "Bandwidth")]
     pub(crate) bandwidth: i32,
+}
+
+/// One culture from `GET /Localization/Cultures`: the language picker's list. Jellyfin's subtitle
+/// API takes the THREE-letter code, which is the field this carries.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub(crate) struct CultureDto {
+    #[serde(default)]
+    pub(crate) name: String,
+    #[serde(default)]
+    pub(crate) display_name: String,
+    #[serde(rename = "ThreeLetterISOLanguageName", default)]
+    pub(crate) three_letter: String,
+    #[serde(rename = "TwoLetterISOLanguageName", default)]
+    pub(crate) two_letter: String,
+    #[serde(default = "yes")]
+    pub(crate) is_supported: bool,
+}
+fn yes() -> bool { true }
+
+/// One provider result from `GET /Items/{id}/RemoteSearch/Subtitles/{language}`. Every field is
+/// optional because the providers disagree on what they send; `Id` is what the download POST takes
+/// and is the only one a candidate cannot work without.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub(crate) struct RemoteSubtitleDto {
+    #[serde(default)]
+    pub(crate) id: String,
+    #[serde(default)]
+    pub(crate) name: String,
+    #[serde(default)]
+    pub(crate) provider_name: String,
+    #[serde(rename = "ThreeLetterISOLanguageName", default)]
+    pub(crate) language: String,
+    #[serde(default)]
+    pub(crate) format: String,
+    #[serde(default)]
+    pub(crate) forced: bool,
+    #[serde(default)]
+    pub(crate) hearing_impaired: bool,
+    #[serde(default)]
+    pub(crate) is_hash_match: bool,
 }
 
 #[derive(Debug, Deserialize)]

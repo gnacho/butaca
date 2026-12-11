@@ -567,11 +567,43 @@ fn up_next_from_dto(it: &crate::jellyfin::BaseItemDto) -> Option<UpNext> {
     })
 }
 
-/// Ask the server for the show's next episode and project it. An empty NextUp (a show never
-/// started or fully watched) is `None` exactly like a transport failure: both honestly read as
-/// "no up next".
-fn jellyfin_up_next(c: &crate::jellyfin::JfClient, series_id: &str) -> Option<UpNext> {
-    c.next_up(series_id)?.items.first().and_then(up_next_from_dto)
+/// Ask the show for what follows the playing episode and project it, never offering the playing
+/// item to itself (#490).
+///
+/// `NextUp` cannot answer this while the episode is unwatched: the server counts the in-progress
+/// episode as that show's next up and returns it, so the overlay offered the episode that had
+/// just ended. The successor is read from the show's own episode list starting AT the playing
+/// item, which crosses the season boundary on its own. `NextUp` stays as the fallback for a
+/// server that does not know `startItemId`, and [`pick_after`] anchors on the playing item, so a
+/// server that ignores the parameter answers nothing rather than the wrong row.
+fn jellyfin_up_next(
+    c: &crate::jellyfin::JfClient,
+    series_id: &str,
+    playing_rk: &str,
+) -> Option<UpNext> {
+    c.episodes_from(series_id, playing_rk)
+        .and_then(|r| pick_after(&r.items, playing_rk))
+        .or_else(|| {
+            c.next_up(series_id)
+                .and_then(|r| pick_after(&r.items, playing_rk))
+        })
+}
+
+/// The first episode AFTER `playing_rk` in a server-ordered window. The window must contain the
+/// playing item: without it the answer did not start where it was asked to, and the row after it
+/// is not the successor of anything.
+///
+/// A regular season never continues into the specials. The server orders season 0 first, so the
+/// row after the last episode of, say, season 4 is a special that precedes the whole show —
+/// offering it as "next" would be a leap backwards, not a continuation. Specials may still follow
+/// specials.
+fn pick_after(items: &[crate::jellyfin::BaseItemDto], playing_rk: &str) -> Option<UpNext> {
+    let rows: Vec<UpNext> = items.iter().filter_map(up_next_from_dto).collect();
+    let anchor = rows.iter().position(|u| u.rk == playing_rk)?;
+    let playing_season = rows[anchor].season;
+    rows.into_iter()
+        .skip(anchor + 1)
+        .find(|u| !(u.season == 0 && playing_season > 0))
 }
 
 /// Every piece of [`Session`] the resolve used to READ, captured on the main thread and passed by
@@ -763,6 +795,11 @@ pub(crate) struct Plan {
     /// whatever became current while the worker ran. `UNSET` only on the default `Plan` a panicking
     /// resolve lands, which carries no URL either and so never starts an engine.
     pub sid: ServerId,
+    /// The MediaSource id this plan PLAYS — the chosen version, after issue #453's version pick, and
+    /// the id the server's own URLs are built for. Empty on a plan that never resolved one. Installed
+    /// as [`crate::route::cur_media_source`]; the subtitle provider's AFTER read needs it, because
+    /// one item's versions carry separate stream lists and therefore separate index spaces.
+    pub part: String,
     pub url: String,
     pub tsession: String,
     pub sess: String,
@@ -1506,9 +1543,8 @@ fn build_stream_jellyfin(
         plan.up_next = plan
             .playing
             .as_ref()
-            .map(|p| p.show_rk.as_str())
-            .filter(|show| !show.is_empty())
-            .and_then(|show| jellyfin_up_next(c, show));
+            .filter(|p| !p.show_rk.is_empty())
+            .and_then(|p| jellyfin_up_next(c, &p.show_rk, &p.rk));
     }
     // **Which version this play uses** (issue #453). An explicit pick travels as `part`; without
     // one, the first version this set can direct-play wins, so a 4K source the set cannot decode
@@ -1537,6 +1573,9 @@ fn build_stream_jellyfin(
         .map(|v| v.id.clone())
         .filter(|id| !id.is_empty())
         .unwrap_or_else(|| part.to_string());
+    // Published for the session's own readers (the subtitle provider's AFTER read): this IS the
+    // version the URLs below are built for, so it is the version whose stream list a download changes.
+    plan.part = part.clone();
     let vcodec = chosen
         .as_ref()
         .map(|v| v.vcodec.clone())

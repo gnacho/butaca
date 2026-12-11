@@ -434,6 +434,20 @@ daemon: both left with the telemetry.
 `tools/butaca-stackwalk.c` reads those records offline. It is a development tool and is not part of
 the package.
 
+### 2.7 Code adapted from Native Jelly
+
+Two units are adapted, not copied verbatim, from **Native Jelly**
+(https://github.com/sostk/native-jelly), a Jellyfin client for LG webOS built on PlxNative.
+Licence: **GPL-3.0-or-later**, the same as Butaca.
+
+- `rust-modules/src/jellyfin/trickplay.rs` (manifest selection and tile addressing) and
+  `rust-modules/src/ui/trickplay_preview.rs` (the scrub preview worker), adapted from
+  `jf/trickplay.rs`, `appkit/scrub_preview.rs` and `app/adapters/poster/trickplay.rs`.
+- `rust-modules/src/ff_audio_convert.rs` and its tests, adapted from `ff_audio_convert.rs`.
+
+The AC-3 conversion idea itself is **SchulzCode/WebOS-Jellyfin-Native**'s, released under 0BSD,
+as Native Jelly's own header records. No code from that project is included.
+
 ---
 
 ## 3. Dynamically linked, not redistributed

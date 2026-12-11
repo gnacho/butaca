@@ -148,6 +148,14 @@ pub(crate) struct MetadataAdapter {
     /// written, only read and played.
     intros_gen: std::sync::atomic::AtomicU32,
     intros: crate::stores::Fetch<IntrosMail>,
+    /// The PLAYING item's subtitle refresh: a provider download accepts, the server's scan adds a
+    /// stream to one version, and the session's own record must be re-read for the track menu to
+    /// list it. One mailbox, one generation — a second download supersedes the read in flight, and
+    /// the answer carries only the version's subtitle list (never the whole item: the plan owns
+    /// everything else on `playing`, and a re-read landing stale markers or chapters would be a
+    /// worse bug than the one this exists to fix).
+    subs_gen: std::sync::atomic::AtomicU32,
+    subs: crate::stores::Fetch<SubsMail>,
     tracker: std::sync::Mutex<record::Tracker>,
     /// TEST ONLY: the detail fetches [`request_detail`] admitted, parked here instead of on a
     /// worker thread — see [`MetadataAdapter::run_held_detail_fetches_for_test`].
@@ -175,6 +183,8 @@ impl Default for MetadataAdapter {
             images: crate::stores::Fetch::IDLE,
             intros_gen: std::sync::atomic::AtomicU32::new(0),
             intros: crate::stores::Fetch::IDLE,
+            subs_gen: std::sync::atomic::AtomicU32::new(0),
+            subs: crate::stores::Fetch::IDLE,
             tracker: std::sync::Mutex::new(record::Tracker::new(false)),
             #[cfg(test)]
             held_detail: std::sync::Mutex::new(Vec::new()),
@@ -2885,6 +2895,11 @@ pub(crate) fn run(state: &mut MetadataState, adapter: &std::sync::Arc<MetadataAd
             request_identify_apply(state, adapter, sid, &rk, hit);
             true
         }
+        // The playing item's subtitle list, re-read after a provider download was accepted.
+        MetadataCmd::RefreshPlayingSubs { sid, rk, source } => {
+            request_playing_subs(state, adapter, sid, &rk, &source);
+            true
+        }
         // *Edit images* and the local intros (#369, #370): the same request-not-write shape.
         MetadataCmd::ImagesLoad { sid, rk } => {
             request_images(state, adapter, sid, &rk);
@@ -4002,6 +4017,111 @@ pub(crate) fn pump_identify(
             changed
         }
     }
+}
+
+// ---- The playing item's subtitle refresh -------------------------------------------------------
+//
+// A provider download is accepted by the server and indexed LATER (see `jellyfin::subtitles`), so
+// the record the track menu reads (`MetadataState::playing`) is stale the moment the POST returns.
+// This is the main-thread request and pump around one worker that re-reads the played VERSION and
+// lands its subtitle list. Only the list: everything else on `playing` belongs to the plan, and a
+// re-read landing stale markers, chapters or frame facts would be a worse defect than the stale
+// track list it replaces.
+
+/// One worker's answer: the version's subtitle list, addressed by `(sid, rk)` so an answer that
+/// lands after the viewer left this item cannot touch whatever plays next.
+enum SubsAnswer {
+    /// `None` when the item could not be read. Silent on purpose: the panel already said what its
+    /// own download did, and this refresh is not a surface.
+    Subs {
+        sid: crate::registry::ServerId,
+        rk: String,
+        subs: Option<Vec<Stream>>,
+    },
+}
+
+type SubsMail = (u32, SubsAnswer);
+
+/// MAIN THREAD, NON-BLOCKING. Re-read the playing item and republish its subtitle list. Nothing is
+/// spawned when no item is playing: there is no record to correct.
+pub(crate) fn request_playing_subs(
+    state: &mut MetadataState,
+    adapter: &std::sync::Arc<MetadataAdapter>,
+    sid: crate::registry::ServerId,
+    rk: &str,
+    source: &str,
+) {
+    request_playing_subs_with_spawn(state, adapter, sid, rk, source, |gen| {
+        let adapter = std::sync::Arc::clone(adapter);
+        let rk = rk.to_string();
+        let source = source.to_string();
+        crate::task::spawn_small("subtitle-refresh", move || {
+            // ONE request: `item_detail` carries the MediaSources and their streams, which is the
+            // whole of what this refresh needs (the heavier `detail::playing_item_source` would
+            // also fetch the markers).
+            let subs = crate::jellyfin::client()
+                .and_then(|c| c.item_detail(&rk))
+                .and_then(|dto| {
+                    crate::jellyfin::detail::playing_item_from_dto_source(
+                        &dto,
+                        sid,
+                        &rk,
+                        Vec::new(),
+                        (!source.is_empty()).then_some(source.as_str()),
+                    )
+                })
+                .map(|item| item.subs);
+            adapter.subs.post(
+                (gen, SubsAnswer::Subs { sid, rk, subs }),
+                |old| old.0 < gen,
+            );
+        })
+    });
+}
+
+fn request_playing_subs_with_spawn(
+    state: &MetadataState,
+    adapter: &MetadataAdapter,
+    _sid: crate::registry::ServerId,
+    _rk: &str,
+    _source: &str,
+    spawn: impl FnOnce(u32) -> bool,
+) {
+    use std::sync::atomic::Ordering;
+    if state.playing.is_none() {
+        return; // nothing playing, nothing to correct
+    }
+    let gen = adapter.subs_gen.fetch_add(1, Ordering::SeqCst) + 1;
+    adapter.subs.clear();
+    adapter.subs.claim();
+    if !spawn(gen) {
+        adapter.subs.release();
+    }
+}
+
+/// The landing: a subtitle list for the item that is STILL playing. `false` when the answer names
+/// another item (the viewer left it while the read was out) or could not be read.
+pub(crate) fn pump_playing_subs(
+    state: &mut MetadataState,
+    adapter: &std::sync::Arc<MetadataAdapter>,
+    gate: &crate::ui::landgate::Gate,
+) -> bool {
+    use std::sync::atomic::Ordering;
+    let taken = crate::stores::take_landing(gate, crate::stores::StoreId::Metadata, || {
+        adapter.subs.take()
+    });
+    let Some((gen, answer)) = taken else { return false };
+    if gen != adapter.subs_gen.load(Ordering::SeqCst) {
+        return false; // superseded while in flight
+    }
+    let SubsAnswer::Subs { sid, rk, subs } = answer;
+    let Some(subs) = subs else { return false };
+    let Some(item) = state.playing.as_mut() else { return false };
+    if !crate::registry::same_item((item.sid, &item.rk), (sid, &rk)) {
+        return false;
+    }
+    item.subs = subs;
+    true
 }
 
 // ---- Edit images (#369) ------------------------------------------------------------------------

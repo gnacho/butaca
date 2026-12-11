@@ -969,6 +969,23 @@ impl JfClient {
         reply.ok().then_some(reply.body)
     }
 
+    /// One authed GET whose body is bytes, not JSON — a trickplay sprite sheet. [`get_bytes`] is
+    /// the UNauthed twin (a metadata provider's picture); a Jellyfin media path needs the token in
+    /// the `Authorization` header, and it carries the item and sheet in the path, so the log line
+    /// names neither.
+    ///
+    /// [`get_bytes`]: Self::get_bytes
+    pub(crate) fn get_media_bytes(&self, path: &str) -> Option<Vec<u8>> {
+        let headers = self.authed_headers()?;
+        let refs: Vec<&str> = headers.iter().map(String::as_str).collect();
+        let reply = http::request(&self.origin, path, http::Method::Get, &refs, None)?;
+        if !reply.ok() {
+            crate::log(&format!("trickplay: the sheet answered {}", reply.status));
+            return None;
+        }
+        Some(reply.body)
+    }
+
     /// A person's filmography: `/Users/{uid}/Items` scoped by `PersonIds`, one page of one kind.
     /// `include_types` names the shelf ("Movie" or "Series" - or both, which is what the roles
     /// worker asks, since a credit can sit on either); `fields` rides the same vocabulary every
@@ -1025,6 +1042,118 @@ impl JfClient {
         }
     }
 
+    /// A provider search for subtitles of ONE item in ONE language
+    /// (`GET /Items/{id}/RemoteSearch/Subtitles/{language}`). The language is whatever the caller
+    /// picked from `/Localization/Cultures` (Jellyfin's three-letter form); an item id is enough,
+    /// because the subtitle API takes the item and has no mediaSourceId parameter.
+    ///
+    /// Candidates without an `Id` are dropped here: the download POST takes that id, and a row
+    /// that cannot be downloaded is not a result.
+    #[allow(dead_code)] // consumed by the subtitle picker screen, which lands next
+    pub(crate) fn remote_subtitles(
+        &self,
+        item_id: &str,
+        language: &str,
+    ) -> Option<Vec<super::dto::RemoteSubtitleDto>> {
+        let path = format!("/Items/{item_id}/RemoteSearch/Subtitles/{language}");
+        let list: Vec<super::dto::RemoteSubtitleDto> = self.get_json(&path)?;
+        Some(list.into_iter().filter(|c| !c.id.is_empty()).collect())
+    }
+
+    /// Queue the download of one provider result (`POST` on the same route with the subtitle id).
+    /// Jellyfin queues a library scan and answers 204 even when the provider itself failed, so a
+    /// `true` here means "accepted", not "the track exists": the caller re-reads the item's
+    /// streams to see what actually arrived.
+    #[allow(dead_code)] // consumed by the subtitle picker screen, which lands next
+    pub(crate) fn download_subtitle(&self, item_id: &str, subtitle_id: &str) -> bool {
+        let path = format!("/Items/{item_id}/RemoteSearch/Subtitles/{subtitle_id}");
+        self.post_status(&path, &serde_json::json!({}))
+    }
+
+    /// The subtitle stream indices of one item's playback source. This is the AFTER side of a
+    /// download: the POST only means "accepted", and the scan that adds the track is asynchronous,
+    /// so the caller reads this before the POST and again after, and the new index is the
+    /// difference. `source` pins the version (Jellyfin's `MediaSourceId`); empty takes the first.
+    #[allow(dead_code)] // consumed by the subtitle picker screen, which lands next
+    pub(crate) fn subtitle_stream_indices(&self, item_id: &str, source: &str) -> Option<Vec<i32>> {
+        let detail = self.item_detail(item_id)?;
+        Some(subtitle_indices_in(&detail, source))
+    }
+
+    /// The subtitle search's language list (`GET /Localization/Cultures`), as
+    /// (three-letter code, display name), supported entries only and deduplicated by code. The
+    /// three-letter form is what `remote_subtitles` takes.
+    #[allow(dead_code)] // consumed by the subtitle picker screen, which lands next
+    pub(crate) fn subtitle_languages(&self) -> Option<Vec<(String, String)>> {
+        let list: Vec<super::dto::CultureDto> = self.get_json("/Localization/Cultures")?;
+        let mut out: Vec<(String, String)> = Vec::new();
+        for c in list {
+            let code = c.three_letter.to_ascii_lowercase();
+            if !c.is_supported || code.is_empty() || out.iter().any(|(c, _)| *c == code) {
+                continue;
+            }
+            let label = if c.display_name.is_empty() { c.name } else { c.display_name };
+            out.push((code, label));
+        }
+        Some(out)
+    }
+
+    /// Every VIDEO playlist this account can see (`GET /Items?IncludeItemTypes=Playlist`), sorted
+    /// by name, carrying the count and the overview the picker draws. Audio playlists are filtered
+    /// out by the caller: this client plays video, and a music playlist opened here would be a
+    /// list of rows that cannot be played.
+    pub(crate) fn playlists(&self) -> Option<ItemsResult> {
+        let user_id = self.user_id()?;
+        self.get_json(&format!(
+            "/Items?userId={user_id}&Recursive=true&IncludeItemTypes=Playlist&SortBy=SortName\
+             &SortOrder=Ascending&Fields=ChildCount,Overview&EnableImages=true\
+             &EnableImageTypes=Primary&ImageTypeLimit=1&EnableUserData=false&Limit=200"
+        ))
+    }
+
+    /// One playlist's rows (`GET /Playlists/{id}/Items`), in the server's own order. Each row
+    /// carries its `PlaylistItemId` — the OCCURRENCE — which is what tells two copies of one film
+    /// apart and what a later editor would move or remove by.
+    pub(crate) fn playlist_items(&self, playlist: &str) -> Option<ItemsResult> {
+        let user_id = self.user_id()?;
+        self.get_json(&format!(
+            "/Playlists/{playlist}/Items?userId={user_id}\
+             &Fields=Overview,MediaSources,MediaStreams&EnableImages=true"
+        ))
+    }
+
+    /// **The playlists write transport seam** — one authed request whose whole answer is the
+    /// status: `Some(body)` on a 2xx (the body is empty for a DELETE and for the Move POST),
+    /// `None` on transport failure or a refusal. The method, path and body are composed by
+    /// `jellyfin::playlists` (remove / move / re-order-replace); this method is the shipping
+    /// transport behind that module's `edit_with` seam, so the write logic stays testable without
+    /// a live client.
+    pub(crate) fn playlist_send(
+        &self,
+        method: http::Method,
+        path: &str,
+        body: Option<&serde_json::Value>,
+    ) -> Option<Vec<u8>> {
+        let headers = self.authed_headers()?;
+        let refs: Vec<&str> = headers.iter().map(String::as_str).collect();
+        let reply = match body {
+            Some(body) => {
+                http::request_post_json(&self.origin, path, &refs, body.to_string().as_bytes())?
+            }
+            None => http::request(&self.origin, path, method, &refs, None)?,
+        };
+        if !reply.ok() {
+            crate::log(&format!(
+                "jellyfin: {} {} answered {}",
+                method_name(method),
+                path.split('?').next().unwrap_or(path),
+                reply.status
+            ));
+            return None;
+        }
+        Some(reply.body)
+    }
+
     /// A show's seasons (`GET /Shows/{id}/Seasons`).
     pub(crate) fn seasons(&self, series_id: &str) -> Option<ItemsResult> {
         let user_id = self.user_id()?;
@@ -1063,6 +1192,19 @@ impl JfClient {
         let user_id = self.user_id()?;
         self.get_json(&format!(
             "/Shows/NextUp?UserId={user_id}{query}\
+             &Fields=Overview,MediaSources,OfficialRating&EnableImageTypes=Primary"
+        ))
+    }
+
+    /// The show's own episode list starting AT `start_item_id`, two rows wide (`GET
+    /// /Shows/{id}/Episodes` with `startItemId`). Up Next cannot be read from [`next_up`] while
+    /// the episode is unwatched: the server treats the in-progress episode as that show's "next
+    /// up" and answers with the episode that is already playing (#490). The show's ordering is
+    /// what actually has a successor in it, and it crosses a season boundary on its own.
+    pub(crate) fn episodes_from(&self, series_id: &str, start_item_id: &str) -> Option<ItemsResult> {
+        let user_id = self.user_id()?;
+        self.get_json(&format!(
+            "/Shows/{series_id}/Episodes?UserId={user_id}&startItemId={start_item_id}&Limit=2\
              &Fields=Overview,MediaSources,OfficialRating&EnableImageTypes=Primary"
         ))
     }
@@ -1491,7 +1633,8 @@ impl JfClient {
         }
     }
 
-    fn user_id(&self) -> Option<String> {
+    /// The signed-in user's id — what every user-scoped write addresses by. `None` before login.
+    pub(crate) fn user_id(&self) -> Option<String> {
         Some(self.token.read().unwrap_or_else(|e| e.into_inner()).as_ref()?.user_id.clone())
     }
 }
@@ -1641,6 +1784,26 @@ pub(crate) fn absolute_http_url(url: &str) -> Option<(crate::origin::Origin, &st
     // (443/80), never this client's legacy 32400 for a Jellyfin server. See `origin::split_external`.
     let (origin, path) = crate::origin::split_external(url);
     (!path.is_empty()).then_some((origin, path))
+}
+
+/// The subtitle indices of `source` in a parsed item: the pure half of
+/// [`JfClient::subtitle_stream_indices`], split out so the version-pinning rule can be graded
+/// without a server. An empty or unknown source falls back to the first source, never to "none".
+fn subtitle_indices_in(detail: &super::dto::BaseItemDto, source: &str) -> Vec<i32> {
+    let Some(sources) = detail.media_sources.as_ref() else { return Vec::new() };
+    let picked = sources
+        .iter()
+        .find(|s| !source.is_empty() && s.id == source)
+        .or_else(|| sources.first());
+    picked
+        .map(|s| {
+            s.streams
+                .iter()
+                .filter(|st| st.kind == "Subtitle")
+                .filter_map(|st| st.index)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -2580,6 +2743,68 @@ mod tests {
         assert!(!version_at_least("10.8", 10, 9));
         assert!(!version_at_least("", 10, 8));
         assert!(!version_at_least("not-a-version", 10, 8));
+    }
+
+    /// Remote subtitles: the search drops a candidate with no id (it cannot be downloaded), and
+    /// the download POSTs the chosen id on the same route. The server answers 204 and indexes
+    /// asynchronously, so the client reports "accepted" and the caller re-reads the streams.
+    #[test]
+    fn remote_subtitles_parses_the_providers_and_posts_the_chosen_id() {
+        let body = r#"[{"Id":"abc","Name":"Spanish","ProviderName":"OpenSubtitles","ThreeLetterISOLanguageName":"spa","Format":"srt"},{"Name":"no id to download with","ProviderName":"x"}]"#;
+        let server = MockServer::start(vec![(200, AUTH_OK), (200, body), (204, "")]);
+        let client = JfClient::new(Origin::http("127.0.0.1", server.port as i32), "dev-1".into());
+        client.authenticate_by_name("demo", "").unwrap();
+
+        let list = client.remote_subtitles("mv-1", "spa").expect("the search answers");
+        assert_eq!(list.len(), 1, "a candidate with no id is not a result");
+        assert_eq!((list[0].id.as_str(), list[0].format.as_str()), ("abc", "srt"));
+        assert!(client.download_subtitle("mv-1", "abc"));
+
+        let reqs = server.finish();
+        assert!(reqs[1].starts_with("GET /Items/mv-1/RemoteSearch/Subtitles/spa HTTP/1.1"), "{}", reqs[1]);
+        assert!(
+            reqs[2].starts_with("POST /Items/mv-1/RemoteSearch/Subtitles/abc HTTP/1.1"),
+            "{}",
+            reqs[2]
+        );
+    }
+
+    /// The post-download refresh compares subtitle INDICES of the played source: the scan adds a
+    /// stream asynchronously, so the new one is whatever the second read has that the first did
+    /// not. A version that is not the item id is pinned, and an unknown id falls back to the first
+    /// source instead of reporting "no subtitles".
+    /// The post-download refresh compares subtitle INDICES of the played source, and an empty or
+    /// unknown source falls back to the first one instead of reporting "no subtitles".
+    #[test]
+    fn subtitle_indices_track_the_source_before_and_after_a_download() {
+        let body = r#"{"Id":"mv-1","Name":"Movie","Type":"Movie","MediaSources":[
+            {"Id":"src-9","MediaStreams":[
+                {"Type":"Video","Index":0,"IsDefault":true,"IsForced":false,"IsExternal":false},
+                {"Type":"Audio","Index":1,"IsDefault":true,"IsForced":false,"IsExternal":false},
+                {"Type":"Subtitle","Index":3,"IsDefault":false,"IsForced":false,"IsExternal":false}]},
+            {"Id":"src-other","MediaStreams":[
+                {"Type":"Subtitle","Index":7,"IsDefault":false,"IsForced":false,"IsExternal":false}]}]}"#;
+        let detail: super::super::dto::BaseItemDto = serde_json::from_str(body).expect("the item parses");
+        assert_eq!(subtitle_indices_in(&detail, "src-9"), vec![3], "the pinning source wins");
+        assert_eq!(subtitle_indices_in(&detail, "src-other"), vec![7]);
+        assert_eq!(subtitle_indices_in(&detail, ""), vec![3], "empty means the first source");
+        assert_eq!(subtitle_indices_in(&detail, "gone"), vec![3], "unknown falls back, never to none");
+    }
+
+    /// The language list is what the picker shows and what `remote_subtitles` is called with:
+    /// three-letter codes, supported entries only, no duplicates, and a display label.
+    #[test]
+    fn subtitle_languages_are_three_letter_supported_and_deduplicated() {
+        let body = r#"[{"Name":"Spanish","DisplayName":"Español","ThreeLetterISOLanguageName":"spa","TwoLetterISOLanguageName":"es","IsSupported":true},{"Name":"Spanish again","DisplayName":"Spanish","ThreeLetterISOLanguageName":"SPA","IsSupported":true},{"Name":"Klingon","DisplayName":"Klingon","ThreeLetterISOLanguageName":"tlh","IsSupported":false},{"Name":"No code","DisplayName":"x","IsSupported":true}]"#;
+        let server = MockServer::start(vec![(200, AUTH_OK), (200, body)]);
+        let client = JfClient::new(Origin::http("127.0.0.1", server.port as i32), "dev-1".into());
+        client.authenticate_by_name("demo", "").unwrap();
+        assert_eq!(
+            client.subtitle_languages(),
+            Some(vec![("spa".to_string(), "Español".to_string())])
+        );
+        let reqs = server.finish();
+        assert!(reqs[1].starts_with("GET /Localization/Cultures HTTP/1.1"), "{}", reqs[1]);
     }
 
     /// Trickplay: the manifest parses from the item detail, an empty one answers None, and the
