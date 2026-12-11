@@ -15,7 +15,7 @@ use crate::ui::screen::{
 };
 use crate::ui::text_view::TextView;
 use crate::ui::theme;
-use crate::ui::widgets::{badge, badge_w, resolve_tex_wh_on, BadgeStyle};
+use crate::ui::widgets::{badge, badge_w, resolve_tex_wh_on, BadgeStyle, ControlGround};
 use crate::ui::{Painter, Rect, View};
 use std::ffi::CString;
 use std::os::raw::c_int;
@@ -237,6 +237,11 @@ impl InfoPanelState {
                 crate::ui::widgets::Button::new(cs.as_ptr(), theme::size::BODY, button_rect(i, measure))
                     .icon(icon)
                     .focused(i as c_int == focus)
+                    // The card stands on the VIDEO PLANE (it is a player surface with no scrim),
+                    // so its controls answer to the unkeyed ground: focus is the flat ACCENT plate
+                    // with dark ink, not the keyed near-white plate the default palette would give
+                    // them - which is what made the white label vanish on focus (#493).
+                    .ground(ControlGround::Unkeyed)
                     .scale(self.ctl_pop.scale(i))
                     .draw(&env, p);
             }
