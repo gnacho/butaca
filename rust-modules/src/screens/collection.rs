@@ -878,7 +878,7 @@ mod tests {
         let context = cx(store.view(), None);
         let mut frame = crate::ui::screen::DrawFrame::new(&context, crate::ui::Painter::root());
         crate::gfx::without_frame_clear(|| Screen::<CollectionHost>::draw(&mut screen, &mut frame));
-        let origin = crate::ui::widgets::CHIP_FRAME;
+        let origin = crate::ui::widgets::back_control_frame();
         let stop = frame.stops().iter().find(|stop| stop.key.elem == crate::screens::registry::HEADER_CRUMB)
             .expect("an ordinary collection publishes its visible Back control");
         assert_eq!([stop.rect.x, stop.rect.y, stop.rect.w, stop.rect.h],

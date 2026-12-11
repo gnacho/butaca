@@ -1698,12 +1698,23 @@ where
                 f.page_alpha = s.motion.appear;
                 f.underlay = Some(field);
                 backdrop::draw_span("surf", || inst.screen.draw(&mut f));
-                // **The second comp has no Back control in the bar.** Its chrome is the avatar and
-                // the nav, unchanged whether or not a surface is open — a surface dismisses with the
-                // remote's BACK, which every one of them answers through the machine, never through
-                // a 46px disc drawn over the profile chip. The shared one is therefore not painted
-                // and not registered as a stop; nothing here is the only way out.
-                let _ = inst.screen.back_chrome();
+                // **The shared Back disc for a menu-less surface** (#496): a surface that drew no
+                // Back control of its own (`Screen::back_control` is `None`) and did not opt out
+                // (`BackChrome::Shared`, the default) gets the shared top-left disc, painted here so
+                // the arrows and the pointer reach the one control the dispatcher already composes as
+                // a chrome group. A bar-wearing surface (Settings) opts out with `BackChrome::Existing`
+                // and answers no `back_control`, so it draws none.
+                if inst.screen.back_chrome() == super::screen::BackChrome::Shared
+                    && inst.screen.back_control(&surface_cx).is_none()
+                {
+                    let p = f.painter.alpha(f.page_alpha);
+                    crate::ui::widgets::draw_back_control(p, crate::ui::widgets::back_control_focused(&f));
+                    crate::ui::widgets::back_control_stop(
+                        &mut f,
+                        s.entry.id,
+                        H::Elem::of_index(super::table_screen::CRUMB_ELEM),
+                    );
+                }
                 report.drawn.push(inst.id);
                 stops.extend(f.into_stops());
                 // (b) is a count of THIS SURFACE's own backing renders, asked of the surface —

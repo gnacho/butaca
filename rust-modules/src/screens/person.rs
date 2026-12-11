@@ -3184,7 +3184,7 @@ mod tests {
         let wash = ops.iter().position(|(tag, rect)| {
             *tag == 16 && [rect.x, rect.y, rect.w, rect.h] == [0.0, 0.0, SCR_W, SCR_H]
         }).expect("the loaded draw paints its opaque ambient wash");
-        let origin = crate::ui::widgets::CHIP_FRAME;
+        let origin = crate::ui::widgets::back_control_frame();
         let back = ops.iter().rposition(|(tag, rect)| {
             *tag == 10 && [rect.x, rect.y, rect.w, rect.h] == [origin.x, origin.y, origin.w, origin.h]
         }).expect("the loaded draw paints the shared Back disc");
@@ -3204,7 +3204,7 @@ mod tests {
         crate::gfx::without_frame_clear(|| Screen::<PersonHost>::draw(&mut s, &mut frame));
         let stop = frame.stops().iter().find(|stop| stop.key.elem == crate::screens::registry::HEADER_CRUMB)
             .expect("the loading state keeps a way back");
-        let origin = crate::ui::widgets::CHIP_FRAME;
+        let origin = crate::ui::widgets::back_control_frame();
         assert_eq!([stop.rect.x, stop.rect.y, stop.rect.w, stop.rect.h],
             [origin.x, origin.y, origin.w, origin.h]);
         let mut out = Vec::new();
@@ -3226,7 +3226,7 @@ mod tests {
         let person = s.person(&context).expect("seeded person");
         let mut frame = crate::ui::screen::DrawFrame::new(&context, crate::ui::Painter::root());
         s.record_stops(&mut frame, &person, None);
-        let origin = crate::ui::widgets::CHIP_FRAME;
+        let origin = crate::ui::widgets::back_control_frame();
         let stop = frame.stops().iter().find(|stop| stop.key.elem == crate::screens::registry::HEADER_CRUMB)
             .expect("Person publishes its visible Back control");
         assert_eq!([stop.rect.x, stop.rect.y, stop.rect.w, stop.rect.h],

@@ -2897,12 +2897,13 @@ impl View for CircleButton {
 
 /// The shared top-left Back control for a non-root page or a visible playback HUD.
 ///
-/// It deliberately reuses the account chip's frame and the circle-button family. Root tab pages
-/// keep the chip instead, so the two controls never compete for the same spot. `focused` is the
-/// D-pad's, not the pointer's: the control is a focus stop (the dispatcher composes it as a chrome
-/// group, `dispatch::BACK`), so a viewer whose remote's BACK key is broken can still leave the
-/// page with the arrows, and it lights up in the circle-button family's own focus face rather
-/// than in a treatment invented for it.
+/// It draws the same 64px disc the player and the Detail page draw at the top-left safe-area corner
+/// ([`back_control_frame`]), so every menu-less surface leaves the app from ONE spot (issue #496).
+/// Root tab pages keep the profile chip in the bar instead, so the two controls never compete.
+/// `focused` is the D-pad's, not the pointer's: the control is a focus stop (the dispatcher composes
+/// it as a chrome group, `dispatch::BACK`), so a viewer whose remote's BACK key is broken can still
+/// leave the page with the arrows, and it lights up in the circle-button family's own focus face
+/// rather than in a treatment invented for it.
 /// The DETAIL page's Back disc sits at the very top of the safe area, level with the chrome's own
 /// row, since the poster now starts on the top bar's foot (the owner's 2026-11-10 pass). A pure
 /// geometry helper so the draw, the pointer stop and the focus ring share one box.
@@ -2911,42 +2912,12 @@ pub(crate) fn detail_back_frame() -> Rect {
 }
 
 pub(crate) fn draw_back_control(p: Painter, focused: bool) {
-    draw_back_control_at(p, focused, CHIP_FRAME);
-}
-
-/// **The mockup's settings gear, drawn from its own numbers.** `.iconbtn` is a 46px disc on
-/// `rgba(19,11,7,.55)` under a 1px `rgba(255,206,163,.16)` rim, with a 21px gear in `--muted`;
-/// focused it becomes a solid `--text` plate with `#2a160c` ink and the `.is-focused` 1.1 pop.
-/// The shared [`CircleButton`] is close and is NOT the same object: its idle face is the 92% keyed
-/// plate and its edge is the design system's white rim, which is a visible difference on a bar the
-/// owner compares against the reference.
-pub(crate) fn draw_settings_gear(p: Painter, frame: Rect, focused: bool) {
-    /// (disc 46 - the mockup's 21px icon) / 2.
-    const GEAR_ICON_INSET: f32 = 12.5;
-    let r = if focused { frame.scaled(1.1) } else { frame };
-    let rad = r.h * 0.5;
-    let glyph = r.inset(GEAR_ICON_INSET);
-    if focused {
-        // `.iconbtn.is-focused { background: var(--text); color:#101010; transform: scale(1.1) }` —
-        // a WHITE plate with the comp's own ground for ink, not the white ink the bar's tabs wear.
-        p.rrect(r, rad, rad, theme::CHROME_TEXT);
-        crate::ui::icons::draw(p, crate::ui::icons::Icon::Settings, glyph, theme::CHROME_GROUND);
-    } else {
-        // **The Litefin bar's two discs are ONE object**: `rgba(255,255,255,.08)` under a white
-        // glyph, the random die beside it included, and the accent reaches this control only when
-        // Settings is the active destination (`setBg`). It used to be `SETTINGS_GROUND`, a violet
-        // plate — a colour story the bar's right group no longer tells, and one that read as
-        // "this is lit" while the pointer was nowhere near it. The Settings PAGE keeps
-        // `SETTINGS_GROUND` for its own controls; only the bar's disc changes here.
-        let ground = theme::with_a(theme::CHROME_TEXT, 0.08);
-        p.rect_rimmed(r, rad, ground, ground, theme::CHROME_GEAR_RIM, 0.0);
-        crate::ui::icons::draw(p, crate::ui::icons::Icon::Settings, glyph, theme::CHROME_TEXT);
-    }
+    draw_back_control_at(p, focused, back_control_frame());
 }
 
 /// **The bar's random disc** — the Litefin die at [`RANDOM_FRAME`]. Idle it is the reference's
 /// `rgba(255,255,255,.08)` disc under a white glyph; focused it takes the same WHITE plate and
-/// dark ink the Settings gear does, so the right group's two discs answer one focus language.
+/// dark ink the profile chip does, so the right group's discs answer one focus language.
 pub(crate) fn draw_random_disc(p: Painter, frame: Rect, focused: bool) {
     /// (disc 56 - the reference's 26px glyph) / 2.
     const DICE_INSET: f32 = 15.0;
@@ -2987,9 +2958,10 @@ pub(crate) fn draw_back_control_at(p: Painter, focused: bool, frame: Rect) {
 }
 
 /// Where [`draw_back_control`] paints - the box the keyboard lands on and the pointer clicks.
-/// One expression for the drawn control and its stop, as [`CHIP_FRAME`] is for the chip.
+/// One expression for the drawn control and its stop, the same top-left corner the player and the
+/// Detail page put their own disc in (`player_hud::back_disc_rect`, `detail_layout::BACK_DISC`).
 pub(crate) fn back_control_frame() -> Rect {
-    CHIP_FRAME
+    Rect::new(crate::ui::consts::MARGIN_X, crate::ui::consts::MARGIN_Y, BACK_DISC_D, BACK_DISC_D)
 }
 
 /// Does this frame's focus sit on the shared Back control? The one test the disc's draw sites use,
@@ -3010,7 +2982,7 @@ pub(crate) fn back_control_stop<H: crate::ui::machine::Host>(
     entry: crate::ui::machine::EntryId,
     elem: H::Elem,
 ) {
-    back_control_stop_at(f, entry, elem, CHIP_FRAME);
+    back_control_stop_at(f, entry, elem, back_control_frame());
 }
 
 /// The pointer stop of a Back control at an existing crumb's measured rectangle.
