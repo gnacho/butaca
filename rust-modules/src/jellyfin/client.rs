@@ -1196,6 +1196,19 @@ impl JfClient {
         ))
     }
 
+    /// The show's own episode list starting AT `start_item_id`, two rows wide (`GET
+    /// /Shows/{id}/Episodes` with `startItemId`). Up Next cannot be read from [`next_up`] while
+    /// the episode is unwatched: the server treats the in-progress episode as that show's "next
+    /// up" and answers with the episode that is already playing (#490). The show's ordering is
+    /// what actually has a successor in it, and it crosses a season boundary on its own.
+    pub(crate) fn episodes_from(&self, series_id: &str, start_item_id: &str) -> Option<ItemsResult> {
+        let user_id = self.user_id()?;
+        self.get_json(&format!(
+            "/Shows/{series_id}/Episodes?UserId={user_id}&startItemId={start_item_id}&Limit=2\
+             &Fields=Overview,MediaSources,OfficialRating&EnableImageTypes=Primary"
+        ))
+    }
+
     /// The Related shelf (`GET /Items/{id}/Similar`).
     pub(crate) fn similar(&self, item_id: &str, limit: i64) -> Option<ItemsResult> {
         let user_id = self.user_id()?;
