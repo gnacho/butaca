@@ -131,29 +131,24 @@ fn the_wedges_two_quads_abut_with_no_step() {
     }
 }
 
-/// The top chrome owns its own legibility with its own dark capsule (`draw_tab_row`'s track).
-/// A wedge creeping up into that band is two treatments fighting over one strip — and the
-/// capsule was tuned assuming nothing else is under it.
+/// The wedge now REACHES the top edge (issue #497): quad 0's feather begins at y=0, so the raw
+/// backdrop no longer shows through behind the top chrome. The one thing that must not move with
+/// it is the KNEE — where the wedge reaches full strength and `hero_scrim_a` stops depending on y.
+/// It stays at or above the highest text anchor, which is what keeps the closed form a function of
+/// x alone and the legibility table below honest: every row it grades sits at or below that line.
+/// A clearLogo paints higher than any of them, but that is ART riding the feather, not a graded
+/// anchor.
 #[test]
-fn the_wedge_leaves_the_top_chrome_alone() {
+fn the_wedge_reaches_the_top_edge_and_keeps_the_knee_above_the_copy() {
     let (q, _) = hero_scrim_quads(1.0, true);
-    let bar_bottom = TOP_BAR_Y + TAB_PILL_H + TAB_TRACK_PAD + theme::space::XS;
-    // The WEDGE (quads 0-2) must stay clear of the top chrome. The TEXT BAND (quads 3-5) is the
-    // field drawn for the copy column, and the detail copy now starts on the top bar's foot — its
-    // entry quad therefore reaches up to meet that first line. It is only ever drawn for a hero
-    // with copy, and a hero's copy is never under the chrome: the band's own top is bounded by
-    // `HERO_SCRIM_BAND_TOP`, which the caller sets from the hero's head.
-    for (i, (r, _)) in q.iter().enumerate().take(3) {
-        assert!(
-            r.y >= bar_bottom,
-            "quad {i} starts at y={} — inside the top chrome's band ({bar_bottom})",
-            r.y
-        );
-    }
-    // The feather also has to start ABOVE the highest text anchor, which is what lets
-    // `hero_scrim_a` be a function of x alone (see `HERO_SCRIM_KNEE`) and is what makes the
-    // legibility table below sound — every row it grades is at or below this line. A clearLogo
-    // paints higher than any of them, but that is ART riding the feather, not a graded anchor.
+    assert_eq!(
+        q[0].0.y, 0.0,
+        "the wedge's feather must begin at the top edge of the frame"
+    );
+    assert_eq!(
+        q[0].0.y + q[0].0.h, HERO_SCRIM_KNEE,
+        "the feather must run from the top edge to the knee, with no gap or step"
+    );
     let highest = detail_title_cap_top().min(home_title_cap_top());
     assert!(
         HERO_SCRIM_KNEE <= highest,

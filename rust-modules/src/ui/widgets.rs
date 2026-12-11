@@ -1976,10 +1976,12 @@ pub(crate) fn art_scrim(p: Painter, card: Rect, rad: f32, h: f32, a: f32) {
 /// completely alone: that is the side of the picture the composition is usually about.
 const HERO_SCRIM_W: f32 = 0.98 * crate::ui::consts::SCR_W; // 1882 — the copy column now starts right of a 540px poster, so the wedge has to reach the right edge
 
-/// Where the wedge starts feathering in. Clears the tab track's own band ([`TOP_BAR_Y`] 62 +
-/// [`TAB_PILL_H`] 60 + [`TAB_TRACK_PAD`] 8 = 130) by 32px: the top chrome owns its legibility with
-/// its own dark capsule (`draw_tab_row`) and must not get a second treatment stacked under it.
-const HERO_SCRIM_TOP: f32 = 0.13 * crate::ui::consts::SCR_H; // 140
+/// Where the wedge starts feathering in. It now begins at the top edge of the frame (0): the
+/// owner's #497 pass wants the scrim to cover the hero art all the way up, so the raw backdrop no
+/// longer shows through behind the top chrome. The wedge feathers from nothing at y=0 to full at
+/// [`HERO_SCRIM_KNEE`], which is what lets it stay a pure function of x for every row at or below
+/// the knee — the legibility contract is graded on exactly that shape.
+const HERO_SCRIM_TOP: f32 = 0.0;
 /// Where the wedge reaches full strength — and the seam between its two quads, named once so the
 /// pair is watertight by construction. It sits above every hero TEXT anchor, which is what lets
 /// [`hero_scrim_a`] be a function of x alone.
