@@ -665,6 +665,33 @@ impl LibraryScreen {
         H::section_hubs(cx).shelves().iter().find(|s| s.id == self.shelves[row].id)?.items.get(col)
     }
 
+    /// **The film whose backdrop grounds the page, drawn at random from the listing.** The pick is
+    /// deterministic — an FNV-1a hash of the listing's own identity, never the wall clock — so the
+    /// capture scenes and replay stay byte-stable, while it still reads as arbitrary rather than
+    /// "the first title". Walks forward from the seed to the first item that has artwork, so a
+    /// leading run of artless rows cannot leave the page on the flat clear.
+    fn backdrop_item<'a, H: LibraryLike>(&self, cx: &Cx<'a, H>) -> Option<&'a crate::catalog::CatalogMovie> {
+        let listing = H::listing(cx);
+        let total = listing.total().max(0) as usize;
+        if total == 0 { return None; }
+        let id = listing.id()?;
+        let mut h = 0x811c_9dc5u32;
+        for word in [id.epoch, id.query, u32::from(id.sid.raw()), id.section as u32] {
+            h ^= word;
+            h = h.wrapping_mul(0x0100_0193);
+        }
+        let start = (h as usize) % total;
+        for offset in 0..total {
+            let index = (start + offset) % total;
+            if let Some(item) = listing.item(index) {
+                if !item.art.is_empty() || !item.thumb.is_empty() {
+                    return Some(item);
+                }
+            }
+        }
+        None
+    }
+
     pub(crate) fn grid_position(&self, focus: Option<FocusKey<u32>>) -> Option<(usize, usize)> {
         let key = focus.filter(|key| key.entry == self.entry)?;
         self.pair.detail.index_of(key.elem).map(|index| (index / self.layout.cols(), index % self.layout.cols()))
