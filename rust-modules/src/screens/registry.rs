@@ -1289,9 +1289,10 @@ pub(crate) enum LoopReq {
 
 /// The loop request a shared-chrome element on a bar-wearing surface resolves to. The top pages
 /// (Home, Library, Search) already answer their own pills through `HomeReq`/`LibraryReq`; this is
-/// the mapping Detail and the Settings surface use, where a pill is a [`LoopReq::ChromeTab`], the
-/// profile chip is [`LoopReq::ChromeAccount`] and the gear opens Settings. Element keys are the
-/// stable `dispatch::STRIP_BASE + n` identities, never a display position (see `app/chrome.rs`).
+/// the mapping Detail and the Settings surface use, where a pill is a [`LoopReq::ChromeTab`] and
+/// the profile chip is [`LoopReq::ChromeAccount`]. Settings moved into the profile menu (#503), so
+/// the bar has no gear element any more. Element keys are the stable
+/// `dispatch::STRIP_BASE + n` identities, never a display position (see `app/chrome.rs`).
 pub(crate) fn chrome_element_request(elem: u32) -> Option<LoopReq> {
     match elem.wrapping_sub(crate::ui::dispatch::STRIP_BASE) {
         0 => Some(LoopReq::ChromeTab(HomeTab::Home)),

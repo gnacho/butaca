@@ -1339,10 +1339,8 @@ fn the_remote_reaches_the_shared_bar_from_settings() {
         "UP from the rows lands on the shared bar, got elem {}",
         bar.elem
     );
-    assert!(
-        bar.elem != crate::ui::dispatch::STRIP_BASE + 7,
-        "and on a destination, not the gear that opened this page"
-    );
+    // Settings is reached from the profile menu now (#503), so no gear element exists to land on:
+    // UP from the rows must stop on a destination pill, never a control that re-opens this page.
 
     // OK: a strip control is a `Control`, so the engine arms it on the down edge and commits a
     // `PressCommit`, which the surface answers with the pill's `LoopReq` (`run.rs`'s loop is what

@@ -1,4 +1,4 @@
-//! **The bar's random disc.** Litefin puts a die between the pill group and the Settings gear;
+//! **The bar's random disc.** Litefin puts a die between the pill group and the profile chip;
 //! a press opens one title of what is on screen. Three facts are pinned here because they are the
 //! three ways this control can be wrong without looking wrong: where it sits, what a press asks
 //! for, and that the title it opens is a REAL item of the current server rather than a
@@ -8,11 +8,11 @@ use super::test_support::{frame, tick};
 use super::*;
 use crate::ui::widgets;
 
-/// **The disc is between the pills and the gear**, one control plus the right group's gap from
+/// **The disc is between the pills and the chip**, one control plus the right group's gap from
 /// each — the reference's `justify-content: flex-end; gap: 16px`. Written against the published
 /// members rather than the constants so a member placed anywhere else fails here.
 #[test]
-fn the_random_disc_sits_between_the_pills_and_the_gear() {
+fn the_random_disc_sits_between_the_pills_and_the_chip() {
     let _guard = crate::testlock::serial();
     let mut d = Dispatcher::<AppHost>::new();
     let mut rig = Bridge::for_test(|| 0);
@@ -23,14 +23,14 @@ fn the_random_disc_sits_between_the_pills_and_the_gear() {
     let elem = crate::ui::dispatch::STRIP_BASE + 9;
     let random = members.iter().find(|m| m.elem == elem)
         .copied().expect("the random disc is published");
-    let gear = members.iter().find(|m| m.elem == crate::ui::dispatch::STRIP_BASE + 7)
-        .copied().expect("the gear is published");
+    let chip = members.iter().find(|m| m.elem == crate::ui::dispatch::STRIP_BASE + 4)
+        .copied().expect("the profile chip is published");
     assert_eq!(random.target.h, widgets::CHIP_D, "one control height, like the rest of the group");
     assert_eq!(random.target.w, widgets::CHIP_D);
-    assert!(random.target.x < gear.target.x, "the disc is left of the gear");
-    assert!((gear.target.x - (random.target.x + random.target.w) - widgets::CLOCK_GAP).abs() < 0.01,
-        "and exactly one gap away, not merely somewhere to its left: random x {} w {}, gear x {}",
-        random.target.x, random.target.w, gear.target.x);
+    assert!(random.target.x < chip.target.x, "the disc is left of the chip");
+    assert!((chip.target.x - (random.target.x + random.target.w) - widgets::CLOCK_GAP).abs() < 0.01,
+        "and exactly one gap away, not merely somewhere to its left: random x {} w {}, chip x {}",
+        random.target.x, random.target.w, chip.target.x);
 }
 
 /// A press on the disc becomes a request, from a top page and from a bar-wearing surface alike.

@@ -1429,22 +1429,14 @@ impl Rig<AppHost> for Bridge {
         self.strip.draw(chrome.labels, p, glass.tab_band_mut());
         let bar_face = glass.tab_face();
         crate::ui::widgets::profile_chip_with(p, chrome.profile, chrome.chip_expand, bar_face);
-        // The mockup's clock: 17px/700 `--muted`, right-aligned on the 56px margin (`1864`) and
-        // centred on the bar's line. It sits 18px right of the gear, which is what puts the gear's
-        // own left edge at `GEAR_X`.
+        // The mockup's clock: 17px/700 `--muted`, right-aligned on the 72px margin, centred on the
+        // bar's line. The chip sits one gap left of it (Settings moved into the profile menu, #503).
         draw_clock(p, crate::ui::Rect::new(
             crate::ui::consts::SCR_W - crate::ui::widgets::CHROME_MARGIN_X - crate::ui::widgets::CLOCK_W,
             crate::ui::widgets::TOP_BAR_LINE_Y,
             crate::ui::widgets::CLOCK_W,
             crate::ui::widgets::CHIP_D,
         ), 17, crate::ui::theme::CHROME_MUTED);
-        // The idle gear is the mockup's `--muted` glyph at full strength on its own 55% disc: the
-        // owner's earlier "transparencia al icono de ajustes" predates this reference.
-        crate::ui::widgets::draw_settings_gear(
-            p,
-            crate::ui::widgets::SETTINGS_GEAR_FRAME,
-            self.strip.gear_focused(),
-        );
         crate::ui::widgets::draw_random_disc(
             p,
             crate::ui::widgets::RANDOM_FRAME,
@@ -2099,7 +2091,6 @@ fn page_probe(d: &Dispatcher<AppHost>, rig: &Bridge) -> String {
         let (row, col) = position.map(|(r, c)| (r as i64, c as i64)).unwrap_or((-1, -1));
         let hf = match rig.chrome.focus(focus) {
             crate::ui::widgets::TopFocus::Chip
-            | crate::ui::widgets::TopFocus::Gear
             | crate::ui::widgets::TopFocus::Random => -1,
             crate::ui::widgets::TopFocus::Pill(i) => -(i as i64 + 2),
             crate::ui::widgets::TopFocus::Away => focus.filter(|key| key.elem < 2).map_or(-1, |key| key.elem as i64),
@@ -2140,7 +2131,6 @@ fn page_probe(d: &Dispatcher<AppHost>, rig: &Bridge) -> String {
         let top = rig.chrome.focus(focus);
         let (zone, row, col, recent, card) = match top {
             crate::ui::widgets::TopFocus::Chip => ("Chip", -1i64, -1i64, -1i64, false),
-            crate::ui::widgets::TopFocus::Gear => ("Gear", -1i64, -1i64, -1i64, false),
             crate::ui::widgets::TopFocus::Random => ("Random", -1i64, -1i64, -1i64, false),
             crate::ui::widgets::TopFocus::Pill(_) => ("Strip", -1i64, -1i64, -1i64, false),
             crate::ui::widgets::TopFocus::Away => search.probe(focus),

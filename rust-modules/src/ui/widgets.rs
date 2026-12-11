@@ -2450,14 +2450,6 @@ pub(crate) const CHIP_FRAME: Rect = Rect::new(
     CHIP_D,
 );
 
-/// The Settings gear mirrors the profile chip at the right safe-area edge.
-pub(crate) const SETTINGS_GEAR_FRAME: Rect = Rect::new(
-    GEAR_X,
-    TOP_BAR_LINE_Y,
-    CHIP_D,
-    CHIP_D,
-);
-
 /// **The focused capsule's rect — the ONE expression, drawn and priced from the same place.**
 ///
 /// [`profile_chip_with`] draws this and [`CHIP_CAP_MAX_R`] prices it, and until 2026-08-21 they were two
@@ -2496,9 +2488,7 @@ pub(crate) enum TopFocus {
     Away,
     /// the profile chip
     Chip,
-    /// the Settings gear at the bar's right edge
-    Gear,
-    /// the random disc, one control left of the gear
+    /// the random disc, one control left of the chip
     Random,
     /// a pill of the strip, by index (0 = Home)
     Pill(usize),
@@ -5757,18 +5747,15 @@ pub(crate) const TOP_BAR_H: f32 = 112.0;
 /// The mockup's `#clock` box — 48 wide (its `21:34` at 17px/700 with tabular figures) and
 /// right-aligned on the 56px margin, 18px left of the gear.
 pub(crate) const CLOCK_W: f32 = 86.0;
-/// `#topbar`'s right group `gap: 18px`, between the gear and the clock.
+/// `#topbar`'s right group `gap: 18px`, between the clock and the disc beside it.
 pub(crate) const CLOCK_GAP: f32 = 16.0;
-/// **The gear's left edge** — the mockup's `.iconbtn` at `x 1752.02`: the clock's right edge is the
-/// `56px` margin (`1864`), the clock is 48 wide, then the right group's 18px gap.
-pub(crate) const GEAR_X: f32 = 1618.0;
-/// **The random disc's left edge** — the Litefin bar's die, one `CLOCK_GAP` left of the gear and
-/// the same control height as every other stop in the right group (56). Written as the gear's own
+/// **The random disc's left edge** — the Litefin bar's die, one `CLOCK_GAP` left of the chip and
+/// the same control height as every other stop in the right group (56). Written as the chip's own
 /// expression minus one control and one gap rather than as a number, so the three right-group
 /// discs, the clock and the 72px margin cannot drift apart: the mockup lays them out with
 /// `justify-content: flex-end; gap: 16px` and this is that layout solved once.
 pub(crate) const RANDOM_FRAME: Rect = Rect::new(
-    GEAR_X - CLOCK_GAP - CHIP_D,
+    CHIP_FRAME.x - CLOCK_GAP - CHIP_D,
     TOP_BAR_LINE_Y,
     CHIP_D,
     CHIP_D,
@@ -5918,9 +5905,7 @@ pub(crate) struct StripRender {
     /// Home↔Library↔Search route flip rather than restart on the far side. It lived in `home.rs`
     /// while Home was the only screen the chip could be focused on.
     chip_expand: crate::ui::Spring,
-    /// Whether the Settings gear owns the remote this frame. Presentation only, never logical state.
-    gear_focused: bool,
-    /// Whether the random disc does — the same kind of bit, for the right group's other disc.
+    /// Whether the random disc owns the remote this frame. Presentation only, never logical state.
     random_focused: bool,
 }
 
@@ -5930,7 +5915,6 @@ impl StripRender {
             tab_scroll: crate::ui::Spring::at(0.0),
             top_strip: TabStrip::new(),
             chip_expand: crate::ui::Spring::at(0.0),
-            gear_focused: false,
             random_focused: false,
         }
     }
@@ -5945,10 +5929,6 @@ impl StripRender {
     /// [`ChromeRead`] passed to a bare-`fn` scrim lift.
     pub(crate) fn chip_expand_pos(&self) -> f32 {
         self.chip_expand.pos
-    }
-
-    pub(crate) fn gear_focused(&self) -> bool {
-        self.gear_focused
     }
 
     pub(crate) fn random_focused(&self) -> bool {
@@ -6898,7 +6878,6 @@ fn tab_scroll_target(widths: &[f32], idx: usize, cur: f32) -> f32 {
 /// pending tab off its own `navigation_presentation()` before calling this).
 impl StripRender {
     pub(crate) fn update(&mut self, data: TabLabels<'_>, selected: c_int, focus: TopFocus, dt: f32) {
-        self.gear_focused = matches!(focus, TopFocus::Gear);
         self.random_focused = matches!(focus, TopFocus::Random);
         let focused = focus.pill();
         // The chip is the bar's other stop, so its unfurl is stepped here rather than by whichever
