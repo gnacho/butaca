@@ -278,6 +278,11 @@ pub(crate) enum Art<'a> {
         key: &'a str,
         res: (c_int, c_int),
     },
+    /// A LANDSCAPE tile of a real catalog row that is NOT an episode — the detail page's Related
+    /// shelf. Resolves the item's backdrop first, its poster as the fallback ([`backdrop_key`]),
+    /// so a title with no landscape image still draws something readable. Wears the resume bar the
+    /// caller asks for and, like [`Art::Still`], no watched disc: one mark per landscape tile.
+    Landscape(Option<&'a CatalogMovie>),
 }
 
 impl Art<'_> {
@@ -286,6 +291,7 @@ impl Art<'_> {
         let (owner, sid, key, kind) = match self {
             Self::Poster(Some(m)) => (*m as *const CatalogMovie as usize, m.sid, m.thumb.as_str(), 0u8),
             Self::Still(Some(m)) => (*m as *const CatalogMovie as usize, m.sid, still_key(m), 1),
+            Self::Landscape(Some(m)) => (*m as *const CatalogMovie as usize, m.sid, backdrop_key(m), 4),
             // A path's ADDRESS is not an identity. The player republishes its whole session every
             // frame (`Bridge::publish_playback`), so the `String` behind this `&str` is a fresh
             // allocation each time and an address-keyed identity never matches twice: the placement
@@ -295,7 +301,7 @@ impl Art<'_> {
             // what two draws of the same object in one frame are.
             Self::Thumb { sid, key, .. } => (0, *sid, *key, 2),
             Self::Person { sid, key, .. } => (0, *sid, *key, 3),
-            Self::Poster(None) | Self::Still(None) => return None,
+            Self::Poster(None) | Self::Still(None) | Self::Landscape(None) => return None,
         };
         let mut hash = std::collections::hash_map::DefaultHasher::new();
         (sid.raw(), key, kind).hash(&mut hash);
@@ -339,6 +345,19 @@ pub(crate) fn still_key(m: &CatalogMovie) -> &str {
         &m.thumb
     } else {
         &m.art
+    }
+}
+
+/// **Which artwork a LANDSCAPE tile of a non-episode row draws, in order of preference.** The
+/// item's own backdrop (16:9), then its poster as the last resort — a title with no landscape
+/// image still draws something readable, cover-cropped to the tile. The mirror of [`still_key`]'s
+/// episode-first order: a movie or show has no `still`, so this leads with `art` instead of the
+/// poster `still_key` would substitute first.
+pub(crate) fn backdrop_key(m: &CatalogMovie) -> &str {
+    if !m.art.is_empty() {
+        &m.art
+    } else {
+        &m.thumb
     }
 }
 
@@ -601,7 +620,7 @@ pub(crate) fn art_uv(art: &Art, tw: f32, th: f32, r: Rect) -> [f32; 4] {
 pub(crate) fn art_crop(art: &Art) -> crate::ui::Crop {
     match art {
         Art::Person { .. } => crate::ui::Crop::Headshot,
-        Art::Poster(_) | Art::Still(_) | Art::Thumb { .. } => crate::ui::Crop::Centre,
+        Art::Poster(_) | Art::Still(_) | Art::Landscape(_) | Art::Thumb { .. } => crate::ui::Crop::Centre,
     }
 }
 
@@ -616,6 +635,7 @@ pub(crate) fn resolve_card_art(p: Painter, rect: Rect, art: &Art<'_>) -> (u32, f
     let image = match art {
         Art::Poster(m) => m.map(|m| resolve_tex_wh_on(m.sid, &m.thumb, POSTER_RES.0, POSTER_RES.1, 0)).unwrap_or((0, 0.0, 0.0)),
         Art::Still(m) => m.map(|m| resolve_tex_wh_on(m.sid, still_key(m), STILL_RES.0, STILL_RES.1, 0)).unwrap_or((0, 0.0, 0.0)),
+        Art::Landscape(m) => m.map(|m| resolve_tex_wh_on(m.sid, backdrop_key(m), STILL_RES.0, STILL_RES.1, 0)).unwrap_or((0, 0.0, 0.0)),
         Art::Thumb { sid, key, res } | Art::Person { sid, key, res } => resolve_tex_wh_on(*sid, key, res.0, res.1, 0),
     };
     #[cfg(feature = "devtriggers")]
@@ -731,6 +751,19 @@ pub(crate) fn card(p: Painter, frame: Rect, art: Art, rad: f32, focused: bool, s
             // The row is still carried rather than dropped back to `Art::Thumb`: `still_key`'s
             // fallback chain is a property of the ITEM, and the resume bar the caller draws needs
             // it too.
+            let _ = m;
+        }
+        // A LANDSCAPE tile of a non-episode row (the detail page's Related shelf): the item's
+        // backdrop, its poster as the fallback. Like `Still` it wears no watched disc — one mark per
+        // landscape tile, and the resume bar the caller draws is the in-progress one. Unlike `Still`
+        // it draws no on-tile scrim ground: the shelf's label hangs BELOW the tile, not on it.
+        Art::Landscape(m) => {
+            let (t, tw, th) = image;
+            if t != 0 {
+                p.tex_carded(t, art_uv(&art, tw, th, r), r, rad, theme::TINT_WHITE, f);
+            } else {
+                p.rect_sheened(r, rad, theme::SKELETON_TOP, theme::SKELETON_BOT);
+            }
             let _ = m;
         }
         Art::Person { key, .. } => {
