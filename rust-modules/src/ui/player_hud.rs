@@ -2105,8 +2105,8 @@ pub(crate) fn draw_hud(
                         Some(DiscAction::Next) => crate::ui::icons::Icon::SkipNext,
                         Some(DiscAction::Stop) => crate::ui::icons::Icon::Stop,
                         Some(DiscAction::Subtitles) => crate::ui::icons::Icon::Cc,
-                        Some(DiscAction::Audio) => crate::ui::icons::Icon::Audio,
-                        Some(DiscAction::More) | None => crate::ui::icons::Icon::More,
+                        Some(DiscAction::Audio) => crate::ui::icons::Icon::Note,
+                        Some(DiscAction::More) | None => crate::ui::icons::Icon::Gauge,
                     };
                     let Some(frame) = disc_rect(i, next) else { continue };
                     TransportButton::new(i, frame)
