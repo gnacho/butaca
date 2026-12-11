@@ -418,7 +418,6 @@
   "browse.library.genre_unwatched": "{genre} · No vistos",
   "browse.library.hub.recently_added": "Añadido recientemente",
   "browse.library.libraries": "Bibliotecas",
-  "browse.library.random": "Aleatorio",
   "browse.library.loading": "Cargando…",
   "browse.library.name": "Biblioteca",
   "browse.library.no_collections": "No hay colecciones en {library}",

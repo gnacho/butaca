@@ -78,8 +78,7 @@ const TAB_ALL: u32 = 8;
 const TAB_FAVORITES: u32 = 9;
 const TAB_COLLECTIONS: u32 = 10;
 const TAB_GENRES: u32 = 11;
-/// The reference's control row: a random title and the `Solo no vistas` toggle, beside the chips.
-const ALEATORIO: u32 = 12;
+/// The reference's control row's `Solo no vistas` toggle, beside the chips.
 const UNWATCHED: u32 = 13;
 /// The genres panel's chips start here — see [`genres`].
 const GENRE_ELEM_BASE: u32 = 100;
@@ -765,28 +764,6 @@ impl LibraryScreen {
             }
             return Handled::Yes;
         }
-        // **`Aleatorio`**: one title of THIS listing, drawn from what the page has loaded. The seed
-        // is the frame's own millisecond, because a screen owns no clock and a fixed seed would
-        // open the same film every time.
-        if elem == ALEATORIO {
-            let listing = H::listing(cx);
-            let total = listing.total().max(0);
-            let mut shown = Vec::new();
-            let mut i = 0usize;
-            while (i as i64) < total {
-                let Some(item) = listing.item(i) else { break };
-                if !item.rk.is_empty() {
-                    shown.push((item.sid, item.rk.clone()));
-                }
-                i += 1;
-            }
-            if !shown.is_empty() {
-                let pick = (cx.tick.ms as usize) % shown.len();
-                let (sid, rk) = shown.swap_remove(pick);
-                fx.push(Fx::App(AppFx::Library(LibraryReq::Detail { sid, rk })));
-            }
-            return Handled::Yes;
-        }
         // **`Solo no vistas`**: the listing's own filter, flipped through the store so the pill
         // and the grid can never disagree about it.
         if elem == UNWATCHED {
@@ -847,10 +824,6 @@ impl LibraryScreen {
         }
         if elem == crate::ui::dispatch::STRIP_BASE + 7 {
             fx.push(Fx::App(AppFx::Loop(super::registry::LoopReq::AccountSettings)));
-            return Handled::Yes;
-        }
-        if elem == crate::ui::dispatch::STRIP_BASE + 9 {
-            fx.push(Fx::App(AppFx::Loop(super::registry::LoopReq::ChromeRandom)));
             return Handled::Yes;
         }
         let strip = crate::ui::dispatch::STRIP_BASE;
