@@ -592,10 +592,18 @@ fn jellyfin_up_next(
 /// The first episode AFTER `playing_rk` in a server-ordered window. The window must contain the
 /// playing item: without it the answer did not start where it was asked to, and the row after it
 /// is not the successor of anything.
+///
+/// A regular season never continues into the specials. The server orders season 0 first, so the
+/// row after the last episode of, say, season 4 is a special that precedes the whole show —
+/// offering it as "next" would be a leap backwards, not a continuation. Specials may still follow
+/// specials.
 fn pick_after(items: &[crate::jellyfin::BaseItemDto], playing_rk: &str) -> Option<UpNext> {
     let rows: Vec<UpNext> = items.iter().filter_map(up_next_from_dto).collect();
     let anchor = rows.iter().position(|u| u.rk == playing_rk)?;
-    rows.into_iter().skip(anchor + 1).next()
+    let playing_season = rows[anchor].season;
+    rows.into_iter()
+        .skip(anchor + 1)
+        .find(|u| !(u.season == 0 && playing_season > 0))
 }
 
 /// Every piece of [`Session`] the resolve used to READ, captured on the main thread and passed by

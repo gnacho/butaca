@@ -86,3 +86,17 @@ fn the_last_episode_of_a_show_has_no_successor() {
     let window = vec![ep("ep10", 9, 10)];
     assert!(pick_after(&window, "ep10").is_none());
 }
+
+#[test]
+fn a_regular_season_never_continues_into_the_specials() {
+    // The server orders season 0 first, so the row after the last episode of season 4 is a
+    // special that precedes the show. Offering it would be a leap backwards (issue #490).
+    let window = vec![ep("ep19", 4, 19), ep("sp1", 0, 1)];
+    assert!(pick_after(&window, "ep19").is_none());
+}
+
+#[test]
+fn a_special_still_follows_a_special() {
+    let window = vec![ep("sp1", 0, 1), ep("sp2", 0, 2)];
+    assert_eq!(pick_after(&window, "sp1").expect("a special continues").rk, "sp2");
+}
