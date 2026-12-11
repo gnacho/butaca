@@ -341,6 +341,10 @@
       "key": "str"
     }
   },
+  "browse.detail.guest_stars": {
+    "value": "Guest stars",
+    "description": "The guest-star shelf's heading, under the main cast"
+  },
   "browse.detail.hardware_needs": {
     "value": "hardware conversion needs",
     "description": "browse detail hardware_needs"

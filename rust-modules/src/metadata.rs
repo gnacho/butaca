@@ -1574,6 +1574,11 @@ pub(crate) struct Detail {
     /// Crew shelf AFTER the actors. Kept apart from `cast` so "who acted" stays answerable; the
     /// shelf addresses both through [`Detail::credit`].
     pub(crate) crew: Vec<Cast>,
+    /// Guest stars (`People[].Type == "GuestStar"`), a shelf of their own under the cast — the
+    /// owner's #500 pass. Same `Cast` shape as the main cast (a guest star IS an actor; only the
+    /// billing differs), so the row reuses the cast tile and its name-and-role caption.
+    #[serde(default)]
+    pub(crate) guest_stars: Vec<Cast>,
     pub(crate) audio: Vec<Stream>,
     pub(crate) subs: Vec<Stream>,
     /// Every MediaSource this item carries, primary first (see [`SourceVersion`]). Empty on old

@@ -8,6 +8,7 @@
 mod cast;
 mod episodes;
 mod extras;
+mod guest_stars;
 mod hero;
 mod related;
 mod season;
@@ -114,6 +115,9 @@ const _: () = assert!(extras::EXTRAS_ELEM_RANGE_END <= FIRST_ITEM_ELEM);
 /// The genre chips live in the free slot above `extras` and below the projection space.
 const _: () = assert!(GENRE_ELEM_BASE > extras::EXTRAS_ELEM_RANGE_END
     && GENRE_ELEM_BASE + 16 <= FIRST_ITEM_ELEM);
+/// The guest stars occupy the tail of the same free slot, clear of the genre chips.
+const _: () = assert!(guest_stars::GUEST_STARS_ELEM_RANGE_START >= GENRE_ELEM_BASE + 16
+    && guest_stars::GUEST_STARS_ELEM_RANGE_END <= FIRST_ITEM_ELEM);
 
 #[derive(Clone)]
 struct RestoreIntent {
@@ -224,6 +228,7 @@ pub(crate) struct DetailScreen {
     related: CardRow,
     extras: CardRow,
     cast: CardRow,
+    guest_stars: CardRow,
     tabs: TabStrip,
     season_pop: CtlPop<1>,
     ctl_pop: CtlPop<8>,
@@ -476,6 +481,7 @@ impl DetailScreen {
             related: CardRow::new(),
             extras: CardRow::new(),
             cast: CardRow::new(),
+            guest_stars: CardRow::new(),
             tabs: TabStrip::new(),
             season_pop: CtlPop::new(),
             ctl_pop: CtlPop::new(),
@@ -735,6 +741,15 @@ impl DetailScreen {
                 f.press.scale,
                 f.measure,
             ),
+            Some(Located::GuestStars(i)) => guest_stars::draw_focused(
+                f.painter,
+                d,
+                &self.guest_stars,
+                i,
+                self.section_top(5, d, measure) - self.scroll.pos,
+                f.press.scale,
+                f.measure,
+            ),
             _ => {}
         }
     }
@@ -885,6 +900,7 @@ impl DetailScreen {
             2 => episodes::block_h(d, measure),
             3 => related::block_h(0.0),
             4 => cast::block_h(),
+            5 => guest_stars::block_h(),
             6 => extras::block_h(0.0),
             _ => 0.0,
         }
@@ -928,7 +944,7 @@ impl DetailScreen {
     fn section_gap(section: i32, next: Option<i32>) -> f32 {
         match section {
             1 if next == Some(2) => TAB_EP_GAP,
-            3 | 4 | 6 | 7 => crate::ui::consts::UNDER_LABEL_AIR,
+            3 | 4 | 5 | 6 | 7 => crate::ui::consts::UNDER_LABEL_AIR,
             _ => SECTION_GAP,
         }
     }
@@ -1003,6 +1019,10 @@ impl DetailScreen {
             }
             if d.credits_len() > 0 {
                 out[n] = section::SectionId::Cast.raw();
+                n += 1;
+            }
+            if !d.guest_stars.is_empty() {
+                out[n] = section::SectionId::GuestStars.raw();
                 n += 1;
             }
             if !d.extras.is_empty() {
@@ -1106,6 +1126,9 @@ impl DetailScreen {
         }
         if let Some(i) = extras::locate(elem) {
             return Some(Located::Extras(i));
+        }
+        if let Some(i) = guest_stars::locate(elem) {
+            return Some(Located::GuestStars(i));
         }
         cast::locate(elem).map(Located::Cast)
     }
@@ -1322,6 +1345,21 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                     len: d.credits_len().min(512),
                     elem: ElemKind::Card,
                 }),
+                5 => out.push(GroupSpec {
+                    id: guest_stars::GUEST_STARS_GROUP,
+                    kind: GroupKind::Row { wrap: false },
+                    seat: Seat::Remembered,
+                    reachable: AxisMask::BOTH,
+                    edge: [EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Stop, EdgeRule::Stop],
+                    extent: Rect::new(
+                        crate::ui::consts::MARGIN_X,
+                        top,
+                        crate::ui::consts::SCR_W - 2.0 * crate::ui::consts::MARGIN_X,
+                        self.block_h(5, d, measure),
+                    ),
+                    len: d.guest_stars.len().min(240),
+                    elem: ElemKind::Card,
+                }),
                 _ => {}
             }
         }
@@ -1383,6 +1421,10 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
             Located::Cast(i) => {
                 row_move(i, self.detail(meta).map(|d| d.credits_len()).unwrap_or(0), dir)
                     .and_then(cast::elem)
+            }
+            Located::GuestStars(i) => {
+                row_move(i, self.detail(meta).map(|d| d.guest_stars.len()).unwrap_or(0), dir)
+                    .and_then(guest_stars::elem)
             }
             // One element: every side is the group's own geometric edge rule, so a key from the
             // mark answers `Edge` and the engine resolves the nearest stop in that direction.
@@ -1489,6 +1531,14 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                 (
                     cast::rect(&self.cast, i, top, at == At::Drawn),
                     cast::rect(&self.cast, i, top, false),
+                    Some(i as u32),
+                )
+            }
+            Located::GuestStars(i) => {
+                let top = self.section_top_at(5, d?, measure, at) - vertical;
+                (
+                    guest_stars::rect(&self.guest_stars, i, top, at == At::Drawn),
+                    guest_stars::rect(&self.guest_stars, i, top, false),
                     Some(i as u32),
                 )
             }
@@ -1656,6 +1706,18 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                 from_i,
             ))
             .unwrap_or(cast::CAST_ELEM_RANGE_START)
+        } else if group == guest_stars::GUEST_STARS_GROUP {
+            let n = d.map(|d| d.guest_stars.len()).unwrap_or(0).min(240);
+            guest_stars::elem(card_row::column_near_x(
+                from.rect.cx(),
+                crate::ui::consts::MARGIN_X,
+                RowStyle::CAST.w + RowStyle::CAST.gap,
+                RowStyle::CAST.w,
+                self.guest_stars.scroll_x(),
+                n,
+                from_i,
+            ))
+            .unwrap_or(guest_stars::GUEST_STARS_ELEM_RANGE_START)
         } else if group == SYNOPSIS_GROUP {
             // One element, so there is nothing to pick: the landing IS the mark. Without this
             // arm the group fell through to Play and UP from the action row was a no-op.
@@ -1691,6 +1753,7 @@ impl DetailScreen {
             Located::Related(i) => d.is_some_and(|d| i < d.related.len().min(512)),
             Located::Extras(i) => d.is_some_and(|d| i < extras::len(d)),
             Located::Cast(i) => d.is_some_and(|d| i < d.credits_len().min(512)),
+            Located::GuestStars(i) => d.is_some_and(|d| i < d.guest_stars.len().min(240)),
         }
     }
 }
@@ -2255,6 +2318,17 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Screen<H> for Deta
                         top,
                         match focus {
                             Some(Located::Cast(i)) => Some(i),
+                            _ => None,
+                        },
+                        f.measure,
+                    ),
+                    5 => guest_stars::draw(
+                        below_hero,
+                        d,
+                        &self.guest_stars,
+                        top,
+                        match focus {
+                            Some(Located::GuestStars(i)) => Some(i),
                             _ => None,
                         },
                         f.measure,
@@ -2943,6 +3017,10 @@ impl DetailScreen {
                 (0..d.credits_len().min(512))
                     .filter_map(|i| cast::elem(i).map(|e| (e, Activate::Press))),
             );
+            elems.extend(
+                (0..d.guest_stars.len().min(240))
+                    .filter_map(|i| guest_stars::elem(i).map(|e| (e, Activate::Press))),
+            );
         }
         for (elem, activate) in elems {
             let Some(elem) = self.engine_key(elem) else { continue };
@@ -3098,6 +3176,7 @@ enum Located {
     Related(usize),
     Extras(usize),
     Cast(usize),
+    GuestStars(usize),
 }
 
 impl Located {
@@ -3111,6 +3190,7 @@ impl Located {
             Self::Related(index) => related::elem(index),
             Self::Extras(index) => extras::elem(index),
             Self::Cast(index) => cast::elem(index),
+            Self::GuestStars(index) => guest_stars::elem(index),
         }
     }
     fn section(self) -> i32 {
@@ -3121,6 +3201,7 @@ impl Located {
             Self::Related(_) => 3,
             Self::Extras(_) => 6,
             Self::Cast(_) => 4,
+            Self::GuestStars(_) => 5,
         }
     }
 
@@ -3134,6 +3215,7 @@ impl Located {
             Self::Related(_) => related::RELATED_GROUP,
             Self::Extras(_) => extras::EXTRAS_GROUP,
             Self::Cast(_) => cast::CAST_GROUP,
+            Self::GuestStars(_) => guest_stars::GUEST_STARS_GROUP,
         }
     }
 
@@ -3141,7 +3223,8 @@ impl Located {
         match self {
             Self::Hero(c) => c.elem() as usize,
             Self::Synopsis | Self::Genre(_) => 0,
-            Self::Season(i) | Self::Episode(i, _) | Self::Related(i) | Self::Extras(i) | Self::Cast(i) => i,
+            Self::Season(i) | Self::Episode(i, _) | Self::Related(i) | Self::Extras(i) | Self::Cast(i)
+            | Self::GuestStars(i) => i,
         }
     }
 }
@@ -3369,6 +3452,12 @@ impl DetailScreen {
             };
             self.cast
                 .update(d.credits_len(), cast_focus, &RowStyle::CAST, dt);
+            let guest_focus = match focused {
+                Some(Located::GuestStars(i)) => Some(i),
+                _ => None,
+            };
+            self.guest_stars
+                .update(d.guest_stars.len(), guest_focus, &RowStyle::CAST, dt);
 
             if let Some(i) = match focused {
                 Some(Located::Episode(i, _)) => Some(i),
@@ -3872,6 +3961,31 @@ impl DetailScreen {
                 let action = self
                     .detail(meta)
                     .map(|d| cast::action(d, local))
+                    .unwrap_or(cast::Action::None);
+                if let cast::Action::OpenPerson {
+                    sid,
+                    key,
+                    guid,
+                    name,
+                    thumb,
+                } = action
+                {
+                    self.content(
+                        fx,
+                        ContentReq::Push(ContentArg::Person {
+                            sid,
+                            key,
+                            guid,
+                            name,
+                            thumb,
+                        }),
+                    );
+                }
+            }
+            Some(Located::GuestStars(_)) => {
+                let action = self
+                    .detail(meta)
+                    .map(|d| guest_stars::action(d, local))
                     .unwrap_or(cast::Action::None);
                 if let cast::Action::OpenPerson {
                     sid,

@@ -351,6 +351,7 @@ fn detail_from_dto(it: &BaseItemDto, sid: ServerId) -> Detail {
         cast: cast_from_people(&it.people),
         directors: crew_names(&it.people, "Director"),
         crew: crew_credits(&it.people),
+        guest_stars: guest_stars_from_people(&it.people),
         audio: Vec::new(),
         subs: Vec::new(),
         versions: Vec::new(),
@@ -608,6 +609,23 @@ fn cast_from_people(people: &[PersonDto]) -> Vec<Cast> {
             role: p.role.clone().unwrap_or_default(),
             thumb: person_thumb(p),
             id: 0, // the numeric person id has no counterpart, `tag_key` is the address
+            tag_key: p.id.clone(),
+        })
+        .collect()
+}
+
+/// Guest stars, in server order. `People[].Type == "GuestStar"` is the billing distinction Jellyfin
+/// uses to keep a per-episode guest apart from a series regular, so the two can sit on their own
+/// rows rather than one blended list (issue #500).
+fn guest_stars_from_people(people: &[PersonDto]) -> Vec<Cast> {
+    people
+        .iter()
+        .filter(|p| p.kind == "GuestStar" && !p.name.is_empty())
+        .map(|p| Cast {
+            tag: p.name.clone(),
+            role: p.role.clone().unwrap_or_default(),
+            thumb: person_thumb(p),
+            id: 0,
             tag_key: p.id.clone(),
         })
         .collect()

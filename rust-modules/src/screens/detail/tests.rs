@@ -121,6 +121,7 @@ fn bare(_guard: &crate::testlock::Serial, sid: ServerId, rk: &str) -> DetailScre
         related: CardRow::new(),
         extras: CardRow::new(),
         cast: CardRow::new(),
+        guest_stars: CardRow::new(),
         tabs: TabStrip::new(),
         season_pop: CtlPop::new(),
         ctl_pop: CtlPop::new(),
