@@ -651,6 +651,27 @@ fn tracks_edge_key_switches_tab_instead_of_moving_within_the_group() {
     assert!(matches!(page.panel(), Panel::Tracks(_)), "still the same panel, just retabbed");
 }
 
+/// **#492: UP past the Info card's first action closes it.** BACK is the card's only close key
+/// today, so UP at the group's own UP edge is given the same dismissal, with the transport handed
+/// the ordinary linger. Unlike DOWN it does not re-target focus; the card's natural "above" is the
+/// control row, and the engine re-seats the page below.
+#[test]
+fn up_at_the_info_cards_top_edge_closes_it() {
+    let ps = crate::route::PlaybackSession::IDLE;
+    let mut page = PlayerOverlayScreen::new(&ps, crate::stores::metadata::MetadataStore::default().view(), ENTRY, OverlayKind::Info);
+    let (handled, reqs, dismissed) = press_at_edge(&mut page, SDLK_UP);
+    assert_eq!(handled, Handled::Yes, "UP at the card's edge is the card's own");
+    assert!(dismissed, "UP past the first action closes the card");
+    assert!(
+        reqs.iter().any(|r| matches!(r, PlayerReq::ExtendHud(_))),
+        "the closing card hands the transport the ordinary linger"
+    );
+    assert!(
+        !reqs.iter().any(|r| matches!(r, PlayerReq::Exit | PlayerReq::FocusTabs)),
+        "UP closes the card but neither leaves the playback nor re-targets focus: {reqs:?}"
+    );
+}
+
 /// **`FocusSource::Engine`/`HitSource::Engine` (restructure phase 12, D2 Part A)** — this surface
 /// registers through the engine's own hit map and `Focusable` bookkeeping, rather than being
 /// invisible to both the way a `Legacy` screen is.

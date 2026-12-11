@@ -895,16 +895,6 @@ impl PlayerScreen {
                 }
                 Handled::Yes
             }
-            // The STOP key and a plain BACK (nothing else open — an overlay's own BACK is answered
-            // by `PlayerOverlayScreen::key` before this screen ever sees the press, since the
-            // overlay is a SURFACE and owns input while it is up) both perform the same ritual
-            // `key_back`/the Stop arm did.
-            // BACK leaves the playback ONLY when nothing is on top of it. A surface over the
-            // page owns the dismissal: `PlayerOverlayScreen::key` answers `Key::Back` with its own
-            // `dismiss`, and if that press still reaches this arm (the surface is gone by the time
-            // it runs, or the two are delivered in the same frame) leaving the film would throw
-            // away the playback the viewer was watching, and the position with it (#357).
-            //
             // STOP is NOT guarded: it is a deliberate stop, not a "get me out of this layer".
             Key::Stop => {
                 if edge == Edge::Down {
@@ -912,10 +902,22 @@ impl PlayerScreen {
                 }
                 Handled::Yes
             }
+            // **BACK clears before it leaves (#492).** An overlay surface answers BACK first (it is
+            // the topmost input owner, so `PlayerOverlayScreen::key` dismisses it before this screen
+            // sees the press). Here, with no surface on top, a VISIBLE transport is dismissed (the
+            // press is spent clearing the HUD, and playback keeps running), and only a bare player —
+            // the HUD already gone — returns to the page the playback was started from. `visible_at_press`
+            // is the sample `note_fresh_press` took before clearing `dismissed`, so it answers "was
+            // the transport on screen when BACK arrived" honestly.
             Key::Back => {
-                // BACK only closes a surface (the overlay answers it before this screen sees the
-                // press). Leaving a video is the DRAWN Back control's job, or Stop; a bare BACK
-                // must not throw the playback away.
+                if edge == Edge::Down {
+                    if self.hud.visible_at_press {
+                        self.hud.dismiss();
+                        self.publish();
+                    } else {
+                        Self::ask(fx, PlayerReq::Exit);
+                    }
+                }
                 Handled::Yes
             }
             Key::Up | Key::Down => {
@@ -2033,43 +2035,44 @@ mod step_ladder_tests {
         assert_eq!(reqs, vec![PlayerReq::Exit]);
     }
 
-    /// STOP asks to leave; a bare BACK does not, because the drawn Back control and Stop are the
-    /// exits and BACK only closes a surface.
+    /// **#492: BACK clears before it leaves.** A bare BACK with nothing on screen returns to the
+    /// page the playback started from (the same `Exit` the drawn Back control and STOP raise). A
+    /// BACK that finds the transport on screen is spent dismissing it instead - one press for the
+    /// HUD, the next for the exit.
     #[test]
-    fn stop_exits_and_back_does_not() {
+    fn back_exits_a_bare_player_and_first_dismisses_a_visible_transport() {
+        let _g = crate::testlock::serial();
+        // Nothing on screen (the HUD auto-hid, `visible_at_press` false): BACK leaves.
+        let mut page = PlayerScreen::new(ENTRY);
+        let (handled, reqs) = press(&mut page, 0, WCODE_BACK, Edge::Down);
+        assert_eq!(handled, Handled::Yes);
+        assert_eq!(reqs, vec![PlayerReq::Exit], "a bare BACK returns to the previous page");
+
+        // The transport was on screen when BACK arrived: it is dismissed, playback keeps running.
+        let mut page = PlayerScreen::new(ENTRY);
+        fresh(&mut page);
+        let (handled, reqs) = press(&mut page, 0, WCODE_BACK, Edge::Down);
+        assert_eq!(handled, Handled::Yes);
+        assert!(
+            !reqs.iter().any(|r| matches!(r, PlayerReq::Exit)),
+            "BACK over the HUD clears it, not exits: {reqs:?}"
+        );
+        assert!(page.hud.dismissed, "the transport is dismissed");
+    }
+
+    /// STOP always exits - it is a deliberate stop, not a "get me out of this layer", whatever is
+    /// on screen.
+    #[test]
+    fn stop_exits_the_playback() {
         let _g = crate::testlock::serial();
         let mut page = PlayerScreen::new(ENTRY);
         let (handled, reqs) = press(&mut page, 0, WCODE_STOP, Edge::Down);
         assert_eq!(handled, Handled::Yes);
         assert_eq!(reqs, vec![PlayerReq::Exit]);
 
+        // …and it stays an exit even with the transport up (unlike BACK, which clears first).
         let mut page = PlayerScreen::new(ENTRY);
-        let (handled, reqs) = press(&mut page, 0, WCODE_BACK, Edge::Down);
-        assert_eq!(handled, Handled::Yes);
-        assert!(
-            !reqs.iter().any(|r| matches!(r, PlayerReq::Exit)),
-            "BACK without a surface is not an exit: {reqs:?}"
-        );
-    }
-
-    /// #357: with a surface over the page, BACK dismisses that surface and the film keeps
-    /// playing. Only a BACK on a bare player leaves the playback.
-    #[test]
-    fn back_over_a_surface_does_not_leave_the_playback() {
-        let _g = crate::testlock::serial();
-        for policy in [HudPolicy::Lifted, HudPolicy::Hidden] {
-            let mut page = PlayerScreen::new(ENTRY);
-            page.set_hud_policy(policy);
-            let (handled, reqs) = press(&mut page, 0, WCODE_BACK, Edge::Down);
-            assert_eq!(handled, Handled::Yes, "the press is consumed either way");
-            assert!(
-                !reqs.iter().any(|r| matches!(r, PlayerReq::Exit)),
-                "{policy:?}: BACK must not leave the playback, got {reqs:?}"
-            );
-        }
-        // …and STOP still stops, because it is not a "get me out of this layer".
-        let mut page = PlayerScreen::new(ENTRY);
-        page.set_hud_policy(HudPolicy::Lifted);
+        fresh(&mut page);
         let (_, reqs) = press(&mut page, 0, WCODE_STOP, Edge::Down);
         assert!(reqs.iter().any(|r| matches!(r, PlayerReq::Exit)), "{reqs:?}");
     }
