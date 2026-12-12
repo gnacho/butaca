@@ -1,17 +1,30 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 48 48">
-  <!-- **The brand mark**, from `TopBar.dc.html`: the arch, the base and the bar, in the wordmark's
-       own violet -> blue. Alone on transparency, so it can be laid on any ground — the launcher
-       tile (`logo-master.png`) and the splash both come from this one drawing. Rendered with
-       `rsvg-convert`; the masters are composites of it (see `tools/mkicons.py`'s doc for the cut). -->
+  <!-- **The brand mark: a BUTACA.** The owner, 2026-12-12: "el icono del launcher tiene que ser la
+       butaca, no eso raro que hay ahora". What it replaces (#460) was the Litefin reference's brand
+       glyph: an arch with a bar under it, which is a cinema screen seen head-on and reads as
+       nothing at 80px, the size webOS actually draws in the launcher.
+       An armchair — back, two arms, the cushion and two legs — in the wordmark's own violet -> blue,
+       in the same 48-unit box so the tile, the splash and the launcher cut are unchanged. FILLED,
+       not stroked like the glyph it replaces: a 3.5-unit stroke is 5.8px at 80 and disappears into
+       the tile, and the two marks that survived the smallest size in this app's history were the
+       solid ones.
+       Alone on transparency, so it can be laid on any ground; the masters are composites of it. -->
   <defs>
     <linearGradient id="brand" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#aa5cc3"/>
       <stop offset="1" stop-color="#00a4dc"/>
     </linearGradient>
   </defs>
-  <g fill="none" stroke="url(#brand)" stroke-width="3.5" stroke-linejoin="round"
-     stroke-linecap="round">
-    <path d="M10 38V20a14 14 0 0 1 28 0v18"/>
-    <path d="M6 38h36M16 30h16"/>
+  <g fill="url(#brand)">
+    <!-- the back: tall and narrow, so it reads as ONE seat and not a couch -->
+    <path d="M15 6h18a5 5 0 0 1 5 5v11H10V11a5 5 0 0 1 5-5z"/>
+    <!-- the arms, rising above the cushion -->
+    <rect x="8.5" y="17" width="6" height="15.5" rx="3"/>
+    <rect x="33.5" y="17" width="6" height="15.5" rx="3"/>
+    <!-- the cushion; the 1.5-unit gap above it is the seam that separates it from the back -->
+    <rect x="11.5" y="24.5" width="25" height="8" rx="2.5"/>
+    <!-- the legs -->
+    <rect x="13" y="32.5" width="4.2" height="7.5" rx="1.7"/>
+    <rect x="30.8" y="32.5" width="4.2" height="7.5" rx="1.7"/>
   </g>
 </svg>
