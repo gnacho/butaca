@@ -1698,23 +1698,13 @@ where
                 f.page_alpha = s.motion.appear;
                 f.underlay = Some(field);
                 backdrop::draw_span("surf", || inst.screen.draw(&mut f));
-                // **The shared Back disc for a menu-less surface** (#496): a surface that drew no
-                // Back control of its own (`Screen::back_control` is `None`) and did not opt out
-                // (`BackChrome::Shared`, the default) gets the shared top-left disc, painted here so
-                // the arrows and the pointer reach the one control the dispatcher already composes as
-                // a chrome group. A bar-wearing surface (Settings) opts out with `BackChrome::Existing`
-                // and answers no `back_control`, so it draws none.
-                if inst.screen.back_chrome() == super::screen::BackChrome::Shared
-                    && inst.screen.back_control(&surface_cx).is_none()
-                {
-                    let p = f.painter.alpha(f.page_alpha);
-                    crate::ui::widgets::draw_back_control(p, crate::ui::widgets::back_control_focused(&f));
-                    crate::ui::widgets::back_control_stop(
-                        &mut f,
-                        s.entry.id,
-                        H::Elem::of_index(super::table_screen::CRUMB_ELEM),
-                    );
-                }
+                // **A SURFACE over a bar-wearing page draws no Back control.** #496 asks for the
+                // disc at the top left of every surface WITHOUT a menu bar, and a popover is not
+                // one: the bar it opened over is still on screen, the page's own wordmark lives in
+                // that top-left corner, and a disc painted here lands on it (#447). A surface
+                // dismisses with the remote's BACK, which every one of them answers through the
+                // machine; the pages that wear no bar draw the shared disc themselves.
+                let _ = inst.screen.back_chrome();
                 report.drawn.push(inst.id);
                 stops.extend(f.into_stops());
                 // (b) is a count of THIS SURFACE's own backing renders, asked of the surface —
