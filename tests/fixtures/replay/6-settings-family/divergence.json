@@ -1,0 +1,9 @@
+{
+  "expected": "0x825cf9992c7ec2eb",
+  "first_frame": 37,
+  "from_state_fp": 10240426484561764886,
+  "got": "0x9957dab75c6fb189",
+  "preceding_event_kinds": [],
+  "reason": "the subtitle size ladder now maps its steps to [18,21,24,30,38] with the factory step at index 2, so the Settings row draws a different value for the same stored step (#466)",
+  "to_state_fp": 10240426484561764886
+}
