@@ -1469,6 +1469,21 @@ pub(crate) fn playback_preview_of(
 ///
 /// Pure, so the whole rule is graded without a server or an engine. `part.is_empty()` means "no
 /// explicit pick": a URL-override play and a row that never named a MediaSource both land here.
+
+/// **The `MediaSourceId` a `PlaybackInfo` request must carry.** An explicit version's own id when
+/// one was picked, else the ITEM's id — an item whose only source is its own id still names that
+/// id, because the server ignores `AudioStreamIndex` and `SubtitleStreamIndex` when the field is
+/// absent. Sending nothing there is what dropped the viewer's language pick on every single-source
+/// film (#469); Jellyfin's own clients name the id in exactly this case.
+#[inline]
+pub(crate) fn media_source_id_for<'a>(rk: &'a str, part: &'a str) -> &'a str {
+    if part.is_empty() {
+        rk
+    } else {
+        part
+    }
+}
+
 pub(crate) fn pick_version<'a>(
     versions: &'a [crate::metadata::SourceVersion],
     part: &str,
@@ -1739,7 +1754,7 @@ fn build_stream_jellyfin(
         }
         // `part` carries the MediaSource id — but `convert` falls back to the ITEM id when a row
         // has no MediaSources, and passing that back as MediaSourceId would 404 the stream.
-        let msid = if part == rk { "" } else { part.as_str() };
+        let msid = crate::route::media_source_id_for(rk, &part);
         match c.direct_stream_url(rk, msid) {
             Some(url) => plan.url = url,
             None => return plan, // no token — the url-less plan fails like any unresolvable one
@@ -1887,6 +1902,10 @@ mod up_next_tests;
 #[cfg(test)]
 #[path = "plan_audio_declaration_tests.rs"]
 mod audio_declaration_tests;
+
+#[cfg(test)]
+#[path = "plan_media_source_id_tests.rs"]
+mod media_source_id_tests;
 
 #[cfg(test)]
 #[path = "plan_version_tests.rs"]
