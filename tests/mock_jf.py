@@ -1264,6 +1264,13 @@ class Handler(BaseHTTPRequestHandler):
         if len(segs) == 3 and segs[0] == "Videos" and segs[2] in ("stream", "stream.mp4"):
             return self.video_stream(lib, segs[1])
 
+        # The Play On receiver opens a WebSocket here on boot. This mock speaks plain HTTP, and a
+        # demo server that hands out no remote-control session is a legitimate state: the client
+        # logs one `play on: WebSocket connect failed` and backs off. Refusing the upgrade keeps
+        # that out of `unknown`, which every screenshot scene is graded on.
+        if path == "/socket":
+            return self._send_json(501, {})
+
         with self.server.lock:
             self.server.unknown.append("%s %s" % (method, path))
         print("mock_jf: UNKNOWN %s %s" % (method, path), file=sys.stderr, flush=True)
