@@ -1520,6 +1520,12 @@ mod library_publication_tests {
         let sid = crate::registry::ServerId::UNSET;
         let a = AppArg::Content(ContentArg::Detail { sid, rk: "detail-a".into() });
         let b = AppArg::Content(ContentArg::Detail { sid, rk: "detail-b".into() });
+        let c = AppArg::Content(ContentArg::Detail { sid, rk: "detail-c".into() });
+        // DOWN from the episode text lands on the SECOND related tile now (the text column sits
+        // right of the still, so its column centre is nearest Related C). Which related item the
+        // press opens therefore depends on whether the test navigates or pushes directly.
+        let opened = if navigate { c.clone() } else { b.clone() };
+        let opened_rk: &str = if navigate { "detail-c" } else { "detail-b" };
         let mut pages = crate::ui::dispatch::Dispatcher::<bridge::AppHost>::new();
         let mut rig = bridge::Bridge::for_test(|| 0);
         let mut frame_no = 0;
@@ -1647,10 +1653,10 @@ mod library_publication_tests {
                 crate::ui::machine::Edge::Down);
             let PageMemory::Detail(memory) = pages.return_state().memory else { unreachable!() };
             let related = memory.keys.iter().find(|key| matches!(&key.identity,
-                crate::screens::registry::DetailIdentity::Related { rk, .. } if rk == "detail-b"))
-                .expect("Related B is a real focus stop");
+                crate::screens::registry::DetailIdentity::Related { rk, .. } if rk == "detail-c"))
+                .expect("Related C is a real focus stop");
             return_focus.elem = related.elem;
-            assert_eq!(pages.focus(), Some(return_focus), "DOWN walks from episode text to Related B");
+            assert_eq!(pages.focus(), Some(return_focus), "DOWN walks from episode text to Related C");
             assert_eq!(detail_restore_target(&pages, a_entry), None,
                 "directional input cancels the episode/focus restore intent");
             assert_eq!(detail_refresh_phase(&pages, a_entry),
@@ -1664,18 +1670,18 @@ mod library_publication_tests {
             let requests = rig.take_content_reqs();
             assert_eq!(requests.len(), 1, "the Related press emits exactly one activation");
             let (_, request, ret) = requests.into_iter().next().unwrap();
-            let ContentReq::Push(arg) = request else { panic!("Related activation must push Detail B") };
-            assert!(AppArg::Content(arg.clone()) == b);
+            let ContentReq::Push(arg) = request else { panic!("Related activation must push Detail C") };
+            assert!(AppArg::Content(arg.clone()) == c);
             bridge::nav_push_with_return(&mut pages, AppArg::Content(arg), ret);
         } else {
             bridge::nav_push(&mut pages, b.clone());
         }
         frame(&mut pages, &mut rig, &mut frame_no);
         let stale_b = crate::metadata::detail_generation_for_test(rig.metadata_mut().adapter_ref());
-        assert!(pages.nav.top_page().is_some_and(|entry| entry.arg == b));
+        assert!(pages.nav.top_page().is_some_and(|entry| entry.arg == opened));
         assert_eq!(rig.metadata_mut().view().detail_request_status(sid, "detail-a"), None,
-            "opening B supersedes A's requested reconciliation");
-        assert_eq!(rig.metadata_mut().view().detail_request_status(sid, "detail-b"), Some(true));
+            "opening the related detail supersedes A's requested reconciliation");
+        assert_eq!(rig.metadata_mut().view().detail_request_status(sid, opened_rk), Some(true));
 
         if navigate {
             detail_key(&mut pages, &mut rig, &mut frame_no, crate::ui::machine::Key::Back,
@@ -1728,13 +1734,13 @@ mod library_publication_tests {
             "A's superseded reconciliation cannot land");
         assert!(!land_detail_for_test(&mut rig, sid, "detail-a", pre_refresh, None),
             "the pre-refresh request was superseded before its completion");
-        assert!(!land_detail_for_test(&mut rig, sid, "detail-b", stale_b,
+        assert!(!land_detail_for_test(&mut rig, sid, opened_rk, stale_b,
             Some(crate::metadata::Detail {
                 sid,
-                rk: "detail-b".into(),
-                title: "Stale B".into(),
+                rk: opened_rk.into(),
+                title: "Stale related".into(),
                 ..Default::default()
-            })), "B's stale landing cannot replace restored A");
+            })), "the opened related item's stale landing cannot replace restored A");
         assert!(rig.metadata_mut().view().current().is_some_and(|detail|
             detail.rk == "detail-a" && detail.title == "Old A" && detail.watched));
 

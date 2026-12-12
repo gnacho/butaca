@@ -1285,7 +1285,7 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                 2 => out.push(GroupSpec {
                     id: episodes::EPISODES_GROUP,
                     kind: GroupKind::Grid {
-                        cols: d.episodes.len().min(episodes::MAX_ITEMS).max(1),
+                        cols: 2,
                         holes: &[],
                     },
                     seat: Seat::Nearest,
@@ -1402,12 +1402,12 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                     .and_then(season::elem)
             }
             Located::Episode(i, row) => match dir {
-                Dir::Left if i > 0 => episodes::elem(i - 1, row),
-                Dir::Right if self.detail(meta).is_some_and(|d| i + 1 < d.episodes.len()) => {
+                Dir::Right if row == episodes::Row::Still => episodes::elem(i, episodes::Row::Text),
+                Dir::Left if row == episodes::Row::Text => episodes::elem(i, episodes::Row::Still),
+                Dir::Down if self.detail(meta).is_some_and(|d| i + 1 < d.episodes.len()) => {
                     episodes::elem(i + 1, row)
                 }
-                Dir::Down if row == episodes::Row::Still => episodes::elem(i, episodes::Row::Text),
-                Dir::Up if row == episodes::Row::Text => episodes::elem(i, episodes::Row::Still),
+                Dir::Up if i > 0 => episodes::elem(i - 1, row),
                 _ => None,
             },
             Located::Related(i) => {
@@ -1654,17 +1654,18 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                 .unwrap_or(0)
                 .min(episodes::MAX_ITEMS);
             let i = card_row::column_near_x(
-                from.rect.cx(),
-                crate::ui::consts::MARGIN_X,
-                episodes::W + episodes::GAP,
-                episodes::W,
+                from.rect.cy(),
+                d.map(|d| {
+                    self.section_top_settled(2, d, measure) - self.scroll_target + episodes::HEAD_H
+                })
+                .unwrap_or(0.0),
+                episodes::ROW_H + episodes::GAP,
+                episodes::ROW_H,
                 self.episode_scroll.pos,
                 n,
                 from_i,
             );
-            let row = if d.is_some_and(|d| {
-                from.rect.cy() > self.section_top_settled(2, d, measure) - self.scroll_target + self.block_h(2, d, measure)
-            }) {
+            let row = if from.rect.cx() > crate::ui::consts::MARGIN_X + episodes::W + episodes::GAP {
                 episodes::Row::Text
             } else {
                 episodes::Row::Still
@@ -3313,9 +3314,15 @@ impl DetailScreen {
         let Some(located) = focus.filter(|key| key.entry == self.entry).and_then(|key| self.locate(key.elem, meta)) else { return };
         let Some(detail) = self.detail(meta) else { return };
         self.scroll_target = if located.section() == 0 { 0.0 } else {
-            (self.section_top_settled(located.section(), detail, measure)
-                - crate::ui::detail_layout::TOP_MARGIN)
-                .max(0.0)
+            // An episode reveals its own ROW, not just the section top: the list is vertical now
+            // (issue #498), so walking up/down must keep the focused row in view.
+            let top = match located {
+                Located::Episode(i, _) => {
+                    self.section_top_settled(2, detail, measure) + episodes::row_y(i)
+                }
+                _ => self.section_top_settled(located.section(), detail, measure),
+            };
+            (top - crate::ui::detail_layout::TOP_MARGIN).max(0.0)
         };
     }
 
@@ -3459,20 +3466,9 @@ impl DetailScreen {
             self.guest_stars
                 .update(d.guest_stars.len(), guest_focus, &RowStyle::CAST, dt);
 
-            if let Some(i) = match focused {
-                Some(Located::Episode(i, _)) => Some(i),
-                _ => None,
-            } {
-                let target = card_row::scroll_into_view(
-                    self.episode_scroll.pos,
-                    i,
-                    d.episodes.len(),
-                    episodes::W,
-                    episodes::GAP,
-                    crate::ui::consts::SCR_W - 2.0 * crate::ui::consts::MARGIN_X,
-                );
-                self.episode_scroll.step(target, K_STRIP_SCROLL, dt);
-            }
+            // The episode list is VERTICAL now (issue #498): its rows ride the page's own scroll,
+            // so `reveal_focus` keeps the focused row in view and `episode_scroll` stays parked at 0.
+            self.episode_scroll.step(0.0, K_STRIP_SCROLL, dt);
             let tab_focus = match focused {
                 Some(Located::Season(i)) => Some(i),
                 _ => None,

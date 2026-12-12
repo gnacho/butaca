@@ -1576,8 +1576,10 @@ pub(crate) struct Detail {
     pub(crate) crew: Vec<Cast>,
     /// Guest stars (`People[].Type == "GuestStar"`), a shelf of their own under the cast — the
     /// owner's #500 pass. Same `Cast` shape as the main cast (a guest star IS an actor; only the
-    /// billing differs), so the row reuses the cast tile and its name-and-role caption.
-    #[serde(default)]
+    /// billing differs), so the row reuses the cast tile and its name-and-role caption. Omitted
+    /// from the wire when empty, so a server without guest stars round-trips byte-identically to
+    /// the fixtures recorded before the field existed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) guest_stars: Vec<Cast>,
     pub(crate) audio: Vec<Stream>,
     pub(crate) subs: Vec<Stream>,
