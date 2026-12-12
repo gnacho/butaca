@@ -546,6 +546,7 @@
     "other": "{count} resultados para «{query}» en todas las bibliotecas"
   },
   "browse.search.summary_empty": "Escribe para buscar en todas las bibliotecas",
+  "browse.search.summary_empty_scoped": "Escribe para buscar en {library}",
   "browse.search.shared_libraries": {
     "one": "{count} biblioteca compartida",
     "many": "{count} bibliotecas compartidas",

@@ -2349,6 +2349,13 @@
     "value": "Type to search all libraries",
     "description": "Search: the line above the results before anything has been typed."
   },
+  "browse.search.summary_empty_scoped": {
+    "value": "Type to search in {library}",
+    "args": {
+      "library": "str"
+    },
+    "description": "The search screen's invitation when it is scoped to the section being browsed"
+  },
   "browse.search.searching": {
     "value": "Searching {sources}",
     "args": {

@@ -559,6 +559,7 @@
     "other": "{count} выніку для «{query}» ва ўсіх бібліятэках"
   },
   "browse.search.summary_empty": "Увядзіце запыт для пошуку ва ўсіх бібліятэках",
+  "browse.search.summary_empty_scoped": "Увядзіце запыт для пошуку ў {library}",
   "browse.search.shared_libraries": {
     "one": "{count} агульная бібліятэка",
     "few": "{count} агульныя бібліятэкі",
