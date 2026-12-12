@@ -1148,6 +1148,14 @@ class Handler(BaseHTTPRequestHandler):
         if len(segs) == 3 and segs[0] == "Users" and segs[2] == "Views" and method == "GET":
             return self._send_json(200, {"Items": [dict(v) for v in lib.views]})
 
+        # /Users/{uid}/Suggestions — a deterministic slice of the movie catalog, in the same
+        # `Items` envelope a listing answers (the popover converts rows through movie_from_dto).
+        if len(segs) == 3 and segs[0] == "Users" and segs[2] == "Suggestions" and method == "GET":
+            limit = int((query.get("Limit") or ["24"])[0] or 24)
+            pool = [lib.items[i] for i in lib.movies][:limit]
+            return self._send_json(200, {"Items": [wire_row(it) for it in pool],
+                                         "TotalRecordCount": len(pool)})
+
         # /Users/{uid}/Items…
         if len(segs) >= 3 and segs[0] == "Users" and segs[2] == "Items":
             tail = segs[3] if len(segs) > 3 else None

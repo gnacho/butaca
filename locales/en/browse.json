@@ -2065,6 +2065,14 @@
     "value": "›",
     "description": "browse library page_next, the next-page chevron beside the count"
   },
+  "browse.library.suggestions": {
+    "value": "Suggestions",
+    "description": "browse library suggestions, the button that opens the viewer's suggestions popover"
+  },
+  "browse.library.suggestions_empty": {
+    "value": "No suggestions yet",
+    "description": "browse library suggestions_empty, the read-out when the server has no suggestions"
+  },
   "browse.library.videos": {
     "value": {
       "one": "{count} video",

@@ -467,6 +467,8 @@
   "browse.library.view_mode.thumbnail": "Мініяцюра",
   "browse.library.page_prev": "‹",
   "browse.library.page_next": "›",
+  "browse.library.suggestions": "Прапановы",
+  "browse.library.suggestions_empty": "Пакуль няма прапаноў",
   "browse.library.videos": {
     "one": "{count} відэа",
     "few": "{count} відэа",

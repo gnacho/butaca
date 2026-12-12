@@ -30,6 +30,10 @@ enum Action {
     Edit(QueryEdit),
     Select(SectionAddress),
     Recheck,
+    /// A suggestion row: open that item's detail.
+    Detail { sid: crate::registry::ServerId, rk: String },
+    /// A no-op read-out row (the empty-suggestions message); OK just dismisses.
+    None,
     /// The Playlists row: a destination, not a listing type or a source.
     Playlists,
 }
@@ -307,6 +311,30 @@ fn genre_draft(genres: &[GenreEntry], current: &[std::sync::Arc<GenreEntry>]) ->
     }
 }
 
+fn suggestions_draft(suggestions: &[crate::catalog::CatalogMovie]) -> MenuDraft {
+    let mut section = Section::new(crate::i18n::msg::browse_library_suggestions());
+    let mut rows = Vec::new();
+    let mut stamp = Stamp::default();
+    stamp.tag(15);
+    stamp.u32(suggestions.len() as u32);
+    if suggestions.is_empty() {
+        // A real server with no history answers an empty list: say so, never a silent empty table.
+        section = section.row(Row::new(crate::i18n::msg::browse_library_suggestions_empty()));
+        rows.push(("suggestions:empty".into(), Action::None, 0));
+    } else {
+        for (i, item) in suggestions.iter().enumerate() {
+            section = section.row(Row::new(&item.title));
+            stamp.str(&item.rk);
+            rows.push((
+                format!("suggestion:{}", item.rk),
+                Action::Detail { sid: item.sid, rk: item.rk.clone() },
+                i as i32,
+            ));
+        }
+    }
+    MenuDraft { stamp: stamp.finish(), sections: vec![section], rows, selected: 0 }
+}
+
 pub(crate) struct LibraryMenu {
     entry: EntryId,
     arg: LibraryMenuArg,
@@ -398,6 +426,7 @@ impl LibraryMenu {
             LibraryMenuKind::Sort => crate::i18n::msg::browse_library_sort_by(),
             LibraryMenuKind::Genre => crate::i18n::msg::browse_library_genre(),
             LibraryMenuKind::Sources => crate::i18n::msg::browse_library_libraries(),
+            LibraryMenuKind::Suggestions => crate::i18n::msg::browse_library_suggestions(),
         };
         let mut section = Section::new(title);
         match self.kind {
@@ -407,6 +436,9 @@ impl LibraryMenu {
             }
             LibraryMenuKind::Genre => {
                 return genre_draft(listing.genres(), listing.genres_on());
+            }
+            LibraryMenuKind::Suggestions => {
+                return suggestions_draft(listing.suggestions());
             }
             LibraryMenuKind::Sources => {
                 if let Some(current) = directory.current() {
@@ -470,6 +502,11 @@ impl LibraryMenu {
                 StoreId::Browse,
                 StoreCmd::Browse(BrowseCmd::RecheckShares),
             ))),
+            Action::Detail { sid, rk } => {
+                fx.push(Fx::App(AppFx::Library(crate::screens::registry::LibraryReq::Detail { sid, rk })));
+                fx.push(Fx::Nav(NavOp::Dismiss(self.entry)));
+            }
+            Action::None => fx.push(Fx::Nav(NavOp::Dismiss(self.entry))),
             Action::Playlists => {
                 fx.push(Fx::Deliver(
                     MachineId::Instance(self.arg.host),
@@ -510,6 +547,15 @@ impl<H: LibraryLike> Machine<H> for LibraryMenu {
                         StoreCmd::Browse(BrowseCmd::Addressed {
                             target: self.arg.target,
                             work: LibraryWork::Genres,
+                        }),
+                    )));
+                }
+                if self.kind == LibraryMenuKind::Suggestions {
+                    fx.push(Fx::App(AppFx::Store(
+                        StoreId::Browse,
+                        StoreCmd::Browse(BrowseCmd::Addressed {
+                            target: self.arg.target,
+                            work: LibraryWork::Suggestions,
                         }),
                     )));
                 }
@@ -913,6 +959,25 @@ mod tests {
 
         let filtered = genre_draft(&[drama.clone()], &[std::sync::Arc::new(drama.clone())]);
         assert!(matches!(&filtered.rows[1].1, Action::Edit(QueryEdit::Genre(Some(id))) if id == "7"));
+    }
+
+    /// The Suggestions popover lists rows that open their detail, and an empty answer is a real
+    /// read-out row (never a silent empty table).
+    #[test]
+    fn suggestions_popover_lists_rows_and_reports_an_empty_answer() {
+        let sid = crate::registry::ServerId::from_raw(0);
+        let item = |rk: &str, title: &str| crate::catalog::CatalogMovie {
+            sid, rk: rk.into(), title: title.into(), ..Default::default()
+        };
+        let empty = suggestions_draft(&[]);
+        assert_eq!(empty.rows.len(), 1);
+        assert!(matches!(&empty.rows[0].1, Action::None), "the empty read-out is the only row");
+        assert_eq!(empty.sections[0].rows.len(), 1);
+
+        let draft = suggestions_draft(&[item("a", "Alpha"), item("b", "Beta")]);
+        assert_eq!(draft.rows.len(), 2);
+        assert!(matches!(&draft.rows[0].1, Action::Detail { rk, .. } if rk == "a"));
+        assert!(matches!(&draft.rows[1].1, Action::Detail { rk, .. } if rk == "b"));
     }
 
     fn source_sections() -> (Vec<SrcGroup>, Vec<crate::browse::view::SectionView>) {

@@ -35,6 +35,7 @@ struct ListingData {
     genres_on: Arc<Vec<Arc<GenreEntry>>>,
     unwatched: bool,
     favorites: bool,
+    suggestions: Arc<Vec<crate::catalog::CatalogMovie>>,
     cursor: Option<Arc<super::Cursor>>,
 }
 
@@ -169,6 +170,7 @@ impl ListingSnapshot {
                 genres_on: Arc::new(Vec::new()),
                 unwatched: false,
                 favorites: false,
+                suggestions: Arc::new(Vec::new()),
                 cursor: None,
             }),
         }
@@ -261,6 +263,10 @@ impl<'a> ListingView<'a> {
     /// The Favoritos filter AS APPLIED — `false` while collections are listed, like [`unwatched`].
     pub(crate) fn favorites(self) -> bool {
         self.0.data.as_ref().is_some_and(|s| s.favorites && s.library_type.filters())
+    }
+    /// The viewer's suggestions, fetched for the popover (empty until they land).
+    pub(crate) fn suggestions(self) -> &'a [crate::catalog::CatalogMovie] {
+        self.0.data.as_ref().map_or(&[], |s| s.suggestions.as_slice())
     }
     pub(crate) fn library_type(self) -> super::LibraryType {
         self.0.data.as_ref().map_or(super::LibraryType::default(), |s| s.library_type)
@@ -369,6 +375,7 @@ impl super::BrowseState {
                     genres_on: Arc::new(state.genre_filter.clone()),
                     unwatched: state.unwatched,
                     favorites: state.favorites,
+                    suggestions: state.suggestions.clone(),
                     cursor: state.cursor.clone(),
                 }),
         }

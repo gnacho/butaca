@@ -281,7 +281,7 @@ pub(crate) enum PlaylistsReq {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum LibraryMenuKind { Sort, Genre, Sources, Type }
+pub(crate) enum LibraryMenuKind { Sort, Genre, Sources, Type, Suggestions }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LibraryMenuArg {
     pub host: crate::ui::machine::InstanceId,
@@ -297,6 +297,7 @@ impl crate::ui::machine::LogicalState for LibraryMenuArg {
             .u64(self.target.section as u64).u32(match self.kind {
                 LibraryMenuKind::Sort => 0, LibraryMenuKind::Genre => 1,
                 LibraryMenuKind::Sources => 2, LibraryMenuKind::Type => 3,
+                LibraryMenuKind::Suggestions => 4,
             });
         for value in self.anchor { c.u32(value); }
     }

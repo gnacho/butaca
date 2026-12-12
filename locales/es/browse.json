@@ -462,6 +462,8 @@
   "browse.library.view_mode.thumbnail": "Miniatura",
   "browse.library.page_prev": "‹",
   "browse.library.page_next": "›",
+  "browse.library.suggestions": "Sugerencias",
+  "browse.library.suggestions_empty": "Aún no hay sugerencias",
   "browse.library.videos": {
     "one": "{count} vídeo",
     "many": "{count} vídeos",

@@ -73,6 +73,8 @@ const VIEW_MODE: u32 = 14;
 const GENRES: u32 = 11;
 /// **The Favoritos toggle** — filters the listing to the viewer's hearted items.
 const FAVORITES: u32 = 9;
+/// **The Sugerencias button** — opens the popover listing the viewer's suggestions.
+const SUGGESTIONS: u32 = 12;
 /// **The visible paging controls** — previous / next page, beside the count.
 const PAGING_PREV: u32 = 15;
 const PAGING_NEXT: u32 = 16;
@@ -744,13 +746,14 @@ impl LibraryScreen {
             let direction = if elem == PAGING_PREV { -1 } else { 1 };
             return self.command(LibraryCmd::Page(direction), cx, fx);
         }
-        if [TYPE, SORT, GENRES, MORE].contains(&elem) {
+        if [TYPE, SORT, GENRES, SUGGESTIONS, MORE].contains(&elem) {
             if let (Some(target), Some(placed)) = (self.requested_address(cx), <Self as Focusable<H>>::place(self, &elem, cx, At::SpringTarget)) {
                 let r = placed.rest_rect;
                 fx.push(Fx::App(AppFx::Library(LibraryReq::Menu {
                     kind: if elem == MORE { crate::screens::registry::LibraryMenuKind::Sources }
                         else if elem == SORT { crate::screens::registry::LibraryMenuKind::Sort }
                         else if elem == TYPE { crate::screens::registry::LibraryMenuKind::Type }
+                        else if elem == SUGGESTIONS { crate::screens::registry::LibraryMenuKind::Suggestions }
                         else { crate::screens::registry::LibraryMenuKind::Genre },
                     anchor: [r.x.to_bits(), r.y.to_bits(), r.w.to_bits(), r.h.to_bits()], target,
                 })));

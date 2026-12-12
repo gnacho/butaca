@@ -378,6 +378,8 @@ pub(crate) enum LibraryWork {
     },
     Letters,
     Genres,
+    /// The viewer's suggestions (`/Users/{id}/Suggestions`) for the popover.
+    Suggestions,
     Hubs {
         may_publish: bool,
     },

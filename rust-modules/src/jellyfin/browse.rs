@@ -224,6 +224,14 @@ pub(crate) fn fetch_genres(c: &JfClient, key: i64) -> Option<Vec<GenreEntry>> {
     Some(out)
 }
 
+/// The viewer's suggestions → the popover's rows, in the same `CatalogMovie` shape a listing uses
+/// (so a row opens the same detail page a card would). `None` is the failure sentinel; an empty
+/// answer is a real (empty) list the popover reports, not a failure.
+pub(crate) fn fetch_suggestions(c: &JfClient, limit: i64) -> Option<Vec<CatalogMovie>> {
+    let res = c.suggestions(limit)?;
+    Some(res.items.iter().filter_map(|it| super::convert::movie_from_dto(it, SERVER_ID, 0)).collect())
+}
+
 /// The A-Z rail's letter table of one section, the counterpart of the retired
 /// `firstCharacter` directory (see [`JfClient::letter_counts`]). The counts MUST describe
 /// exactly the section's listing or `letter_start`'s prefix sums would index the wrong rows,

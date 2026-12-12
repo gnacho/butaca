@@ -24,9 +24,9 @@ impl LibraryScreen {
     /// close the row.
     pub(super) fn toolbar_elems(&self) -> &'static [u32] {
         if self.listed.filters() {
-            &[TYPE, SORT, GENRES, FAVORITES, VIEW_MODE, PAGING_PREV, PAGING_NEXT]
+            &[TYPE, SORT, GENRES, FAVORITES, SUGGESTIONS, VIEW_MODE, PAGING_PREV, PAGING_NEXT]
         } else {
-            &[TYPE, SORT, VIEW_MODE, PAGING_PREV, PAGING_NEXT]
+            &[TYPE, SORT, SUGGESTIONS, VIEW_MODE, PAGING_PREV, PAGING_NEXT]
         }
     }
 
@@ -42,10 +42,11 @@ impl LibraryScreen {
         CString::new(format!("{shown} de {total}")).unwrap_or_default()
     }
 
-    /// A label for the Favoritos pill and the paging chevrons.
+    /// A label for the Favoritos pill, the Sugerencias button and the paging chevrons.
     pub(super) fn control_label(&self, elem: u32) -> &'static CStr {
         match elem {
             FAVORITES => crate::i18n::msg::browse_kind_favorites_c(),
+            SUGGESTIONS => crate::i18n::msg::browse_library_suggestions_c(),
             PAGING_PREV => crate::i18n::msg::browse_library_page_prev_c(),
             PAGING_NEXT => crate::i18n::msg::browse_library_page_next_c(),
             _ => unreachable!("only the pill and chevrons reach control_label"),
@@ -69,7 +70,7 @@ impl LibraryScreen {
 
     /// One control's width: a chip measured by its two runs, a verb pill by its label.
     pub(super) fn control_width<H: LibraryLike>(&self, elem: u32, cx: &Cx<'_, H>) -> f32 {
-        if matches!(elem, FAVORITES | PAGING_PREV | PAGING_NEXT) {
+        if matches!(elem, FAVORITES | SUGGESTIONS | PAGING_PREV | PAGING_NEXT) {
             cx.measure.width(self.control_label(elem), crate::ui::theme::size::CAPTION, false)
                 + 2.0 * crate::ui::widgets::STRIP_PAD
         } else {

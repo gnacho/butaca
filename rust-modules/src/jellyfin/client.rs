@@ -826,6 +826,17 @@ impl JfClient {
         ))
     }
 
+    /// The viewer's suggestions — `GET /Users/{id}/Suggestions`, a user-level list of recommended
+    /// items the client opens as a popover over the Library. Returns the same `Items` envelope a
+    /// listing does; the rows convert through [`super::convert::movie_from_dto`].
+    pub(crate) fn suggestions(&self, limit: i64) -> Option<ItemsResult> {
+        let user_id = self.user_id()?;
+        self.get_json(&format!(
+            "/Users/{user_id}/Suggestions?Limit={limit}&Fields={}&EnableImageTypes=Primary,Backdrop",
+            Self::LISTING_FIELDS
+        ))
+    }
+
     pub(crate) fn collection_children(
         &self,
         boxset_id: &str,
@@ -2473,6 +2484,19 @@ mod tests {
         let media = reqs[1].lines().next().unwrap();
         assert!(media.contains("IncludeItemTypes=Movie"), "scoped to movies: {media}");
         assert!(!media.contains("Series"), "no shows in a movies-scoped search: {media}");
+    }
+
+    /// The suggestions endpoint is a plain authed GET over `/Users/{id}/Suggestions`.
+    #[test]
+    fn suggestions_is_a_plain_authed_get() {
+        let server = MockServer::start(vec![(200, AUTH_OK), (200, r#"{"Items":[],"TotalRecordCount":0}"#)]);
+        let client = JfClient::new(Origin::http("127.0.0.1", server.port as i32), "dev-1".into());
+        client.authenticate_by_name("demo", "").unwrap();
+        client.suggestions(24).expect("suggestions parse");
+        let reqs = server.finish();
+        let head = reqs[1].lines().next().unwrap();
+        assert!(head.starts_with("GET /Users/u-1/Suggestions?"), "{head}");
+        assert!(head.contains("Limit=24"));
     }
 
     /// The transcode kill is a DELETE naming the PlaySessionId, and every write here fails
