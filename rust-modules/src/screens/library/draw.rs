@@ -110,6 +110,7 @@ impl LibraryScreen {
         // scroll, the same spring the grid, the shelves and the rail are placed from.
         f.scrolled_to(crate::ui::widgets::brand_scroll(self.scroll.pos));
         crate::ui::profile::phase("lb.ground", || {
+            self.draw_backdrop(f);
             self.ground.draw(f.painter.alpha(f.page_alpha), Rect::FULL);
         });
         let layout = self.pair.layout();
@@ -130,6 +131,24 @@ impl LibraryScreen {
             }),
         });
         self.plaintext_alert.draw(f, self.entry);
+    }
+
+    /// The page's random film backdrop: the picked title's artwork, cropped to fill the panel,
+    /// under a scrim that keeps the head's copy legible. Drawn beneath the ambient wash so the
+    /// wash's focus-keyed tint still reads over it. Skips silently until the texture has decoded,
+    /// exactly as a card does.
+    fn draw_backdrop<H: LibraryLike>(&self, f: &DrawFrame<'_, '_, H>) {
+        let Some(item) = self.backdrop_item(f.cx) else { return };
+        let path = if item.art.is_empty() { &item.thumb } else { &item.art };
+        let (tex, tw, th) = crate::ui::widgets::resolve_tex_wh_on(item.sid, path, 1280, 720, 0);
+        if tex == 0 { return; }
+        let p = f.painter.alpha(f.page_alpha);
+        let rect = Rect::FULL.cover(tw, th);
+        p.tex(tex, rect, 0.0, theme::with_a(theme::TINT_WHITE, 1.0));
+        // The scrim that keeps the title and control row legible over an arbitrary backdrop. Its
+        // strength is the shared panel dim, the same role every owned surface reads its text from.
+        let scrim = theme::scrim(theme::underlay::DIM_PANEL);
+        p.rect(Rect::FULL, 0.0, scrim, scrim, 0.0);
     }
 
     fn draw_document<H: LibraryLike>(&self, f: &mut DrawFrame<'_, '_, H>) {
@@ -255,7 +274,7 @@ impl LibraryScreen {
         for &elem in self.toolbar_elems() {
             let Some(placed) = <Self as Focusable<H>>::place(self, &elem, f.cx, At::Drawn) else { continue };
             let focused = f.focus.current.is_some_and(|key| key.elem == elem);
-            if matches!(elem, ALEATORIO | UNWATCHED) {
+            if matches!(elem, UNWATCHED) {
                 // A verb pill, in the band's own grammar (the reference draws these as outlined
                 // pills beside the chips); `Solo no vistas` states itself when it is ON.
                 let label = self.control_label(elem);

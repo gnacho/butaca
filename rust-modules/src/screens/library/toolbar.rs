@@ -23,9 +23,9 @@ impl LibraryScreen {
     /// Every library lists more than one type ([`crate::browse::LibraryType::offered`]), so TYPE
     /// always leads; FILTER goes while the listed type takes no filters (collections).
     pub(super) fn toolbar_elems(&self) -> &'static [u32] {
-        // The reference's control row: the chips, then the two plain pills. `Solo no vistas` is a
-        // filter, so it goes where filters are supported (a collections listing takes none).
-        if self.listed.filters() { &[TYPE, SORT, FILTER, ALEATORIO, UNWATCHED] } else { &[TYPE, SORT, ALEATORIO] }
+        // The reference's control row: the chips, then the `Solo no vistas` pill. It is a filter,
+        // so it goes where filters are supported (a collections listing takes none).
+        if self.listed.filters() { &[TYPE, SORT, FILTER, UNWATCHED] } else { &[TYPE, SORT] }
     }
 
     /// The count the reference prints ahead of the row: `13 de 16` — what this page has loaded of
@@ -40,17 +40,17 @@ impl LibraryScreen {
         CString::new(format!("{shown} de {total}")).unwrap_or_default()
     }
 
-    /// A label for the two pills that are a verb rather than a `name · value` chip.
+    /// A label for the verb pill that states itself when it is ON.
     pub(super) fn control_label(&self, elem: u32) -> &'static CStr {
         match elem {
             UNWATCHED => crate::i18n::msg::browse_library_unwatched_only_c(),
-            _ => crate::i18n::msg::browse_library_random_c(),
+            _ => unreachable!("only the verb pill reaches control_label"),
         }
     }
 
     /// One control's width: a chip is measured by its two runs, a verb pill by its label alone.
     pub(super) fn control_width<H: LibraryLike>(&self, elem: u32, cx: &Cx<'_, H>) -> f32 {
-        if matches!(elem, ALEATORIO | UNWATCHED) {
+        if matches!(elem, UNWATCHED) {
             cx.measure.width(self.control_label(elem), crate::ui::theme::size::CAPTION, false)
                 + 2.0 * CONTROL_PAD_X
         } else {

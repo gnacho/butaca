@@ -78,8 +78,7 @@ const TAB_ALL: u32 = 8;
 const TAB_FAVORITES: u32 = 9;
 const TAB_COLLECTIONS: u32 = 10;
 const TAB_GENRES: u32 = 11;
-/// The reference's control row: a random title and the `Solo no vistas` toggle, beside the chips.
-const ALEATORIO: u32 = 12;
+/// The reference's control row's `Solo no vistas` toggle, beside the chips.
 const UNWATCHED: u32 = 13;
 /// The genres panel's chips start here — see [`genres`].
 const GENRE_ELEM_BASE: u32 = 100;
@@ -666,6 +665,33 @@ impl LibraryScreen {
         H::section_hubs(cx).shelves().iter().find(|s| s.id == self.shelves[row].id)?.items.get(col)
     }
 
+    /// **The film whose backdrop grounds the page, drawn at random from the listing.** The pick is
+    /// deterministic — an FNV-1a hash of the listing's own identity, never the wall clock — so the
+    /// capture scenes and replay stay byte-stable, while it still reads as arbitrary rather than
+    /// "the first title". Walks forward from the seed to the first item that has artwork, so a
+    /// leading run of artless rows cannot leave the page on the flat clear.
+    fn backdrop_item<'a, H: LibraryLike>(&self, cx: &Cx<'a, H>) -> Option<&'a crate::catalog::CatalogMovie> {
+        let listing = H::listing(cx);
+        let total = listing.total().max(0) as usize;
+        if total == 0 { return None; }
+        let id = listing.id()?;
+        let mut h = 0x811c_9dc5u32;
+        for word in [id.epoch, id.query, u32::from(id.sid.raw()), id.section as u32] {
+            h ^= word;
+            h = h.wrapping_mul(0x0100_0193);
+        }
+        let start = (h as usize) % total;
+        for offset in 0..total {
+            let index = (start + offset) % total;
+            if let Some(item) = listing.item(index) {
+                if !item.art.is_empty() || !item.thumb.is_empty() {
+                    return Some(item);
+                }
+            }
+        }
+        None
+    }
+
     pub(crate) fn grid_position(&self, focus: Option<FocusKey<u32>>) -> Option<(usize, usize)> {
         let key = focus.filter(|key| key.entry == self.entry)?;
         self.pair.detail.index_of(key.elem).map(|index| (index / self.layout.cols(), index % self.layout.cols()))
@@ -765,28 +791,6 @@ impl LibraryScreen {
             }
             return Handled::Yes;
         }
-        // **`Aleatorio`**: one title of THIS listing, drawn from what the page has loaded. The seed
-        // is the frame's own millisecond, because a screen owns no clock and a fixed seed would
-        // open the same film every time.
-        if elem == ALEATORIO {
-            let listing = H::listing(cx);
-            let total = listing.total().max(0);
-            let mut shown = Vec::new();
-            let mut i = 0usize;
-            while (i as i64) < total {
-                let Some(item) = listing.item(i) else { break };
-                if !item.rk.is_empty() {
-                    shown.push((item.sid, item.rk.clone()));
-                }
-                i += 1;
-            }
-            if !shown.is_empty() {
-                let pick = (cx.tick.ms as usize) % shown.len();
-                let (sid, rk) = shown.swap_remove(pick);
-                fx.push(Fx::App(AppFx::Library(LibraryReq::Detail { sid, rk })));
-            }
-            return Handled::Yes;
-        }
         // **`Solo no vistas`**: the listing's own filter, flipped through the store so the pill
         // and the grid can never disagree about it.
         if elem == UNWATCHED {
@@ -847,10 +851,6 @@ impl LibraryScreen {
         }
         if elem == crate::ui::dispatch::STRIP_BASE + 7 {
             fx.push(Fx::App(AppFx::Loop(super::registry::LoopReq::AccountSettings)));
-            return Handled::Yes;
-        }
-        if elem == crate::ui::dispatch::STRIP_BASE + 9 {
-            fx.push(Fx::App(AppFx::Loop(super::registry::LoopReq::ChromeRandom)));
             return Handled::Yes;
         }
         let strip = crate::ui::dispatch::STRIP_BASE;

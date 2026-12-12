@@ -787,6 +787,38 @@ fn toolbar_stops_use_the_shared_value_chip_measurement() {
 }
 
 #[test]
+fn backdrop_pick_is_deterministic_and_skips_artless_rows() {
+    let _guard = crate::testlock::serial();
+    let sid = crate::registry::ServerId::from_raw(0);
+    // The first title carries no art; the pick must walk past it to one that has a backdrop.
+    let items: Vec<_> = (0..12).map(|i| Some(crate::catalog::CatalogMovie {
+        sid,
+        rk: format!("{}", i + 1),
+        title: format!("s{i:04x}"),
+        art: if i == 0 { String::new() } else { format!("/Items/{i}/Images/Backdrop/0") },
+        ..Default::default()
+    })).collect();
+    let mut fixture = Fixture::new();
+    fixture.listing = crate::browse::view::ListingSnapshot::fixture(sid, items, vec![("A".into(), 12)]);
+    let page = fixture.screen();
+    let cx = fixture.cx(None);
+    let first = page.backdrop_item(&cx).expect("a listing with art has a backdrop");
+    assert!(!first.art.is_empty(), "the pick skips an artless leading row");
+    // Same listing, same pick: the hash of the listing identity, not the wall clock.
+    let again = page.backdrop_item(&cx).expect("stable pick");
+    assert_eq!(first.rk, again.rk, "the pick is deterministic for one listing");
+}
+
+#[test]
+fn artless_listing_has_no_backdrop() {
+    let _guard = crate::testlock::serial();
+    let fixture = Fixture::new(); // every fixture row has empty art/thumb
+    let page = fixture.screen();
+    assert!(page.backdrop_item(&fixture.cx(None)).is_none(),
+        "a listing with no artwork keeps the flat ground");
+}
+
+#[test]
 fn section_grid_memories_do_not_overwrite_one_another() {
     let _guard = crate::testlock::serial();
     let mut fixture = Fixture::new();
@@ -1006,14 +1038,14 @@ fn walking_the_control_row_leaves_the_grids_own_memory_alone() {
     let mut engine = FocusEngine::new();
     let exact = page.key(page.pair.detail.elem_at(23).unwrap());
     engine.set(OWNER, exact, Some(page.pair.groups_config().detail), By::Restore);
-    // **The row is five controls since the reference's two pills** (`Aleatorio`, `Solo no vistas`),
-    // so its RIGHT edge is the row's own Stop. What matters — and what this pins — is that walking
-    // it never disturbs the grid's remembered card.
+    // **The row is four controls since the reference's pill** (`Solo no vistas`) follows three
+    // chips, so its RIGHT edge is the row's own Stop. What matters — and what this pins — is that
+    // walking it never disturbs the grid's remembered card.
     engine.set(OWNER, page.key(UNWATCHED), Some(page.toolbar_group()), By::Dir);
     assert_eq!(direction(&mut page, &mut engine, &fixture, Dir::Right), 0, "the row's right edge holds");
     assert_eq!(engine.current(OWNER), Some(page.key(UNWATCHED)));
     direction(&mut page, &mut engine, &fixture, Dir::Left);
-    assert_eq!(engine.current(OWNER), Some(page.key(ALEATORIO)), "LEFT walks the row");
+    assert_eq!(engine.current(OWNER), Some(page.key(FILTER)), "LEFT walks the row");
     assert_eq!(engine.remembered_for(ENTRY).iter()
         .find(|(g, _)| *g == page.pair.groups_config().detail).unwrap().1, exact.elem,
         "the toolbar's own walk leaves the grid's memory alone");
