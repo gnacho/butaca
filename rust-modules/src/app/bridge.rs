@@ -2239,12 +2239,11 @@ pub(crate) fn player_hud_policy(d: &Dispatcher<AppHost>) -> HudPolicy {
 /// the screen, but during playback that content routinely spans ~90% of the screen's width from
 /// the left safe margin — wide enough to reach every one of those panels' bottom-right-anchored
 /// rects — and on the player route it has always painted genuinely last, i.e. on TOP of them.
-/// `More` is the sharpest case: it carries the very "Stats for nerds" toggle this panel answers
-/// to, so drawing over it hid the control that turns the panel off (issue #163). The non-player
-/// routes never had this problem because `app/run.rs`'s other `diagnostics.draw()` call already
-/// sits UNDER that route's own popovers (the account/item menu carries the same toggle there) —
-/// this is the player route catching up to a rule the rest of the app already keeps, now that one
-/// of its own panels carries a control too.
+/// `More` was the sharpest case: it used to carry the very "Stats for nerds" toggle this panel
+/// answers to, so drawing over it hid the control that turned the panel off (issue #163). That row
+/// is gone (#494) and the panel has no product control at all now, but the rule stands on its own —
+/// a read-out painted over the panel you are operating is a defect whether or not the panel is the
+/// way to dismiss it.
 pub(crate) fn player_diagnostics_visible(d: &Dispatcher<AppHost>) -> bool {
     !player_overlay_up(d)
 }

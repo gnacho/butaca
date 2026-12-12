@@ -574,8 +574,9 @@ pub(crate) fn state(ps: &crate::route::PlaybackSession) -> shared::PlaybackState
 /// The one line that makes a phone photograph of the failure read-out a complete report:
 /// `Butaca 0.6.0-dev · webOS 4.10.2 · 43LM6300PVB · m3r · tv_pipeline`. It exists because
 /// issue #63 arrived as a title, a model name and nothing else — no version, no reason — and the
-/// only surface carrying those facts (Stats for nerds) is reachable from the player's overflow
-/// menu alone and is force-closed on leaving playback, so a failed session had no way to show them.
+/// only surface carrying those facts (Stats for nerds) was reachable from a menu that a viewer
+/// would never open, and it is force-closed on leaving playback, so a failed session had no way to
+/// show them.
 ///
 /// Pure. Every part is a product identity or a closed vocabulary: the version every surface shares
 /// (`server::identity`), the firmware release, the set (model · board · hw — the rule
