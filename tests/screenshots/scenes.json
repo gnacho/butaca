@@ -39,6 +39,7 @@
     },
     {
       "name": "account-menu",
+      "port": 32499,
       "free_regions": [[740, 468, 360, 42]],
       "tolerance_reason": "The mock server's loopback port is ephemeral and the centered server dialog renders that complete address under the active profile. Only its text box may move; the dialog title, selection, actions, profile chip and page behind still grade at 1.",
       "state": "The account menu open over a LANDED Home (the menu waits for 800 ms of rest, so the hero backdrop is in).",
@@ -144,6 +145,7 @@
     },
     {
       "name": "settings",
+      "port": 32499,
       "free_regions": [[220, 440, 360, 50], [1635, 50, 110, 70]],
       "max_delta": 3,
       "tolerance_reason": "Two ephemeral facts are free: the mock server listens on a new loopback port in each capture, and the status clock is wall time. Only the server address box and clock box are free; every Settings pixel, including the title, cards, focus and synthetic ground, still grades at 3 or better.",
