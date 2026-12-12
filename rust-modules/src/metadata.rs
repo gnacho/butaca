@@ -266,8 +266,8 @@ impl MetadataAdapter {
 /// list that will never arrive (see `ui::detail::spot_season_gate`).
 #[derive(Clone, Default, PartialEq, Debug)]
 pub(crate) struct Spot {
-    /// section id (0 hero, 1 tabs, 2 episodes, 3 related, 4 cast, 5 about, 6 extras).
-    /// Indexed by identity, not visual position — see [`SPOT_SECTION_SLOTS`].
+    /// section id (0 hero, 1 tabs, 2 episodes, 3 related, 4 cast, 5 guest stars, 6 extras,
+    /// 7 season rail). Indexed by identity, not visual position — see [`SPOT_SECTION_SLOTS`].
     pub(crate) section: c_int,
     /// focused item within that section
     pub(crate) col: c_int,

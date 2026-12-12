@@ -20,8 +20,8 @@ pub(crate) enum SectionId {
     Related = 3,
     Cast = 4,
     /// Guest stars, the row under the cast (the owner's #500 pass). Slot 5 is the number the
-    /// retired About footer held; it is reused rather than re-numbered, so `saved_col` and every
-    /// saved `Spot` keep their 7-slot layout.
+    /// retired About footer held; it is reused rather than re-numbered, so the slots above it
+    /// keep their existing ids.
     GuestStars = 5,
     Extras = 6,
     /// "More from season X" — an episode's sibling rail (the owner's #499 pass). Only an episode
