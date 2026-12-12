@@ -4318,18 +4318,26 @@ fn jellyfin_transcode_seek(
         reject_preparation();
         return None;
     }
-    // The MediaSource id the route was resolved under. `build_stream_jellyfin` derives it the
-    // same way (`msid = ""` when the part IS the item id — a GUID item with no separate source).
+    // The MediaSource id the route was resolved under, by the shared rule (#469): the picked
+    // version's id, else the item's own — never empty, because the server ignores the track indices
+    // without it and a re-cut would come back on the default language.
     let part = ps
         .request
         .as_ref()
         .map(|request| request.part.clone())
         .unwrap_or_default();
-    let msid = if part == rk { String::new() } else { part };
+    let msid = crate::route::media_source_id_for(&rk, &part).to_string();
     // 1 Jellyfin tick = 100 ns, so 1 second is 10^7 ticks (the profile's units rule, outbound half).
-    let body = crate::jellyfin::profile::playback_info_body(
+    //
+    // **The re-cut carries the track in use**, not just the offset: this is the same body a
+    // mid-playback switch sends, so the viewer's audio stays chosen across a seek instead of
+    // snapping back to the server's default.
+    let body = crate::jellyfin::profile::playback_info_body_for(
         cur_ceiling(ps),
         offset_secs.saturating_mul(10_000_000),
+        &msid,
+        Some(cur_audio_sid(ps) as i32),
+        None,
     );
     let Some(info) = c.playback_info(rk, &msid, &body) else {
         reject_preparation();
