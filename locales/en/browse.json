@@ -3,6 +3,10 @@
     "value": "This account",
     "description": "browse account own"
   },
+  "browse.account.menu_title": {
+    "value": "Profile",
+    "description": "The profile menu's title when no one is signed in; otherwise the account's own name"
+  },
   "browse.action.more": {
     "value": "MORE",
     "description": "browse action more"

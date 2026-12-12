@@ -385,7 +385,13 @@ impl AccountMenuScreen {
         // The native additions follow, below the server choices: sign-in/sign-out, Settings, and
         // the compile-time lab action.
         self.rows.extend(rows_for(signed_in));
-        self.header = crate::i18n::msg::settings_servers_change().to_string();
+        // **The panel is the PROFILE's, not the server picker's** (#503): it carries the server
+        // list, the door to add one AND Settings, so its title is whose menu this is — the signed
+        // in account's own name, or the generic word when nobody is. Titling it "Change server"
+        // described one of its three jobs and read as a different panel.
+        self.header = name
+            .clone()
+            .unwrap_or_else(|| crate::i18n::msg::browse_account_menu_title().to_string());
 
         // The reference's dialog has no scrollable list: it is a short stack of cards, and the
         // panel's height comes from the row count. Selection lands on the row that is safe to press:
@@ -789,7 +795,8 @@ mod tests {
         let mut menu = AccountMenuScreen::new(EntryId(0));
         menu.build();
         assert!(menu.built);
-        assert_eq!(menu.header, crate::i18n::msg::settings_servers_change());
+        assert_eq!(menu.header, "demo",
+            "the profile menu is titled with the signed-in account's own name (#503)");
         // **Signed in, the dialog is the server cards and *Add server*, then Settings** (which
         // moved here from the bar's gear, #503). `Cerrar sesión` is Settings' own row.
         assert_eq!(menu.rows, vec![Action::AddServer, Action::Settings]);
