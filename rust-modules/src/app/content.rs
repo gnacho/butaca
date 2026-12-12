@@ -903,10 +903,6 @@ fn library_requests(app: &mut App, now: u32) {
                     Some(crate::app::chrome::Pill::Section(kind)), Some(ret));
             }
             // The Library's own tab band: the same command the TYPE menu's row delivers.
-            LibraryReq::Type(kind) => {
-                crate::app::bridge::Bridge::library_command(&mut app.pages,
-                    crate::screens::registry::LibraryCmd::SetType(kind));
-            }
             LibraryReq::Tab(tab) => {
                 bridge::nav_tab(&mut app.pages, &mut app.bridge, tab,
                     Some(crate::app::chrome::Pill::Home), Some(ret));

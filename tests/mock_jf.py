@@ -1148,6 +1148,14 @@ class Handler(BaseHTTPRequestHandler):
         if len(segs) == 3 and segs[0] == "Users" and segs[2] == "Views" and method == "GET":
             return self._send_json(200, {"Items": [dict(v) for v in lib.views]})
 
+        # /Users/{uid}/Suggestions — a deterministic slice of the movie catalog, in the same
+        # `Items` envelope a listing answers (the popover converts rows through movie_from_dto).
+        if len(segs) == 3 and segs[0] == "Users" and segs[2] == "Suggestions" and method == "GET":
+            limit = int((query.get("Limit") or ["24"])[0] or 24)
+            pool = [lib.items[i] for i in lib.movies][:limit]
+            return self._send_json(200, {"Items": [wire_row(it) for it in pool],
+                                         "TotalRecordCount": len(pool)})
+
         # /Users/{uid}/Items…
         if len(segs) >= 3 and segs[0] == "Users" and segs[2] == "Items":
             tail = segs[3] if len(segs) > 3 else None
@@ -1315,6 +1323,7 @@ class Handler(BaseHTTPRequestHandler):
         sort_by = (query.get("SortBy") or ["SortName"])[0].split(",")[0]
         descending = (query.get("SortOrder") or ["Ascending"])[0].split(",")[0] == "Descending"
         unwatched_only = any(v.lower() == "false" for v in query.get("IsPlayed", []))
+        favorite_only = "IsFavorite" in (query.get("Filters") or [""])[0].split(",")
         genre_ids = [g for v in query.get("GenreIds", []) for g in v.split(",") if g]
         starts = (query.get("NameStartsWith") or [None])[0]
         terms = (query.get("searchTerm") or [None])[0]
@@ -1334,6 +1343,8 @@ class Handler(BaseHTTPRequestHandler):
             pool = [it for it in pool if terms.lower() in it["Name"].lower()]
         if unwatched_only:
             pool = [it for it in pool if not lib.played(it)]
+        if favorite_only:
+            pool = [it for it in pool if it.get("UserData", {}).get("IsFavorite")]
         if genre_ids:
             by_name = {lib.genres[g]["Name"] for g in genre_ids if g in lib.genres}
             pool = [it for it in pool if by_name.intersection(it.get("Genres", []))]

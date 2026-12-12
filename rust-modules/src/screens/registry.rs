@@ -250,11 +250,6 @@ pub(crate) enum LibraryReq {
     ItemMenu { sid: crate::registry::ServerId, rk: String, from_deck: bool },
     Account,
     Tab(HomeTab),
-    /// **A tab from the Library's own band** (the reference's `Películas` / `Colecciones`): the
-    /// listing TYPE to show. A screen may not run an app command, and the menu that owns this
-    /// choice today is presented by the app — so the request carries the type and the loop turns
-    /// it into the same `LibraryCmd::SetType` the menu's row does.
-    Type(crate::browse::LibraryType),
     BackToHome { kind: crate::stores::browse::SecKind },
     /// A detail page's genre chip: open the Library filtered by that genre.
     OpenGenre(String),
@@ -286,7 +281,7 @@ pub(crate) enum PlaylistsReq {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum LibraryMenuKind { Sort, Filter, Genre, Sources, Type }
+pub(crate) enum LibraryMenuKind { Sort, Genre, Sources, Type, Suggestions }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LibraryMenuArg {
     pub host: crate::ui::machine::InstanceId,
@@ -300,8 +295,9 @@ impl crate::ui::machine::LogicalState for LibraryMenuArg {
     fn write(&self, c: &mut crate::ui::machine::Canon) {
         c.u32(self.host.0).u32(self.target.epoch).u32(u32::from(self.target.sid.raw()))
             .u64(self.target.section as u64).u32(match self.kind {
-                LibraryMenuKind::Sort => 0, LibraryMenuKind::Filter => 1,
-                LibraryMenuKind::Genre => 2, LibraryMenuKind::Sources => 3, LibraryMenuKind::Type => 4,
+                LibraryMenuKind::Sort => 0, LibraryMenuKind::Genre => 1,
+                LibraryMenuKind::Sources => 2, LibraryMenuKind::Type => 3,
+                LibraryMenuKind::Suggestions => 4,
             });
         for value in self.anchor { c.u32(value); }
     }
@@ -2431,7 +2427,7 @@ pub(crate) const SCREEN_SHAPES: &[&str] = &[
 /// *Añadir a playlist* row opens. A schema transition, not a rebaseline: the picker's header and
 /// the item it is adding are state a recording taken before it could not name. Re-record the
 /// replay fixtures.
-const SCREEN_SHAPES_PIN: u64 = 2428974481007041018;
+const SCREEN_SHAPES_PIN: u64 = 17567812160709797289;
 
 #[cfg(test)]
 mod arg_tests {

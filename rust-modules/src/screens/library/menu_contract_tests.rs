@@ -104,9 +104,9 @@ fn menu_side_actions_keep_source_sort_and_filter_row_identity() {
     ];
     sort.apply_draft(sort_draft(&sorts, 0, false));
     let sort_key = sort.rows[1].key;
-    let mut filter = LibraryMenu::new(EntryId(7), menu_arg(LibraryMenuKind::Filter, [0; 4]));
-    filter.apply_draft(filter_draft(false, &[], true));
-    let filter_key = filter.rows[0].key;
+    let mut filter = LibraryMenu::new(EntryId(7), menu_arg(LibraryMenuKind::Genre, [0; 4]));
+    filter.apply_draft(genre_draft(&[crate::browse::GenreEntry { id: "g1".into(), title: "Drama".into() }], &[]));
+    let filter_key = filter.rows[1].key;
     let (groups, sections) = source_sections();
     let mut sources = LibraryMenu::new(EntryId(7), menu_arg(LibraryMenuKind::Sources, [0; 4]));
     sources.apply_draft(source_draft(11, 0, &groups, &sections));
@@ -114,7 +114,7 @@ fn menu_side_actions_keep_source_sort_and_filter_row_identity() {
 
     with_cx(|cx| {
         assert!(matches!(sort.rows.iter().find(|row| row.key == sort_key).map(|row| &row.action), Some(Action::Edit(QueryEdit::Sort { key, desc: true })) if key == "addedAt"));
-        assert!(matches!(filter.rows.iter().find(|row| row.key == filter_key).map(|row| &row.action), Some(Action::Edit(QueryEdit::Unwatched(true)))));
+        assert!(matches!(filter.rows.iter().find(|row| row.key == filter_key).map(|row| &row.action), Some(Action::Edit(QueryEdit::Genre(Some(id)))) if id == "g1"));
         assert!(matches!(sources.rows.iter().find(|row| row.key == source_key).map(|row| &row.action), Some(Action::Select(SectionAddress { sid, section: 7, .. })) if *sid == ServerId::from_raw(2)));
         assert!(<LibraryMenu as Focusable<HostFixture>>::place(&sort, &sort_key, cx, At::Drawn).is_some());
         assert!(<LibraryMenu as Focusable<HostFixture>>::place(&filter, &filter_key, cx, At::Drawn).is_some());
@@ -147,12 +147,10 @@ fn menu_side_actions_keep_source_sort_and_filter_row_identity() {
         assert!(output.iter().any(|effect| matches!(
             &effect.fx,
             Fx::Deliver(_, Delivery::Screen(ScreenEvent::App(AppMsg::LibraryEdit {
-                edit: QueryEdit::Unwatched(true), ..
-            })))
+                edit: QueryEdit::Genre(Some(id)), ..
+            }))) if id == "g1"
         )));
-        assert!(!output
-            .iter()
-            .any(|effect| matches!(effect.fx, Fx::Nav(NavOp::Dismiss(_)))));
+        assert!(output.iter().any(|effect| matches!(effect.fx, Fx::Nav(NavOp::Dismiss(_)))));
 
         output.clear();
         sources.step(

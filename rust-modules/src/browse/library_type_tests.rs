@@ -108,53 +108,29 @@ mod tests {
         assert_eq!(count_line(-1, SecKind::Video), "Videos");
     }
 
-    /// **The Géneros panel is combinable**: a chip ADDS its genre and takes it out again, several
-    /// can be on at once, and the query carries the whole set (Jellyfin's `GenreIds` is a comma
-    /// list). The Filter menu's radio still REPLACES the set wholesale.
+    /// **The Géneros popover is a radio**: choosing a row REPLACES the whole genre filter, and
+    /// "All Genres" clears it. A genre the section never advertised is refused.
     #[test]
-    fn genre_toggles_combine_and_the_menu_replaces_the_set() {
+    fn the_genre_menu_replaces_the_set() {
         let _guard = crate::testlock::serial();
         let mut state = BrowseState::default();
         seed_two_source_table_for_owner_test(&mut state);
-        let adapter = Arc::new(BrowseAdapter::default());
         state.set_cur(0);
-        // The address is the CURRENT listing's own: a state index is not a section number, and the
-        // commit refuses an address that resolves elsewhere.
-        let id = state.listing_snapshot().view().id().expect("a section has landed");
-        let address = crate::stores::browse::SectionAddress {
-            epoch: id.epoch, sid: id.sid, section: id.section,
-        };
         state.states[0].genres = Arc::new(vec![
             GenreEntry { id: "g1".into(), title: "Accion".into() },
             GenreEntry { id: "g2".into(), title: "Comedia".into() },
             GenreEntry { id: "g3".into(), title: "Drama".into() },
         ]);
         state.states[0].genres_done = true;
-        let toggle = |state: &mut BrowseState, id: &str| {
-            state.addressed_with_adapter(&adapter, address, crate::stores::browse::LibraryWork::Commit {
-                select: false, choice: false,
-                query: Some(crate::stores::browse::QueryEdit::GenreToggle(id.into())),
-            })
-        };
-        assert!(toggle(&mut state, "g1"));
+        let query_gen = state.query_gen();
+        assert!(state.set_genre_by_id(Some("g1")));
         assert_eq!(state.listing_snapshot().view().genres_on().len(), 1);
-        let after_first = state.query_gen();
-        assert!(toggle(&mut state, "g3"));
-        let both: Vec<String> = state.listing_snapshot().view().genres_on().iter()
-            .map(|genre| genre.id.clone()).collect();
-        assert_eq!(both, ["g1", "g3"], "both stay on, in the order they were pressed");
-        assert_ne!(state.query_gen(), after_first, "a new combination is a new query");
-        assert!(toggle(&mut state, "g1"));
-        let rest: Vec<String> = state.listing_snapshot().view().genres_on().iter()
-            .map(|genre| genre.id.clone()).collect();
-        assert_eq!(rest, ["g3"], "pressing an ON chip takes it out");
-        assert!(!toggle(&mut state, "nope"), "a genre the section never advertised is refused");
-        assert_eq!(state.listing_snapshot().view().genres_on().len(), 1);
-        // The menu's radio replaces the whole set, so it is still a way to narrow a combination.
+        assert_ne!(state.query_gen(), query_gen, "a new filter is a new query");
         assert!(state.set_genre_by_id(Some("g2")));
         let replaced: Vec<String> = state.listing_snapshot().view().genres_on().iter()
             .map(|genre| genre.id.clone()).collect();
-        assert_eq!(replaced, ["g2"]);
+        assert_eq!(replaced, ["g2"], "the radio replaces, never combines");
+        assert!(!state.set_genre_by_id(Some("nope")), "a genre the section never advertised is refused");
         assert!(state.set_genre_by_id(None));
         assert!(state.listing_snapshot().view().genres_on().is_empty());
     }

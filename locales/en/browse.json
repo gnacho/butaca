@@ -2049,6 +2049,38 @@
     "value": "Unwatched only",
     "description": "browse library unwatched_only"
   },
+  "browse.library.view_mode": {
+    "value": "View mode",
+    "description": "browse library view_mode, the poster wall's view-mode chip label"
+  },
+  "browse.library.view_mode.list": {
+    "value": "List",
+    "description": "browse library view_mode.list"
+  },
+  "browse.library.view_mode.illustration": {
+    "value": "Illustration",
+    "description": "browse library view_mode.illustration"
+  },
+  "browse.library.view_mode.thumbnail": {
+    "value": "Thumbnail",
+    "description": "browse library view_mode.thumbnail"
+  },
+  "browse.library.page_prev": {
+    "value": "‹",
+    "description": "browse library page_prev, the previous-page chevron beside the count"
+  },
+  "browse.library.page_next": {
+    "value": "›",
+    "description": "browse library page_next, the next-page chevron beside the count"
+  },
+  "browse.library.suggestions": {
+    "value": "Suggestions",
+    "description": "browse library suggestions, the button that opens the viewer's suggestions popover"
+  },
+  "browse.library.suggestions_empty": {
+    "value": "No suggestions yet",
+    "description": "browse library suggestions_empty, the read-out when the server has no suggestions"
+  },
   "browse.library.videos": {
     "value": {
       "one": "{count} video",

@@ -1083,7 +1083,10 @@ impl HomeScreen {
             STRIP_SHOWS_ELEM => HomeReq::Tab(HomeTab::Shows),
             STRIP_FAVORITES_ELEM => HomeReq::Tab(HomeTab::Favorites),
             STRIP_VIDEOS_ELEM => HomeReq::Tab(HomeTab::Videos),
-            STRIP_SEARCH_ELEM => HomeReq::Tab(HomeTab::Search),
+            STRIP_SEARCH_ELEM => {
+                crate::route::set_search_scope(None);
+                HomeReq::Tab(HomeTab::Search)
+            }
             STRIP_ACCOUNT_ELEM => HomeReq::Account,
             _ => return None,
         })

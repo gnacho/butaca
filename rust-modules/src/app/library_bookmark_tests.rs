@@ -182,7 +182,7 @@ fn retired_library_entry_seeds_its_previous_section_card_and_viewport() {
         NavOp::Present(AppArg::LibraryMenu(
             crate::screens::registry::LibraryMenuArg {
                 host: d.nav.top_page().unwrap().inst.as_ref().unwrap().id,
-                kind: crate::screens::registry::LibraryMenuKind::Filter,
+                kind: crate::screens::registry::LibraryMenuKind::Genre,
                 anchor: [0; 4],
                 target: crate::stores::browse::SectionAddress {
                     epoch: listing_id.epoch,
