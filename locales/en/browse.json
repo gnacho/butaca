@@ -380,6 +380,10 @@
     },
     "description": "The season-rail heading on an episode page"
   },
+  "browse.detail.this_episode": {
+    "value": "This episode",
+    "description": "The caption under the episode you are on, in the season rail of its own page"
+  },
   "browse.detail.original_audio": {
     "value": "Original Audio",
     "description": "browse detail original_audio"

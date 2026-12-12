@@ -1741,6 +1741,13 @@ impl ScrollColumn {
     /// Draw every present child, scrolled and band-culled — off-screen children are SKIPPED by
     /// culling (this flow culls rather than using the `Painter::clip` scissor). The focused child is never culled (the scroll keeps it at
     /// `margin`). The child `Painter` is pre-translated to the child origin, so children draw 0-based.
+    ///
+    /// **The near edge of the cull is `margin`, not 0.** A shelf draws its labels UNDER its cards,
+    /// so a child culled at the screen's own top edge survives as a band of orphan text once its
+    /// cards have left: walking down a detail page left five cast names and their roles floating in
+    /// the top chrome, over the Back control, with no headshots under them. `margin` is where a
+    /// lifted child's top sits, so a child that has passed above it is a row the viewer has already
+    /// left, and it leaves whole.
     pub fn draw(&self, c: &impl Column, env: &Env, p: Painter, measure: &dyn crate::ui::machine::Measure) {
         let ps = p.translate(0.0, -self.scroll.pos);
         let f = c.focus_child();
@@ -1750,7 +1757,8 @@ impl ScrollColumn {
                 y += c.gap_before(i);
             }
             let h = c.height(i);
-            if Some(i) == f || on_axis(y - self.scroll.pos, h, env.screen.h, 0.0) {
+            let top = y - self.scroll.pos - self.margin;
+            if Some(i) == f || on_axis(top, h, env.screen.h - self.margin, 0.0) {
                 c.draw_child(i, env, ps.translate(0.0, y), measure);
             }
             y += h;
@@ -1771,6 +1779,33 @@ mod tests {
         assert_eq!(c, [0.3, 0.2, 0.1, 0.1]);
         assert_eq!(p.rgb, 0.4);
         assert_eq!(p.a, 0.125);
+    }
+
+    /// A shelf child draws its labels UNDER its cards, so culling at the screen's own top edge
+    /// left a band of orphan text in the top chrome once the cards had gone. The near edge is
+    /// `margin`: a child whose bottom has passed it is not drawn at all.
+    #[test]
+    fn a_child_above_the_scroll_margin_is_not_drawn() {
+        struct Three {
+            drawn: std::cell::RefCell<Vec<usize>>,
+        }
+        impl Column for Three {
+            fn len(&self) -> usize { 3 }
+            fn height(&self, _i: usize) -> f32 { 300.0 }
+            fn gap_before(&self, _i: usize) -> f32 { 0.0 }
+            fn focus_child(&self) -> Option<usize> { Some(2) }
+            fn draw_child(&self, i: usize, _env: &Env, _p: Painter, _m: &dyn crate::ui::machine::Measure) {
+                self.drawn.borrow_mut().push(i);
+            }
+        }
+        let mut col = ScrollColumn::new(200.0, 140.0);
+        // Children at 200, 500 and 800. At this scroll child 0 ends 100px ABOVE the margin and
+        // child 1 still crosses it by 60.
+        col.scroll = Spring::at(600.0);
+        let c = Three { drawn: std::cell::RefCell::new(Vec::new()) };
+        let env = Env::inert();
+        col.draw(&c, &env, Painter::root(), &crate::ui::fixture::FixtureMeasure);
+        assert_eq!(*c.drawn.borrow(), vec![1, 2], "the row whose cards have left does not draw its labels");
     }
 
     /// Every field of `a` within `eps` of `b`'s.

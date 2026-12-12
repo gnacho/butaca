@@ -97,6 +97,21 @@ pub(crate) fn draw(
             1,
         );
     }
+    // **Every tile here carries its label, so no label may be wider than its card.** The shared
+    // focused budget (`card_row::under_budget`) lets a focused title bleed into the gap and half
+    // of each neighbour, which is right on a shelf whose neighbours draw no caption — on this rail
+    // it landed the focused episode's title on top of the next episode's. Eliding to the card's
+    // own width keeps one label per card.
+    let titles: Vec<String> = d
+        .sibling_episodes
+        .iter()
+        .map(|ep| {
+            crate::text::elide_by(&ep.title, STYLE.w, false, |s| {
+                measure.width_str(s, theme::size::LABEL, true)
+            })
+        })
+        .collect();
+    let current = current_index(d);
     card_row::strip(
         p,
         row,
@@ -122,7 +137,15 @@ pub(crate) fn draw(
                 })
         },
         |_| None,
-        |i| card_row::TileLabel::title(&d.sibling_episodes[i].title),
+        |i| {
+            // The card the viewer is ON wears a caption, so the rail still says where they are
+            // once focus has walked away from it.
+            if Some(i) == current {
+                card_row::TileLabel::titled(&titles[i], crate::i18n::msg::browse_detail_this_episode())
+            } else {
+                card_row::TileLabel::title(&titles[i])
+            }
+        },
         |_, _, _, _| {},
         measure,
     );
