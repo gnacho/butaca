@@ -130,6 +130,7 @@ pub(crate) fn fetch_counts(c: &JfClient, keys: &[(i64, SecKind)]) -> Vec<(i64, i
             sort_by: "SortName",
             sort_desc: false,
             unwatched: false,
+            favorites: false,
             genre_ids: "",
         };
         if let Some(res) = c.browse_page(&q) {
@@ -159,6 +160,7 @@ pub(crate) fn fetch_page(
     sort_key: &str,
     sort_desc: bool,
     unwatched: bool,
+    favorites: bool,
     genre_ids: &str,
 ) -> Option<(Vec<CatalogMovie>, i64)> {
     let view = view_for_key(key)?;
@@ -178,6 +180,7 @@ pub(crate) fn fetch_page(
         sort_by,
         sort_desc,
         unwatched,
+        favorites,
         genre_ids,
     })?;
     let items: Vec<CatalogMovie> = res

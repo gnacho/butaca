@@ -71,6 +71,8 @@ const STATUS_GROUP: GroupId = GroupId(0x4c49_4212);
 const VIEW_MODE: u32 = 14;
 /// **The Géneros button** — opens the Genre popover (`LibraryMenuKind::Genre`) over the listing.
 const GENRES: u32 = 11;
+/// **The Favoritos toggle** — filters the listing to the viewer's hearted items.
+const FAVORITES: u32 = 9;
 const SORT: u32 = 1;
 const RETRY: u32 = 3;
 const MORE: u32 = 4;
@@ -722,6 +724,18 @@ impl LibraryScreen {
             fx.invalidate(Provenance::Input);
             return Handled::Yes;
         }
+        // **Favoritos**: the listing's own filter, flipped through the store so the pill and the
+        // grid can never disagree about it.
+        if elem == FAVORITES {
+            let on = H::listing(cx).favorites();
+            if let Some(target) = self.requested_address(cx) {
+                self.store(target, LibraryWork::Commit {
+                    select: false, choice: false,
+                    query: Some(crate::stores::browse::QueryEdit::Favorites(!on)),
+                }, fx);
+            }
+            return Handled::Yes;
+        }
         if [TYPE, SORT, GENRES, MORE].contains(&elem) {
             if let (Some(target), Some(placed)) = (self.requested_address(cx), <Self as Focusable<H>>::place(self, &elem, cx, At::SpringTarget)) {
                 let r = placed.rest_rect;
@@ -984,6 +998,8 @@ impl<H: LibraryLike> Machine<H> for LibraryScreen {
                     QueryEdit::Unwatched(desired) => GridAction::Unwatched { desired: *desired },
                     QueryEdit::Genre(id) => GridAction::Genre { id: id.clone() },
                     QueryEdit::LibraryType(kind) => GridAction::LibraryType(*kind),
+                    // Favoritos commits directly from the pill, never through the menu's edit path.
+                    QueryEdit::Favorites(_) => return Handled::Yes,
                 };
                 if matches!(&action, GridAction::Unwatched { desired } if *desired == H::listing(cx).unwatched())
                     && self.pending.section().is_none() && self.address(cx) == Some(target)

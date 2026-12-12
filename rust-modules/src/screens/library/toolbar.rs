@@ -19,10 +19,10 @@ impl Chip {
 
 impl LibraryScreen {
     /// Every library lists more than one type ([`crate::browse::LibraryType::offered`]), so TYPE
-    /// always leads; the Géneros button goes while the listed type takes filters (collections take
-    /// none), and the view-mode chip always rides last.
+    /// always leads; the Géneros button and the Favoritos toggle go while the listed type takes
+    /// filters (collections take none), and the view-mode chip always rides last.
     pub(super) fn toolbar_elems(&self) -> &'static [u32] {
-        if self.listed.filters() { &[TYPE, SORT, GENRES, VIEW_MODE] } else { &[TYPE, SORT, VIEW_MODE] }
+        if self.listed.filters() { &[TYPE, SORT, GENRES, FAVORITES, VIEW_MODE] } else { &[TYPE, SORT, VIEW_MODE] }
     }
 
     /// The count the reference prints ahead of the row: `13 de 16` — what this page has loaded of
@@ -37,6 +37,20 @@ impl LibraryScreen {
         CString::new(format!("{shown} de {total}")).unwrap_or_default()
     }
 
+    /// A label for the Favoritos verb pill.
+    pub(super) fn control_label(&self, elem: u32) -> &'static CStr {
+        match elem {
+            FAVORITES => crate::i18n::msg::browse_kind_favorites_c(),
+            _ => unreachable!("only the Favoritos pill reaches control_label"),
+        }
+    }
+
+    /// **Is the Favoritos pill on?** The listing's own filter, so the pill cannot disagree with
+    /// what is on screen.
+    pub(super) fn favorites_on<H: LibraryLike>(&self, cx: &Cx<'_, H>) -> bool {
+        H::listing(cx).favorites()
+    }
+
     /// The view mode's name, for the chip's value.
     pub(super) fn view_mode_title(mode: crate::screens::library::layout::ViewMode) -> &'static str {
         match mode {
@@ -46,9 +60,14 @@ impl LibraryScreen {
         }
     }
 
-    /// One control's width: a chip measured by its two runs.
+    /// One control's width: a chip measured by its two runs, the Favoritos pill by its label.
     pub(super) fn control_width<H: LibraryLike>(&self, elem: u32, cx: &Cx<'_, H>) -> f32 {
-        self.toolbar_chip(elem, cx).width(cx.measure)
+        if matches!(elem, FAVORITES) {
+            cx.measure.width(self.control_label(elem), crate::ui::theme::size::CAPTION, false)
+                + 2.0 * crate::ui::widgets::STRIP_PAD
+        } else {
+            self.toolbar_chip(elem, cx).width(cx.measure)
+        }
     }
 
     pub(super) fn view_section<H: LibraryLike>(&self, cx: &Cx<'_, H>) -> Option<usize> {

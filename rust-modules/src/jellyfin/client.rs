@@ -77,6 +77,8 @@ pub(crate) struct BrowseQuery<'a> {
     /// ALL are played), which makes this read as the old server's `unwatchedLeaves` ("has anything
     /// unwatched") rather than as "never started".
     pub(crate) unwatched: bool,
+    /// `Filters=IsFavorite`: lists only the viewer's hearted items, in place of the whole library.
+    pub(crate) favorites: bool,
     /// Genre GUIDs, comma-joined already; "" = unfiltered.
     pub(crate) genre_ids: &'a str,
 }
@@ -780,6 +782,9 @@ impl JfClient {
         path.push_str(&sort_clause(q.sort_by, q.sort_desc));
         if q.unwatched {
             path.push_str("&IsPlayed=false");
+        }
+        if q.favorites {
+            path.push_str("&Filters=IsFavorite");
         }
         if !q.genre_ids.is_empty() {
             path.push_str(&format!("&GenreIds={}", q.genre_ids));
@@ -2306,6 +2311,7 @@ mod tests {
                 sort_by: "PremiereDate",
                 sort_desc: true,
                 unwatched: true,
+                favorites: false,
                 genre_ids: "g-1,g-2",
             })
             .expect("page parses");

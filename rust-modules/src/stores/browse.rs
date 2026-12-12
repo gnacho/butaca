@@ -353,6 +353,8 @@ pub(crate) struct SectionAddress {
 pub(crate) enum QueryEdit {
     Sort { key: String, desc: bool },
     Unwatched(bool),
+    /// The Favoritos filter: lists only the viewer's hearted items (`Filters=IsFavorite`).
+    Favorites(bool),
     /// The Filter MENU's radio: replace the whole genre filter with this one, or clear it.
     Genre(Option<String>),
     LibraryType(LibraryType),

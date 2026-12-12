@@ -220,9 +220,18 @@ impl LibraryScreen {
         for &elem in self.toolbar_elems() {
             let Some(placed) = <Self as Focusable<H>>::place(self, &elem, f.cx, At::Drawn) else { continue };
             let focused = f.focus.current.is_some_and(|key| key.elem == elem);
-            let chip = self.toolbar_chip(elem, f.cx);
-            ValueChip::new(chip.name, &chip.value, chip.note.as_deref(), placed.rect)
-                .focused(focused).draw(&env, p);
+            if matches!(elem, FAVORITES) {
+                // A verb pill: `Favoritos` states itself when it is ON, like the old unwatched pill.
+                let label = self.control_label(elem);
+                crate::ui::widgets::TabPill::new(label.as_ptr(), theme::size::CAPTION, placed.rect)
+                    .selected(self.favorites_on(f.cx))
+                    .focused(focused)
+                    .draw(&env, p);
+            } else {
+                let chip = self.toolbar_chip(elem, f.cx);
+                ValueChip::new(chip.name, &chip.value, chip.note.as_deref(), placed.rect)
+                    .focused(focused).draw(&env, p);
+            }
         }
         // **The head names the LIBRARY**, not the word "All": the reference sets the section's own
         // title at 40px (`Películas`, `Series`, whatever the server calls it), which is the one

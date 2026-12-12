@@ -373,6 +373,8 @@ struct SecState {
     sort_idx: usize,
     sort_desc: bool,
     unwatched: bool,
+    /// The Favoritos filter: lists only the viewer's hearted items (`Filters=IsFavorite`).
+    favorites: bool,
     /// **The active genres, as a set** — the reference's Géneros panel is combinable. Order is the
     /// order they were turned on, which is the order the chips were pressed in; Jellyfin does not
     /// care, but a stable order keeps the query key stable too.
@@ -518,6 +520,7 @@ impl Default for SecState {
             sort_idx: 0,
             sort_desc: false,
             unwatched: false,
+            favorites: false,
             genre_filter: Vec::new(),
             sorts: Arc::default(),
             genres: Arc::default(),
@@ -844,6 +847,20 @@ impl BrowseState {
         self.requery();
         true
     }
+    fn set_favorites(&mut self, on: bool) -> bool {
+        let current = self.cur();
+        let Some(state) = self.states.get_mut(current) else {
+            return false;
+        };
+        if state.favorites == on {
+            return true;
+        }
+        state.favorites = on;
+        // The letters describe the unfiltered listing, so a Favoritos filter hides the rail.
+        state.letters_done = false;
+        self.requery();
+        true
+    }
     fn set_library_type(&mut self, library_type: LibraryType) -> bool {
         let current = self.cur();
         if !self.section_kind(current).is_some_and(|kind| LibraryType::offered(kind).contains(&library_type)) {
@@ -1162,6 +1179,7 @@ impl BrowseState {
                         landed
                     }
                     Some(QueryEdit::Unwatched(on)) => self.set_unwatched(on),
+                    Some(QueryEdit::Favorites(on)) => self.set_favorites(on),
                     Some(QueryEdit::Genre(id)) => self.set_genre_by_id(id.as_deref()),
                     Some(QueryEdit::LibraryType(library_type)) => self.set_library_type(library_type),
                     None => true,
@@ -2058,6 +2076,7 @@ impl BrowseState {
                 .unwrap_or_default();
             let sort_desc = state.sort_desc;
             let unwatched = state.unwatched;
+            let favorites = state.favorites;
             // Jellyfin takes a comma-separated list, which is what makes the panel combinable.
             let genre_ids = state.genre_filter.iter()
                 .map(|genre| genre.id.as_str()).collect::<Vec<_>>().join(",");
@@ -2069,7 +2088,7 @@ impl BrowseState {
                 let (items, total) = catch_unwind(|| {
                     crate::jellyfin::browse::fetch_page(
                         jc, key, kind, library_type, start as i64, PAGE as i64,
-                        &sort_key, sort_desc, unwatched, &genre_ids,
+                        &sort_key, sort_desc, unwatched, favorites, &genre_ids,
                     ).unwrap_or_else(|| (Vec::new(), -1))
                 }).unwrap_or((Vec::new(), -1));
                 *worker_adapter.page_result.lock().unwrap_or_else(|e| e.into_inner()) =

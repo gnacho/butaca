@@ -36,13 +36,13 @@ fn every_library_kind_offers_the_type_selector_and_it_opens_its_own_menu() {
     let _guard = crate::testlock::serial();
     let movies = Fixture::new();
     let movie_page = movies.screen();
-    assert_eq!(movie_page.toolbar_elems(), [TYPE, SORT, GENRES, VIEW_MODE],
+    assert_eq!(movie_page.toolbar_elems(), [TYPE, SORT, GENRES, FAVORITES, VIEW_MODE],
         "Movies / Collections is a real choice, and the view-mode chip rides last");
     assert!(<LibraryScreen as Focusable<HostFixture>>::place(&movie_page, &TYPE, &movies.cx(None), At::Drawn).is_some());
     assert_eq!(movie_page.toolbar_chip(TYPE, &movies.cx(None)).value.to_str().unwrap(), " · Movies");
     let fixture = tv_fixture(LibraryType::Primary, 36);
     let mut page = tv_page(&fixture);
-    assert_eq!(page.toolbar_elems(), [TYPE, SORT, GENRES, VIEW_MODE]);
+    assert_eq!(page.toolbar_elems(), [TYPE, SORT, GENRES, FAVORITES, VIEW_MODE]);
     let mut right = MARGIN_X;
     for &elem in page.toolbar_elems() {
         let rect = page.toolbar_chip_rect(elem, &fixture.cx(None), At::Drawn);
@@ -231,7 +231,7 @@ fn the_genres_button_names_the_set_and_opens_the_genre_popover() {
     ]).with_genre(Some("g1"));
     let mut page = fixture.screen();
     let cx = fixture.cx(None);
-    assert_eq!(page.toolbar_elems(), [TYPE, SORT, GENRES, VIEW_MODE]);
+    assert_eq!(page.toolbar_elems(), [TYPE, SORT, GENRES, FAVORITES, VIEW_MODE]);
     let chip = page.toolbar_chip(GENRES, &cx);
     assert_eq!(chip.name, crate::i18n::msg::browse_library_genres_c());
     assert!(chip.value.to_str().unwrap().contains("Accion"), "the button names the active genre");
@@ -244,4 +244,25 @@ fn the_genres_button_names_the_set_and_opens_the_genre_popover() {
         Fx::App(AppFx::Library(LibraryReq::Menu {
             kind: crate::screens::registry::LibraryMenuKind::Genre, ..
         })))));
+}
+
+/// The Favoritos pill is a remote-reachable toggle that filters the listing in place, never
+/// navigating to another page.
+#[test]
+fn the_favorites_pill_filters_the_listing_in_place() {
+    let _guard = crate::testlock::serial();
+    let fixture = Fixture::new();
+    let mut page = fixture.screen();
+    let cx = fixture.cx(None);
+    assert_eq!(page.toolbar_elems(), [TYPE, SORT, GENRES, FAVORITES, VIEW_MODE]);
+    assert!(!page.favorites_on(&cx));
+    assert!(<LibraryScreen as Focusable<HostFixture>>::place(&page, &FAVORITES, &cx, At::Drawn).is_some());
+    let mut output = Vec::new();
+    let mut present = crate::ui::present::Present::new();
+    page.activate(FAVORITES, false, &cx,
+        &mut Effects::new(&mut output, MachineId::Instance(InstanceId(19)), &mut present));
+    assert!(output.iter().any(|effect| matches!(&effect.fx,
+        Fx::App(AppFx::Store(StoreId::Browse, StoreCmd::Browse(BrowseCmd::Addressed {
+            work: LibraryWork::Commit { query: Some(crate::stores::browse::QueryEdit::Favorites(true)), .. }, ..
+        }))))), "the pill asks the store to filter by Favoritos");
 }

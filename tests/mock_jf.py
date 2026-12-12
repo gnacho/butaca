@@ -1315,6 +1315,7 @@ class Handler(BaseHTTPRequestHandler):
         sort_by = (query.get("SortBy") or ["SortName"])[0].split(",")[0]
         descending = (query.get("SortOrder") or ["Ascending"])[0].split(",")[0] == "Descending"
         unwatched_only = any(v.lower() == "false" for v in query.get("IsPlayed", []))
+        favorite_only = "IsFavorite" in (query.get("Filters") or [""])[0].split(",")
         genre_ids = [g for v in query.get("GenreIds", []) for g in v.split(",") if g]
         starts = (query.get("NameStartsWith") or [None])[0]
         terms = (query.get("searchTerm") or [None])[0]
@@ -1334,6 +1335,8 @@ class Handler(BaseHTTPRequestHandler):
             pool = [it for it in pool if terms.lower() in it["Name"].lower()]
         if unwatched_only:
             pool = [it for it in pool if not lib.played(it)]
+        if favorite_only:
+            pool = [it for it in pool if it.get("UserData", {}).get("IsFavorite")]
         if genre_ids:
             by_name = {lib.genres[g]["Name"] for g in genre_ids if g in lib.genres}
             pool = [it for it in pool if by_name.intersection(it.get("Genres", []))]

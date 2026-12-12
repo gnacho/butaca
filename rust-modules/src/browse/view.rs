@@ -34,6 +34,7 @@ struct ListingData {
     /// **The active genres, as a set** (the reference's Géneros panel is combinable).
     genres_on: Arc<Vec<Arc<GenreEntry>>>,
     unwatched: bool,
+    favorites: bool,
     cursor: Option<Arc<super::Cursor>>,
 }
 
@@ -167,6 +168,7 @@ impl ListingSnapshot {
                 sort_desc: false,
                 genres_on: Arc::new(Vec::new()),
                 unwatched: false,
+                favorites: false,
                 cursor: None,
             }),
         }
@@ -255,6 +257,10 @@ impl<'a> ListingView<'a> {
     /// section keeps the switch for when its own type is listed again.
     pub(crate) fn unwatched(self) -> bool {
         self.0.data.as_ref().is_some_and(|s| s.unwatched && s.library_type.filters())
+    }
+    /// The Favoritos filter AS APPLIED — `false` while collections are listed, like [`unwatched`].
+    pub(crate) fn favorites(self) -> bool {
+        self.0.data.as_ref().is_some_and(|s| s.favorites && s.library_type.filters())
     }
     pub(crate) fn library_type(self) -> super::LibraryType {
         self.0.data.as_ref().map_or(super::LibraryType::default(), |s| s.library_type)
@@ -362,6 +368,7 @@ impl super::BrowseState {
                     sort_desc: state.sort_desc,
                     genres_on: Arc::new(state.genre_filter.clone()),
                     unwatched: state.unwatched,
+                    favorites: state.favorites,
                     cursor: state.cursor.clone(),
                 }),
         }
