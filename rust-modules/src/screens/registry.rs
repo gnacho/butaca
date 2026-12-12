@@ -1279,12 +1279,6 @@ pub(crate) enum LoopReq {
     /// Settings surface — opening the account menu over that surface. Same page-naming rule as
     /// [`Self::ChromeTab`].
     ChromeAccount,
-    /// **The bar's random disc.** A screen may not name `AppArg`, and only the application holds
-    /// the retained catalog the draw is sampled from, so the press becomes this request and the
-    /// loop opens the detail page of whatever it picked. Answered from every bar-wearing surface:
-    /// the three top pages in their own `activate`, Detail and Settings through
-    /// [`chrome_element_request`].
-    ChromeRandom,
 }
 
 /// The loop request a shared-chrome element on a bar-wearing surface resolves to. The top pages
@@ -1302,7 +1296,6 @@ pub(crate) fn chrome_element_request(elem: u32) -> Option<LoopReq> {
         6 => Some(LoopReq::ChromeTab(HomeTab::Favorites)),
         3 => Some(LoopReq::ChromeTab(HomeTab::Search)),
         4 => Some(LoopReq::ChromeAccount),
-        9 => Some(LoopReq::ChromeRandom),
         _ => None,
     }
 }

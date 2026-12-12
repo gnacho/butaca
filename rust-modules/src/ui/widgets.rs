@@ -2523,8 +2523,6 @@ pub(crate) enum TopFocus {
     Away,
     /// the profile chip
     Chip,
-    /// the random disc, one control left of the chip
-    Random,
     /// a pill of the strip, by index (0 = Home)
     Pill(usize),
 }
@@ -2948,25 +2946,6 @@ pub(crate) fn detail_back_frame() -> Rect {
 
 pub(crate) fn draw_back_control(p: Painter, focused: bool) {
     draw_back_control_at(p, focused, back_control_frame());
-}
-
-/// **The bar's random disc** — the Litefin die at [`RANDOM_FRAME`]. Idle it is the reference's
-/// `rgba(255,255,255,.08)` disc under a white glyph; focused it takes the same WHITE plate and
-/// dark ink the profile chip does, so the right group's discs answer one focus language.
-pub(crate) fn draw_random_disc(p: Painter, frame: Rect, focused: bool) {
-    /// (disc 56 - the reference's 26px glyph) / 2.
-    const DICE_INSET: f32 = 15.0;
-    let r = if focused { frame.scaled(1.1) } else { frame };
-    let rad = r.h * 0.5;
-    let glyph = r.inset(DICE_INSET);
-    if focused {
-        p.rrect(r, rad, rad, theme::CHROME_TEXT);
-        crate::ui::icons::draw(p, crate::ui::icons::Icon::Dice, glyph, theme::CHROME_GROUND);
-    } else {
-        let ground = theme::with_a(theme::CHROME_TEXT, 0.08);
-        p.rrect(r, rad, rad, ground);
-        crate::ui::icons::draw(p, crate::ui::icons::Icon::Dice, glyph, theme::CHROME_TEXT);
-    }
 }
 
 /// [`draw_back_control`] in an explicit box — the detail page's Back sits at the very top of the
@@ -5781,17 +5760,6 @@ pub(crate) const TOP_BAR_H: f32 = 112.0;
 pub(crate) const CLOCK_W: f32 = 86.0;
 /// `#topbar`'s right group `gap: 18px`, between the clock and the disc beside it.
 pub(crate) const CLOCK_GAP: f32 = 16.0;
-/// **The random disc's left edge** — the Litefin bar's die, one `CLOCK_GAP` left of the chip and
-/// the same control height as every other stop in the right group (56). Written as the chip's own
-/// expression minus one control and one gap rather than as a number, so the three right-group
-/// discs, the clock and the 72px margin cannot drift apart: the mockup lays them out with
-/// `justify-content: flex-end; gap: 16px` and this is that layout solved once.
-pub(crate) const RANDOM_FRAME: Rect = Rect::new(
-    CHIP_FRAME.x - CLOCK_GAP - CHIP_D,
-    TOP_BAR_LINE_Y,
-    CHIP_D,
-    CHIP_D,
-);
 /// SAME element, SAME geometry as the detail season tabs (user directive): one control height
 /// (the 60px circle-button CD family) and the season tabs' ±18 label padding — the two rows
 /// must be indistinguishable as a control.
@@ -5937,8 +5905,6 @@ pub(crate) struct StripRender {
     /// Home↔Library↔Search route flip rather than restart on the far side. It lived in `home.rs`
     /// while Home was the only screen the chip could be focused on.
     chip_expand: crate::ui::Spring,
-    /// Whether the random disc owns the remote this frame. Presentation only, never logical state.
-    random_focused: bool,
 }
 
 impl StripRender {
@@ -5947,7 +5913,6 @@ impl StripRender {
             tab_scroll: crate::ui::Spring::at(0.0),
             top_strip: TabStrip::new(),
             chip_expand: crate::ui::Spring::at(0.0),
-            random_focused: false,
         }
     }
 
@@ -5963,9 +5928,6 @@ impl StripRender {
         self.chip_expand.pos
     }
 
-    pub(crate) fn random_focused(&self) -> bool {
-        self.random_focused
-    }
 
 }
 
@@ -6910,7 +6872,6 @@ fn tab_scroll_target(widths: &[f32], idx: usize, cur: f32) -> f32 {
 /// pending tab off its own `navigation_presentation()` before calling this).
 impl StripRender {
     pub(crate) fn update(&mut self, data: TabLabels<'_>, selected: c_int, focus: TopFocus, dt: f32) {
-        self.random_focused = matches!(focus, TopFocus::Random);
         let focused = focus.pill();
         // The chip is the bar's other stop, so its unfurl is stepped here rather than by whichever
         // screen happens to own the focus this frame — the same reason the capsules and the track's

@@ -224,11 +224,6 @@ pub enum Icon {
     /// The filled face of [`Icon::Star`], the same polygon filled. The half star is this mask
     /// clipped at the draw site, never a third asset.
     StarFill,
-    /// A die face on the shared bar's right group: **open a title at random** (the Litefin bar's
-    /// disc at `x 1546`). Drawn as one stroked path whose pips are round-capped zero-length
-    /// subpaths, the reference's own construction, so the dots and the frame cannot disagree in
-    /// weight — see `dice.svg`.
-    Dice,
     // ---- review-score marks (the detail hero's ratings row) ----
     //
     // These are OUR OWN drawings, not reproductions. Rotten Tomatoes' marks — the fruit, the
@@ -477,7 +472,6 @@ fn src(id: Icon) -> &'static str {
         Icon::Home => include_str!("../../../assets/icons/home.svg"),
         Icon::Star => include_str!("../../../assets/icons/star.svg"),
         Icon::StarFill => include_str!("../../../assets/icons/star-fill.svg"),
-        Icon::Dice => include_str!("../../../assets/icons/dice.svg"),
         Icon::Tomato => include_str!("../../../assets/icons/tomato.svg"),
         Icon::TomatoCalyx => include_str!("../../../assets/icons/tomato-calyx.svg"),
         Icon::TomatoHollow => include_str!("../../../assets/icons/tomato-hollow.svg"),

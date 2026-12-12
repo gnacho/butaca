@@ -22,12 +22,11 @@ fn the_top_bar_is_the_supplied_mockups_own_geometry() {
     assert_eq!(TAB_GAP, 6.0);
     assert_eq!(CHIP_D, 56.0);
 
-    // The right group, from the margin inwards: clock, profile, random.
+    // The right group, from the margin inwards: clock, profile.
     let clock_right = crate::ui::consts::SCR_W - CHROME_MARGIN_X;
     assert_eq!(clock_right, 1848.0);
     assert_eq!(clock_right - CLOCK_W, 1762.0);
     assert_eq!(CHIP_FRAME.x + CHIP_D + CLOCK_GAP, 1762.0);
-    assert_eq!(RANDOM_FRAME.x + CHIP_D + CLOCK_GAP, CHIP_FRAME.x);
     assert_eq!(CHIP_FRAME.y, TOP_BAR_LINE_Y);
     assert_eq!(CHIP_FRAME.h, CHIP_D);
 
