@@ -171,7 +171,6 @@ impl ChromeSnapshot {
     pub(crate) fn focus(&self, focus: Option<FocusKey<u32>>) -> TopFocus {
         match focus.map(|focus| focus.elem) {
             Some(key) if key == STRIP_BASE + 4 => TopFocus::Chip,
-            Some(key) if key == STRIP_BASE + 7 => TopFocus::Gear,
             Some(key) if key == STRIP_BASE + 9 => TopFocus::Random,
             Some(key) => self.keys.iter().position(|&id| id == key).map(TopFocus::Pill).unwrap_or(TopFocus::Away),
             None => TopFocus::Away,
@@ -186,7 +185,6 @@ impl ChromeSnapshot {
         out.push(StripMember::new(STRIP_BASE + 4, widgets::CHIP_FRAME));
         widgets::tab_members(&self.widths, &self.keys, selected, self.focus(focus), scroll, out);
         out.push(StripMember::new(STRIP_BASE + 9, widgets::RANDOM_FRAME));
-        out.push(StripMember::new(STRIP_BASE + 7, widgets::SETTINGS_GEAR_FRAME));
     }
 
     #[cfg(test)]
@@ -255,19 +253,19 @@ mod tests {
     }
 
     #[test]
-    fn settings_gear_is_the_rightmost_stable_member() {
+    fn the_random_disc_is_the_rightmost_stable_member_after_settings_moved_to_the_profile() {
         let snapshot = ChromeSnapshot { labels: vec!["Home".into(), "TV Shows".into(), String::new()],
             icons: vec![None, None, Some(crate::ui::icons::Icon::Search)],
             keys: vec![STRIP_BASE, STRIP_BASE + 2, STRIP_BASE + 3], widths: vec![100.0; 3],
             ..Default::default() };
         let mut members = Vec::new();
         snapshot.members(0, None, 0.0, &mut members);
-        let gear = members.last().expect("the Settings gear is published");
-        assert_eq!(gear.elem, STRIP_BASE + 7);
-        assert!(gear.target.x > members[members.len() - 2].target.x,
-            "the gear sits after Search at the right edge");
-        assert_eq!(snapshot.focus(Some(FocusKey { entry: EntryId(1), elem: STRIP_BASE + 7 })),
-            TopFocus::Gear);
+        let random = members.last().expect("the random disc is published");
+        assert_eq!(random.elem, STRIP_BASE + 9);
+        assert!(random.target.x > members[members.len() - 2].target.x,
+            "the random disc sits after Search at the right edge");
+        assert_eq!(snapshot.focus(Some(FocusKey { entry: EntryId(1), elem: STRIP_BASE + 9 })),
+            TopFocus::Random);
     }
 
     #[test]
@@ -296,7 +294,7 @@ mod tests {
         snapshot.members(0, None, 0.0, &mut members);
         assert_eq!(members.iter().map(|member| member.elem).collect::<Vec<_>>(),
             vec![STRIP_BASE + 4, STRIP_BASE, STRIP_BASE + 1, STRIP_BASE + 2,
-                STRIP_BASE + 6, STRIP_BASE + 3, STRIP_BASE + 9, STRIP_BASE + 7]);
+                STRIP_BASE + 6, STRIP_BASE + 3, STRIP_BASE + 9]);
         let chip = members[0].target;
         assert_eq!((chip.x, chip.y, chip.w, chip.h),
             (widgets::CHIP_FRAME.x, widgets::CHIP_FRAME.y, widgets::CHIP_FRAME.w, widgets::CHIP_FRAME.h),

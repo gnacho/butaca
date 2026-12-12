@@ -1289,9 +1289,10 @@ pub(crate) enum LoopReq {
 
 /// The loop request a shared-chrome element on a bar-wearing surface resolves to. The top pages
 /// (Home, Library, Search) already answer their own pills through `HomeReq`/`LibraryReq`; this is
-/// the mapping Detail and the Settings surface use, where a pill is a [`LoopReq::ChromeTab`], the
-/// profile chip is [`LoopReq::ChromeAccount`] and the gear opens Settings. Element keys are the
-/// stable `dispatch::STRIP_BASE + n` identities, never a display position (see `app/chrome.rs`).
+/// the mapping Detail and the Settings surface use, where a pill is a [`LoopReq::ChromeTab`] and
+/// the profile chip is [`LoopReq::ChromeAccount`]. Settings moved into the profile menu (#503), so
+/// the bar has no gear element any more. Element keys are the stable
+/// `dispatch::STRIP_BASE + n` identities, never a display position (see `app/chrome.rs`).
 pub(crate) fn chrome_element_request(elem: u32) -> Option<LoopReq> {
     match elem.wrapping_sub(crate::ui::dispatch::STRIP_BASE) {
         0 => Some(LoopReq::ChromeTab(HomeTab::Home)),
@@ -1301,7 +1302,6 @@ pub(crate) fn chrome_element_request(elem: u32) -> Option<LoopReq> {
         6 => Some(LoopReq::ChromeTab(HomeTab::Favorites)),
         3 => Some(LoopReq::ChromeTab(HomeTab::Search)),
         4 => Some(LoopReq::ChromeAccount),
-        7 => Some(LoopReq::AccountSettings),
         9 => Some(LoopReq::ChromeRandom),
         _ => None,
     }
@@ -2533,6 +2533,49 @@ mod arg_tests {
                 !(r.chrome() == Chrome::TabBar),
                 "only the bar-wearing screens carry the profile chip"
             );
+        }
+    }
+
+    /// **The Back census (#496): every screen that DRAWS a Back disc answers `Screen::back_control`.**
+    ///
+    /// Source-level because the screen set spans five host types and mounting each is a fixture
+    /// farm; the defect the owner keeps hitting is a `draw_back_control`/`draw_back_control_at`
+    /// call in a screen's DRAW with no matching `back_control` answer, which makes the drawn disc
+    /// pointer-only. This greps every screen file for that exact drift. The other half of the
+    /// census - a bar-wearing screen must not draw one - is the `chrome() == TabBar` set (Home,
+    /// Library, Search, Settings), whose way back is the shared bar and the BACK key; none of those
+    /// files reach `draw_back_control`, so the positive check below is the one that bites when a
+    /// menu-less surface forgets its control.
+    #[test]
+    fn every_screen_that_draws_a_back_disc_answers_back_control() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/screens");
+        let mut files = Vec::new();
+        collect_screen_rs_files(&root, &mut files);
+        assert!(!files.is_empty(), "the screens tree is not empty");
+        let mut drawers = 0usize;
+        for file in files {
+            let src = std::fs::read_to_string(&file).expect("read screen source");
+            if src.contains("draw_back_control") || src.contains("draw_back_control_at") {
+                assert!(
+                    src.contains("fn back_control"),
+                    "{} draws a Back disc without answering Screen::back_control",
+                    file.display()
+                );
+                drawers += 1;
+            }
+        }
+        assert!(drawers >= 5, "the census found {drawers} disc-drawing screens, which looks empty");
+    }
+
+    fn collect_screen_rs_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                collect_screen_rs_files(&path, out);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                out.push(path);
+            }
         }
     }
 

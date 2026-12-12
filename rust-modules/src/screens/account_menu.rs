@@ -129,21 +129,21 @@ const PANEL_INNER_W: f32 = PANEL_W - 2.0 * PANEL_INSET;
 
 pub(crate) const SHAPE: &str = "AccountMenu{header:str,rows:[u32],sel:u32}";
 
-/// The rows BELOW the configured-server list. **While an account is live: none.** The supplied
-/// mockup's dialog is the servers and *Add server*, so this is the whole of it — the panel measures
-/// 453px at three rows because nothing else is in it.
+/// The rows BELOW the configured-server list. The server switch is the list itself; **Settings is
+/// offered in BOTH account states** because it moved here from the bar's gear (issue #503): opening
+/// the profile is now the one path that reaches the server switch and Settings.
 ///
-/// Neither door is lost by not repeating them here: *Sign out* is Settings' own **Desconectar** row
-/// (`LoopReq::JfDisconnectServer`) and Settings opens from the bar's gear, which every bar-wearing
-/// surface carries.
+/// *Sign out* is not repeated here: it is Settings' own **Desconectar** row
+/// (`LoopReq::JfDisconnectServer`), which the Settings row below reaches.
 ///
-/// Signed OUT the menu still offers *Sign in*, and Settings beside it. The reference draws no
-/// signed-out dialog, and the login gate is the only other home that press has.
+/// Signed OUT the menu adds *Sign in* beside Settings. The reference draws no signed-out dialog, and
+/// the login gate is the only other home that press has.
 fn rows_for(signed_in: bool) -> Vec<Action> {
     let mut rows = Vec::new();
     if !signed_in {
-        rows.extend([Action::SignIn, Action::Settings]);
+        rows.push(Action::SignIn);
     }
+    rows.push(Action::Settings);
     if crate::lab::menu_row_enabled() {
         rows.push(Action::SendDiagnostics);
     }
@@ -790,9 +790,9 @@ mod tests {
         menu.build();
         assert!(menu.built);
         assert_eq!(menu.header, crate::i18n::msg::settings_servers_change());
-        // **Signed in, the dialog is exactly the mockup's**: the server cards and *Add server*.
-        // `Cerrar sesión` and `Ajustes` are not rows here — they live in Settings, off the gear.
-        assert_eq!(menu.rows, vec![Action::AddServer]);
+        // **Signed in, the dialog is the server cards and *Add server*, then Settings** (which
+        // moved here from the bar's gear, #503). `Cerrar sesión` is Settings' own row.
+        assert_eq!(menu.rows, vec![Action::AddServer, Action::Settings]);
 
         crate::jellyfin::uninstall();
         let _ = server.finish();
@@ -840,11 +840,12 @@ mod tests {
         assert_eq!(action_at(&signed_out, 1), Action::Settings);
         assert_eq!(action_at(&signed_out, 2), Action::None);
         let signed_in = rows_for(true);
-        assert!(
-            signed_in.is_empty(),
-            "signed in, the mockup's dialog adds nothing below its server cards"
+        assert_eq!(
+            signed_in,
+            vec![Action::Settings],
+            "signed in, the menu adds Settings below its server cards"
         );
-        assert_eq!(action_at(&signed_in, 0), Action::None);
+        assert_eq!(action_at(&signed_in, 0), Action::Settings);
         assert_eq!(action_at(&signed_in, -1), Action::None);
     }
 }
