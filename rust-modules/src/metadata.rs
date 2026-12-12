@@ -1008,7 +1008,7 @@ pub(crate) struct Episode {
 
 /// One slot per [`Spot`] section id. Section 6 is extras. Do not shrink this without a migration
 /// of remembered columns.
-pub(crate) const SPOT_SECTION_SLOTS: usize = 7;
+pub(crate) const SPOT_SECTION_SLOTS: usize = 8;
 
 /// One extra row. Play fields match [`Episode`]. A row with an empty part is still a shelf tile;
 /// OK refuses it.
@@ -1594,6 +1594,12 @@ pub(crate) struct Detail {
     pub(crate) versions: Vec<SourceVersion>,
     pub(crate) seasons: Vec<Season>,   // shows only
     pub(crate) episodes: Vec<Episode>, // the currently-selected season
+    /// The sibling episodes of an EPISODE (its whole season), for the "More from season X" rail.
+    /// Empty on a movie/show/season: only an episode detail fetches these, on its own extra
+    /// request, so the rail is the one surface a leaf's neighbours are reachable from. Omitted
+    /// from the wire when empty, like `guest_stars`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) sibling_episodes: Vec<Episode>,
     /// SHOWS: the episode the SERVER says is next to watch (`OnDeck`, one request, no extra round
     /// trip). Show-level and therefore **independent of the selected season tab**, which is the whole
     /// reason it is here: `episodes` above holds one season, so a next-episode the client worked out
@@ -2645,6 +2651,14 @@ fn fetch_full(sid: crate::registry::ServerId, rk: &str) -> Option<Detail> {
                     s0.rk));
                 Vec::new()
             });
+        }
+    } else if d.kind == "episode" && !d.show_rk.is_empty() {
+        // An episode's siblings: the season it belongs to, for the "More from season X" rail.
+        // Resolving the season NUMBER to its rk costs one extra round trip (`/Seasons`), then the
+        // episodes another; both are worth it because the rail is how a leaf reaches its neighbours.
+        let seasons = fetch_seasons(sid, &d.show_rk);
+        if let Some(s) = seasons.iter().find(|s| s.index == d.season) {
+            d.sibling_episodes = fetch_episodes(sid, &d.show_rk, &s.rk).unwrap_or_default();
         }
     }
     // The item's IDENTITY and the SHAPE of what came back — never its title. `scrub_local` runs

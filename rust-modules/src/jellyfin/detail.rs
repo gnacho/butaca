@@ -357,6 +357,7 @@ fn detail_from_dto(it: &BaseItemDto, sid: ServerId) -> Detail {
         versions: Vec::new(),
         seasons: Vec::new(),
         episodes: Vec::new(),
+        sibling_episodes: Vec::new(),
         on_deck: None,
         cur_season: 0,
         related: Vec::new(),

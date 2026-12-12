@@ -12,6 +12,7 @@ mod guest_stars;
 mod hero;
 mod related;
 mod season;
+mod season_rail;
 mod section;
 mod table;
 mod trailer;
@@ -105,12 +106,15 @@ pub(crate) fn genre_elem(i: usize) -> u32 {
 // The studios have no element range any more: they are drawn in the details table and go nowhere
 // (the app has no studio destination), so a stop for them would be a control that does nothing.
 
-pub(crate) const SHAPE: &str = "DetailScreen{return_pending:bool,next_elem:u32,keys:[DetailKey{identity:DetailIdentity,elem:u32}],sid:u32,rk:str,pending_season:opt<u32>,season_settle:f32,refresh:u32,restore:opt<RestoreIntent{spot:Spot{section:u32,col:u32,ep_text:bool,saved_col:[u32;7],season:opt<u64>},episode:opt<str>,season_requested:bool}>}";
+pub(crate) const SHAPE: &str = "DetailScreen{return_pending:bool,next_elem:u32,keys:[DetailKey{identity:DetailIdentity,elem:u32}],sid:u32,rk:str,pending_season:opt<u32>,season_settle:f32,refresh:u32,restore:opt<RestoreIntent{spot:Spot{section:u32,col:u32,ep_text:bool,saved_col:[u32;8],season:opt<u64>},episode:opt<str>,season_requested:bool}>}";
 
 const _: () = assert!(hero::HERO_ELEM_RANGE_END == season::SEASON_ELEM_RANGE_START);
 const _: () = assert!(season::SEASON_ELEM_RANGE_END == episodes::EPISODES_ELEM_RANGE_START);
 const _: () = assert!(episodes::EPISODES_ELEM_RANGE_END == related::RELATED_ELEM_RANGE_START);
 const _: () = assert!(related::RELATED_ELEM_RANGE_END == cast::CAST_ELEM_RANGE_START);
+/// The season rail fills the free slot between cast and extras.
+const _: () = assert!(cast::CAST_ELEM_RANGE_END == season_rail::SEASON_RAIL_ELEM_RANGE_START);
+const _: () = assert!(season_rail::SEASON_RAIL_ELEM_RANGE_END == extras::EXTRAS_ELEM_RANGE_START);
 const _: () = assert!(extras::EXTRAS_ELEM_RANGE_END <= FIRST_ITEM_ELEM);
 /// The genre chips live in the free slot above `extras` and below the projection space.
 const _: () = assert!(GENRE_ELEM_BASE > extras::EXTRAS_ELEM_RANGE_END
@@ -229,6 +233,10 @@ pub(crate) struct DetailScreen {
     extras: CardRow,
     cast: CardRow,
     guest_stars: CardRow,
+    season_rail: CardRow,
+    /// Whether the season rail has already been centred on the episode being viewed. Presentation
+    /// only (not hashed): the rail opens centred once, then the viewer's own scrolling wins.
+    rail_seated: bool,
     tabs: TabStrip,
     season_pop: CtlPop<1>,
     ctl_pop: CtlPop<8>,
@@ -482,6 +490,8 @@ impl DetailScreen {
             extras: CardRow::new(),
             cast: CardRow::new(),
             guest_stars: CardRow::new(),
+            season_rail: CardRow::new(),
+            rail_seated: false,
             tabs: TabStrip::new(),
             season_pop: CtlPop::new(),
             ctl_pop: CtlPop::new(),
@@ -571,6 +581,11 @@ impl DetailScreen {
                     identities.push((local, DetailIdentity::Cast { sid: d.sid, key, guid: cast.tag_key.clone(), name, role: cast.role.clone() }));
                 }
             }
+            for (i, episode) in d.sibling_episodes.iter().enumerate() {
+                if let Some(local) = season_rail::elem(i) {
+                    identities.push((local, DetailIdentity::Episode { sid: d.sid, rk: episode.rk.clone(), text: false }));
+                }
+            }
         }
         let mut interned: std::collections::HashMap<DetailIdentity, u32> = self.keys.iter().map(|key| (key.identity.clone(), key.elem)).collect();
         self.key_by_local.clear();
@@ -595,6 +610,21 @@ impl DetailScreen {
             self.pending_season = self.local_by_key.get(&key).and_then(|local| season::locate(*local));
         }
         self.spot_facts = SpotFacts::of(self, meta);
+        // The season rail opens centred on the episode being viewed (issue #499), once per visit.
+        if !self.rail_seated {
+            if let Some(d) = self.detail(meta) {
+                if d.kind == "episode" && !d.sibling_episodes.is_empty() {
+                    if let Some(cur) = season_rail::current_index(d) {
+                        self.season_rail.restore_scroll(
+                            season_rail::center_scroll(cur),
+                            d.sibling_episodes.len(),
+                            &RowStyle::EPISODE,
+                        );
+                        self.rail_seated = true;
+                    }
+                }
+            }
+        }
     }
 
     pub(crate) fn restore(&mut self, spot: &Spot, meta: crate::metadata::MetadataView<'_>) {
@@ -750,6 +780,15 @@ impl DetailScreen {
                 f.press.scale,
                 f.measure,
             ),
+            Some(Located::SeasonRail(i)) => season_rail::draw_focused(
+                f.painter,
+                d,
+                &self.season_rail,
+                i,
+                self.section_top(7, d, measure) - self.scroll.pos,
+                f.press.scale,
+                f.measure,
+            ),
             _ => {}
         }
     }
@@ -902,6 +941,7 @@ impl DetailScreen {
             4 => cast::block_h(),
             5 => guest_stars::block_h(),
             6 => extras::block_h(0.0),
+            7 => season_rail::block_h(0.0),
             _ => 0.0,
         }
     }
@@ -1017,6 +1057,10 @@ impl DetailScreen {
                 out[n] = section::SectionId::Episode.raw();
                 n += 1;
             }
+            if d.kind == "episode" && !d.sibling_episodes.is_empty() {
+                out[n] = section::SectionId::SeasonRail.raw();
+                n += 1;
+            }
             if d.credits_len() > 0 {
                 out[n] = section::SectionId::Cast.raw();
                 n += 1;
@@ -1129,6 +1173,9 @@ impl DetailScreen {
         }
         if let Some(i) = guest_stars::locate(elem) {
             return Some(Located::GuestStars(i));
+        }
+        if let Some(i) = season_rail::locate(elem) {
+            return Some(Located::SeasonRail(i));
         }
         cast::locate(elem).map(Located::Cast)
     }
@@ -1360,6 +1407,21 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                     len: d.guest_stars.len().min(240),
                     elem: ElemKind::Card,
                 }),
+                7 => out.push(GroupSpec {
+                    id: season_rail::SEASON_RAIL_GROUP,
+                    kind: GroupKind::Row { wrap: false },
+                    seat: Seat::Nearest,
+                    reachable: AxisMask::BOTH,
+                    edge: [EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Stop, EdgeRule::Stop],
+                    extent: Rect::new(
+                        crate::ui::consts::MARGIN_X,
+                        top,
+                        crate::ui::consts::SCR_W - 2.0 * crate::ui::consts::MARGIN_X,
+                        self.block_h(7, d, measure),
+                    ),
+                    len: d.sibling_episodes.len().min(64),
+                    elem: ElemKind::Card,
+                }),
                 _ => {}
             }
         }
@@ -1425,6 +1487,10 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
             Located::GuestStars(i) => {
                 row_move(i, self.detail(meta).map(|d| d.guest_stars.len()).unwrap_or(0), dir)
                     .and_then(guest_stars::elem)
+            }
+            Located::SeasonRail(i) => {
+                row_move(i, self.detail(meta).map(|d| d.sibling_episodes.len()).unwrap_or(0), dir)
+                    .and_then(season_rail::elem)
             }
             // One element: every side is the group's own geometric edge rule, so a key from the
             // mark answers `Edge` and the engine resolves the nearest stop in that direction.
@@ -1539,6 +1605,14 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                 (
                     guest_stars::rect(&self.guest_stars, i, top, at == At::Drawn),
                     guest_stars::rect(&self.guest_stars, i, top, false),
+                    Some(i as u32),
+                )
+            }
+            Located::SeasonRail(i) => {
+                let top = self.section_top_at(7, d?, measure, at) - vertical;
+                (
+                    season_rail::rect(&self.season_rail, i, top, at == At::Drawn),
+                    season_rail::rect(&self.season_rail, i, top, false),
                     Some(i as u32),
                 )
             }
@@ -1719,6 +1793,15 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                 from_i,
             ))
             .unwrap_or(guest_stars::GUEST_STARS_ELEM_RANGE_START)
+        } else if group == season_rail::SEASON_RAIL_GROUP {
+            // Seat on the episode being viewed, not the geometrically nearest tile: the rail opens
+            // centred on it (issue #499), so entering it must land on the current episode.
+            let n = d.map(|d| d.sibling_episodes.len()).unwrap_or(0).min(64);
+            let cur = d
+                .and_then(season_rail::current_index)
+                .unwrap_or(0)
+                .min(n.saturating_sub(1));
+            season_rail::elem(cur).unwrap_or(season_rail::SEASON_RAIL_ELEM_RANGE_START)
         } else if group == SYNOPSIS_GROUP {
             // One element, so there is nothing to pick: the landing IS the mark. Without this
             // arm the group fell through to Play and UP from the action row was a no-op.
@@ -1755,6 +1838,7 @@ impl DetailScreen {
             Located::Extras(i) => d.is_some_and(|d| i < extras::len(d)),
             Located::Cast(i) => d.is_some_and(|d| i < d.credits_len().min(512)),
             Located::GuestStars(i) => d.is_some_and(|d| i < d.guest_stars.len().min(240)),
+            Located::SeasonRail(i) => d.is_some_and(|d| i < d.sibling_episodes.len().min(64)),
         }
     }
 }
@@ -2330,6 +2414,17 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Screen<H> for Deta
                         top,
                         match focus {
                             Some(Located::GuestStars(i)) => Some(i),
+                            _ => None,
+                        },
+                        f.measure,
+                    ),
+                    7 => season_rail::draw(
+                        below_hero,
+                        d,
+                        &self.season_rail,
+                        top,
+                        match focus {
+                            Some(Located::SeasonRail(i)) => Some(i),
                             _ => None,
                         },
                         f.measure,
@@ -3022,6 +3117,10 @@ impl DetailScreen {
                 (0..d.guest_stars.len().min(240))
                     .filter_map(|i| guest_stars::elem(i).map(|e| (e, Activate::Press))),
             );
+            elems.extend(
+                (0..d.sibling_episodes.len().min(64))
+                    .filter_map(|i| season_rail::elem(i).map(|e| (e, Activate::Press))),
+            );
         }
         for (elem, activate) in elems {
             let Some(elem) = self.engine_key(elem) else { continue };
@@ -3178,6 +3277,7 @@ enum Located {
     Extras(usize),
     Cast(usize),
     GuestStars(usize),
+    SeasonRail(usize),
 }
 
 impl Located {
@@ -3192,6 +3292,7 @@ impl Located {
             Self::Extras(index) => extras::elem(index),
             Self::Cast(index) => cast::elem(index),
             Self::GuestStars(index) => guest_stars::elem(index),
+            Self::SeasonRail(index) => season_rail::elem(index),
         }
     }
     fn section(self) -> i32 {
@@ -3203,6 +3304,7 @@ impl Located {
             Self::Extras(_) => 6,
             Self::Cast(_) => 4,
             Self::GuestStars(_) => 5,
+            Self::SeasonRail(_) => 7,
         }
     }
 
@@ -3217,6 +3319,7 @@ impl Located {
             Self::Extras(_) => extras::EXTRAS_GROUP,
             Self::Cast(_) => cast::CAST_GROUP,
             Self::GuestStars(_) => guest_stars::GUEST_STARS_GROUP,
+            Self::SeasonRail(_) => season_rail::SEASON_RAIL_GROUP,
         }
     }
 
@@ -3225,7 +3328,7 @@ impl Located {
             Self::Hero(c) => c.elem() as usize,
             Self::Synopsis | Self::Genre(_) => 0,
             Self::Season(i) | Self::Episode(i, _) | Self::Related(i) | Self::Extras(i) | Self::Cast(i)
-            | Self::GuestStars(i) => i,
+            | Self::GuestStars(i) | Self::SeasonRail(i) => i,
         }
     }
 }
@@ -3465,6 +3568,12 @@ impl DetailScreen {
             };
             self.guest_stars
                 .update(d.guest_stars.len(), guest_focus, &RowStyle::CAST, dt);
+            let rail_focus = match focused {
+                Some(Located::SeasonRail(i)) => Some(i),
+                _ => None,
+            };
+            self.season_rail
+                .update(d.sibling_episodes.len(), rail_focus, &RowStyle::EPISODE, dt);
 
             // The episode list is VERTICAL now (issue #498): its rows ride the page's own scroll,
             // so `reveal_focus` keeps the focused row in view and `episode_scroll` stays parked at 0.
@@ -4001,6 +4110,15 @@ impl DetailScreen {
                             thumb,
                         }),
                     );
+                }
+            }
+            Some(Located::SeasonRail(_)) => {
+                let action = self
+                    .detail(meta)
+                    .map(|d| season_rail::action(d, local))
+                    .unwrap_or(season_rail::Action::None);
+                if let season_rail::Action::OpenDetail(sid, rk) = action {
+                    self.content(fx, ContentReq::Push(ContentArg::Detail { sid, rk }));
                 }
             }
             _ => {}

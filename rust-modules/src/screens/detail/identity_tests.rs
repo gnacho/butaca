@@ -77,7 +77,7 @@ fn body(entry: EntryId, rk: &str) -> DetailScreen {
         scroll_target: 0.0, episode_scroll: Spring::at(0.0), tab_scroll: Spring::at(0.0),
         episode_scale: [Spring::at(1.0); EP_SCALE_MAX], related: CardRow::new(),
         extras: CardRow::new(),
-        cast: CardRow::new(), guest_stars: CardRow::new(), tabs: TabStrip::new(), season_pop: CtlPop::new(),
+        cast: CardRow::new(), guest_stars: CardRow::new(), season_rail: CardRow::new(), rail_seated: false, tabs: TabStrip::new(), season_pop: CtlPop::new(),
         ctl_pop: CtlPop::new(), disc_verb_a: Spring::at(0.0),
         season_metrics: season::Metrics::new(),
         ground: AmbientWash::flat(theme::SURFACE_APP), selected: None, spin_ms: 0.0,

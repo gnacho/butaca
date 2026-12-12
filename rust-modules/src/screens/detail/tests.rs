@@ -122,6 +122,8 @@ fn bare(_guard: &crate::testlock::Serial, sid: ServerId, rk: &str) -> DetailScre
         extras: CardRow::new(),
         cast: CardRow::new(),
         guest_stars: CardRow::new(),
+        season_rail: CardRow::new(),
+        rail_seated: false,
         tabs: TabStrip::new(),
         season_pop: CtlPop::new(),
         ctl_pop: CtlPop::new(),
@@ -265,7 +267,7 @@ fn logical_hash_names_the_full_restore_target() {
         section: 2,
         col: 1,
         ep_text: true,
-        saved_col: [0, 1, 2, 3, 4, 5, 0],
+        saved_col: [0, 1, 2, 3, 4, 5, 0, 0],
         season: Some(2),
     };
     let right = left.clone();

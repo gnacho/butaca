@@ -373,6 +373,13 @@
     "value": "Mark as Watched",
     "description": "browse detail mark_watched"
   },
+  "browse.detail.more_from_season": {
+    "value": "More from season {number}",
+    "args": {
+      "number": "i64"
+    },
+    "description": "The season-rail heading on an episode page"
+  },
   "browse.detail.original_audio": {
     "value": "Original Audio",
     "description": "browse detail original_audio"
