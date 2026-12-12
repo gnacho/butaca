@@ -432,10 +432,11 @@ a bug report, which is the state it is usually seen in.
 because there is no nyx and no codec table to read, so a picture of that state would present the
 panel's failure mode as its normal one. This figure is owed from a television.)*
 
-A panel the viewer turns on, photographs and turns off — the app's answer to "playback does not work
-on my set" from hardware nobody here owns. Its user-facing entry point is during playback,
-**More → Stats for nerds** (§6.3). Automated development captures may arm it directly on another
-route, but the profile menu does not expose a playback instrument as a global setting.
+A panel an engineer turns on, photographs and turns off — the app's answer to "playback does not
+work on my set" from hardware nobody here owns. **It has no product entry point**: the
+*More → Stats for nerds* row was removed (#494) along with the account menu's, because a playback
+instrument in a menu the viewer opens is a row of noise. It is armed by the `/tmp/butaca-stats`
+development trigger or by a capture scene, which is the audience it was written for.
 
 It takes **no buttons at all**: every key keeps working underneath it, which is what lets you watch
 the numbers move as you press play, and it turns off by picking the same row again.
@@ -634,9 +635,8 @@ full-screen sheet. All three are modal while open: they take every key, and BACK
   subtitles render. Audio offers the item's audio tracks. Switching is a **server-side** selection,
   so it persists as the item's preference rather than lasting only this session.
 - **More** opens a popover led by the **Quality** ladder — Auto plus the fixed rungs — with an
-  *Options* section beneath it: **Stats for nerds**, an On/Off toggle that overlays live playback
-  statistics, plus **Send diagnostics** when that row is enabled. LEFT/RIGHT are deliberately
-  swallowed here: it is one column.
+  *Options* section beneath it. There is no statistics row: the diagnostics read-out has no product
+  entry point (#494). LEFT/RIGHT are deliberately swallowed here: it is one column.
 
 The app exposes **no subtitle appearance settings**, and its client-rendered subtitles do not read
 the television's own subtitle settings — stated here because that is what makes the second half of

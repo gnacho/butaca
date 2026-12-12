@@ -547,6 +547,15 @@ impl PlayerOverlayScreen {
                 Self::ask(fx, PlayerReq::FocusTabs);
                 self.closing(fx);
             }
+            // **UP past the Info card's first action closes the card (#492).** The card has no
+            // other close key but BACK, so UP is given the same dismissal, with the transport handed
+            // the ordinary linger. Unlike DOWN it does not re-target focus - the card's natural
+            // "above" is the control row, which has no dedicated request, and the engine re-seats
+            // the page below on its own.
+            (Panel::Info(_), Key::Up) => {
+                self.dismiss(fx);
+                self.closing(fx);
+            }
             _ => {} // no other panel declares any other edge escape
         }
         Handled::Yes

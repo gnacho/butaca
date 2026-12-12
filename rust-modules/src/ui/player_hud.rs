@@ -1999,6 +1999,10 @@ pub(crate) fn draw_hud(
     tab: i32,
     now: u32,
     transport: bool,
+    // Which transport disc the pointer is over, if any (#493). `None` = none; `draw_hud` gives
+    // that disc its distinct pointed face. Reached only while `slot` is [`ControlSlot::Discs`],
+    // since the Skip pill and Up Next pair have no pointed treatment of their own.
+    pointed: Option<i32>,
     measure: &dyn crate::ui::machine::Measure,
     meta: crate::metadata::MetadataView<'_>,
     back_focused: bool,
@@ -2105,8 +2109,8 @@ pub(crate) fn draw_hud(
                         Some(DiscAction::Next) => crate::ui::icons::Icon::SkipNext,
                         Some(DiscAction::Stop) => crate::ui::icons::Icon::Stop,
                         Some(DiscAction::Subtitles) => crate::ui::icons::Icon::Cc,
-                        Some(DiscAction::Audio) => crate::ui::icons::Icon::Audio,
-                        Some(DiscAction::More) | None => crate::ui::icons::Icon::More,
+                        Some(DiscAction::Audio) => crate::ui::icons::Icon::Note,
+                        Some(DiscAction::More) | None => crate::ui::icons::Icon::Gauge,
                     };
                     let Some(frame) = disc_rect(i, next) else { continue };
                     TransportButton::new(i, frame)
@@ -2117,6 +2121,7 @@ pub(crate) fn draw_hud(
                         // unkeyed face legal: the picture is unreadable, but the ground under these
                         // discs is known to be dark.
                         .ground(ControlGround::Unkeyed)
+                        .pointed(pointed == Some(i))
                         .scale(pop)
                         .draw(&e, p);
                 }

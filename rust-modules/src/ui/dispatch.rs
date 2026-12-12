@@ -1541,6 +1541,9 @@ where
             // the chrome is drawn after that page, in the same iteration. A page that does not
             // draw this pass (a held transition image) leaves the default, which is the head.
             let mut chrome_navigation = navigation;
+            // The bar's brand stands down while a surface owns the top-left corner (see
+            // `NavPresentation::surface_open`).
+            chrome_navigation.surface_open = !nav.modals.surfaces.is_empty();
             for (index, e) in nav.tabs.stack.entries[from..].iter_mut().enumerate() {
                 let page_z = Z::page(index);
                 if page_z >= ceiling { break; }
@@ -1698,11 +1701,12 @@ where
                 f.page_alpha = s.motion.appear;
                 f.underlay = Some(field);
                 backdrop::draw_span("surf", || inst.screen.draw(&mut f));
-                // **The second comp has no Back control in the bar.** Its chrome is the avatar and
-                // the nav, unchanged whether or not a surface is open — a surface dismisses with the
-                // remote's BACK, which every one of them answers through the machine, never through
-                // a 46px disc drawn over the profile chip. The shared one is therefore not painted
-                // and not registered as a stop; nothing here is the only way out.
+                // **A SURFACE over a bar-wearing page draws no Back control.** #496 asks for the
+                // disc at the top left of every surface WITHOUT a menu bar, and a popover is not
+                // one: the bar it opened over is still on screen, the page's own wordmark lives in
+                // that top-left corner, and a disc painted here lands on it (#447). A surface
+                // dismisses with the remote's BACK, which every one of them answers through the
+                // machine; the pages that wear no bar draw the shared disc themselves.
                 let _ = inst.screen.back_chrome();
                 report.drawn.push(inst.id);
                 stops.extend(f.into_stops());
@@ -1733,8 +1737,12 @@ where
                 let mut chrome_parts = parts.clone();
                 chrome_parts.owner = InputOwner::Entry(s.entry.id);
                 chrome_parts.focus = input.engine.read(chrome_parts.owner);
+                // The bar is drawn ABOVE a surface here, and a surface owns the top-left corner
+                // for its Back disc — so the brand stands down (see `NavPresentation::surface_open`).
+                let mut surface_navigation = navigation;
+                surface_navigation.surface_open = true;
                 backdrop::draw_span("chrome.surface", || rig.draw_chrome(
-                    &s.entry.arg, &chrome_parts, navigation, glass.as_deref_mut()));
+                    &s.entry.arg, &chrome_parts, surface_navigation, glass.as_deref_mut()));
             }
         }
         // the hit map swaps only on a presented frame (§7.6); a legacy page registers nothing

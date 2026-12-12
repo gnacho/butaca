@@ -378,6 +378,11 @@ pub const THEME_GROUNDS: [[f32; 4]; 4] = [
 pub const ROW_FOCUS_FILL: [f32; 4] = [1.0, 1.0, 1.0, 0.16];
 /// Near-black ink/glyphs drawn over [`ACCENT`].
 pub const ACCENT_INK: [f32; 4] = rgb8(0xff, 0xf3, 0xe4);
+/// **The ink for a LIGHT control plate.** `CONTROL_FOCUS_FACE_L` is 0.972 — the ambient palettes'
+/// focused face is nearly white — so a near-white ink on it is invisible: the failure read-out's
+/// *Cambiar calidad* pill was white on white on the simulator. This is the other end of the pair
+/// `ACCENT_INK` belongs to; the face picks whichever of the two its plate can be read against.
+pub const INK_ON_LIGHT_PLATE: [f32; 4] = SURFACE_APP;
 /// Alias for [`ACCENT_INK`] read from the "ink over accent" intent. The one legitimate alias in this
 /// file: it is the same ROLE under a second name, not a second role that happens to share a stop.
 pub const INK_ON_ACCENT: [f32; 4] = ACCENT_INK;
@@ -532,6 +537,16 @@ pub const CONTROL_IDLE_INK: [f32; 4] = WHITE;
 /// Same stop as [`HAIRLINE`] and deliberately its own role — retuning a divider must not restyle
 /// every control the player draws.
 pub const CONTROL_IDLE_FILL_UNKEYED: [f32; 4] = with_a(WHITE, 0.10);
+/// The **pointed** (pointer-hover) control face on the unkeyed ground - a film one step brighter
+/// than [`CONTROL_IDLE_FILL_UNKEYED`] and well short of the focused [`ACCENT`] plate.
+///
+/// It answers the transport discs' only need for a THIRD state (the player HUD is the one surface
+/// whose pointer hover does not park focus, since the discs are `Hover::Ignore`): the pointer is ON
+/// the disc but the D-pad focus is elsewhere, so the control must read as reachable without
+/// stealing the focus fill. The state is the brighter film plus the focused pure-white rim
+/// ([`CONTROL_RIM_FOCUS_UNKEYED`]), never the violet plate focus paints - a pointer's nearness and
+/// the remote's focus are two different claims, and each gets its own face.
+pub const CONTROL_POINTED_FILL_UNKEYED: [f32; 4] = with_a(WHITE, 0.22);
 /// The idle film's edge on the unkeyed ground. The keyed card constant ([`CARD_SHEEN`], .22 at
 /// 1px) left only a faint alpha step over the .10 film and disappeared in the TV panel's video
 /// composition. This edge keeps the same white material and 1.25px geometry as unkeyed focus, but
@@ -880,6 +895,15 @@ pub mod underlay {
     /// A panel of PROSE over artwork (the person bio): the text-legibility floor
     /// [`super::SCRIM_TEXT_A`] derives, restated as this role's weight rather than borrowed.
     pub const DIM_PROSE: f32 = 0.72;
+    /// **A page standing on a film's own artwork** (the Library's backdrop, #505): the page's
+    /// title, its tabs and the whole control row sit DIRECTLY on an arbitrary still, which is the
+    /// case `DESIGN.md` says a flat dim cannot answer. So the ground is graded top to bottom:
+    /// heaviest where the copy is, lighter over the grid, where every card already carries its own
+    /// `art_scrim` and the posters want the artwork to still read as artwork. The two weights are
+    /// one role in two stops, not two roles.
+    pub const PAGE_ART_TOP: f32 = 0.82;
+    /// The foot of [`PAGE_ART_TOP`]'s ramp. See that doc.
+    pub const PAGE_ART_FOOT: f32 = 0.62;
     /// **How much of the inherited field survives the dim's black ink** — the `weight` of
     /// `Role::Dim`, `mix(SCRIM_BLACK_INK, field, TINT)`. `0.0` is the flat
     /// [`super::scrim_black`] rect exactly, to the bit (`underlay::plan` owns that contract), so

@@ -1148,21 +1148,18 @@ mod tests {
     }
 
     fn back_is_drawn(ops: &[(u64, Rect)]) -> bool {
-        let origin = crate::ui::widgets::CHIP_FRAME;
+        let origin = crate::ui::widgets::back_control_frame();
         ops.iter().any(|(tag, rect)| {
             *tag == 10 && [rect.x, rect.y, rect.w, rect.h] == [origin.x, origin.y, origin.w, origin.h]
         })
     }
 
     fn back_stop(frame: &DrawFrame<'_, '_, LoginHost>) -> bool {
+        let origin = crate::ui::widgets::back_control_frame();
         frame.stops().iter().any(|stop| {
             stop.key.elem == crate::screens::registry::HEADER_CRUMB
-                && [stop.rect.x, stop.rect.y, stop.rect.w, stop.rect.h] == [
-                    crate::ui::widgets::CHIP_FRAME.x,
-                    crate::ui::widgets::CHIP_FRAME.y,
-                    crate::ui::widgets::CHIP_FRAME.w,
-                    crate::ui::widgets::CHIP_FRAME.h,
-                ]
+                && [stop.rect.x, stop.rect.y, stop.rect.w, stop.rect.h]
+                    == [origin.x, origin.y, origin.w, origin.h]
         })
     }
 

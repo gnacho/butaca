@@ -250,11 +250,6 @@ pub(crate) enum LibraryReq {
     ItemMenu { sid: crate::registry::ServerId, rk: String, from_deck: bool },
     Account,
     Tab(HomeTab),
-    /// **A tab from the Library's own band** (the reference's `Películas` / `Colecciones`): the
-    /// listing TYPE to show. A screen may not run an app command, and the menu that owns this
-    /// choice today is presented by the app — so the request carries the type and the loop turns
-    /// it into the same `LibraryCmd::SetType` the menu's row does.
-    Type(crate::browse::LibraryType),
     BackToHome { kind: crate::stores::browse::SecKind },
     /// A detail page's genre chip: open the Library filtered by that genre.
     OpenGenre(String),
@@ -286,7 +281,7 @@ pub(crate) enum PlaylistsReq {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum LibraryMenuKind { Sort, Filter, Genre, Sources, Type }
+pub(crate) enum LibraryMenuKind { Sort, Genre, Sources, Type, Suggestions }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LibraryMenuArg {
     pub host: crate::ui::machine::InstanceId,
@@ -300,8 +295,9 @@ impl crate::ui::machine::LogicalState for LibraryMenuArg {
     fn write(&self, c: &mut crate::ui::machine::Canon) {
         c.u32(self.host.0).u32(self.target.epoch).u32(u32::from(self.target.sid.raw()))
             .u64(self.target.section as u64).u32(match self.kind {
-                LibraryMenuKind::Sort => 0, LibraryMenuKind::Filter => 1,
-                LibraryMenuKind::Genre => 2, LibraryMenuKind::Sources => 3, LibraryMenuKind::Type => 4,
+                LibraryMenuKind::Sort => 0, LibraryMenuKind::Genre => 1,
+                LibraryMenuKind::Sources => 2, LibraryMenuKind::Type => 3,
+                LibraryMenuKind::Suggestions => 4,
             });
         for value in self.anchor { c.u32(value); }
     }
@@ -894,7 +890,7 @@ fn write_home_hub(hub: &HomeHubIdentity, c: &mut crate::ui::machine::Canon) {
     }
 }
 
-pub(crate) const PAGE_MEMORY_SHAPE: &str = "PageMemory{None,Detail:{spot:Spot{section:i32,col:i32,ep_text:bool,saved_col:[i32;7],season:Option<i64>},next_elem:u32,keys:[{identity:DetailIdentity{Season(sid:u32,show:str,rk:str),Episode(sid:u32,rk:str,text:bool),Related(sid:u32,rk:str),Cast(sid:u32,key:str,guid:str,name:str,role:str),Extra(sid:u32,rk:str),Slot(u32)},elem:u32}]},Person:{next_card_elem:u32,header_marked:bool,card_keys:[{sid:ServerId,rk:String,elem:u32}]},Collection:{next_elem:u32,header_marked:bool,card_keys:[{sid:ServerId,rk:String,elem:u32}]},Filmography:{next_elem:u32,department:String,keys:[{department:String,catalog_id:Option<String>,elem:u32}],preview:Option<(String,String)>},Home:{next_group:u32,next_elem:u32,groups:[{identity:HomeHubIdentity{ContinueWatching,Identifier{sid:ServerId,id:String,key:String},Key{sid:ServerId,key:String},Ephemeral{generation:u32,ordinal:u32}},group:u32}],items:[{identity:HomeItemIdentity{Item{hub:HomeHubIdentity,sid:ServerId,rk:String},Slot{hub:HomeHubIdentity,generation:u32,ordinal:u32}},elem:u32,last_row:u32,last_col:u32}],carousel:Option<(ServerId,String)>,strip_chosen:bool,scroll_y:f32,row_scroll:[(group:u32,scroll:f32)]},Library:{next_elem:u32,section:Option<{sid:ServerId,key:i64}>,scroll:f32,keys:[{identity:LibraryIdentity,elem:u32,last_group:u32,last_index:u32}],shelf_scroll:[(hub:String,scroll:f32)],epoch:Option<u32>,query:Option<u32>,grid_reset_pending:bool,viewports:[LibraryViewport{epoch:u32,section:{sid:u32,key:u64},scroll:f32,shelves:[(id:str,x:f32)]}]}}";
+pub(crate) const PAGE_MEMORY_SHAPE: &str = "PageMemory{None,Detail:{spot:Spot{section:i32,col:i32,ep_text:bool,saved_col:[i32;8],season:Option<i64>},next_elem:u32,keys:[{identity:DetailIdentity{Season(sid:u32,show:str,rk:str),Episode(sid:u32,rk:str,text:bool),Related(sid:u32,rk:str),Cast(sid:u32,key:str,guid:str,name:str,role:str),Extra(sid:u32,rk:str),Slot(u32)},elem:u32}]},Person:{next_card_elem:u32,header_marked:bool,card_keys:[{sid:ServerId,rk:String,elem:u32}]},Collection:{next_elem:u32,header_marked:bool,card_keys:[{sid:ServerId,rk:String,elem:u32}]},Filmography:{next_elem:u32,department:String,keys:[{department:String,catalog_id:Option<String>,elem:u32}],preview:Option<(String,String)>},Home:{next_group:u32,next_elem:u32,groups:[{identity:HomeHubIdentity{ContinueWatching,Identifier{sid:ServerId,id:String,key:String},Key{sid:ServerId,key:String},Ephemeral{generation:u32,ordinal:u32}},group:u32}],items:[{identity:HomeItemIdentity{Item{hub:HomeHubIdentity,sid:ServerId,rk:String},Slot{hub:HomeHubIdentity,generation:u32,ordinal:u32}},elem:u32,last_row:u32,last_col:u32}],carousel:Option<(ServerId,String)>,strip_chosen:bool,scroll_y:f32,row_scroll:[(group:u32,scroll:f32)]},Library:{next_elem:u32,section:Option<{sid:ServerId,key:i64}>,scroll:f32,keys:[{identity:LibraryIdentity,elem:u32,last_group:u32,last_index:u32}],shelf_scroll:[(hub:String,scroll:f32)],epoch:Option<u32>,query:Option<u32>,grid_reset_pending:bool,viewports:[LibraryViewport{epoch:u32,section:{sid:u32,key:u64},scroll:f32,shelves:[(id:str,x:f32)]}]}}";
 
 /// Effects cross the screen/loop boundary; screens do not poll one another's pending latches.
 pub(crate) enum ContentReq {
@@ -1279,19 +1275,14 @@ pub(crate) enum LoopReq {
     /// Settings surface — opening the account menu over that surface. Same page-naming rule as
     /// [`Self::ChromeTab`].
     ChromeAccount,
-    /// **The bar's random disc.** A screen may not name `AppArg`, and only the application holds
-    /// the retained catalog the draw is sampled from, so the press becomes this request and the
-    /// loop opens the detail page of whatever it picked. Answered from every bar-wearing surface:
-    /// the three top pages in their own `activate`, Detail and Settings through
-    /// [`chrome_element_request`].
-    ChromeRandom,
 }
 
 /// The loop request a shared-chrome element on a bar-wearing surface resolves to. The top pages
 /// (Home, Library, Search) already answer their own pills through `HomeReq`/`LibraryReq`; this is
-/// the mapping Detail and the Settings surface use, where a pill is a [`LoopReq::ChromeTab`], the
-/// profile chip is [`LoopReq::ChromeAccount`] and the gear opens Settings. Element keys are the
-/// stable `dispatch::STRIP_BASE + n` identities, never a display position (see `app/chrome.rs`).
+/// the mapping Detail and the Settings surface use, where a pill is a [`LoopReq::ChromeTab`] and
+/// the profile chip is [`LoopReq::ChromeAccount`]. Settings moved into the profile menu (#503), so
+/// the bar has no gear element any more. Element keys are the stable
+/// `dispatch::STRIP_BASE + n` identities, never a display position (see `app/chrome.rs`).
 pub(crate) fn chrome_element_request(elem: u32) -> Option<LoopReq> {
     match elem.wrapping_sub(crate::ui::dispatch::STRIP_BASE) {
         0 => Some(LoopReq::ChromeTab(HomeTab::Home)),
@@ -1301,8 +1292,6 @@ pub(crate) fn chrome_element_request(elem: u32) -> Option<LoopReq> {
         6 => Some(LoopReq::ChromeTab(HomeTab::Favorites)),
         3 => Some(LoopReq::ChromeTab(HomeTab::Search)),
         4 => Some(LoopReq::ChromeAccount),
-        7 => Some(LoopReq::AccountSettings),
-        9 => Some(LoopReq::ChromeRandom),
         _ => None,
     }
 }
@@ -2438,7 +2427,7 @@ pub(crate) const SCREEN_SHAPES: &[&str] = &[
 /// *Añadir a playlist* row opens. A schema transition, not a rebaseline: the picker's header and
 /// the item it is adding are state a recording taken before it could not name. Re-record the
 /// replay fixtures.
-const SCREEN_SHAPES_PIN: u64 = 61162437110141440;
+const SCREEN_SHAPES_PIN: u64 = 17567812160709797289;
 
 #[cfg(test)]
 mod arg_tests {
@@ -2533,6 +2522,49 @@ mod arg_tests {
                 !(r.chrome() == Chrome::TabBar),
                 "only the bar-wearing screens carry the profile chip"
             );
+        }
+    }
+
+    /// **The Back census (#496): every screen that DRAWS a Back disc answers `Screen::back_control`.**
+    ///
+    /// Source-level because the screen set spans five host types and mounting each is a fixture
+    /// farm; the defect the owner keeps hitting is a `draw_back_control`/`draw_back_control_at`
+    /// call in a screen's DRAW with no matching `back_control` answer, which makes the drawn disc
+    /// pointer-only. This greps every screen file for that exact drift. The other half of the
+    /// census - a bar-wearing screen must not draw one - is the `chrome() == TabBar` set (Home,
+    /// Library, Search, Settings), whose way back is the shared bar and the BACK key; none of those
+    /// files reach `draw_back_control`, so the positive check below is the one that bites when a
+    /// menu-less surface forgets its control.
+    #[test]
+    fn every_screen_that_draws_a_back_disc_answers_back_control() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/screens");
+        let mut files = Vec::new();
+        collect_screen_rs_files(&root, &mut files);
+        assert!(!files.is_empty(), "the screens tree is not empty");
+        let mut drawers = 0usize;
+        for file in files {
+            let src = std::fs::read_to_string(&file).expect("read screen source");
+            if src.contains("draw_back_control") || src.contains("draw_back_control_at") {
+                assert!(
+                    src.contains("fn back_control"),
+                    "{} draws a Back disc without answering Screen::back_control",
+                    file.display()
+                );
+                drawers += 1;
+            }
+        }
+        assert!(drawers >= 5, "the census found {drawers} disc-drawing screens, which looks empty");
+    }
+
+    fn collect_screen_rs_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                collect_screen_rs_files(&path, out);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                out.push(path);
+            }
         }
     }
 

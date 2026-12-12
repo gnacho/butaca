@@ -926,6 +926,7 @@ pub(crate) unsafe fn construct(
     crate::route::restore_marker_policy(session.marker_policy());
     crate::route::restore_show_recently_added(session.show_recently_added());
     crate::route::restore_series_tracks(session.series_tracks.as_slice());
+    crate::route::restore_library_view_modes(session.library_view_modes.as_slice());
     restore_subtitle_appearance(&session);
     // The install's look rides the same file and the same moment: a preference, restored once.
     crate::ui::theme::set_accent_index(session.accent_index);

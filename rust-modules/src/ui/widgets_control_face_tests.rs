@@ -355,12 +355,19 @@ fn the_unkeyed_ground_drops_the_ambient_contract_whole() {
         (video_focus.top, video_focus.body),
         (theme::ACCENT, theme::ACCENT)
     );
-    // The two grounds keep the same MEANING (an ink that reads on the lit face) but no longer the
-    // same token: the keyed face is the chrome's violet, so its ink is white, while the unkeyed
-    // face is still the warm accent plate and keeps its near-black. They briefly shared a token
-    // and the violet plate then measured ~2:1 against it.
-    assert_eq!(keyed_focus.ink, theme::TEXT_PRIMARY);
+    // **Both grounds keep the same CONTRACT — an ink that READS on the plate — and the tokens
+    // follow from it.** The ambient face is `CONTROL_FOCUS_FACE_L` 0.972, i.e. nearly white, so
+    // its ink is the near-black; the unkeyed face is the warm accent plate and takes the warm
+    // near-white. Asserting the contrast rather than the token is what catches the case the tokens
+    // hid: the failure read-out's *Cambiar calidad* pill was white on white.
+    assert!(contrast(keyed_focus.top, keyed_focus.ink) >= 4.5,
+        "the keyed focus ink must read on its plate: {:?}", keyed_focus.ink);
+    assert_eq!(keyed_focus.ink, theme::INK_ON_LIGHT_PLATE);
     assert_eq!(video_focus.ink, theme::ACCENT_INK);
+    // The chrome's own lit face is the violet, which is the case white was chosen for.
+    let lit = ControlStyle::Accent.face(true, ControlGround::Keyed, ControlPalette::lit());
+    assert_eq!(lit.ink, theme::TEXT_PRIMARY, "the violet face keeps the owner's white");
+    assert!(contrast(lit.top, lit.ink) >= 3.0, "the violet face keeps a readable ink");
 }
 
 /// **Why the unkeyed idle face is a light FILM and not a darker plate** — the polarity argument,

@@ -1,8 +1,10 @@
-//! Episode-filmstrip state, geometry and painting for [`super::DetailScreen`].
+//! Episode-list state, geometry and painting for [`super::DetailScreen`].
 //!
-//! A filmstrip cell owns two element identities: the still plays (and may be held for its item
-//! menu), while the text block opens the episode's own detail page. Encoding the row in the key
-//! keeps both targets distinct through restoration and reconciliation.
+//! The owner's #498 pass turned the horizontal filmstrip into a VERTICAL list: each episode is a
+//! full-width row (a landscape still on the left, its kicker/title/synopsis/date on the right),
+//! stacked down the page and scrolled vertically. A row keeps the two element identities the
+//! strip had — the still plays (and may be held for its item menu), while the text block opens the
+//! episode's own detail page.
 
 use std::ffi::CString;
 
@@ -18,22 +20,31 @@ pub(crate) const EPISODES_GROUP: GroupId = GroupId(2);
 
 pub(crate) const MAX_ITEMS: usize =
     ((EPISODES_ELEM_RANGE_END - EPISODES_ELEM_RANGE_START) / 2) as usize;
+/// The still's own size (16:9), shared with the episode shelf so the two surfaces are one object.
 pub(crate) const W: f32 = 420.0;
 pub(crate) const H: f32 = 236.0;
+/// The still↔text gap and the row↔row gap — one pitch, the way the horizontal strip used one.
 pub(crate) const GAP: f32 = 28.0;
-pub(crate) const META_TOP: f32 = 30.0;
+/// A row's full height: the still plus a little air above and below it.
+pub(crate) const ROW_H: f32 = 320.0;
+/// The still sits vertically centred in its row by this much air on each side.
+const ROW_PAD: f32 = (ROW_H - H) * 0.5;
+/// The text column's left edge, right of the still.
+const TEXT_X: f32 = crate::ui::consts::MARGIN_X + W + GAP;
+/// The text column's width, from its left edge to the page's safe right edge.
+const TEXT_W: f32 = crate::ui::consts::SCR_W - TEXT_X - crate::ui::consts::MARGIN_X;
 const TITLE_DY: f32 = 46.0;
 const TITLE_LEAD: f32 = 34.0;
 const SUMMARY_LEAD: f32 = 34.0;
-const SUMMARY_MAX_LINES: usize = 8;
+const SUMMARY_MAX_LINES: usize = 3;
 const META_BOTTOM_PAD: f32 = 24.0;
 const TEXT_PAD_X: f32 = theme::space::XS;
 const TEXT_PAD_Y: f32 = theme::space::SM;
 pub(crate) const STALE_ALPHA: f32 = 0.35;
-/// **The band over the strip that names what is in it**: the season's own title and how many of
-/// its chapters are watched. The reference heads its episode list that way, and the strip below
-/// says nothing about which season it is showing.
-pub(crate) const HEAD_H: f32 = 92.0;
+/// **The band over the list that says what is in it**: one caption line with how many chapters
+/// the season holds and how many are watched. It was two lines while the band repeated the
+/// season's title; the tabs above already name it (`draw_header`).
+pub(crate) const HEAD_H: f32 = 48.0;
 /// The heading's left inset: it stands over the first still, not on the page margin.
 const HEAD_INSET: f32 = 16.0;
 
@@ -83,30 +94,29 @@ pub(crate) fn action(d: &Detail, key: u32, loading: bool) -> Action {
     }
 }
 
-pub(crate) fn strip_x(i: usize) -> f32 {
-    crate::ui::consts::MARGIN_X + i as f32 * (W + GAP)
+/// The row-relative top of episode `i`'s row, before the heading and the vertical scroll.
+pub(crate) fn row_y(i: usize) -> f32 {
+    i as f32 * (ROW_H + GAP)
 }
 
 pub(crate) fn still_rect(i: usize, top: f32, scroll: f32) -> Rect {
-    Rect::new(strip_x(i) - scroll, top + HEAD_H, W, H)
+    Rect::new(
+        crate::ui::consts::MARGIN_X,
+        top + HEAD_H + row_y(i) - scroll + ROW_PAD,
+        W,
+        H,
+    )
 }
 
-/// **The heading over the strip**, drawn at the section's own top: the season's title at the
-/// `HEADLINE` rung and, under it, how many chapters it holds and how many of them are watched.
+/// **The heading over the list**: how many chapters the season holds and how many are watched.
+///
+/// It does NOT repeat the season's title. The season tabs directly above it are a selector whose
+/// lit pill already names the season being listed, so printing it again at the `HEADLINE` rung
+/// read as two headings for one list — on a one-season show, the page said "Season 1" twice with
+/// nothing between them.
 fn draw_header(p: Painter, d: &Detail, top: f32, measure: &dyn crate::ui::machine::Measure) {
     let Some(season) = d.seasons.get(d.cur_season) else { return };
-    let title = if season.title.is_empty() {
-        crate::i18n::msg::browse_detail_season_number(season.index)
-    } else {
-        season.title.clone()
-    };
     let x = crate::ui::consts::MARGIN_X + HEAD_INSET;
-    if let Ok(text) = CString::new(title) {
-        crate::ui::label::Label::new(text.as_ptr(), theme::size::HEADLINE, theme::TEXT_PRIMARY)
-            .bold()
-            .v(crate::ui::label::VAlign::Middle)
-            .draw(p, Rect::new(x, top, crate::ui::consts::SCR_W - x - crate::ui::consts::MARGIN_X, 40.0));
-    }
     // The counts come off the season the server sent, and fall back to what is loaded when it sent
     // none: a heading that states a number nobody can check is worse than the list itself.
     let leaf = if season.leaf_count > 0 { season.leaf_count } else { d.episodes.len() as i64 };
@@ -118,18 +128,20 @@ fn draw_header(p: Painter, d: &Detail, top: f32, measure: &dyn crate::ui::machin
     if let Ok(text) = CString::new(sub) {
         crate::ui::label::Label::new(text.as_ptr(), theme::size::CAPTION, theme::TEXT_SECONDARY)
             .v(crate::ui::label::VAlign::Middle)
-            .draw(p, Rect::new(x, top + 44.0, crate::ui::consts::SCR_W - x - crate::ui::consts::MARGIN_X, 30.0));
+            .draw(p, Rect::new(x, top, crate::ui::consts::SCR_W - x - crate::ui::consts::MARGIN_X, 30.0));
     }
     let _ = measure;
 }
 
-pub(crate) fn meta_layout(ep: &Episode, measure: &dyn crate::ui::machine::Measure) -> (f32, f32, f32) {
+/// The text block's line offsets, relative to the text column's own top: `(date_y, summary_y,
+/// bottom)` where `bottom` is the block's measured height plus [`META_BOTTOM_PAD`].
+pub(crate) fn meta_layout(ep: &Episode, width: f32, measure: &dyn crate::ui::machine::Measure) -> (f32, f32, f32) {
     let title_h = TextView::new(&ep.title, theme::size::BODY, theme::TEXT_PRIMARY)
         .bold()
         .with_measure(measure)
         .leading(TITLE_LEAD)
         .max_lines(2)
-        .measure_h(W)
+        .measure_h(width)
         .max(TITLE_LEAD);
     let summary_y = TITLE_DY + title_h + theme::space::MD;
     let summary_h = if ep.summary.is_empty() {
@@ -139,7 +151,7 @@ pub(crate) fn meta_layout(ep: &Episode, measure: &dyn crate::ui::machine::Measur
             .with_measure(measure)
             .leading(SUMMARY_LEAD)
             .max_lines(SUMMARY_MAX_LINES)
-            .measure_h(W)
+            .measure_h(width)
     };
     let date_y = summary_y
         + summary_h
@@ -157,22 +169,19 @@ pub(crate) fn meta_layout(ep: &Episode, measure: &dyn crate::ui::machine::Measur
 }
 
 pub(crate) fn meta_rect(ep: &Episode, i: usize, top: f32, scroll: f32, measure: &dyn crate::ui::machine::Measure) -> Rect {
-    let (_, _, h) = meta_layout(ep, measure);
+    let (_, _, h) = meta_layout(ep, TEXT_W, measure);
     Rect::new(
-        strip_x(i) - scroll - TEXT_PAD_X,
-        top + HEAD_H + H + META_TOP - TEXT_PAD_Y,
-        W + 2.0 * TEXT_PAD_X,
+        TEXT_X - TEXT_PAD_X,
+        top + HEAD_H + row_y(i) - scroll + ROW_PAD - TEXT_PAD_Y,
+        TEXT_W + 2.0 * TEXT_PAD_X,
         h + 2.0 * TEXT_PAD_Y,
     )
 }
 
 pub(crate) fn block_h(d: &Detail, measure: &dyn crate::ui::machine::Measure) -> f32 {
-    HEAD_H + H + d
-        .episodes
-        .iter()
-        .map(|e| meta_layout(e, measure).2)
-        .fold(0.0, f32::max)
-        + META_TOP
+    let _ = measure;
+    let n = d.episodes.len().min(MAX_ITEMS);
+    HEAD_H + (n as f32 * (ROW_H + GAP) - GAP).max(0.0)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -239,10 +248,10 @@ pub(crate) fn draw(
         1.0
     };
     draw_header(p.alpha(stale), d, top, measure);
-    let p = p.alpha(stale).translate(-scroll, top + HEAD_H);
+    let p = p.alpha(stale).translate(0.0, top + HEAD_H - scroll);
     for (i, ep) in d.episodes.iter().take(MAX_ITEMS).enumerate() {
-        let x = strip_x(i);
-        if !on_axis(x - scroll, W, crate::ui::consts::SCR_W, 0.0) {
+        let y = row_y(i);
+        if !on_axis(y, ROW_H, crate::ui::consts::SCR_H, 0.0) {
             continue;
         }
         draw_cell(p, d, i, ep, focused, scale(i), measure);
@@ -269,7 +278,7 @@ pub(crate) fn draw_focused(
         1.0
     };
     draw_cell(
-        p.alpha(stale).translate(-scroll, top + HEAD_H),
+        p.alpha(stale).translate(0.0, top + HEAD_H - scroll),
         d,
         index,
         episode,
@@ -288,10 +297,10 @@ fn draw_cell(
     scale: f32,
     measure: &dyn crate::ui::machine::Measure,
 ) {
-    let x = strip_x(i);
+    let y = row_y(i);
     let row = focused.filter(|(at, _)| *at == i).map(|(_, row)| row);
     let still_focused = row == Some(Row::Still);
-    let card = Rect::new(x, 0.0, W, H);
+    let card = Rect::new(crate::ui::consts::MARGIN_X, y + ROW_PAD, W, H);
     widgets::draw_card(
         p,
         card,
@@ -329,16 +338,26 @@ fn draw_cell(
         widgets::progress_bar(p, drawn, 12.0, 5.0, frac, crate::ui::theme::RESUME_FILL, true);
     }
 
-    let text_top = H + META_TOP;
+    let text_top = y + ROW_PAD;
     let dim = theme::TEXT_TERTIARY;
-    let (date_y, summary_y, _) = meta_layout(ep, measure);
+    let (date_y, summary_y, h) = meta_layout(ep, TEXT_W, measure);
     if row == Some(Row::Text) {
-        widgets::text_block_highlight(p, meta_rect(ep, i, 0.0, 0.0, measure));
+        // The text block's own row-relative frame: `p` is already translated to the list's origin,
+        // so the highlight must not re-add the heading or the scroll (`meta_rect` is screen-space).
+        widgets::text_block_highlight(
+            p,
+            Rect::new(
+                TEXT_X - TEXT_PAD_X,
+                text_top - TEXT_PAD_Y,
+                TEXT_W + 2.0 * TEXT_PAD_X,
+                h + 2.0 * TEXT_PAD_Y,
+            ),
+        );
     }
     if let Ok(kicker) = CString::new(crate::i18n::msg::browse_detail_episode_number(ep.index as i64)) {
         p.text(
             kicker.as_ptr(),
-            x,
+            TEXT_X,
             text_top,
             theme::size::CAPTION,
             dim,
@@ -359,7 +378,7 @@ fn draw_cell(
     .with_measure(measure)
     .leading(TITLE_LEAD)
     .max_lines(2)
-    .draw(p, Rect::new(x, text_top + TITLE_DY, W, 0.0));
+    .draw(p, Rect::new(TEXT_X, text_top + TITLE_DY, TEXT_W, 0.0));
     if !ep.summary.is_empty() {
         TextView::new(
             &ep.summary,
@@ -373,13 +392,13 @@ fn draw_cell(
         .with_measure(measure)
         .leading(SUMMARY_LEAD)
         .max_lines(SUMMARY_MAX_LINES)
-        .draw(p, Rect::new(x, text_top + summary_y, W, 0.0));
+        .draw(p, Rect::new(TEXT_X, text_top + summary_y, TEXT_W, 0.0));
     }
     let date = crate::ui::fmt::pretty_date(&ep.aired, 0);
     if let Ok(date) = CString::new(date) {
         let width = p.text(
             date.as_ptr(),
-            x,
+            TEXT_X,
             text_top + date_y,
             theme::size::MICRO,
             dim,
@@ -390,7 +409,7 @@ fn draw_cell(
             let (top, baseline) = crate::text::text_cap_band(theme::size::MICRO, 0);
             crate::ui::widgets::keyline_chip(
                 p,
-                x + width + theme::space::SM,
+                TEXT_X + width + theme::space::SM,
                 text_top + date_y + (top + baseline) * 0.5,
                 &ep.rating,
                 dim,
@@ -515,20 +534,18 @@ mod tests {
     }
 
     #[test]
-    fn strip_x_matches_the_shared_shelf_formula() {
+    fn rows_stack_vertically_at_the_list_pitch() {
         for i in 0..20 {
-            assert_eq!(
-                strip_x(i),
-                crate::ui::card_row::tile_rect(
-                    i,
-                    crate::ui::consts::MARGIN_X,
-                    W + GAP,
-                    0.0,
-                    0.0,
-                    (W, H),
-                )
-                .x
-            );
+            assert_eq!(row_y(i), i as f32 * (ROW_H + GAP));
         }
+    }
+
+    #[test]
+    fn the_text_column_sits_right_of_the_still_and_stays_inside_the_page() {
+        assert_eq!(TEXT_X, crate::ui::consts::MARGIN_X + W + GAP);
+        assert!(
+            TEXT_X + TEXT_W <= crate::ui::consts::SCR_W - crate::ui::consts::MARGIN_X,
+            "the text column ends at the safe edge"
+        );
     }
 }

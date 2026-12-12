@@ -195,8 +195,19 @@ pub(super) fn draw<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '
 fn summary<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '_, H>, p: Painter) {
     let total: usize = H::search(f.cx).shelves().iter().map(|shelf| shelf.items.len()).sum();
     let query = screen.render.query.trim();
+    // **The invitation names the scope when there is one.** Pressing the bar's magnifier from a
+    // library searches THAT library (#504), so "in all libraries" was a lie on the one path a
+    // viewer takes from a film list.
+    let scope = crate::route::search_scope();
     let text = if query.is_empty() {
-        crate::i18n::msg::browse_search_summary_empty().to_string()
+        match scope {
+            Some(kind) => crate::i18n::msg::browse_search_summary_empty_scoped(match kind {
+                crate::browse::SecKind::Movie => crate::i18n::msg::browse_kind_movies(),
+                crate::browse::SecKind::Show => crate::i18n::msg::browse_kind_tv_shows(),
+                _ => crate::i18n::msg::browse_kind_videos(),
+            }),
+            None => crate::i18n::msg::browse_search_summary_empty().to_string(),
+        }
     } else {
         crate::i18n::msg::browse_search_summary(total as i64, query)
     };

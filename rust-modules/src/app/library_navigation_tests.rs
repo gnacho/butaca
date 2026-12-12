@@ -40,7 +40,7 @@ fn library_strip_profile_navigation_and_armed_pill_use_the_actual_engine_identit
             .iter()
             .map(|member| member.elem)
             .collect::<Vec<_>>(),
-        vec![base + 4, base, base + 1, base + 2, base + 6, base + 3, base + 9, base + 7]
+        vec![base + 4, base, base + 1, base + 2, base + 6, base + 3]
     );
     let seat = |d: &mut Dispatcher<AppHost>, elem| {
         d.emit(
@@ -178,7 +178,7 @@ fn library_strip_profile_navigation_and_armed_pill_use_the_actual_engine_identit
         NavOp::Present(AppArg::LibraryMenu(
             crate::screens::registry::LibraryMenuArg {
                 host: instance,
-                kind: crate::screens::registry::LibraryMenuKind::Filter,
+                kind: crate::screens::registry::LibraryMenuKind::Genre,
                 anchor: [0; 4],
                 target: crate::stores::browse::SectionAddress {
                     epoch: id.epoch,

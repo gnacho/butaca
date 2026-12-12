@@ -14,7 +14,8 @@ use crate::ui::{theme, Painter, Rect};
 pub(crate) const CAST_ELEM_RANGE_START: u32 = 1152;
 pub(crate) const CAST_ELEM_RANGE_END: u32 = 1664;
 pub(crate) const CAST_GROUP: GroupId = GroupId(4);
-const SLOT: f32 = 230.0;
+/// Per-member pitch (`w + gap`), shared with the guest-star row so the two shelves line up.
+pub(crate) const SLOT: f32 = 230.0;
 const NAME_GAP: f32 = theme::space::MD + theme::space::XS;
 const ROLE_LEADING: f32 = theme::size::CAPTION as f32 + theme::space::XS;
 const ROLE_LINES: usize = 2;
@@ -118,12 +119,12 @@ pub(crate) fn draw(
                 .map(|c| Art::Person {
                     sid: d.sid,
                     key: c.thumb.as_str(),
-                    res: (300, 300),
+                    res: (300, 450),
                 })
                 .unwrap_or(Art::Person {
                     sid: d.sid,
                     key: "",
-                    res: (300, 300),
+                    res: (300, 450),
                 })
         },
         |_| None,
@@ -149,7 +150,7 @@ pub(crate) fn draw(
     );
 }
 
-fn pop_drop(scale: f32) -> f32 {
+pub(crate) fn pop_drop(scale: f32) -> f32 {
     (RowStyle::CAST.h * (scale - 1.0) * 0.5).max(0.0)
 }
 
@@ -177,7 +178,7 @@ fn role_view<'a>(role: &'a str, measure: &'a dyn Measure) -> TextView<'a> {
         .max_lines(ROLE_LINES).break_long_words()
 }
 
-fn label(
+pub(crate) fn label(
     p: Painter,
     name: &str,
     role: &str,

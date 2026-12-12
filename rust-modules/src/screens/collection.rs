@@ -214,19 +214,14 @@ impl CollectionScreen {
 
     fn activate_strip<H: ContentLike + CollectionLike>(&self, elem: u32, fx: &mut Effects<'_, H>) -> Handled {
         if !self.id.is_favorites() { return Handled::No; }
-        if elem == crate::ui::dispatch::STRIP_BASE + 7 {
-            fx.push(crate::ui::machine::Fx::App(AppFx::Loop(super::registry::LoopReq::AccountSettings)));
-            return Handled::Yes;
-        }
-        if elem == crate::ui::dispatch::STRIP_BASE + 9 {
-            fx.push(crate::ui::machine::Fx::App(AppFx::Loop(super::registry::LoopReq::ChromeRandom)));
-            return Handled::Yes;
-        }
         let req = match elem.checked_sub(crate::ui::dispatch::STRIP_BASE) {
             Some(0) => Some(LibraryReq::Tab(HomeTab::Home)),
             Some(1) => Some(LibraryReq::Tab(HomeTab::Movies)),
             Some(2) => Some(LibraryReq::Tab(HomeTab::Shows)),
-            Some(3) => Some(LibraryReq::Tab(HomeTab::Search)),
+            Some(3) => {
+                crate::route::set_search_scope(None);
+                Some(LibraryReq::Tab(HomeTab::Search))
+            }
             Some(4) => Some(LibraryReq::Account),
             Some(5) => Some(LibraryReq::Tab(HomeTab::Videos)),
             Some(6) => Some(LibraryReq::Tab(HomeTab::Favorites)),
@@ -878,7 +873,7 @@ mod tests {
         let context = cx(store.view(), None);
         let mut frame = crate::ui::screen::DrawFrame::new(&context, crate::ui::Painter::root());
         crate::gfx::without_frame_clear(|| Screen::<CollectionHost>::draw(&mut screen, &mut frame));
-        let origin = crate::ui::widgets::CHIP_FRAME;
+        let origin = crate::ui::widgets::back_control_frame();
         let stop = frame.stops().iter().find(|stop| stop.key.elem == crate::screens::registry::HEADER_CRUMB)
             .expect("an ordinary collection publishes its visible Back control");
         assert_eq!([stop.rect.x, stop.rect.y, stop.rect.w, stop.rect.h],
@@ -942,11 +937,6 @@ mod tests {
         assert!(out.iter().any(|event| matches!(event.fx,
             crate::ui::machine::Fx::App(AppFx::Library(LibraryReq::Tab(HomeTab::Search))))),
             "a committed press on Favorites' Search pill opens Search too");
-        let out = step(&mut screen, ScreenEvent::Activate(crate::ui::dispatch::STRIP_BASE + 7),
-            &cx(store.view(), None));
-        assert!(out.iter().any(|event| matches!(event.fx,
-            crate::ui::machine::Fx::App(AppFx::Loop(super::super::registry::LoopReq::AccountSettings)))),
-            "Favorites' Settings gear opens the same Settings flow as the account menu");
     }
 
     #[test]

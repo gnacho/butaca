@@ -353,11 +353,10 @@ pub(crate) struct SectionAddress {
 pub(crate) enum QueryEdit {
     Sort { key: String, desc: bool },
     Unwatched(bool),
+    /// The Favoritos filter: lists only the viewer's hearted items (`Filters=IsFavorite`).
+    Favorites(bool),
     /// The Filter MENU's radio: replace the whole genre filter with this one, or clear it.
     Genre(Option<String>),
-    /// **A Géneros chip**: add this genre to the set, or take it out when it is already on. The
-    /// reference's panel is combinable, which is why this is not `Genre`.
-    GenreToggle(String),
     LibraryType(LibraryType),
 }
 
@@ -379,6 +378,8 @@ pub(crate) enum LibraryWork {
     },
     Letters,
     Genres,
+    /// The viewer's suggestions (`/Users/{id}/Suggestions`) for the popover.
+    Suggestions,
     Hubs {
         may_publish: bool,
     },

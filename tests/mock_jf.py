@@ -1148,6 +1148,14 @@ class Handler(BaseHTTPRequestHandler):
         if len(segs) == 3 and segs[0] == "Users" and segs[2] == "Views" and method == "GET":
             return self._send_json(200, {"Items": [dict(v) for v in lib.views]})
 
+        # /Users/{uid}/Suggestions — a deterministic slice of the movie catalog, in the same
+        # `Items` envelope a listing answers (the popover converts rows through movie_from_dto).
+        if len(segs) == 3 and segs[0] == "Users" and segs[2] == "Suggestions" and method == "GET":
+            limit = int((query.get("Limit") or ["24"])[0] or 24)
+            pool = [lib.items[i] for i in lib.movies][:limit]
+            return self._send_json(200, {"Items": [wire_row(it) for it in pool],
+                                         "TotalRecordCount": len(pool)})
+
         # /Users/{uid}/Items…
         if len(segs) >= 3 and segs[0] == "Users" and segs[2] == "Items":
             tail = segs[3] if len(segs) > 3 else None
@@ -1264,6 +1272,13 @@ class Handler(BaseHTTPRequestHandler):
         if len(segs) == 3 and segs[0] == "Videos" and segs[2] in ("stream", "stream.mp4"):
             return self.video_stream(lib, segs[1])
 
+        # The Play On receiver opens a WebSocket here on boot. This mock speaks plain HTTP, and a
+        # demo server that hands out no remote-control session is a legitimate state: the client
+        # logs one `play on: WebSocket connect failed` and backs off. Refusing the upgrade keeps
+        # that out of `unknown`, which every screenshot scene is graded on.
+        if path == "/socket":
+            return self._send_json(501, {})
+
         with self.server.lock:
             self.server.unknown.append("%s %s" % (method, path))
         print("mock_jf: UNKNOWN %s %s" % (method, path), file=sys.stderr, flush=True)
@@ -1308,6 +1323,7 @@ class Handler(BaseHTTPRequestHandler):
         sort_by = (query.get("SortBy") or ["SortName"])[0].split(",")[0]
         descending = (query.get("SortOrder") or ["Ascending"])[0].split(",")[0] == "Descending"
         unwatched_only = any(v.lower() == "false" for v in query.get("IsPlayed", []))
+        favorite_only = "IsFavorite" in (query.get("Filters") or [""])[0].split(",")
         genre_ids = [g for v in query.get("GenreIds", []) for g in v.split(",") if g]
         starts = (query.get("NameStartsWith") or [None])[0]
         terms = (query.get("searchTerm") or [None])[0]
@@ -1327,6 +1343,8 @@ class Handler(BaseHTTPRequestHandler):
             pool = [it for it in pool if terms.lower() in it["Name"].lower()]
         if unwatched_only:
             pool = [it for it in pool if not lib.played(it)]
+        if favorite_only:
+            pool = [it for it in pool if it.get("UserData", {}).get("IsFavorite")]
         if genre_ids:
             by_name = {lib.genres[g]["Name"] for g in genre_ids if g in lib.genres}
             pool = [it for it in pool if by_name.intersection(it.get("Genres", []))]

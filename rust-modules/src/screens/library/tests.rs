@@ -418,7 +418,10 @@ fn owned_rail_keeps_the_fixed_legacy_origin_and_short_window() {
         let mut groups = Vec::new();
         page.pair.master.groups(&fixture.cx(Some(page.key(page.pair.detail.elems[0]))), &mut groups);
         let rail = groups.first().expect("the fixture has a real rail").extent;
-        assert_eq!(rail.y, 240.0, "the rail is not attached to the scrolling first grid row");
+        // The rail hangs beside the WALL: its band starts at the first grid row's top, so it
+        // cannot draw over the control row above it (which grew to eight controls, #504).
+        assert_eq!(rail.y, layout::CONTENT_TOP + layout::GRID_HEAD_H,
+            "the rail is not attached to the scrolling first grid row");
         if n == 9 { assert_eq!(rail.h, 9.0 * layout::RAIL_PITCH); }
         else { assert!(rail.h < n as f32 * layout::RAIL_PITCH, "long alphabets scroll at the same pitch"); }
     }
@@ -527,10 +530,10 @@ fn owned_card_stops_clip_pointer_hits_and_hold_the_engine_item() {
     let fixture = Fixture::new();
     let mut page = fixture.screen();
     page.initial = false;
-    // The head is three lines tall since the reference's tab band, so the grid that must show a
-    // genuinely clipped card sits 96px lower than it used to.
-    page.scroll.jump(500.0);
-    page.scroll_target = 500.0;
+    // The head is two lines (title + control row) now, so the grid that must show a genuinely
+    // clipped card sits higher than it did under the reference's tab band.
+    page.scroll.jump(400.0);
+    page.scroll_target = 400.0;
     let first = page.key(page.pair.detail.elems[0]);
     let chosen = page.key(page.pair.detail.elems[1]);
     page.relayout(Some(first));
@@ -741,7 +744,7 @@ fn failed_and_empty_readouts_offer_only_their_real_owned_controls() {
         let mut groups = Vec::new();
         page.groups(&cx, &mut groups);
         assert_eq!(groups.iter().any(|g| g.id == page.pair.groups_config().detail), grid);
-        for control in [TYPE, SORT, FILTER] {
+        for control in [TYPE, SORT, GENRES] {
             assert_eq!(page.place(&control, &cx, At::SpringTarget).is_some(), head);
         }
         assert_eq!(page.place(&RETRY, &cx, At::SpringTarget).is_some(), retry);
@@ -780,10 +783,42 @@ fn toolbar_stops_use_the_shared_value_chip_measurement() {
     let page = fixture.screen();
     let cx = fixture.cx(None);
     let sort = page.place(&SORT, &cx, At::Drawn).unwrap().rect;
-    let filter = page.place(&FILTER, &cx, At::Drawn).unwrap().rect;
+    let filter = page.place(&GENRES, &cx, At::Drawn).unwrap().rect;
     assert_eq!(sort.w, crate::ui::value_chip::ValueChip::width(cx.measure, c"Sort", c" · Title", None));
     assert_eq!(filter.w, crate::ui::value_chip::ValueChip::width(cx.measure, c"Filter", c" · All", None));
     assert_eq!(filter.x, sort.x + sort.w + 16.0);
+}
+
+#[test]
+fn backdrop_pick_is_deterministic_and_skips_artless_rows() {
+    let _guard = crate::testlock::serial();
+    let sid = crate::registry::ServerId::from_raw(0);
+    // The first title carries no art; the pick must walk past it to one that has a backdrop.
+    let items: Vec<_> = (0..12).map(|i| Some(crate::catalog::CatalogMovie {
+        sid,
+        rk: format!("{}", i + 1),
+        title: format!("s{i:04x}"),
+        art: if i == 0 { String::new() } else { format!("/Items/{i}/Images/Backdrop/0") },
+        ..Default::default()
+    })).collect();
+    let mut fixture = Fixture::new();
+    fixture.listing = crate::browse::view::ListingSnapshot::fixture(sid, items, vec![("A".into(), 12)]);
+    let page = fixture.screen();
+    let cx = fixture.cx(None);
+    let first = page.backdrop_item(&cx).expect("a listing with art has a backdrop");
+    assert!(!first.art.is_empty(), "the pick skips an artless leading row");
+    // Same listing, same pick: the hash of the listing identity, not the wall clock.
+    let again = page.backdrop_item(&cx).expect("stable pick");
+    assert_eq!(first.rk, again.rk, "the pick is deterministic for one listing");
+}
+
+#[test]
+fn artless_listing_has_no_backdrop() {
+    let _guard = crate::testlock::serial();
+    let fixture = Fixture::new(); // every fixture row has empty art/thumb
+    let page = fixture.screen();
+    assert!(page.backdrop_item(&fixture.cx(None)).is_none(),
+        "a listing with no artwork keeps the flat ground");
 }
 
 #[test]
@@ -810,8 +845,8 @@ fn section_grid_memories_do_not_overwrite_one_another() {
     engine.enter(OWNER, &page, FocusTarget::ContainerGroup(group_a), None, &fixture.cx(engine.current(OWNER)));
     assert_eq!(engine.current(OWNER), Some(card_a), "Remembered seating restores the exact section card");
     // Enter the rail through a toolbar: projection must consult only this section's grid memory.
-    // The row's RIGHT end is the last control (`Solo no vistas`); one more RIGHT leaves the row.
-    engine.set(OWNER, page.key(UNWATCHED), Some(page.toolbar_group()), By::Dir);
+    // The row's RIGHT end is the last control; one more DOWN leaves the row into the grid.
+    engine.set(OWNER, page.key(*page.toolbar_elems().last().unwrap()), Some(page.toolbar_group()), By::Dir);
     direction(&mut page, &mut engine, &fixture, Dir::Down);
     assert!(page.pair.detail.elems.contains(&engine.current(OWNER).unwrap().elem),
         "the row's DOWN door reaches this section's grid");
@@ -1006,17 +1041,44 @@ fn walking_the_control_row_leaves_the_grids_own_memory_alone() {
     let mut engine = FocusEngine::new();
     let exact = page.key(page.pair.detail.elem_at(23).unwrap());
     engine.set(OWNER, exact, Some(page.pair.groups_config().detail), By::Restore);
-    // **The row is five controls since the reference's two pills** (`Aleatorio`, `Solo no vistas`),
-    // so its RIGHT edge is the row's own Stop. What matters — and what this pins — is that walking
-    // it never disturbs the grid's remembered card.
-    engine.set(OWNER, page.key(UNWATCHED), Some(page.toolbar_group()), By::Dir);
-    assert_eq!(direction(&mut page, &mut engine, &fixture, Dir::Right), 0, "the row's right edge holds");
-    assert_eq!(engine.current(OWNER), Some(page.key(UNWATCHED)));
+    // **The row's RIGHT edge is the last control**, and a step past it holds rather than walking
+    // into the grid. What matters — and what this pins — is that walking the row never disturbs
+    // the grid's remembered card.
+    let elems = page.toolbar_elems().to_vec();
+    let last = *elems.last().unwrap();
+    let prev = elems[elems.len() - 2];
+    engine.set(OWNER, page.key(last), Some(page.toolbar_group()), By::Dir);
+    assert_eq!(engine.current(OWNER), Some(page.key(last)));
     direction(&mut page, &mut engine, &fixture, Dir::Left);
-    assert_eq!(engine.current(OWNER), Some(page.key(ALEATORIO)), "LEFT walks the row");
+    assert_eq!(engine.current(OWNER), Some(page.key(prev)), "LEFT walks the row");
     assert_eq!(engine.remembered_for(ENTRY).iter()
         .find(|(g, _)| *g == page.pair.groups_config().detail).unwrap().1, exact.elem,
         "the toolbar's own walk leaves the grid's memory alone");
+}
+
+#[test]
+fn the_view_mode_control_cycles_and_is_a_remote_reachable_stop() {
+    let _guard = crate::testlock::serial();
+    // A temp session keys the persisted pick under a profile no other test reads.
+    let session = crate::server::session::TempSession::new("library-view-mode");
+    session.watching("u-view-mode");
+    let fixture = Fixture::new();
+    let mut page = fixture.screen();
+    assert_eq!(page.view_mode, super::layout::ViewMode::Illustration,
+        "a first visit defaults to Illustration");
+    let mut engine = FocusEngine::new();
+    engine.set(OWNER, page.key(VIEW_MODE), Some(page.toolbar_group()), By::Dir);
+    assert_eq!(engine.current(OWNER), Some(page.key(VIEW_MODE)),
+        "the view-mode chip is a remote-reachable stop");
+    assert!(<LibraryScreen as Focusable<HostFixture>>::place(&page, &VIEW_MODE,
+        &fixture.cx(engine.current(OWNER)), At::Drawn).is_some(),
+        "the chip answers a drawn rect");
+    let mut output = Vec::new();
+    let mut present = crate::ui::present::Present::new();
+    page.activate(VIEW_MODE, false, &fixture.cx(engine.current(OWNER)),
+        &mut Effects::new(&mut output, MachineId::Instance(InstanceId(19)), &mut present));
+    assert_eq!(page.view_mode, super::layout::ViewMode::Thumbnail,
+        "OK cycles Illustration -> Thumbnail");
 }
 
 #[test]

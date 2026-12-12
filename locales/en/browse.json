@@ -3,6 +3,10 @@
     "value": "This account",
     "description": "browse account own"
   },
+  "browse.account.menu_title": {
+    "value": "Profile",
+    "description": "The profile menu's title when no one is signed in; otherwise the account's own name"
+  },
   "browse.action.more": {
     "value": "MORE",
     "description": "browse action more"
@@ -341,6 +345,10 @@
       "key": "str"
     }
   },
+  "browse.detail.guest_stars": {
+    "value": "Guest stars",
+    "description": "The guest-star shelf's heading, under the main cast"
+  },
   "browse.detail.hardware_needs": {
     "value": "hardware conversion needs",
     "description": "browse detail hardware_needs"
@@ -368,6 +376,17 @@
   "browse.detail.mark_watched": {
     "value": "Mark as Watched",
     "description": "browse detail mark_watched"
+  },
+  "browse.detail.more_from_season": {
+    "value": "More from season {number}",
+    "args": {
+      "number": "i64"
+    },
+    "description": "The season-rail heading on an episode page"
+  },
+  "browse.detail.this_episode": {
+    "value": "This episode",
+    "description": "The caption under the episode you are on, in the season rail of its own page"
   },
   "browse.detail.original_audio": {
     "value": "Original Audio",
@@ -1862,10 +1881,6 @@
     "value": "Libraries",
     "description": "browse library libraries"
   },
-  "browse.library.random": {
-    "value": "Random",
-    "description": "The Library's control-row pill that opens one title of the listing at random"
-  },
   "browse.library.loading": {
     "value": "Loading…",
     "description": "browse library loading"
@@ -2033,6 +2048,38 @@
   "browse.library.unwatched_only": {
     "value": "Unwatched only",
     "description": "browse library unwatched_only"
+  },
+  "browse.library.view_mode": {
+    "value": "View mode",
+    "description": "browse library view_mode, the poster wall's view-mode chip label"
+  },
+  "browse.library.view_mode.list": {
+    "value": "List",
+    "description": "browse library view_mode.list"
+  },
+  "browse.library.view_mode.illustration": {
+    "value": "Illustration",
+    "description": "browse library view_mode.illustration"
+  },
+  "browse.library.view_mode.thumbnail": {
+    "value": "Thumbnail",
+    "description": "browse library view_mode.thumbnail"
+  },
+  "browse.library.page_prev": {
+    "value": "‹",
+    "description": "browse library page_prev, the previous-page chevron beside the count"
+  },
+  "browse.library.page_next": {
+    "value": "›",
+    "description": "browse library page_next, the next-page chevron beside the count"
+  },
+  "browse.library.suggestions": {
+    "value": "Suggestions",
+    "description": "browse library suggestions, the button that opens the viewer's suggestions popover"
+  },
+  "browse.library.suggestions_empty": {
+    "value": "No suggestions yet",
+    "description": "browse library suggestions_empty, the read-out when the server has no suggestions"
   },
   "browse.library.videos": {
     "value": {
@@ -2301,6 +2348,13 @@
   "browse.search.summary_empty": {
     "value": "Type to search all libraries",
     "description": "Search: the line above the results before anything has been typed."
+  },
+  "browse.search.summary_empty_scoped": {
+    "value": "Type to search in {library}",
+    "args": {
+      "library": "str"
+    },
+    "description": "The search screen's invitation when it is scoped to the section being browsed"
   },
   "browse.search.searching": {
     "value": "Searching {sources}",

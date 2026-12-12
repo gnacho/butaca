@@ -8,8 +8,6 @@ mod rail;
 mod rail_tests;
 mod transactions;
 mod draw;
-mod genres;
-mod tabs;
 mod toolbar;
 mod status;
 pub(crate) mod menu;
@@ -57,7 +55,7 @@ use crate::ui::screen::{
 use crate::ui::{Rect, Spring};
 use crate::ui::xfade::Xfade;
 use identity::{KeyRegistry, KeyRegion, region_of_elem};
-use layout::{Layout, Block, CONTENT_TOP, MAX_SHELVES};
+use layout::{Layout, Block, ViewMode, CONTENT_TOP, MAX_SHELVES};
 #[cfg(test)]
 use layout::GRID_COLS;
 use parts::{GridPart, RailPart, GRID_GROUP, RAIL_GROUP};
@@ -68,26 +66,19 @@ pub(crate) const LIBRARY_GROUP: GroupId = GroupId(0x4c49_4210);
 /// group (`LibraryScreen::toolbar_group`), like its grid and rail: Movies and Shows are one page
 /// and one entry, so a shared id carried Movies' heading cursor into Shows as a "restore".
 pub(crate) const TOOLBAR_GROUP: GroupId = GroupId(0x4c49_4211);
-/// The tab band's focus row (see [`tabs`]).
-pub(crate) const TABS_GROUP: GroupId = GroupId(0x4c49_4214);
 const STATUS_GROUP: GroupId = GroupId(0x4c49_4212);
-/// **The band above the control chips** — see [`tabs`]. The ids sit ABOVE every control the page
-/// already had (SORT 1 … TYPE 7): a tab that reused one of those would answer with another
-/// control's press, which is exactly what the first cut did to `TYPE`.
-const TAB_ALL: u32 = 8;
-const TAB_FAVORITES: u32 = 9;
-const TAB_COLLECTIONS: u32 = 10;
-const TAB_GENRES: u32 = 11;
-/// The reference's control row: a random title and the `Solo no vistas` toggle, beside the chips.
-const ALEATORIO: u32 = 12;
-const UNWATCHED: u32 = 13;
-/// The genres panel's chips start here — see [`genres`].
-const GENRE_ELEM_BASE: u32 = 100;
-const GENRE_ELEM_CAP: usize = 128;
-/// The panel's focus row.
-pub(crate) const GENRES_GROUP: GroupId = GroupId(0x4c49_4215);
+/// **The poster wall's view mode chip** (List / Illustration / Thumbnail), in the control row.
+const VIEW_MODE: u32 = 14;
+/// **The Géneros button** — opens the Genre popover (`LibraryMenuKind::Genre`) over the listing.
+const GENRES: u32 = 11;
+/// **The Favoritos toggle** — filters the listing to the viewer's hearted items.
+const FAVORITES: u32 = 9;
+/// **The Sugerencias button** — opens the popover listing the viewer's suggestions.
+const SUGGESTIONS: u32 = 12;
+/// **The visible paging controls** — previous / next page, beside the count.
+const PAGING_PREV: u32 = 15;
+const PAGING_NEXT: u32 = 16;
 const SORT: u32 = 1;
-const FILTER: u32 = 2;
 const RETRY: u32 = 3;
 const MORE: u32 = 4;
 /// "Connect without encryption?" over a failed source's read-out (`screens::plaintext_question`).
@@ -98,7 +89,7 @@ const TYPE: u32 = 7;
 const STRIP: GroupId = crate::ui::containers::tabs::STRIP;
 
 pub(crate) const SHAPE: [&str; 8] = [
-    "LibraryScreen{entry:u32,instance:u32,kind:u32,wanted_kind:Option<u32>,scroll:{pos:f32,vel:f32},scroll_target:f32,restore_scroll:Option<f32>,live:bool,initial:bool,provisional:Option<u32>,placed:[(group:u32,elem:u32)],sweep_down:bool,epoch:Option<u32>,query:Option<u32>,grid_reset_pending:bool,shelf_publication:Option<(HubsId{epoch:u32,sid:u32,section:u64},revision:u64)>,page_fade:Xfade{phase:u8,t:f32},grid_fade:Xfade{phase:u8,t:f32},pair:MasterDetailState{side:u32,follow:u32,band:u32,door:Option<u32>},pending:PendingTransactions,ground_seeded:bool,ground:PageGround,chrome:LibraryChrome,memory:PageMemory::Library,viewport_cache:[LibraryViewport],shelves:[{id:str,group:u32,landscape:bool,elems:[u32],motion:CardRow}],libraries:[(elem:u32,section:u32)],readout:u32,layout:LibraryLayout,target_layout:LibraryLayout,grid:LibraryGrid,rail:LibraryRail}",
+    "LibraryScreen{entry:u32,instance:u32,kind:u32,wanted_kind:Option<u32>,view_mode:u8,scroll:{pos:f32,vel:f32},scroll_target:f32,restore_scroll:Option<f32>,live:bool,initial:bool,provisional:Option<u32>,placed:[(group:u32,elem:u32)],sweep_down:bool,epoch:Option<u32>,query:Option<u32>,grid_reset_pending:bool,shelf_publication:Option<(HubsId{epoch:u32,sid:u32,section:u64},revision:u64)>,page_fade:Xfade{phase:u8,t:f32},grid_fade:Xfade{phase:u8,t:f32},pair:MasterDetailState{side:u32,follow:u32,band:u32,door:Option<u32>},pending:PendingTransactions,ground_seeded:bool,ground:PageGround,chrome:LibraryChrome,memory:PageMemory::Library,viewport_cache:[LibraryViewport],shelves:[{id:str,group:u32,landscape:bool,elems:[u32],motion:CardRow}],libraries:[(elem:u32,section:u32)],readout:u32,layout:LibraryLayout,target_layout:LibraryLayout,grid:LibraryGrid,rail:LibraryRail}",
     transactions::SHAPE,
     crate::ui::widgets::PageGround::SHAPE,
     crate::ui::widgets::TabStrip::SHAPE,
@@ -163,19 +154,16 @@ pub(crate) struct LibraryScreen {
     wanted_kind: Option<SecKind>,
     /// What the committed listing lists — a projection of the store's publication, refreshed by
     /// `sync` like the layout's episode geometry, so not logical state of its own. The toolbar
-    /// reads it: collections take no filters, so FILTER leaves the row while they are listed.
+    /// reads it: collections take no filters, so the Géneros button leaves the row while they are
+    /// listed.
     listed: crate::browse::LibraryType,
     keys: KeyRegistry,
     pair: MasterDetail<RailPart, GridPart, Regions>,
     /// The heading row's group: per section and epoch, registered beside the pair's.
     toolbar: GroupId,
-    /// The tab band's group (see [`tabs`]) — registered beside the toolbar's.
-    tabs: GroupId,
-    /// The genres panel's focus row (see [`genres`]).
-    genres: GroupId,
-    /// **How tall the Géneros band is**, 0 when there is none. Set from the listing in `sync` (it
-    /// decides the document's height) and read by `relayout`, which has no `cx` of its own.
-    genre_band: f32,
+    /// The poster wall's view mode: List, Illustration (the default) or Thumbnail. A session
+    /// preference, restored per library and written back when the viewer cycles it.
+    view_mode: ViewMode,
     libraries: Vec<(u32, usize)>,
     shelves: Vec<Shelf>,
     section: Option<LibrarySectionIdentity>,
@@ -271,9 +259,7 @@ impl LibraryScreen {
                 MasterDetailPolicy::new(MasterSide::Right, Follow::Live), Regions,
             ),
             toolbar: TOOLBAR_GROUP,
-            tabs: TABS_GROUP,
-            genres: GENRES_GROUP,
-            genre_band: 0.0,
+            view_mode: ViewMode::Illustration,
             libraries: Vec::new(), shelves: Vec::new(), section: None, epoch: None, query: None, grid_reset_pending: false,
             shelf_publication: None, layout, target_layout: layout,
             scroll: Spring::at(0.0), scroll_target: 0.0, restore_scroll: None,
@@ -314,9 +300,6 @@ impl LibraryScreen {
     /// The heading row's group for the section on the page.
     #[cfg(test)]
     pub(crate) fn toolbar_group(&self) -> GroupId { self.toolbar }
-    /// The tab band's focus row — see [`tabs`].
-    #[cfg(test)]
-    pub(crate) fn tabs_group(&self) -> GroupId { self.tabs }
 
     fn reseat<H: LibraryLike>(&self, focus: FocusTarget<u32>, fx: &mut Effects<'_, H>) {
         fx.push(Fx::Deliver(MachineId::Instance(self.instance),
@@ -336,16 +319,14 @@ impl LibraryScreen {
         }).or_else(|| self.address(cx))
     }
 
-    /// **The section's genre list is fetched because the panel is on screen from the first
-    /// frame.** The Genre MENU used to be the only caller, so a reader who never opened it got no
-    /// chips. The store guards its own fetch (in flight / done), so a Tick that keeps asking costs
-    /// nothing.
+    /// **The section's genre list is fetched for the Géneros popover**, which is the one caller now
+    /// that the chips panel is gone. The store guards its own fetch (in flight / done), so a Tick
+    /// that keeps asking costs nothing.
     fn fetch_genres<H: LibraryLike>(&self, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) {
         // Only once this section's FIRST answer has landed: before that there is no listing whose
         // genres these would be, and a page still waiting for its grid must not send anything at
         // all (a requested-before-discovery screen stays silent, test-pinned).
-        if matches!(self.readout, Readout::Grid | Readout::Empty)
-            && self.listed.filters() && self.genre_band <= 0.0
+        if matches!(self.readout, Readout::Grid | Readout::Empty) && self.listed.filters()
         {
             if let Some(target) = self.requested_address(cx) {
                 self.store(target, LibraryWork::Genres, fx);
@@ -378,13 +359,6 @@ impl LibraryScreen {
             }, GroupId(0), 0));
             let groups = MasterDetailGroups { master: group("rail-group"), detail: group("grid-group") };
             self.toolbar = group("toolbar-group");
-            // **A FIXED id, not a registered one.** Registering the band would allocate a group id
-            // from the same counter the section's own groups come from, renumbering every group
-            // registered after it (the shelf and plaintext rows) for no gain: the band's rows are
-            // the same on every library, so the one thing an identity-keyed group buys — a
-            // per-section cursor — buys nothing here.
-            self.tabs = TABS_GROUP;
-            self.genres = GENRES_GROUP;
             if self.pair.groups_config() != groups {
                 self.pair = MasterDetail::new(
                     RailPart::new(self.entry, groups.master), GridPart::new(self.entry, groups.detail),
@@ -421,6 +395,14 @@ impl LibraryScreen {
             self.scroll_target = self.scroll.pos;
         }
         self.query = listing.id().map(|id| id.query);
+        // The poster wall's view mode is a persisted per-library preference, published as a
+        // process copy restored at boot — read it here so a restored page (whose section did not
+        // change) still re-opens the way the viewer left it. Absent means Illustration.
+        if let Some(identity) = &identity {
+            let mode = crate::route::library_view_mode(identity.key)
+                .map(ViewMode::from_code).unwrap_or(ViewMode::Illustration);
+            if mode != self.view_mode { self.view_mode = mode; }
+        }
         let table = if directory.sections().is_empty() { directory.discovery() } else { directory.source_fetch() };
         self.readout = readout(table, directory.sections().len(), listing.fetch(), listing.total());
         self.libraries.clear();
@@ -525,9 +507,6 @@ impl LibraryScreen {
             self.shelf_publication = publication;
         }
         self.pair.detail.refresh(cx, &mut self.keys);
-        // **The Géneros band is a fact of the LISTING**, read here because `relayout` (which sizes
-        // the document) has no `cx` of its own.
-        self.genre_band = self.genre_band(cx);
 
         self.relayout(cx.focus.current);
         self.pair.master.refresh(cx, &mut self.keys);
@@ -554,18 +533,13 @@ impl LibraryScreen {
             // empty listing (no collections, no episodes) for one that has something in it.
             || (self.section.is_some() && self.wanted_kind.is_none() && self.readout == Readout::Empty);
         let episodes = self.layout.is_episodes();
-        // **The Géneros panel is a band of the head when the section has genres to offer** — the
-        // same condition `genre_panel_on` uses, read here so the layout and the draw cannot
-        // disagree about whether the grid starts one band lower.
-        // The panel lives inside the head band, so a page without a head has no band at all.
-        let genres = if grid_head { self.genre_band } else { 0.0 };
         self.layout = if self.readout == Readout::Failed {
             Layout::failed(!self.libraries.is_empty(), &pitches)
         } else { Layout::new(!self.libraries.is_empty(), &pitches, rows, grid_head) }.with_episodes(episodes)
-            .with_genre_band(genres)
+            .with_view_mode(self.view_mode)
             .with_grid_bands(self.pair.detail.band_geometry());
         self.target_layout = Layout::new(!self.libraries.is_empty(), &targets, rows, grid_head).with_episodes(episodes)
-            .with_genre_band(genres)
+            .with_view_mode(self.view_mode)
             .with_grid_focus(grid_focus.map(|index| index / self.layout.cols()));
         if self.grid_reset_pending {
             self.scroll_target = self.target_layout.row_reveal(0);
@@ -593,7 +567,7 @@ impl LibraryScreen {
             Some(Block::LibraryRow) => LIBRARY_GROUP,
             Some(Block::Shelf(index)) => self.shelves[index].group,
             Some(Block::Status) => STATUS_GROUP,
-            Some(Block::Toolbar | Block::Grid(_)) if self.layout.grid_head => self.tabs,
+            Some(Block::Toolbar | Block::Grid(_)) if self.layout.grid_head => self.toolbar,
             Some(Block::Toolbar | Block::Grid(_)) => self.toolbar,
             None => STRIP,
         }
@@ -630,7 +604,7 @@ impl LibraryScreen {
             Some(self.target_layout.row_reveal(index / self.layout.cols()))
         } else if let Some(index) = self.shelves.iter().position(|row| row.elems.contains(&key.elem)) {
             Some(self.target_layout.shelf_reveal(index))
-        } else if matches!(key.elem, TYPE | SORT | FILTER) {
+        } else if self.toolbar_elems().contains(&key.elem) {
             Some(self.target_layout.grid_block_top().clamp(0.0, self.target_layout.max_scroll()))
         } else if self.libraries.iter().any(|(elem, _)| *elem == key.elem) || key.elem == RETRY {
             Some(0.0)
@@ -666,6 +640,33 @@ impl LibraryScreen {
         H::section_hubs(cx).shelves().iter().find(|s| s.id == self.shelves[row].id)?.items.get(col)
     }
 
+    /// **The film whose backdrop grounds the page, drawn at random from the listing.** The pick is
+    /// deterministic — an FNV-1a hash of the listing's own identity, never the wall clock — so the
+    /// capture scenes and replay stay byte-stable, while it still reads as arbitrary rather than
+    /// "the first title". Walks forward from the seed to the first item that has artwork, so a
+    /// leading run of artless rows cannot leave the page on the flat clear.
+    fn backdrop_item<'a, H: LibraryLike>(&self, cx: &Cx<'a, H>) -> Option<&'a crate::catalog::CatalogMovie> {
+        let listing = H::listing(cx);
+        let total = listing.total().max(0) as usize;
+        if total == 0 { return None; }
+        let id = listing.id()?;
+        let mut h = 0x811c_9dc5u32;
+        for word in [id.epoch, id.query, u32::from(id.sid.raw()), id.section as u32] {
+            h ^= word;
+            h = h.wrapping_mul(0x0100_0193);
+        }
+        let start = (h as usize) % total;
+        for offset in 0..total {
+            let index = (start + offset) % total;
+            if let Some(item) = listing.item(index) {
+                if !item.art.is_empty() || !item.thumb.is_empty() {
+                    return Some(item);
+                }
+            }
+        }
+        None
+    }
+
     pub(crate) fn grid_position(&self, focus: Option<FocusKey<u32>>) -> Option<(usize, usize)> {
         let key = focus.filter(|key| key.entry == self.entry)?;
         self.pair.detail.index_of(key.elem).map(|index| (index / self.layout.cols(), index % self.layout.cols()))
@@ -694,7 +695,7 @@ impl LibraryScreen {
             }
         }
         let region = match elem {
-            Some(TYPE | SORT | FILTER) => "toolbar", Some(RETRY) => "status",
+            Some(TYPE | SORT | GENRES | VIEW_MODE) => "toolbar", Some(RETRY) => "status",
             Some(elem) if region_of_elem(elem) == Some(KeyRegion::Rail) => "rail",
             Some(elem) if elem >= crate::ui::dispatch::STRIP_BASE => "strip",
             Some(_) => "library", None => "none",
@@ -717,96 +718,43 @@ impl LibraryScreen {
         // A singleton never reaches this screen at all any more (`self.libraries` is cleared in
         // `sync`), so `MORE` is the only remaining way into the Sources menu — an ordinary library
         // pill below always requests a section transition, never a menu.
-        // **A Géneros chip**: it adds its genre to the set, or takes it out when it is already on.
-        // The reference's panel is combinable, so this is `GenreToggle` and not the Filter menu's
-        // radio `Genre`; the store owns the set, so the chip and the grid cannot disagree.
-        if let Some(index) = Self::genre_at(elem) {
-            let Some(genre) = Self::genre_entries(cx).get(index).map(|genre| genre.id.clone())
-                else { return Handled::No };
+        // **View mode**: cycle List → Illustration → Thumbnail, and persist the pick for the
+        // section so a later visit re-opens the way it was left.
+        if elem == VIEW_MODE {
+            self.view_mode = self.view_mode.next();
+            self.relayout(cx.focus.current);
+            if let Some(identity) = &self.section {
+                crate::route::remember_library_view_mode(identity.key, self.view_mode.code());
+            }
+            fx.invalidate(Provenance::Input);
+            return Handled::Yes;
+        }
+        // **Favoritos**: the listing's own filter, flipped through the store so the pill and the
+        // grid can never disagree about it.
+        if elem == FAVORITES {
+            let on = H::listing(cx).favorites();
             if let Some(target) = self.requested_address(cx) {
                 self.store(target, LibraryWork::Commit {
                     select: false, choice: false,
-                    query: Some(crate::stores::browse::QueryEdit::GenreToggle(genre)),
+                    query: Some(crate::stores::browse::QueryEdit::Favorites(!on)),
                 }, fx);
             }
             return Handled::Yes;
         }
-        // **The reference's tab band.** The two that ARE listings ask for a TYPE; Favoritos is a
-        // destination of its own (the bar's pill, same request); Géneros opens the genre panel the
-        // Filter menu already owns, promoted to a tab.
-        if self.tab_elems().contains(&elem) {
-            match elem {
-                TAB_FAVORITES => {
-                    fx.push(Fx::App(AppFx::Library(LibraryReq::Tab(HomeTab::Favorites))));
-                }
-                TAB_GENRES => {
-                    if let (Some(target), Some(placed)) = (self.requested_address(cx),
-                        <Self as Focusable<H>>::place(self, &elem, cx, At::SpringTarget)) {
-                        let r = placed.rest_rect;
-                        fx.push(Fx::App(AppFx::Library(LibraryReq::Menu {
-                            kind: crate::screens::registry::LibraryMenuKind::Genre,
-                            anchor: [r.x.to_bits(), r.y.to_bits(), r.w.to_bits(), r.h.to_bits()],
-                            target,
-                        })));
-                    }
-                }
-                // A type this section does not offer is not a destination: pressing it asks for
-                // nothing rather than for a listing that cannot exist (issue #59's rule).
-                TAB_COLLECTIONS if !crate::browse::LibraryType::offered(Self::section_kind(cx))
-                    .contains(&crate::browse::LibraryType::Collections) => {}
-                TAB_COLLECTIONS => {
-                    fx.push(Fx::App(AppFx::Library(LibraryReq::Type(
-                        crate::browse::LibraryType::Collections))));
-                }
-                _ => {
-                    fx.push(Fx::App(AppFx::Library(LibraryReq::Type(
-                        crate::browse::LibraryType::Primary))));
-                }
-            }
-            return Handled::Yes;
+        // **Paging**: the chevrons page the grid, the same jump the PageUp/PageDown keys make.
+        if matches!(elem, PAGING_PREV | PAGING_NEXT) {
+            let direction = if elem == PAGING_PREV { -1 } else { 1 };
+            return self.command(LibraryCmd::Page(direction), cx, fx);
         }
-        // **`Aleatorio`**: one title of THIS listing, drawn from what the page has loaded. The seed
-        // is the frame's own millisecond, because a screen owns no clock and a fixed seed would
-        // open the same film every time.
-        if elem == ALEATORIO {
-            let listing = H::listing(cx);
-            let total = listing.total().max(0);
-            let mut shown = Vec::new();
-            let mut i = 0usize;
-            while (i as i64) < total {
-                let Some(item) = listing.item(i) else { break };
-                if !item.rk.is_empty() {
-                    shown.push((item.sid, item.rk.clone()));
-                }
-                i += 1;
-            }
-            if !shown.is_empty() {
-                let pick = (cx.tick.ms as usize) % shown.len();
-                let (sid, rk) = shown.swap_remove(pick);
-                fx.push(Fx::App(AppFx::Library(LibraryReq::Detail { sid, rk })));
-            }
-            return Handled::Yes;
-        }
-        // **`Solo no vistas`**: the listing's own filter, flipped through the store so the pill
-        // and the grid can never disagree about it.
-        if elem == UNWATCHED {
-            let on = H::listing(cx).unwatched();
-            if let Some(target) = self.requested_address(cx) {
-                self.store(target, LibraryWork::Commit {
-                    select: false, choice: false,
-                    query: Some(crate::stores::browse::QueryEdit::Unwatched(!on)),
-                }, fx);
-            }
-            return Handled::Yes;
-        }
-        if [TYPE, SORT, FILTER, MORE].contains(&elem) {
+        if [TYPE, SORT, GENRES, SUGGESTIONS, MORE].contains(&elem) {
             if let (Some(target), Some(placed)) = (self.requested_address(cx), <Self as Focusable<H>>::place(self, &elem, cx, At::SpringTarget)) {
                 let r = placed.rest_rect;
                 fx.push(Fx::App(AppFx::Library(LibraryReq::Menu {
                     kind: if elem == MORE { crate::screens::registry::LibraryMenuKind::Sources }
                         else if elem == SORT { crate::screens::registry::LibraryMenuKind::Sort }
                         else if elem == TYPE { crate::screens::registry::LibraryMenuKind::Type }
-                        else { crate::screens::registry::LibraryMenuKind::Filter },
+                        else if elem == SUGGESTIONS { crate::screens::registry::LibraryMenuKind::Suggestions }
+                        else { crate::screens::registry::LibraryMenuKind::Genre },
                     anchor: [r.x.to_bits(), r.y.to_bits(), r.w.to_bits(), r.h.to_bits()], target,
                 })));
             }
@@ -845,20 +793,16 @@ impl LibraryScreen {
             fx.push(Fx::App(AppFx::Library(req)));
             return Handled::Yes;
         }
-        if elem == crate::ui::dispatch::STRIP_BASE + 7 {
-            fx.push(Fx::App(AppFx::Loop(super::registry::LoopReq::AccountSettings)));
-            return Handled::Yes;
-        }
-        if elem == crate::ui::dispatch::STRIP_BASE + 9 {
-            fx.push(Fx::App(AppFx::Loop(super::registry::LoopReq::ChromeRandom)));
-            return Handled::Yes;
-        }
         let strip = crate::ui::dispatch::STRIP_BASE;
         let req = match elem.checked_sub(strip) {
             Some(0) => Some(LibraryReq::Tab(HomeTab::Home)),
             Some(1) => Some(LibraryReq::Tab(HomeTab::Movies)),
             Some(2) => Some(LibraryReq::Tab(HomeTab::Shows)),
-            Some(3) => Some(LibraryReq::Tab(HomeTab::Search)),
+            Some(3) => {
+                // Search scoped to this section: on Movies it searches movies only.
+                crate::route::set_search_scope(Some(self.kind));
+                Some(LibraryReq::Tab(HomeTab::Search))
+            }
             Some(4) => Some(LibraryReq::Account),
             Some(5) => Some(LibraryReq::Tab(HomeTab::Videos)),
             Some(6) => Some(LibraryReq::Tab(HomeTab::Favorites)),
@@ -976,7 +920,7 @@ impl LibraryScreen {
                 let elem = match kind {
                     crate::screens::registry::LibraryMenuKind::Type => TYPE,
                     crate::screens::registry::LibraryMenuKind::Sort => SORT,
-                    crate::screens::registry::LibraryMenuKind::Filter => FILTER,
+                    crate::screens::registry::LibraryMenuKind::Genre => GENRES,
                     _ => return Handled::No,
                 };
                 return self.activate(elem, false, cx, fx);
@@ -1023,7 +967,7 @@ impl LibraryScreen {
                             }), cx, fx);
                         }
                     }
-                    7 => return self.activate(FILTER, false, cx, fx),
+                    7 => return self.activate(GENRES, false, cx, fx),
                     12 | 13 => {
                         let letter = if step % 14 == 12 { self.pair.master.elems.last() } else { self.pair.master.elems.first() };
                         if let Some(elem) = letter { self.follow(*elem, fx); }
@@ -1068,10 +1012,9 @@ impl<H: LibraryLike> Machine<H> for LibraryScreen {
                     QueryEdit::Sort { key, desc } => GridAction::Sort { key: key.clone(), desc: *desc },
                     QueryEdit::Unwatched(desired) => GridAction::Unwatched { desired: *desired },
                     QueryEdit::Genre(id) => GridAction::Genre { id: id.clone() },
-                    // A toggle has no single-value overlay to show while the page fades: the chip
-                    // lights when the store's answer lands.
-                    QueryEdit::GenreToggle(_) => return Handled::Yes,
                     QueryEdit::LibraryType(kind) => GridAction::LibraryType(*kind),
+                    // Favoritos commits directly from the pill, never through the menu's edit path.
+                    QueryEdit::Favorites(_) => return Handled::Yes,
                 };
                 if matches!(&action, GridAction::Unwatched { desired } if *desired == H::listing(cx).unwatched())
                     && self.pending.section().is_none() && self.address(cx) == Some(target)
@@ -1319,15 +1262,7 @@ impl<H: LibraryLike> Focusable<H> for LibraryScreen {
             out.push(row_group(row.group, row.elems.len(), Rect::new(MARGIN_X, self.target_layout.shelf_y(index, self.scroll_target) + CARD_DY, SCR_W - 2.0 * MARGIN_X, row_style(row).h), ElemKind::Card));
         }
         if self.layout.grid_head {
-            // `Seat::First`: the band is four fixed destinations with no "closest to where I was"
-            // to read from a chip row below it, so a landing seats its leading tab.
-            out.push(GroupSpec { seat: Seat::First, ..row_group(self.tabs, self.tab_elems().len(),
-                self.tab_rect(self.tab_elems()[0], cx, At::SpringTarget), ElemKind::Control) });
             out.push(row_group(self.toolbar, self.toolbar_elems().len(), self.toolbar_chip_rect(self.toolbar_elems()[0], cx, At::SpringTarget), ElemKind::Control));
-            if self.genre_panel_drawn(cx) {
-                out.push(row_group(self.genres, Self::genre_entries(cx).len(),
-                    self.genre_rect(0, cx, At::SpringTarget), ElemKind::Control));
-            }
         }
         if self.readout == Readout::Failed {
             if let Some(rect) = self.status_rect(cx) {
@@ -1345,13 +1280,7 @@ impl<H: LibraryLike> Focusable<H> for LibraryScreen {
         if let Some(answer) = self.plaintext_alert.group_of(*elem) { return answer; }
         if self.libraries.iter().any(|(key, _)| key == elem) { return Some(LIBRARY_GROUP); }
         if let Some(row) = self.shelves.iter().find(|row| row.elems.contains(elem)) { return Some(row.group); }
-        if self.layout.grid_head && self.tab_elems().contains(elem) { return Some(self.tabs); }
         if self.layout.grid_head && self.toolbar_elems().contains(elem) { return Some(self.toolbar); }
-        if self.layout.grid_head && self.genre_panel_on(cx)
-            && Self::genre_at(*elem).is_some_and(|i| i < Self::genre_entries(cx).len())
-        {
-            return Some(self.genres);
-        }
         if self.readout == Readout::Failed && *elem == RETRY { return Some(STATUS_GROUP); }
         self.pair.group_of(elem, cx)
     }
@@ -1377,13 +1306,7 @@ impl<H: LibraryLike> Focusable<H> for LibraryScreen {
             shelf.elems.iter().position(|key| key == elem).map(|col| (row, col))) {
             if at == At::Drawn { rest_rect = Some(self.shelf_rect(row, col)); }
             self.shelf_rect_at(row, col, cx, at)
-        } else if self.tab_elems().contains(elem) && self.layout.grid_head { self.tab_rect(*elem, cx, at) }
-        else if self.toolbar_elems().contains(elem) && self.layout.grid_head { self.toolbar_chip_rect(*elem, cx, at) }
-        else if self.layout.grid_head && self.genre_panel_on(cx)
-            && Self::genre_at(*elem).is_some_and(|i| i < Self::genre_entries(cx).len())
-        {
-            self.genre_rect(Self::genre_at(*elem).unwrap(), cx, at)
-        }
+        } else if self.toolbar_elems().contains(elem) && self.layout.grid_head { self.toolbar_chip_rect(*elem, cx, at) }
         else if *elem == RETRY && self.readout == Readout::Failed { self.status_rect(cx)? }
         else { return None };
         Some(Placed { rect, rest_rect: rest_rect.unwrap_or(rect), clip: Rect::new(0.0, crate::ui::widgets::TOP_BAR_BOTTOM, SCR_W, SCR_H - crate::ui::widgets::TOP_BAR_BOTTOM), index: None })
@@ -1417,19 +1340,10 @@ impl<H: LibraryLike> Focusable<H> for LibraryScreen {
 }
 
 impl LibraryScreen {
-    /// The kind of the section this page is showing — what decides which TYPES it may offer.
-    fn section_kind<H: LibraryLike>(cx: &Cx<'_, H>) -> crate::browse::SecKind {
-        let directory = H::directory(cx);
-        directory.current().and_then(|i| directory.sections().get(i)).map(|s| s.kind)
-            .unwrap_or(crate::browse::SecKind::Movie)
-    }
-
-    fn row_elems<H: LibraryLike>(&self, group: Option<GroupId>, cx: &Cx<'_, H>) -> Vec<u32> {
+    fn row_elems<H: LibraryLike>(&self, group: Option<GroupId>, _cx: &Cx<'_, H>) -> Vec<u32> {
         match group {
             Some(LIBRARY_GROUP) => self.libraries.iter().map(|(elem, _)| *elem).collect(),
             Some(group) if group == self.toolbar => self.toolbar_elems().to_vec(),
-            Some(group) if group == self.tabs => self.tab_elems().to_vec(),
-            Some(group) if group == self.genres => Self::genre_elems(cx),
             Some(STATUS_GROUP) => vec![RETRY],
             Some(group) => self.shelves.iter().find(|row| row.group == group)
                 .map(|row| row.elems.clone()).unwrap_or_default(),
@@ -1497,11 +1411,7 @@ impl<H: LibraryLike> Screen<H> for LibraryScreen {
             document.push(row.group);
         }
         if self.layout.grid_head {
-            document.push(self.tabs);
             document.push(self.toolbar);
-            // A link to a group that is not composed is skipped by the engine, so this needs no
-            // `cx`: the panel's existence is decided by `groups()`.
-            if self.layout.grid_head && self.listed.filters() { document.push(self.genres); }
         }
         if self.readout == Readout::Failed { document.push(STATUS_GROUP); }
         if !self.pair.detail.elems.is_empty() { document.push(self.pair.groups_config().detail); }
@@ -1520,6 +1430,7 @@ impl LogicalState for LibraryScreen {
         c.u32(self.entry.0).u32(self.instance.0);
         c.u32(self.kind.canon());
         c.option(self.wanted_kind, |c, kind| { c.u32(kind.canon()); });
+        c.u32(self.view_mode.code() as u32);
         c.f32(self.scroll.pos).f32(self.scroll.vel).f32(self.scroll_target);
         c.option(self.restore_scroll, |c, value| { c.f32(value); });
         c.bool(self.live).bool(self.initial);

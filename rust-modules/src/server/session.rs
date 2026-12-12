@@ -462,6 +462,13 @@ pub struct Session {
     /// that never re-sorted anything serializes exactly as it did before the field existed.
     #[serde(default, deserialize_with = "de_soft_vec", skip_serializing_if = "Vec::is_empty")]
     pub library_sorts: Vec<LibrarySorts>,
+    /// **The poster wall's view mode each library was last browsed in**, per profile — List,
+    /// Illustration or Thumbnail — so a library opens the way the viewer left it (issue #504).
+    /// Keyed like [`Session::library_sorts`] and for the same reasons, and soft-parsed and omitted
+    /// while empty the same way. A library at the default (Illustration) records no entry, so the
+    /// list holds only libraries somebody actually changed.
+    #[serde(default, deserialize_with = "de_soft_vec", skip_serializing_if = "Vec::is_empty")]
+    pub library_view_modes: Vec<LibraryViewModes>,
     /// **The audio and subtitle track a series was last watched with** — see
     /// [`SeriesTracks`]. Written from the player's track menu, read when the next episode of the
     /// same series is planned. Soft-parsed and omitted while empty, like every list here.
@@ -686,6 +693,8 @@ struct CanonicalSessionPreferences {
     #[serde(default, deserialize_with = "de_soft_vec", skip_serializing_if = "Vec::is_empty")]
     library_sorts: Vec<LibrarySorts>,
     #[serde(default, deserialize_with = "de_soft_vec", skip_serializing_if = "Vec::is_empty")]
+    library_view_modes: Vec<LibraryViewModes>,
+    #[serde(default, deserialize_with = "de_soft_vec", skip_serializing_if = "Vec::is_empty")]
     series_tracks: Vec<SeriesTracks>,
     #[serde(default, deserialize_with = "de_soft_hero_blur")]
     last_hero_blur: Option<[[f32; 3]; 4]>,
@@ -729,6 +738,7 @@ impl Default for CanonicalSessionPreferences {
             auto_sign_in: false,
             last_library: Vec::new(),
             library_sorts: Vec::new(),
+            library_view_modes: Vec::new(),
             series_tracks: Vec::new(),
             last_hero_blur: None,
             trailer_autoplay: true,
@@ -783,6 +793,7 @@ fn split_public(session: &Session) -> Result<crate::storage::state::PublicPayloa
         auto_sign_in: session.auto_sign_in,
         last_library: session.last_library.clone(),
         library_sorts: session.library_sorts.clone(),
+        library_view_modes: session.library_view_modes.clone(),
         series_tracks: session.series_tracks.clone(),
         last_hero_blur: session.last_hero_blur,
         trailer_autoplay: session.trailer_autoplay,
@@ -859,6 +870,7 @@ pub(crate) fn join_canonical(
         auto_sign_in: preferences.auto_sign_in,
         last_library: preferences.last_library,
         library_sorts: preferences.library_sorts,
+        library_view_modes: preferences.library_view_modes,
         series_tracks: preferences.series_tracks,
         last_hero_blur: preferences.last_hero_blur,
         trailer_autoplay: preferences.trailer_autoplay,
@@ -895,6 +907,7 @@ fn public_session(public: &crate::storage::state::PublicPayload) -> Session {
         auto_sign_in: preferences.auto_sign_in,
         last_library: preferences.last_library,
         library_sorts: preferences.library_sorts,
+        library_view_modes: preferences.library_view_modes,
         series_tracks: preferences.series_tracks,
         last_hero_blur: preferences.last_hero_blur,
         trailer_autoplay: preferences.trailer_autoplay,
@@ -1701,6 +1714,52 @@ impl LibrarySorts {
     }
 }
 
+/// One profile's remembered library view modes. See [`Session::library_view_modes`].
+#[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq, Eq)]
+#[serde(default)]
+pub struct LibraryViewModes {
+    /// The roster profile's `uuid`, or **empty for the account owner** — [`LastLibrary`]'s
+    /// convention, and for the same reason.
+    pub user: String,
+    /// Oldest first: [`LibraryViewModes::set`] moves a re-viewed library to the end, and the cap
+    /// drops from the front.
+    #[serde(deserialize_with = "de_soft_vec")]
+    pub libs: Vec<SectionViewMode>,
+    #[serde(flatten, default, skip_serializing_if = "OpaqueExtensions::is_empty")]
+    pub(crate) extensions: OpaqueExtensions,
+}
+
+/// One library's remembered view mode: the section key and the mode (`0` list, `1` illustration,
+/// `2` thumbnail).
+#[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq, Eq)]
+#[serde(default)]
+pub struct SectionViewMode {
+    pub key: i64,
+    pub mode: u8,
+    #[serde(flatten, default, skip_serializing_if = "OpaqueExtensions::is_empty")]
+    pub(crate) extensions: OpaqueExtensions,
+}
+
+impl LibraryViewModes {
+    /// Libraries remembered per profile, the same bound [`LibrarySorts::CAP`] holds.
+    pub const CAP: usize = 24;
+
+    /// This profile's remembered view mode for one library, if it is not the default.
+    pub fn get(&self, key: i64) -> Option<u8> {
+        self.libs.iter().find(|lib| lib.key == key).map(|lib| lib.mode)
+    }
+    /// Record a library's view mode as the most recent, or FORGET it with `None` (the viewer went
+    /// back to Illustration, which needs no record to be restored). Evicts the oldest entries past
+    /// [`CAP`](Self::CAP).
+    pub fn set(&mut self, key: i64, mode: Option<u8>) {
+        self.libs.retain(|lib| lib.key != key);
+        let Some(mode) = mode else { return };
+        self.libs.push(SectionViewMode { key, mode, extensions: Default::default() });
+        let excess = self.libs.len().saturating_sub(Self::CAP);
+        self.libs.drain(..excess);
+    }
+}
+
 /// **One profile's FAVOURITE libraries** — the first-run route's record (`Shared Sources.dc.html`
 /// deliverable F), and what the Favorite libraries editor writes back when its one action commits.
 ///
@@ -2349,6 +2408,20 @@ impl Session {
             }
         }
         self.library_sorts.retain(|sorts| !sorts.libs.is_empty());
+    }
+
+    /// Record (or, with `None`, forget) one library's view mode for one profile, leaving every
+    /// other profile's alone. A profile whose last entry is forgotten loses its record entirely.
+    pub fn set_view_mode_for(&mut self, user: &str, key: i64, mode: Option<u8>) {
+        match self.library_view_modes.iter_mut().find(|modes| modes.user == user) {
+            Some(slot) => slot.set(key, mode),
+            None => {
+                let mut fresh = LibraryViewModes { user: user.to_string(), ..Default::default() };
+                fresh.set(key, mode);
+                self.library_view_modes.push(fresh);
+            }
+        }
+        self.library_view_modes.retain(|modes| !modes.libs.is_empty());
     }
 }
 

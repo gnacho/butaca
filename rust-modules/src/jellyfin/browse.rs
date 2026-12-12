@@ -130,6 +130,7 @@ pub(crate) fn fetch_counts(c: &JfClient, keys: &[(i64, SecKind)]) -> Vec<(i64, i
             sort_by: "SortName",
             sort_desc: false,
             unwatched: false,
+            favorites: false,
             genre_ids: "",
         };
         if let Some(res) = c.browse_page(&q) {
@@ -159,6 +160,7 @@ pub(crate) fn fetch_page(
     sort_key: &str,
     sort_desc: bool,
     unwatched: bool,
+    favorites: bool,
     genre_ids: &str,
 ) -> Option<(Vec<CatalogMovie>, i64)> {
     let view = view_for_key(key)?;
@@ -178,6 +180,7 @@ pub(crate) fn fetch_page(
         sort_by,
         sort_desc,
         unwatched,
+        favorites,
         genre_ids,
     })?;
     let items: Vec<CatalogMovie> = res
@@ -219,6 +222,14 @@ pub(crate) fn fetch_genres(c: &JfClient, key: i64) -> Option<Vec<GenreEntry>> {
         })
         .collect();
     Some(out)
+}
+
+/// The viewer's suggestions → the popover's rows, in the same `CatalogMovie` shape a listing uses
+/// (so a row opens the same detail page a card would). `None` is the failure sentinel; an empty
+/// answer is a real (empty) list the popover reports, not a failure.
+pub(crate) fn fetch_suggestions(c: &JfClient, limit: i64) -> Option<Vec<CatalogMovie>> {
+    let res = c.suggestions(limit)?;
+    Some(res.items.iter().filter_map(|it| super::convert::movie_from_dto(it, SERVER_ID, 0)).collect())
 }
 
 /// The A-Z rail's letter table of one section, the counterpart of the retired

@@ -292,87 +292,7 @@ pub(crate) struct Bridge {
     now_us: fn() -> u64,
 }
 
-/// **One uniform draw over every card of every shelf.** Two walks of the shelf lengths rather
-/// than a flattened copy: a shelf view borrows the publication, so the copy would be the one
-/// allocation this needs and it would happen on the frame a key arrived. The tail is a second
-/// function because the catalog's and the section's views are different types that agree on this
-/// one question.
-fn pick_from_hubs(view: crate::catalog::HubsView<'_>, seed: u64)
-    -> Option<(crate::registry::ServerId, String)> {
-    let mut total = 0usize;
-    for h in 0..view.hub_count() {
-        total += view.hub(h).map_or(0, |hub| hub.items.len());
-    }
-    if total == 0 {
-        return None;
-    }
-    let mut pick = seed as usize % total;
-    for h in 0..view.hub_count() {
-        let Some(hub) = view.hub(h) else { continue };
-        if pick < hub.items.len() {
-            let item = &hub.items[pick];
-            return Some((item.sid, item.rk.clone()));
-        }
-        pick -= hub.items.len();
-    }
-    None
-}
-
-/// [`pick_from_hubs`] over the browse store's per-section shelves, which is what a bridge seeded
-/// without a catalog (the onboarding and the screenshot pipeline) actually holds.
-fn pick_from_section_hubs(view: crate::browse::section_hubs::HubsView<'_>, seed: u64)
-    -> Option<(crate::registry::ServerId, String)> {
-    let shelves = view.shelves();
-    let total: usize = shelves.iter().map(|shelf| shelf.items.len()).sum();
-    if total == 0 {
-        return None;
-    }
-    let mut pick = seed as usize % total;
-    for shelf in shelves {
-        if pick < shelf.items.len() {
-            let item = &shelf.items[pick];
-            return Some((item.sid, item.rk.clone()));
-        }
-        pick -= shelf.items.len();
-    }
-    None
-}
-
 impl Bridge {
-    /// **A title at random, for the bar's die.** Samples the ACTIVE Library listing when the
-    /// route is the Library and that listing has items (the section the viewer is browsing), and
-    /// the Home catalog — every card of every shelf — everywhere else. The disc therefore answers
-    /// from any bar-wearing page instead of only from the one that happens to own a grid, and its
-    /// answer is always a real item of the current server rather than a placeholder.
-    ///
-    /// `now_us` is the seed. It is not a cryptographic draw and does not claim to be: the point is
-    /// that two presses a second apart open different titles.
-    /// **A title at random, for the bar's die.** Samples the ACTIVE Library listing when the
-    /// route is the Library and that listing has items (the section the viewer is browsing), and
-    /// the Home catalog — every card of every shelf — everywhere else. The disc therefore answers
-    /// from any bar-wearing page instead of only from the one that happens to own a grid, and its
-    /// answer is always a real item of the current server rather than a placeholder.
-    ///
-    /// `now_us` is the seed. It is not a cryptographic draw and does not claim to be: the point is
-    /// that two presses a second apart open different titles.
-    pub(crate) fn random_title(&self, from_listing: bool) -> Option<(crate::registry::ServerId, String)> {
-        let seed = (self.now_us)();
-        if from_listing {
-            let listing = self.listing.view();
-            let total = listing.total().max(0) as usize;
-            if total > 0 {
-                if let Some(item) = listing.item(seed as usize % total) {
-                    return Some((item.sid, item.rk.clone()));
-                }
-            }
-        }
-        // The Home catalog first; a bridge seeded only with section shelves (the onboarding and
-        // the screenshot pipeline do that) still answers rather than drawing a dead disc.
-        if self.hubs.view().hub_count() > 0 {
-            return pick_from_hubs(self.hubs.view(), seed);
-        }
-        pick_from_section_hubs(self.section_hubs.view(), seed)
-    }
 
 
     // Its only readers are the recorder's product tests, which are Jellyfin-world gated.
@@ -1424,32 +1344,23 @@ impl Rig<AppHost> for Bridge {
             hair,
             0.0,
         );
-        crate::ui::widgets::draw_wordmark(p);
+        // The wordmark shares the top-left box with a menu-less surface's Back disc, so it stands
+        // down while a surface is up (`NavPresentation::surface_open`).
+        if !nav.surface_open {
+            crate::ui::widgets::draw_wordmark(p);
+        }
         let chrome = self.chrome.read(self.strip.chip_expand_pos());
         self.strip.draw(chrome.labels, p, glass.tab_band_mut());
         let bar_face = glass.tab_face();
         crate::ui::widgets::profile_chip_with(p, chrome.profile, chrome.chip_expand, bar_face);
-        // The mockup's clock: 17px/700 `--muted`, right-aligned on the 56px margin (`1864`) and
-        // centred on the bar's line. It sits 18px right of the gear, which is what puts the gear's
-        // own left edge at `GEAR_X`.
+        // The mockup's clock: 17px/700 `--muted`, right-aligned on the 72px margin, centred on the
+        // bar's line. The chip sits one gap left of it (Settings moved into the profile menu, #503).
         draw_clock(p, crate::ui::Rect::new(
             crate::ui::consts::SCR_W - crate::ui::widgets::CHROME_MARGIN_X - crate::ui::widgets::CLOCK_W,
             crate::ui::widgets::TOP_BAR_LINE_Y,
             crate::ui::widgets::CLOCK_W,
             crate::ui::widgets::CHIP_D,
         ), 17, crate::ui::theme::CHROME_MUTED);
-        // The idle gear is the mockup's `--muted` glyph at full strength on its own 55% disc: the
-        // owner's earlier "transparencia al icono de ajustes" predates this reference.
-        crate::ui::widgets::draw_settings_gear(
-            p,
-            crate::ui::widgets::SETTINGS_GEAR_FRAME,
-            self.strip.gear_focused(),
-        );
-        crate::ui::widgets::draw_random_disc(
-            p,
-            crate::ui::widgets::RANDOM_FRAME,
-            self.strip.random_focused(),
-        );
     }
     /// See [`crate::ui::dispatch::Rig::scrim_chrome_read`] — a scrim lift borrows the SAME
     /// captured profile, labels and unfurl [`Bridge::draw_chrome`] used. The dispatcher adds this
@@ -1466,6 +1377,10 @@ impl Rig<AppHost> for Bridge {
             blur_amount: crate::ui::nav::blur_amount(),
             // the bar's brand rides the page's own answer, not a second static
             page_scroll: 0.0,
+            // `nav` is the transition publication and knows nothing about surfaces; the bar's own
+            // draw gets the answer from the dispatcher's page pass
+            // (`dispatch.rs`), which is the path that draws the wordmark.
+            surface_open: false,
         }
     }
     /// The bar's marked pill for `arg`, answered from the LIVE directory. See
@@ -2098,9 +2013,7 @@ fn page_probe(d: &Dispatcher<AppHost>, rig: &Bridge) -> String {
         let position = home.grid_position::<AppHost>(focus, &cx);
         let (row, col) = position.map(|(r, c)| (r as i64, c as i64)).unwrap_or((-1, -1));
         let hf = match rig.chrome.focus(focus) {
-            crate::ui::widgets::TopFocus::Chip
-            | crate::ui::widgets::TopFocus::Gear
-            | crate::ui::widgets::TopFocus::Random => -1,
+            crate::ui::widgets::TopFocus::Chip => -1,
             crate::ui::widgets::TopFocus::Pill(i) => -(i as i64 + 2),
             crate::ui::widgets::TopFocus::Away => focus.filter(|key| key.elem < 2).map_or(-1, |key| key.elem as i64),
         };
@@ -2140,8 +2053,6 @@ fn page_probe(d: &Dispatcher<AppHost>, rig: &Bridge) -> String {
         let top = rig.chrome.focus(focus);
         let (zone, row, col, recent, card) = match top {
             crate::ui::widgets::TopFocus::Chip => ("Chip", -1i64, -1i64, -1i64, false),
-            crate::ui::widgets::TopFocus::Gear => ("Gear", -1i64, -1i64, -1i64, false),
-            crate::ui::widgets::TopFocus::Random => ("Random", -1i64, -1i64, -1i64, false),
             crate::ui::widgets::TopFocus::Pill(_) => ("Strip", -1i64, -1i64, -1i64, false),
             crate::ui::widgets::TopFocus::Away => search.probe(focus),
         };
@@ -2336,12 +2247,11 @@ pub(crate) fn player_hud_policy(d: &Dispatcher<AppHost>) -> HudPolicy {
 /// the screen, but during playback that content routinely spans ~90% of the screen's width from
 /// the left safe margin — wide enough to reach every one of those panels' bottom-right-anchored
 /// rects — and on the player route it has always painted genuinely last, i.e. on TOP of them.
-/// `More` is the sharpest case: it carries the very "Stats for nerds" toggle this panel answers
-/// to, so drawing over it hid the control that turns the panel off (issue #163). The non-player
-/// routes never had this problem because `app/run.rs`'s other `diagnostics.draw()` call already
-/// sits UNDER that route's own popovers (the account/item menu carries the same toggle there) —
-/// this is the player route catching up to a rule the rest of the app already keeps, now that one
-/// of its own panels carries a control too.
+/// `More` was the sharpest case: it used to carry the very "Stats for nerds" toggle this panel
+/// answers to, so drawing over it hid the control that turned the panel off (issue #163). That row
+/// is gone (#494) and the panel has no product control at all now, but the rule stands on its own —
+/// a read-out painted over the panel you are operating is a defect whether or not the panel is the
+/// way to dismiss it.
 pub(crate) fn player_diagnostics_visible(d: &Dispatcher<AppHost>) -> bool {
     !player_overlay_up(d)
 }
@@ -3355,8 +3265,6 @@ mod test_support;
 mod session_dispatch_tests;
 
 #[cfg(test)]
-#[path = "chrome_random_tests.rs"]
-mod chrome_random_tests;
 
 #[cfg(test)]
 #[path = "home_retention_tests.rs"]

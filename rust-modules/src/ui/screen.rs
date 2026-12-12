@@ -836,11 +836,17 @@ pub struct NavPresentation {
     /// ([`crate::ui::widgets::brand_alpha`]). It travels here rather than through a second static
     /// for the reason this whole type exists: a screen never reads a live nav singleton.
     pub page_scroll: f32,
+    /// **A surface is up over the page, and it owns the bar's LEFT corner.** Every menu-less
+    /// surface draws the shared Back disc at the top left, and the bar's wordmark is drawn in that
+    /// same box: with a surface open the two landed on top of each other (the Settings sidebar's
+    /// was the one the owner saw behind "butaca"). The brand stands down while a surface owns the
+    /// corner — the corner is the surface's way out.
+    pub surface_open: bool,
 }
 
 impl Default for NavPresentation {
     fn default() -> Self {
-        Self { page_alpha: 1.0, chrome_alpha: 1.0, view_tab: None, blur_amount: 0.0, page_scroll: 0.0 }
+        Self { page_alpha: 1.0, chrome_alpha: 1.0, view_tab: None, blur_amount: 0.0, page_scroll: 0.0, surface_open: false }
     }
 }
 
@@ -877,6 +883,9 @@ pub struct DrawFrame<'a, 'views, H: Host> {
     /// container owns no field; a panel reads `None`, or a field not latched yet, as "draw the flat
     /// sheet". Set by the dispatcher's surface pass, never by a screen.
     pub underlay: Option<&'a crate::ui::underlay::UnderlayField>,
+    /// Whether a surface is up over the page, carried so a nested frame keeps the same answer
+    /// ([`NavPresentation::surface_open`]).
+    surface_open: bool,
     stops: Vec<Stop<H::Elem>>,
 }
 
@@ -896,6 +905,7 @@ impl<'a, 'views, H: Host> DrawFrame<'a, 'views, H> {
             nav_page_alpha: nav.page_alpha,
             press: cx.press,
             page_scroll: 0.0,
+            surface_open: nav.surface_open,
             underlay: None,
             stops: Vec::new(),
         }
@@ -933,6 +943,7 @@ impl<'a, 'views, H: Host> DrawFrame<'a, 'views, H> {
             view_tab: self.view_tab,
             blur_amount: self.blur_amount,
             page_scroll: self.page_scroll,
+            surface_open: self.surface_open,
         }
     }
 
@@ -1137,6 +1148,7 @@ mod draw_frame_tests {
             view_tab: None,
             blur_amount: 0.0,
             page_scroll: 0.0,
+            surface_open: false,
         };
         let mut f = DrawFrame::with_navigation(&cx, Painter::root(), navigation);
         assert_eq!(f.nav_page_alpha, 0.42);

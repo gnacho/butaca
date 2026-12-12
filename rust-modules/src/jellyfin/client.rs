@@ -77,6 +77,8 @@ pub(crate) struct BrowseQuery<'a> {
     /// ALL are played), which makes this read as the old server's `unwatchedLeaves` ("has anything
     /// unwatched") rather than as "never started".
     pub(crate) unwatched: bool,
+    /// `Filters=IsFavorite`: lists only the viewer's hearted items, in place of the whole library.
+    pub(crate) favorites: bool,
     /// Genre GUIDs, comma-joined already; "" = unfiltered.
     pub(crate) genre_ids: &'a str,
 }
@@ -781,6 +783,9 @@ impl JfClient {
         if q.unwatched {
             path.push_str("&IsPlayed=false");
         }
+        if q.favorites {
+            path.push_str("&Filters=IsFavorite");
+        }
         if !q.genre_ids.is_empty() {
             path.push_str(&format!("&GenreIds={}", q.genre_ids));
         }
@@ -817,6 +822,17 @@ impl JfClient {
             "/Users/{user_id}/Items?Recursive=true&IncludeItemTypes=Movie,Series&Filters=IsFavorite\
              &SortBy=SortName&SortOrder=Ascending&StartIndex={start}&Limit={limit}\
              &Fields={}&EnableImageTypes=Primary,Backdrop",
+            Self::LISTING_FIELDS
+        ))
+    }
+
+    /// The viewer's suggestions — `GET /Users/{id}/Suggestions`, a user-level list of recommended
+    /// items the client opens as a popover over the Library. Returns the same `Items` envelope a
+    /// listing does; the rows convert through [`super::convert::movie_from_dto`].
+    pub(crate) fn suggestions(&self, limit: i64) -> Option<ItemsResult> {
+        let user_id = self.user_id()?;
+        self.get_json(&format!(
+            "/Users/{user_id}/Suggestions?Limit={limit}&Fields={}&EnableImageTypes=Primary,Backdrop",
             Self::LISTING_FIELDS
         ))
     }
@@ -909,11 +925,12 @@ impl JfClient {
     /// the shelfing — `jellyfin::search` — projects it to a tag hit). The terms are
     /// percent-encoded HERE, at the wire boundary: they are user-typed text, and the one encoder
     /// the crate has (`catalog::urlenc_str`, `QueryBuilder`'s choke point) is what encodes them.
-    pub(crate) fn search_media(&self, terms: &str, limit: i64) -> Option<ItemsResult> {
+    pub(crate) fn search_media(&self, terms: &str, limit: i64, include_types: Option<&str>) -> Option<ItemsResult> {
         let user_id = self.user_id()?;
+        let types = include_types.unwrap_or("Movie,Series,Episode,BoxSet");
         self.get_json(&format!(
             "/Users/{user_id}/Items?searchTerm={}&Recursive=true\
-             &IncludeItemTypes=Movie,Series,Episode,BoxSet\
+             &IncludeItemTypes={types}\
              &Fields={}&Limit={limit}&EnableImageTypes=Primary,Backdrop",
             crate::catalog::urlenc_str(terms),
             Self::LISTING_FIELDS
@@ -2306,6 +2323,7 @@ mod tests {
                 sort_by: "PremiereDate",
                 sort_desc: true,
                 unwatched: true,
+                favorites: false,
                 genre_ids: "g-1,g-2",
             })
             .expect("page parses");
@@ -2438,7 +2456,7 @@ mod tests {
         let client = JfClient::new(Origin::http("127.0.0.1", server.port as i32), "dev-1".into());
         client.authenticate_by_name("demo", "").unwrap();
 
-        client.search_media("Amélie & Co", 12).expect("media parses");
+        client.search_media("Amélie & Co", 12, None).expect("media parses");
         client.search_people("Amélie & Co", 12).expect("people parse");
 
         let reqs = server.finish();
@@ -2452,6 +2470,33 @@ mod tests {
         assert!(people.contains("searchTerm=Am%C3%A9lie%20%26%20Co"));
         assert!(people.contains("UserId=u-1"));
         assert!(reqs[1].contains("Authorization: MediaBrowser Token=\"tok-1\", "));
+    }
+
+    /// A scoped search (from a Library page) narrows `IncludeItemTypes` to that section's kind,
+    /// so search from Movies returns movies only.
+    #[test]
+    fn a_scoped_search_narrows_include_item_types() {
+        let server = MockServer::start(vec![(200, AUTH_OK), (200, r#"{"Items":[],"TotalRecordCount":0}"#)]);
+        let client = JfClient::new(Origin::http("127.0.0.1", server.port as i32), "dev-1".into());
+        client.authenticate_by_name("demo", "").unwrap();
+        client.search_media("dune", 12, Some("Movie")).expect("media parses");
+        let reqs = server.finish();
+        let media = reqs[1].lines().next().unwrap();
+        assert!(media.contains("IncludeItemTypes=Movie"), "scoped to movies: {media}");
+        assert!(!media.contains("Series"), "no shows in a movies-scoped search: {media}");
+    }
+
+    /// The suggestions endpoint is a plain authed GET over `/Users/{id}/Suggestions`.
+    #[test]
+    fn suggestions_is_a_plain_authed_get() {
+        let server = MockServer::start(vec![(200, AUTH_OK), (200, r#"{"Items":[],"TotalRecordCount":0}"#)]);
+        let client = JfClient::new(Origin::http("127.0.0.1", server.port as i32), "dev-1".into());
+        client.authenticate_by_name("demo", "").unwrap();
+        client.suggestions(24).expect("suggestions parse");
+        let reqs = server.finish();
+        let head = reqs[1].lines().next().unwrap();
+        assert!(head.starts_with("GET /Users/u-1/Suggestions?"), "{head}");
+        assert!(head.contains("Limit=24"));
     }
 
     /// The transcode kill is a DELETE naming the PlaySessionId, and every write here fails

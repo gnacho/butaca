@@ -1,6 +1,9 @@
-//! **Stats for nerds** — the on-screen diagnostics read-out, toggled from the player's `…` overflow
-//! popover ([`crate::ui::more_menu`]) and, since 2026-08-29, from the account menu
-//! ([`crate::screens::account_menu`]) on every other route.
+//! **Stats for nerds** — the on-screen diagnostics read-out.
+//!
+//! **It has no product entry point any more** (#494): the `…` popover's row is gone, and with it
+//! the account menu's, because a diagnostics toggle in a menu a stranger opens was a row of noise.
+//! What is left is the engineers' path — the `/tmp/butaca-stats` trigger and
+//! [`crate::dev::scenarios`] — which is who the panel was ever for.
 //!
 //! # Where this lives, and why it is not a screen (restructure phase 10)
 //!

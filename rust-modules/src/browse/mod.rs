@@ -373,6 +373,8 @@ struct SecState {
     sort_idx: usize,
     sort_desc: bool,
     unwatched: bool,
+    /// The Favoritos filter: lists only the viewer's hearted items (`Filters=IsFavorite`).
+    favorites: bool,
     /// **The active genres, as a set** — the reference's Géneros panel is combinable. Order is the
     /// order they were turned on, which is the order the chips were pressed in; Jellyfin does not
     /// care, but a stable order keeps the query key stable too.
@@ -381,6 +383,10 @@ struct SecState {
     sorts: Arc<Vec<SortEntry>>,
     genres: Arc<Vec<GenreEntry>>,
     genres_done: bool, // a genre fetch LANDED (even empty) — kick_genres won't re-spawn
+    /// The viewer's suggestions (`/Users/{id}/Suggestions`), fetched for the popover — user-level,
+    /// so the same list whatever section is listed.
+    suggestions: Arc<Vec<CatalogMovie>>,
+    suggestions_done: bool,
     /// per-letter (label, count) in titleSort order, from `/firstCharacter` — the letter rail.
     /// Counts describe the UNFILTERED title listing, so the rail only shows in that state.
     letters: Arc<Vec<(String, i64)>>,
@@ -518,10 +524,13 @@ impl Default for SecState {
             sort_idx: 0,
             sort_desc: false,
             unwatched: false,
+            favorites: false,
             genre_filter: Vec::new(),
             sorts: Arc::default(),
             genres: Arc::default(),
             genres_done: false,
+            suggestions: Arc::default(),
+            suggestions_done: false,
             letters: Arc::default(),
             letters_done: false,
         letters_filter: None,
@@ -588,10 +597,12 @@ pub(crate) struct BrowseAdapter {
     genre_fetching: AtomicBool,
     letters_fetching: AtomicBool,
     src_fetching: AtomicBool,
+    suggestions_fetching: AtomicBool,
     page_result: Mutex<Option<PageResult>>,
     genre_result: Mutex<Option<DirectoryResult<GenreEntry>>>,
     letter_result: Mutex<Option<DirectoryResult<(String, i64)>>>,
     src_result: Mutex<Option<(u32, usize, SrcLanding)>>,
+    suggestions_result: Mutex<Option<Option<Vec<CatalogMovie>>>>,
 }
 
 pub(crate) struct RosterSync {
@@ -606,10 +617,12 @@ impl Default for BrowseAdapter {
             genre_fetching: AtomicBool::new(false),
             letters_fetching: AtomicBool::new(false),
             src_fetching: AtomicBool::new(false),
+            suggestions_fetching: AtomicBool::new(false),
             page_result: Mutex::new(None),
             genre_result: Mutex::new(None),
             letter_result: Mutex::new(None),
             src_result: Mutex::new(None),
+            suggestions_result: Mutex::new(None),
         }
     }
 }
@@ -620,8 +633,9 @@ impl BrowseAdapter {
         *self.genre_result.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *self.letter_result.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *self.src_result.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.suggestions_result.lock().unwrap_or_else(|e| e.into_inner()) = None;
         for flag in [&self.fetching, &self.genre_fetching, &self.letters_fetching,
-            &self.src_fetching] {
+            &self.src_fetching, &self.suggestions_fetching] {
             flag.store(false, Ordering::SeqCst);
         }
     }
@@ -681,6 +695,7 @@ impl BrowseState {
             || adapter.page_result.lock().unwrap_or_else(|e| e.into_inner()).is_some()
             || adapter.genre_result.lock().unwrap_or_else(|e| e.into_inner()).is_some()
             || adapter.letter_result.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+            || adapter.suggestions_result.lock().unwrap_or_else(|e| e.into_inner()).is_some()
             || self.states.iter().any(|state| state.hubs.needs_tick()) {
             return true;
         }
@@ -844,6 +859,20 @@ impl BrowseState {
         self.requery();
         true
     }
+    fn set_favorites(&mut self, on: bool) -> bool {
+        let current = self.cur();
+        let Some(state) = self.states.get_mut(current) else {
+            return false;
+        };
+        if state.favorites == on {
+            return true;
+        }
+        state.favorites = on;
+        // The letters describe the unfiltered listing, so a Favoritos filter hides the rail.
+        state.letters_done = false;
+        self.requery();
+        true
+    }
     fn set_library_type(&mut self, library_type: LibraryType) -> bool {
         let current = self.cur();
         if !self.section_kind(current).is_some_and(|kind| LibraryType::offered(kind).contains(&library_type)) {
@@ -867,9 +896,8 @@ impl BrowseState {
         self.requery();
         true
     }
-    /// **Replace the whole genre filter with one genre, or with none.** This is the Filter MENU's
-    /// semantics: its rows are a radio, so choosing one drops whatever else was on. The Géneros
-    /// panel adds and removes one at a time ([`Store::toggle_genre_by_id`]).
+    /// **Replace the whole genre filter with one genre, or with none.** This is the Géneros
+    /// popover's semantics: its rows are a radio, so choosing one drops whatever else was on.
     fn set_genre_by_id(&mut self, id: Option<&str>) -> bool {
         if id.is_some() && self.cur_state().is_some_and(|state| {
             state.library_type != LibraryType::Primary
@@ -889,27 +917,6 @@ impl BrowseState {
                 None => false,
             },
         }
-    }
-    /// **Add or remove ONE genre**, which is what a Géneros chip does. Returns whether the filter
-    /// actually changed (a genre the section never advertised is refused).
-    fn toggle_genre_by_id(&mut self, id: &str) -> bool {
-        if self.cur_state().is_some_and(|state| state.library_type != LibraryType::Primary) {
-            return false;
-        }
-        let Some(genre) = self.genres().iter().find(|genre| genre.id == id).cloned() else {
-            return false;
-        };
-        let mut next: Vec<Arc<GenreEntry>> = self
-            .cur_state()
-            .map(|state| state.genre_filter.clone())
-            .unwrap_or_default();
-        let already = next.iter().position(|on| on.id == genre.id);
-        match already {
-            Some(index) => { next.remove(index); }
-            None => next.push(Arc::new(genre)),
-        }
-        self.replace_genres(next);
-        true
     }
     /// Install a new genre set and re-query: the letters describe the old filter combination
     /// (issue #37), so they go too.
@@ -1108,6 +1115,27 @@ impl BrowseState {
         #[cfg(any())]
         let _ = (done, adapter);
     }
+    fn kick_suggestions(&self, adapter: &Arc<BrowseAdapter>) {
+        let done = self.cur_state().map(|state| state.suggestions_done).unwrap_or(true);
+        if done || adapter.suggestions_fetching.load(Ordering::SeqCst) {
+            return;
+        }
+        // Suggestions are user-level, so no section key: the Jellyfin lane asks its client for
+        // `GET /Users/{id}/Suggestions` and lands the list through the dedicated mailbox.
+        if !self.cur_is_jellyfin() { return; }
+        let Some(jc) = crate::jellyfin::client() else { return };
+        adapter.suggestions_fetching.store(true, Ordering::SeqCst);
+        let worker_adapter = Arc::clone(adapter);
+        let spawned = crate::task::spawn_small("suggestions", move || {
+            let what = catch_unwind(|| {
+                crate::jellyfin::browse::fetch_suggestions(&jc, 24)
+            }).unwrap_or(None);
+            *worker_adapter.suggestions_result.lock().unwrap_or_else(|e| e.into_inner()) = Some(what);
+        });
+        if !spawned {
+            adapter.suggestions_fetching.store(false, Ordering::SeqCst);
+        }
+    }
     fn kick_letters(&self, adapter: &Arc<BrowseAdapter>) {
         let done = self
             .cur_state()
@@ -1184,8 +1212,8 @@ impl BrowseState {
                         landed
                     }
                     Some(QueryEdit::Unwatched(on)) => self.set_unwatched(on),
+                    Some(QueryEdit::Favorites(on)) => self.set_favorites(on),
                     Some(QueryEdit::Genre(id)) => self.set_genre_by_id(id.as_deref()),
-                    Some(QueryEdit::GenreToggle(id)) => self.toggle_genre_by_id(&id),
                     Some(QueryEdit::LibraryType(library_type)) => self.set_library_type(library_type),
                     None => true,
                 }
@@ -1202,6 +1230,7 @@ impl BrowseState {
                     LibraryWork::Want { lo, hi } => self.want(lo, hi),
                     LibraryWork::Letters => self.kick_letters(adapter),
                     LibraryWork::Genres => self.kick_genres(adapter),
+                    LibraryWork::Suggestions => self.kick_suggestions(adapter),
                     LibraryWork::Retry => self.retry_cur_source(),
                     LibraryWork::Commit { .. }
                     | LibraryWork::Hubs { .. }
@@ -2081,6 +2110,7 @@ impl BrowseState {
                 .unwrap_or_default();
             let sort_desc = state.sort_desc;
             let unwatched = state.unwatched;
+            let favorites = state.favorites;
             // Jellyfin takes a comma-separated list, which is what makes the panel combinable.
             let genre_ids = state.genre_filter.iter()
                 .map(|genre| genre.id.as_str()).collect::<Vec<_>>().join(",");
@@ -2092,7 +2122,7 @@ impl BrowseState {
                 let (items, total) = catch_unwind(|| {
                     crate::jellyfin::browse::fetch_page(
                         jc, key, kind, library_type, start as i64, PAGE as i64,
-                        &sort_key, sort_desc, unwatched, &genre_ids,
+                        &sort_key, sort_desc, unwatched, favorites, &genre_ids,
                     ).unwrap_or_else(|| (Vec::new(), -1))
                 }).unwrap_or((Vec::new(), -1));
                 *worker_adapter.page_result.lock().unwrap_or_else(|e| e.into_inner()) =
@@ -2163,6 +2193,20 @@ impl BrowseState {
         // is this backend's includeMeta — it lands with the first page. A page fetch is also
         // EVIDENCE ABOUT THE SERVER: with one source it is the only reachability evidence after
         // discovery at all.
+        // Suggestions land through their own mailbox; user-level, so applied to the current section
+        // (the popover reads them off the listing). A failed fetch keeps the list empty.
+        if let Some(result) = crate::stores::take_landing(gate, crate::stores::StoreId::Browse, || {
+            adapter.suggestions_result.lock().unwrap_or_else(|e| e.into_inner()).take()
+        }) {
+            adapter.suggestions_fetching.store(false, Ordering::SeqCst);
+            if let Some(state) = self.state_mut(self.cur()) {
+                state.suggestions_done = true;
+                if let Some(list) = result {
+                    state.suggestions = Arc::new(list);
+                }
+            }
+            changed = true;
+        }
         if let Some(result) = crate::stores::take_landing(gate, crate::stores::StoreId::Browse, || {
             adapter.page_result.lock().unwrap_or_else(|e| e.into_inner()).take()
         }) {
