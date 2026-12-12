@@ -1344,7 +1344,11 @@ impl Rig<AppHost> for Bridge {
             hair,
             0.0,
         );
-        crate::ui::widgets::draw_wordmark(p);
+        // The wordmark shares the top-left box with a menu-less surface's Back disc, so it stands
+        // down while a surface is up (`NavPresentation::surface_open`).
+        if !nav.surface_open {
+            crate::ui::widgets::draw_wordmark(p);
+        }
         let chrome = self.chrome.read(self.strip.chip_expand_pos());
         self.strip.draw(chrome.labels, p, glass.tab_band_mut());
         let bar_face = glass.tab_face();
@@ -1373,6 +1377,10 @@ impl Rig<AppHost> for Bridge {
             blur_amount: crate::ui::nav::blur_amount(),
             // the bar's brand rides the page's own answer, not a second static
             page_scroll: 0.0,
+            // `nav` is the transition publication and knows nothing about surfaces; the bar's own
+            // draw gets the answer from the dispatcher's page pass
+            // (`dispatch.rs`), which is the path that draws the wordmark.
+            surface_open: false,
         }
     }
     /// The bar's marked pill for `arg`, answered from the LIVE directory. See

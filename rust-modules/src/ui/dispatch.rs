@@ -1541,6 +1541,9 @@ where
             // the chrome is drawn after that page, in the same iteration. A page that does not
             // draw this pass (a held transition image) leaves the default, which is the head.
             let mut chrome_navigation = navigation;
+            // The bar's brand stands down while a surface owns the top-left corner (see
+            // `NavPresentation::surface_open`).
+            chrome_navigation.surface_open = !nav.modals.surfaces.is_empty();
             for (index, e) in nav.tabs.stack.entries[from..].iter_mut().enumerate() {
                 let page_z = Z::page(index);
                 if page_z >= ceiling { break; }
@@ -1734,8 +1737,12 @@ where
                 let mut chrome_parts = parts.clone();
                 chrome_parts.owner = InputOwner::Entry(s.entry.id);
                 chrome_parts.focus = input.engine.read(chrome_parts.owner);
+                // The bar is drawn ABOVE a surface here, and a surface owns the top-left corner
+                // for its Back disc — so the brand stands down (see `NavPresentation::surface_open`).
+                let mut surface_navigation = navigation;
+                surface_navigation.surface_open = true;
                 backdrop::draw_span("chrome.surface", || rig.draw_chrome(
-                    &s.entry.arg, &chrome_parts, navigation, glass.as_deref_mut()));
+                    &s.entry.arg, &chrome_parts, surface_navigation, glass.as_deref_mut()));
             }
         }
         // the hit map swaps only on a presented frame (§7.6); a legacy page registers nothing
