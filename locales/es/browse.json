@@ -456,6 +456,10 @@
   "browse.library.unreachable": "No se puede conectar con {name}",
   "browse.library.unwatched": "No vistos",
   "browse.library.unwatched_only": "Solo no vistos",
+  "browse.library.view_mode": "Modo de vista",
+  "browse.library.view_mode.list": "Lista",
+  "browse.library.view_mode.illustration": "Ilustración",
+  "browse.library.view_mode.thumbnail": "Miniatura",
   "browse.library.videos": {
     "one": "{count} vídeo",
     "many": "{count} vídeos",

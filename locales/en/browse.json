@@ -2041,6 +2041,22 @@
     "value": "Unwatched only",
     "description": "browse library unwatched_only"
   },
+  "browse.library.view_mode": {
+    "value": "View mode",
+    "description": "browse library view_mode, the poster wall's view-mode chip label"
+  },
+  "browse.library.view_mode.list": {
+    "value": "List",
+    "description": "browse library view_mode.list"
+  },
+  "browse.library.view_mode.illustration": {
+    "value": "Illustration",
+    "description": "browse library view_mode.illustration"
+  },
+  "browse.library.view_mode.thumbnail": {
+    "value": "Thumbnail",
+    "description": "browse library view_mode.thumbnail"
+  },
   "browse.library.videos": {
     "value": {
       "one": "{count} video",

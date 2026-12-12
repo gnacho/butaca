@@ -36,13 +36,13 @@ fn every_library_kind_offers_the_type_selector_and_it_opens_its_own_menu() {
     let _guard = crate::testlock::serial();
     let movies = Fixture::new();
     let movie_page = movies.screen();
-    assert_eq!(movie_page.toolbar_elems(), [TYPE, SORT, FILTER, UNWATCHED],
+    assert_eq!(movie_page.toolbar_elems(), [TYPE, SORT, FILTER, UNWATCHED, VIEW_MODE],
         "Movies / Collections is a real choice, and the reference's pill follows the chips");
     assert!(<LibraryScreen as Focusable<HostFixture>>::place(&movie_page, &TYPE, &movies.cx(None), At::Drawn).is_some());
     assert_eq!(movie_page.toolbar_chip(TYPE, &movies.cx(None)).value.to_str().unwrap(), " · Movies");
     let fixture = tv_fixture(LibraryType::Primary, 36);
     let mut page = tv_page(&fixture);
-    assert_eq!(page.toolbar_elems(), [TYPE, SORT, FILTER, UNWATCHED]);
+    assert_eq!(page.toolbar_elems(), [TYPE, SORT, FILTER, UNWATCHED, VIEW_MODE]);
     let mut right = MARGIN_X;
     for &elem in page.toolbar_elems() {
         let rect = page.toolbar_chip_rect(elem, &fixture.cx(None), At::Drawn);
@@ -140,7 +140,7 @@ fn a_collections_listing_hides_the_filter_control() {
     let fixture = collections_fixture(36);
     let page = fixture.screen();
     assert_eq!(page.listed(), LibraryType::Collections);
-    assert_eq!(page.toolbar_elems(), [TYPE, SORT],
+    assert_eq!(page.toolbar_elems(), [TYPE, SORT, VIEW_MODE],
         "a collections listing takes no filters");
     assert!(<LibraryScreen as Focusable<HostFixture>>::place(&page, &FILTER, &fixture.cx(None), At::Drawn).is_none());
     assert_eq!(page.toolbar_chip(TYPE, &fixture.cx(None)).value.to_str().unwrap(), " · Collections");

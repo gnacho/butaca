@@ -25,7 +25,7 @@ impl LibraryScreen {
     pub(super) fn toolbar_elems(&self) -> &'static [u32] {
         // The reference's control row: the chips, then the `Solo no vistas` pill. It is a filter,
         // so it goes where filters are supported (a collections listing takes none).
-        if self.listed.filters() { &[TYPE, SORT, FILTER, UNWATCHED] } else { &[TYPE, SORT] }
+        if self.listed.filters() { &[TYPE, SORT, FILTER, UNWATCHED, VIEW_MODE] } else { &[TYPE, SORT, VIEW_MODE] }
     }
 
     /// The count the reference prints ahead of the row: `13 de 16` — what this page has loaded of
@@ -45,6 +45,15 @@ impl LibraryScreen {
         match elem {
             UNWATCHED => crate::i18n::msg::browse_library_unwatched_only_c(),
             _ => unreachable!("only the verb pill reaches control_label"),
+        }
+    }
+
+    /// The view mode's name, for the chip's value.
+    pub(super) fn view_mode_title(mode: crate::screens::library::layout::ViewMode) -> &'static str {
+        match mode {
+            crate::screens::library::layout::ViewMode::List => crate::i18n::msg::browse_library_view_mode_list(),
+            crate::screens::library::layout::ViewMode::Illustration => crate::i18n::msg::browse_library_view_mode_illustration(),
+            crate::screens::library::layout::ViewMode::Thumbnail => crate::i18n::msg::browse_library_view_mode_thumbnail(),
         }
     }
 
@@ -121,6 +130,8 @@ impl LibraryScreen {
                 _ => listing.sorts().get(listing.sort_index()),
             };
             (crate::i18n::msg::browse_library_sort_c(), sort.map_or(crate::i18n::msg::browse_library_title(), |sort| sort.title.as_str()).to_owned())
+        } else if elem == VIEW_MODE {
+            (crate::i18n::msg::browse_library_view_mode_c(), Self::view_mode_title(self.view_mode).to_owned())
         } else {
             // **The reference's `Filtrar (1)`**: the chip carries how many genres are on, and the
             // names of the ones that are, because the set can hold several.

@@ -1038,17 +1038,45 @@ fn walking_the_control_row_leaves_the_grids_own_memory_alone() {
     let mut engine = FocusEngine::new();
     let exact = page.key(page.pair.detail.elem_at(23).unwrap());
     engine.set(OWNER, exact, Some(page.pair.groups_config().detail), By::Restore);
-    // **The row is four controls since the reference's pill** (`Solo no vistas`) follows three
-    // chips, so its RIGHT edge is the row's own Stop. What matters — and what this pins — is that
-    // walking it never disturbs the grid's remembered card.
-    engine.set(OWNER, page.key(UNWATCHED), Some(page.toolbar_group()), By::Dir);
+    // **The row's RIGHT edge is the last control**, and a step past it holds rather than walking
+    // into the grid. What matters — and what this pins — is that walking the row never disturbs
+    // the grid's remembered card.
+    let elems = page.toolbar_elems().to_vec();
+    let last = *elems.last().unwrap();
+    let prev = elems[elems.len() - 2];
+    engine.set(OWNER, page.key(last), Some(page.toolbar_group()), By::Dir);
     assert_eq!(direction(&mut page, &mut engine, &fixture, Dir::Right), 0, "the row's right edge holds");
-    assert_eq!(engine.current(OWNER), Some(page.key(UNWATCHED)));
+    assert_eq!(engine.current(OWNER), Some(page.key(last)));
     direction(&mut page, &mut engine, &fixture, Dir::Left);
-    assert_eq!(engine.current(OWNER), Some(page.key(FILTER)), "LEFT walks the row");
+    assert_eq!(engine.current(OWNER), Some(page.key(prev)), "LEFT walks the row");
     assert_eq!(engine.remembered_for(ENTRY).iter()
         .find(|(g, _)| *g == page.pair.groups_config().detail).unwrap().1, exact.elem,
         "the toolbar's own walk leaves the grid's memory alone");
+}
+
+#[test]
+fn the_view_mode_control_cycles_and_is_a_remote_reachable_stop() {
+    let _guard = crate::testlock::serial();
+    // A temp session keys the persisted pick under a profile no other test reads.
+    let session = crate::server::session::TempSession::new("library-view-mode");
+    session.watching("u-view-mode");
+    let fixture = Fixture::new();
+    let mut page = fixture.screen();
+    assert_eq!(page.view_mode, super::layout::ViewMode::Illustration,
+        "a first visit defaults to Illustration");
+    let mut engine = FocusEngine::new();
+    engine.set(OWNER, page.key(VIEW_MODE), Some(page.toolbar_group()), By::Dir);
+    assert_eq!(engine.current(OWNER), Some(page.key(VIEW_MODE)),
+        "the view-mode chip is a remote-reachable stop");
+    assert!(<LibraryScreen as Focusable<HostFixture>>::place(&page, &VIEW_MODE,
+        &fixture.cx(engine.current(OWNER)), At::Drawn).is_some(),
+        "the chip answers a drawn rect");
+    let mut output = Vec::new();
+    let mut present = crate::ui::present::Present::new();
+    page.activate(VIEW_MODE, false, &fixture.cx(engine.current(OWNER)),
+        &mut Effects::new(&mut output, MachineId::Instance(InstanceId(19)), &mut present));
+    assert_eq!(page.view_mode, super::layout::ViewMode::Thumbnail,
+        "OK cycles Illustration -> Thumbnail");
 }
 
 #[test]

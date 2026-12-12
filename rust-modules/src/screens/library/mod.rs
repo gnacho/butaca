@@ -57,7 +57,7 @@ use crate::ui::screen::{
 use crate::ui::{Rect, Spring};
 use crate::ui::xfade::Xfade;
 use identity::{KeyRegistry, KeyRegion, region_of_elem};
-use layout::{Layout, Block, CONTENT_TOP, MAX_SHELVES};
+use layout::{Layout, Block, ViewMode, CONTENT_TOP, MAX_SHELVES};
 #[cfg(test)]
 use layout::GRID_COLS;
 use parts::{GridPart, RailPart, GRID_GROUP, RAIL_GROUP};
@@ -80,6 +80,8 @@ const TAB_COLLECTIONS: u32 = 10;
 const TAB_GENRES: u32 = 11;
 /// The reference's control row's `Solo no vistas` toggle, beside the chips.
 const UNWATCHED: u32 = 13;
+/// The poster wall's view mode chip (List / Illustration / Thumbnail), in the control row.
+const VIEW_MODE: u32 = 14;
 /// The genres panel's chips start here — see [`genres`].
 const GENRE_ELEM_BASE: u32 = 100;
 const GENRE_ELEM_CAP: usize = 128;
@@ -97,7 +99,7 @@ const TYPE: u32 = 7;
 const STRIP: GroupId = crate::ui::containers::tabs::STRIP;
 
 pub(crate) const SHAPE: [&str; 8] = [
-    "LibraryScreen{entry:u32,instance:u32,kind:u32,wanted_kind:Option<u32>,scroll:{pos:f32,vel:f32},scroll_target:f32,restore_scroll:Option<f32>,live:bool,initial:bool,provisional:Option<u32>,placed:[(group:u32,elem:u32)],sweep_down:bool,epoch:Option<u32>,query:Option<u32>,grid_reset_pending:bool,shelf_publication:Option<(HubsId{epoch:u32,sid:u32,section:u64},revision:u64)>,page_fade:Xfade{phase:u8,t:f32},grid_fade:Xfade{phase:u8,t:f32},pair:MasterDetailState{side:u32,follow:u32,band:u32,door:Option<u32>},pending:PendingTransactions,ground_seeded:bool,ground:PageGround,chrome:LibraryChrome,memory:PageMemory::Library,viewport_cache:[LibraryViewport],shelves:[{id:str,group:u32,landscape:bool,elems:[u32],motion:CardRow}],libraries:[(elem:u32,section:u32)],readout:u32,layout:LibraryLayout,target_layout:LibraryLayout,grid:LibraryGrid,rail:LibraryRail}",
+    "LibraryScreen{entry:u32,instance:u32,kind:u32,wanted_kind:Option<u32>,view_mode:u8,scroll:{pos:f32,vel:f32},scroll_target:f32,restore_scroll:Option<f32>,live:bool,initial:bool,provisional:Option<u32>,placed:[(group:u32,elem:u32)],sweep_down:bool,epoch:Option<u32>,query:Option<u32>,grid_reset_pending:bool,shelf_publication:Option<(HubsId{epoch:u32,sid:u32,section:u64},revision:u64)>,page_fade:Xfade{phase:u8,t:f32},grid_fade:Xfade{phase:u8,t:f32},pair:MasterDetailState{side:u32,follow:u32,band:u32,door:Option<u32>},pending:PendingTransactions,ground_seeded:bool,ground:PageGround,chrome:LibraryChrome,memory:PageMemory::Library,viewport_cache:[LibraryViewport],shelves:[{id:str,group:u32,landscape:bool,elems:[u32],motion:CardRow}],libraries:[(elem:u32,section:u32)],readout:u32,layout:LibraryLayout,target_layout:LibraryLayout,grid:LibraryGrid,rail:LibraryRail}",
     transactions::SHAPE,
     crate::ui::widgets::PageGround::SHAPE,
     crate::ui::widgets::TabStrip::SHAPE,
@@ -175,6 +177,9 @@ pub(crate) struct LibraryScreen {
     /// **How tall the Géneros band is**, 0 when there is none. Set from the listing in `sync` (it
     /// decides the document's height) and read by `relayout`, which has no `cx` of its own.
     genre_band: f32,
+    /// The poster wall's view mode: List, Illustration (the default) or Thumbnail. A session
+    /// preference, restored per library and written back when the viewer cycles it.
+    view_mode: ViewMode,
     libraries: Vec<(u32, usize)>,
     shelves: Vec<Shelf>,
     section: Option<LibrarySectionIdentity>,
@@ -273,6 +278,7 @@ impl LibraryScreen {
             tabs: TABS_GROUP,
             genres: GENRES_GROUP,
             genre_band: 0.0,
+            view_mode: ViewMode::Illustration,
             libraries: Vec::new(), shelves: Vec::new(), section: None, epoch: None, query: None, grid_reset_pending: false,
             shelf_publication: None, layout, target_layout: layout,
             scroll: Spring::at(0.0), scroll_target: 0.0, restore_scroll: None,
@@ -420,6 +426,14 @@ impl LibraryScreen {
             self.scroll_target = self.scroll.pos;
         }
         self.query = listing.id().map(|id| id.query);
+        // The poster wall's view mode is a persisted per-library preference, published as a
+        // process copy restored at boot — read it here so a restored page (whose section did not
+        // change) still re-opens the way the viewer left it. Absent means Illustration.
+        if let Some(identity) = &identity {
+            let mode = crate::route::library_view_mode(identity.key)
+                .map(ViewMode::from_code).unwrap_or(ViewMode::Illustration);
+            if mode != self.view_mode { self.view_mode = mode; }
+        }
         let table = if directory.sections().is_empty() { directory.discovery() } else { directory.source_fetch() };
         self.readout = readout(table, directory.sections().len(), listing.fetch(), listing.total());
         self.libraries.clear();
@@ -561,9 +575,11 @@ impl LibraryScreen {
         self.layout = if self.readout == Readout::Failed {
             Layout::failed(!self.libraries.is_empty(), &pitches)
         } else { Layout::new(!self.libraries.is_empty(), &pitches, rows, grid_head) }.with_episodes(episodes)
+            .with_view_mode(self.view_mode)
             .with_genre_band(genres)
             .with_grid_bands(self.pair.detail.band_geometry());
         self.target_layout = Layout::new(!self.libraries.is_empty(), &targets, rows, grid_head).with_episodes(episodes)
+            .with_view_mode(self.view_mode)
             .with_genre_band(genres)
             .with_grid_focus(grid_focus.map(|index| index / self.layout.cols()));
         if self.grid_reset_pending {
@@ -789,6 +805,17 @@ impl LibraryScreen {
                         crate::browse::LibraryType::Primary))));
                 }
             }
+            return Handled::Yes;
+        }
+        // **View mode**: cycle List → Illustration → Thumbnail, and persist the pick for the
+        // section so a later visit re-opens the way it was left.
+        if elem == VIEW_MODE {
+            self.view_mode = self.view_mode.next();
+            self.relayout(cx.focus.current);
+            if let Some(identity) = &self.section {
+                crate::route::remember_library_view_mode(identity.key, self.view_mode.code());
+            }
+            fx.invalidate(Provenance::Input);
             return Handled::Yes;
         }
         // **`Solo no vistas`**: the listing's own filter, flipped through the store so the pill
@@ -1516,6 +1543,7 @@ impl LogicalState for LibraryScreen {
         c.u32(self.entry.0).u32(self.instance.0);
         c.u32(self.kind.canon());
         c.option(self.wanted_kind, |c, kind| { c.u32(kind.canon()); });
+        c.u32(self.view_mode.code() as u32);
         c.f32(self.scroll.pos).f32(self.scroll.vel).f32(self.scroll_target);
         c.option(self.restore_scroll, |c, value| { c.f32(value); });
         c.bool(self.live).bool(self.initial);

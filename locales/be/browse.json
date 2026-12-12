@@ -461,6 +461,10 @@
   "browse.library.unreachable": "Не ўдалося злучыцца з {name}",
   "browse.library.unwatched": "Непрагледжанае",
   "browse.library.unwatched_only": "Толькі непрагледжанае",
+  "browse.library.view_mode": "Рэжым прагляду",
+  "browse.library.view_mode.list": "Спіс",
+  "browse.library.view_mode.illustration": "Ілюстрацыя",
+  "browse.library.view_mode.thumbnail": "Мініяцюра",
   "browse.library.videos": {
     "one": "{count} відэа",
     "few": "{count} відэа",

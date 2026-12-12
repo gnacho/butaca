@@ -2431,7 +2431,7 @@ pub(crate) const SCREEN_SHAPES: &[&str] = &[
 /// *Añadir a playlist* row opens. A schema transition, not a rebaseline: the picker's header and
 /// the item it is adding are state a recording taken before it could not name. Re-record the
 /// replay fixtures.
-const SCREEN_SHAPES_PIN: u64 = 2428974481007041018;
+const SCREEN_SHAPES_PIN: u64 = 2808837317896221448;
 
 #[cfg(test)]
 mod arg_tests {

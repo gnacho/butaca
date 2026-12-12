@@ -19,7 +19,7 @@ use crate::ui::{Rect, Spring};
 
 use super::identity::KeyRegistry;
 use super::layout::{
-    GridBand, Layout, CONTENT_TOP, GRID_RIGHT, MAX_GRID_BANDS,
+    GridBand, Layout, ViewMode, CONTENT_TOP, GRID_RIGHT, MAX_GRID_BANDS,
 };
 use crate::ui::poster_grid::GridBands;
 
@@ -44,6 +44,36 @@ pub(super) fn grid_label(item: &crate::catalog::CatalogMovie) -> card_row::TileL
             &crate::ui::fmt::pretty_date(&item.aired, item.year as i64)) };
     }
     card_row::poster_label(item)
+}
+
+/// The List view's cover width: a small 2:3 poster at the row's full height (`LIST_ROW_H`).
+const LIST_COVER_W: f32 = 64.0;
+
+/// One List-view row: a small cover on the left and the title beside it, with a quiet plate and a
+/// ringed cover when focused. The row's own geometry (full band width, [`Layout::LIST_ROW_H`]) comes
+/// from `rect`; the text is the item's title, the same fact a poster's caption names.
+fn draw_list_row(
+    p: crate::ui::Painter,
+    item: &crate::catalog::CatalogMovie,
+    rect: Rect,
+    focused: bool,
+    measure: &dyn crate::ui::machine::Measure,
+) {
+    let cover = Rect::new(rect.x, rect.y, LIST_COVER_W, rect.h);
+    if focused {
+        p.rrect(rect.inset(-10.0), 14.0, 14.0, crate::ui::theme::CONTROL_IDLE_FILL);
+    }
+    crate::ui::widgets::card(p, cover, Art::Poster(Some(item)), 8.0, focused, 1.0,
+        if focused { 1.0 } else { 0.0 });
+    let ink = if focused { crate::ui::theme::TEXT_PRIMARY } else { crate::ui::theme::TEXT_SECONDARY };
+    let room = rect.w - LIST_COVER_W - 20.0;
+    let title = crate::text::elide_by(&item.title, room, false, |t|
+        measure.width_str(t, crate::ui::theme::size::LABEL, false));
+    if let Ok(title) = std::ffi::CString::new(title) {
+        crate::ui::label::Label::new(title.as_ptr(), crate::ui::theme::size::LABEL, ink)
+            .v(crate::ui::label::VAlign::Middle)
+            .draw(p, Rect::new(rect.x + LIST_COVER_W + 20.0, rect.y, room, rect.h));
+    }
 }
 
 #[derive(Default)]
@@ -447,6 +477,10 @@ impl GridPart {
         if !card_row::paint_visible(p, rect, scale, true) {
             return;
         }
+        if self.layout.view_mode == ViewMode::List && !self.layout.is_episodes() {
+            draw_list_row(p, item, rect, true, f.measure);
+            return;
+        }
         let label = grid_label(item).revealed(card_row::band_reveal(
             self.layout.row_expansion(index / self.layout.cols())));
         let resume = if item.kind == 3 { None } else { item.resume_frac() };
@@ -574,6 +608,18 @@ impl<H: LibraryLike> Part<H> for GridPart {
         let (lo, hi) = self.visible_window();
         let p = f.painter.alpha(f.page_alpha);
         let style = self.layout.style();
+        if self.layout.view_mode == ViewMode::List && !self.layout.is_episodes() {
+            for index in lo..hi {
+                let Some(item) = view.item(index) else { continue };
+                if focus.is_some_and(|key| key.elem == self.elems[index]) { continue; }
+                let rect = self.rect_at(index, false, 1.0);
+                if !card_row::paint_visible(p, rect, 1.0, false) { continue; }
+                draw_list_row(p, item, rect, false, f.measure);
+            }
+            self.draw_focused(f, focus);
+            self.record_stops(f);
+            return;
+        }
         for index in lo..hi {
             let Some(item) = view.item(index) else { continue };
             let selected = focus.is_some_and(|key| key.elem == self.elems[index]);

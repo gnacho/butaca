@@ -4888,6 +4888,54 @@ pub(crate) fn remember_series_tracks(entry: crate::server::session::SeriesTracks
     true
 }
 
+/// **The poster wall's view mode per library** — the process copy the Library screen reads while
+/// building its document. A `Mutex<Vec<_>>` for [`SERIES_TRACKS`]' reason: the read runs in a
+/// screen's sync (every frame), and `server::session::peek` would put session file I/O in that
+/// path. Restored once at boot, written through [`remember_library_view_mode`] on the frame thread.
+static LIBRARY_VIEW_MODES: Mutex<Vec<crate::server::session::LibraryViewModes>> = Mutex::new(Vec::new());
+
+/// The current profile's remembered view mode for one library (section key), if not the default.
+pub(crate) fn library_view_mode(key: i64) -> Option<u8> {
+    let user = crate::server::session::current_profile_key();
+    let table = LIBRARY_VIEW_MODES.lock().unwrap_or_else(|e| e.into_inner());
+    table.iter().find(|modes| modes.user == user).and_then(|modes| modes.get(key))
+}
+
+/// Restore the persisted table without writing it back, exactly as [`restore_series_tracks`].
+pub(crate) fn restore_library_view_modes(entries: &[crate::server::session::LibraryViewModes]) {
+    #[cfg(test)]
+    crate::testlock::assert_held("the library view-mode table (restore_library_view_modes)");
+    let mut table = LIBRARY_VIEW_MODES.lock().unwrap_or_else(|e| e.into_inner());
+    table.clear();
+    table.extend_from_slice(entries);
+}
+
+/// Record one library's view mode for the current profile. Called from the Library screen on the
+/// frame thread: publish the process copy here so the next sync sees it, and hand the durable
+/// write to the storage worker (session I/O never runs on the frame).
+pub(crate) fn remember_library_view_mode(key: i64, mode: u8) {
+    let user = crate::server::session::current_profile_key();
+    {
+        let mut table = LIBRARY_VIEW_MODES.lock().unwrap_or_else(|e| e.into_inner());
+        match table.iter_mut().find(|modes| modes.user == user) {
+            Some(slot) => slot.set(key, Some(mode)),
+            None => {
+                let mut fresh = crate::server::session::LibraryViewModes {
+                    user: user.clone(), ..Default::default()
+                };
+                fresh.set(key, Some(mode));
+                table.push(fresh);
+            }
+        }
+        table.retain(|modes| !modes.libs.is_empty());
+    }
+    crate::server::session::queue_update(move |current| {
+        let mut next = current.clone();
+        next.set_view_mode_for(&user, key, Some(mode));
+        Some(next)
+    });
+}
+
 pub(crate) fn set_default_quality(q: Quality) -> bool {
     let q = supported_quality(q);
     let saved = crate::server::session::update_with_outcome(|s| Some(s.with_playback_quality(q)))
