@@ -233,6 +233,28 @@ fn short_body_line(
     ))
 }
 
+/// **How many bytes this body still owes, in a length a 32-bit `usize` can hold.**
+///
+/// `(content_length - consumed) as usize` TRUNCATES on the television: armv7's `usize` is 32 bits,
+/// so a body with exactly 4 GiB left (`2^32`) narrows to `0`, the caller's `remain == 0` reads as
+/// "the body is finished", and the stream ends there. Measured on the set: a 7.7 GB direct-play
+/// film stopped dead at byte 4,018,793,199 of 8,313,760,495 — the exact offset where
+/// `content_length - consumed` is `2^32`, because the server had answered the whole-file request
+/// with `Content-Length: 8,313,760,495` — and every one of the three reopens at that offset died
+/// the same way, since Jellyfin caps a range response at 4 GiB and the reopen's remainder was then
+/// exactly `2^32` too.
+///
+/// So the zero test stays in `i64` and only the CLAMP narrows, saturating: a length too large for
+/// this pointer width means "more than any read asks for", never "nothing".
+#[inline]
+fn remaining_in_body(hs: &HttpStream) -> Option<(i64, usize)> {
+    if hs.content_length < 0 {
+        return None;
+    }
+    let left = (hs.content_length - hs.consumed).max(0);
+    Some((left, usize::try_from(left).unwrap_or(usize::MAX)))
+}
+
 /// [`short_body_line`] applied to a finished stream — call it after the read loop, before or after
 /// [`http_close`] (the fields it reads are counters, which `http_close` does not touch).
 ///
@@ -1863,13 +1885,12 @@ pub(crate) fn http_read_until(
             return 0;
         }
         let mut n = n;
-        if hs.content_length >= 0 {
-            let remain = (hs.content_length - hs.consumed).max(0) as usize;
-            if remain == 0 {
+        if let Some((left, room)) = remaining_in_body(hs) {
+            if left == 0 {
                 finish_body(hs);
                 return 0;
             }
-            n = n.min(remain);
+            n = n.min(room);
         }
         // serve buffered body first
         if (hs.bpos as usize) < (hs.blen as usize) {
@@ -2194,8 +2215,11 @@ pub(crate) fn http_drain_available(hs: *mut HttpStream, dst: &mut [u8]) -> c_int
         }
         let remain = if hs.chunked != 0 {
             hs.chunk_left.max(0) as usize
-        } else if hs.content_length >= 0 {
-            (hs.content_length - hs.consumed).max(0) as usize
+        } else if let Some((_, room)) = remaining_in_body(hs) {
+            // A body that genuinely owes nothing converts to a real `0` and falls through to the
+            // `remain == 0` finish below; one that owes exactly 4 GiB saturates instead, which is
+            // the case that used to be read as "finished" (see `remaining_in_body`).
+            room
         } else {
             dst.len()
         };
@@ -2339,3 +2363,7 @@ mod keepalive_reuse_tests;
 #[cfg(test)]
 #[path = "stream_chunked_drain_tests.rs"]
 mod chunked_drain_tests;
+
+#[cfg(test)]
+#[path = "stream_body_length_tests.rs"]
+mod body_length_tests;
