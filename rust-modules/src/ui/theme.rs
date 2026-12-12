@@ -890,6 +890,15 @@ pub mod underlay {
     /// A panel of PROSE over artwork (the person bio): the text-legibility floor
     /// [`super::SCRIM_TEXT_A`] derives, restated as this role's weight rather than borrowed.
     pub const DIM_PROSE: f32 = 0.72;
+    /// **A page standing on a film's own artwork** (the Library's backdrop, #505): the page's
+    /// title, its tabs and the whole control row sit DIRECTLY on an arbitrary still, which is the
+    /// case `DESIGN.md` says a flat dim cannot answer. So the ground is graded top to bottom:
+    /// heaviest where the copy is, lighter over the grid, where every card already carries its own
+    /// `art_scrim` and the posters want the artwork to still read as artwork. The two weights are
+    /// one role in two stops, not two roles.
+    pub const PAGE_ART_TOP: f32 = 0.82;
+    /// The foot of [`PAGE_ART_TOP`]'s ramp. See that doc.
+    pub const PAGE_ART_FOOT: f32 = 0.62;
     /// **How much of the inherited field survives the dim's black ink** — the `weight` of
     /// `Role::Dim`, `mix(SCRIM_BLACK_INK, field, TINT)`. `0.0` is the flat
     /// [`super::scrim_black`] rect exactly, to the bit (`underlay::plan` owns that contract), so

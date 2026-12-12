@@ -110,8 +110,8 @@ impl LibraryScreen {
         // scroll, the same spring the grid, the shelves and the rail are placed from.
         f.scrolled_to(crate::ui::widgets::brand_scroll(self.scroll.pos));
         crate::ui::profile::phase("lb.ground", || {
-            self.draw_backdrop(f);
             self.ground.draw(f.painter.alpha(f.page_alpha), Rect::FULL);
+            self.draw_backdrop(f);
         });
         let layout = self.pair.layout();
         let alpha = self.page_fade.alpha() * self.grid_fade.alpha();
@@ -134,8 +134,11 @@ impl LibraryScreen {
     }
 
     /// The page's random film backdrop: the picked title's artwork, cropped to fill the panel,
-    /// under a scrim that keeps the head's copy legible. Drawn beneath the ambient wash so the
-    /// wash's focus-keyed tint still reads over it. Skips silently until the texture has decoded,
+    /// under a scrim that keeps the head's copy legible. Drawn OVER the ambient wash, not under
+    /// it: the wash is an opaque item-keyed gradient (`PageGround::draw` returns early only when
+    /// it has resolved to flat `SURFACE_APP`), so a backdrop beneath it is a texture upload nobody
+    /// ever sees — which is exactly how this landed the first time. The wash still paints, so a
+    /// listing with no artwork keeps today's ground. Skips silently until the texture has decoded,
     /// exactly as a card does.
     fn draw_backdrop<H: LibraryLike>(&self, f: &DrawFrame<'_, '_, H>) {
         let Some(item) = self.backdrop_item(f.cx) else { return };
@@ -145,10 +148,16 @@ impl LibraryScreen {
         let p = f.painter.alpha(f.page_alpha);
         let rect = Rect::FULL.cover(tw, th);
         p.tex(tex, rect, 0.0, theme::with_a(theme::TINT_WHITE, 1.0));
-        // The scrim that keeps the title and control row legible over an arbitrary backdrop. Its
-        // strength is the shared panel dim, the same role every owned surface reads its text from.
-        let scrim = theme::scrim(theme::underlay::DIM_PANEL);
-        p.rect(Rect::FULL, 0.0, scrim, scrim, 0.0);
+        // The scrim that keeps the head's copy legible over an arbitrary backdrop, graded top to
+        // bottom by one role (`underlay::PAGE_ART_TOP`/`PAGE_ART_FOOT`): a flat dim either loses
+        // the title over a bright still or flattens the artwork under the grid.
+        p.rect(
+            Rect::FULL,
+            0.0,
+            theme::scrim(theme::underlay::PAGE_ART_TOP),
+            theme::scrim(theme::underlay::PAGE_ART_FOOT),
+            0.0,
+        );
     }
 
     fn draw_document<H: LibraryLike>(&self, f: &mut DrawFrame<'_, '_, H>) {
