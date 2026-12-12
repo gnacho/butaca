@@ -2638,6 +2638,14 @@ impl DetailScreen {
             HERO_TEXT_W,
             crate::ui::detail_layout::TITLE_BAND_H,
         );
+        // **A title that does not fit its band is elided, not spilled.** `Label` draws the run it
+        // is given from the band's leading edge and nothing clips it, so an episode title at
+        // `size::HERO` ran off the right edge of the screen ("The Case of the Cunningham Heritag").
+        // The band is one line by construction (`TITLE_BAND_H`), and the whole title is in the
+        // page's own copy below, so the head elides.
+        let title = crate::text::elide_by(title, HERO_TEXT_W, false, |s| {
+            measure.width_str(s, theme::size::HERO, true)
+        });
         if let Ok(cs) = std::ffi::CString::new(title) {
             crate::ui::label::Label::new(cs.as_ptr(), theme::size::HERO, theme::TEXT_PRIMARY)
                 .bold()
