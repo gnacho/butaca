@@ -308,6 +308,10 @@ impl HudState {
         // the whole of `note_global_press`, the ONLY caller: an unsupported press never reaches
         // here, so a colour button over a film no longer raises the transport.
         self.dismissed = false;
+        // A bound key is the viewer reaching for the remote, not the pointer: clear the disc the
+        // pointer was over, so a hidden Magic-Remote cursor cannot leave a stale pointed face on a
+        // disc after the D-pad reveals the transport (#493).
+        self.pointed = None;
     }
 
     /// A FRESH segment offer takes the control row: put the HUD ON SCREEN and, from rest, park the
@@ -538,6 +542,18 @@ mod hud_visibility_tests {
             hud.note_fresh_press(&ps, 10_000, false);
             assert!(!hud.visible_at_press, "the press found a hand-hidden HUD");
             assert!(!hud.dismissed, "the same bound press wakes it for the next decision");
+        });
+    }
+
+    /// A bound key press is the viewer reaching for the remote, not the pointer: it clears the disc
+    /// the pointer was over, so a hidden Magic-Remote cursor cannot leave a stale pointed face.
+    #[test]
+    fn a_bound_key_press_clears_the_pointed_disc() {
+        let ps = crate::route::PlaybackSession::IDLE;
+        with_state(PlaybackState::Playing, || {
+            let mut hud = HudState { pointed: Some(2), ..HudState::IDLE };
+            hud.note_fresh_press(&ps, 10_000, false);
+            assert_eq!(hud.pointed, None, "the remote, not the pointer, is in charge now");
         });
     }
 
