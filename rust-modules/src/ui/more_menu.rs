@@ -1,51 +1,46 @@
-//! The player transport's **overflow menu** — the popover behind the third control disc (`…`), on
-//! the same animated [`TableView`] as the subtitle/audio and profile menus. It only REPORTS the
-//! chosen [`Action`]; `app.rs` performs it, exactly as the profile menu did before it became
-//! an owned surface ([`crate::screens::account_menu`], restructure phase 10).
+//! The player transport's **quality menu** - the popover behind the picture-quality disc (a gauge,
+//! [`crate::ui::icons::Icon::Gauge`]), on the same animated [`TableView`] as the subtitle/audio and
+//! profile menus. It only REPORTS the chosen [`Action`]; `app.rs` performs it, exactly as the
+//! profile menu did before it became an owned surface ([`crate::screens::account_menu`], restructure
+//! phase 10).
 //!
-//! # Why an overflow menu exists at all
+//! # What the menu is for
 //!
-//! **Stats for nerds**, the diagnostics overlay ([`crate::app::diagnostics`]), needs a home a stranger can
-//! find, because it is how this app gets bug reports off televisions nobody here owns — every other
-//! diagnostic surface in the codebase (the `/tmp/butaca-*` triggers, the remote FIFO, the
-//! capture stream) is compiled out of RELEASE builds by the `devtriggers` feature, which is what a
-//! user installs. "Press `…`, turn Stats for nerds on, photograph the screen" is a sentence that
-//! fits in a GitHub reply and needs no ssh, no root and no rebuild.
-//!
-//! It held that one row for a while, and a menu with one row is not a mistake either: the
-//! alternative — hanging the toggle off a hidden key chord — is undiscoverable by exactly the
-//! people who would report the bug, and the alternative to THAT is a fourth disc for a control most
-//! users touch once. Overflow is what a `…` means.
+//! This popover is the playback-quality ladder's only entry point: a rung picked here re-routes the
+//! picture that is on screen right now. It opened for years as an "overflow" menu whose one ordinary
+//! row was the "Stats for nerds" diagnostics switch, and the third disc wore a `…` ellipsis to say
+//! "more". #494 dropped the statistics row (the diagnostics overlay stays reachable by its other
+//! entry points), and #495 replaced the ellipsis with a gauge - the menu is now a QUALITY picker, and
+//! the glyph states what the press is for. A menu with one section is not a mistake; the
+//! [`TableView`] already scrolls the moment the ladder outgrows the panel.
 //!
 //! # Two sections, and the two row idioms they are each drawn in
 //!
-//! **Quality leads.** It is the primary playback control this popover exists to reach — a rung
-//! picked here re-routes the picture that is on screen right now (see below). **Options** trails
-//! it: the diagnostics switch is an overflow affordance, something a viewer reaches for once, to
-//! photograph a bug, not a control anyone returns to.
+//! **Quality leads.** It is the whole point of the menu - a rung picked here re-routes the picture
+//! that is on screen right now (see below). **Options** trails it, and only in lab builds: its one
+//! row is [`Action::SendDiagnostics`], the Cloud Test Lab upload, an affordance a tester reaches for
+//! once, not a control anyone returns to.
 //!
-//! **Quality** is the [`crate::route::Quality`] ladder — Original, fixed rungs, and Auto once its
-//! playback readiness gate opens — and its rows carry
-//! [`Row::checked`]'s LEADING checkmark, which means "the active one of several". That is the same
-//! design-system rule from the other side: **a mark says where you are and a word says what is set,
-//! and no row says both**, which is why a rung's rate rides inside its own label rather than in a
-//! trailing value beside the mark. (The Options row drew as a PAIR OF MARKS for one day, a ring
-//! ticked when on; those assets were deleted the same evening — see [`crate::ui::icons`].)
+//! **Quality** is the [`crate::route::Quality`] ladder - Original, fixed rungs, and Auto once its
+//! playback readiness gate opens - and its rows carry [`Row::checked`]'s LEADING checkmark, which
+//! means "the active one of several". That is the same design-system rule from the other side: **a
+//! mark says where you are and a word says what is set, and no row says both**, which is why a rung's
+//! rate rides inside its own label rather than in a trailing value beside the mark.
 //!
 //! **Options** holds switches. Its row carries [`Row::toggle`], so it states itself as the WORD
 //! `On`/`Off` at the row's trailing edge. It is a STATE, not a destination: a chevron would promise
 //! a page behind the row and there is none.
 //!
 //! A flat popover with a header per section, deliberately, rather than a Quality row that drills
-//! into a second page: the standing decision is that this app has **no
-//! full-screen menu sheets** — the reference clients put playback quality in one and we do not —
-//! and a drill-in inside a popover would need a BACK that means "up one page" where every other
-//! panel's BACK means "dismiss". Six rungs and a switch fit; when they stop fitting, the
-//! [`TableView`] scrolls, which is what it is for.
+//! into a second page: the standing decision is that this app has **no full-screen menu sheets** -
+//! the reference clients put playback quality in one and we do not - and a drill-in inside a popover
+//! would need a BACK that means "up one page" where every other panel's BACK means "dismiss". Six
+//! rungs and a switch fit; when they stop fitting, the [`TableView`] scrolls, which is what it is
+//! for.
 //!
 //! The menu closes on commit either way, so the read-out is never what confirms the press: the
-//! overlay appearing behind the dismissed panel — or, for a rung, the next play routing differently
-//! — is.
+//! overlay appearing behind the dismissed panel - or, for a rung, the next play routing differently -
+//! is.
 //!
 //! # What a picked rung does, and what it deliberately does not
 //!
@@ -55,12 +50,12 @@
 //! fail-closed gate owned by the integrated HLS prime/swap path. The whole argument is
 //! [`crate::route::Quality`]'s doc.
 //!
-//! It binds every future play, **and it re-decides the one on screen** — because this menu is the
+//! It binds every future play, **and it re-decides the one on screen** - because this menu is the
 //! ladder's only entry point, so a rung that waited for the next play would be a control that
 //! visibly does nothing everywhere it can be reached. `route::set_quality` re-asks the routing
 //! question with the new rung and reloads only when the answer changed; picking a HIGHER rung than
 //! the picture already satisfies does nothing at all. That is a user-initiated switch and not an
-//! adaptive one — nothing measures a link or moves a rung on its own.
+//! adaptive one - nothing measures a link or moves a rung on its own.
 #![allow(non_upper_case_globals)]
 use crate::ui::consts::*;
 use crate::ui::frame::Budget;
@@ -123,9 +118,17 @@ impl MoreMenuState {
         }
         let mut table = TableView::new();
         table.compact = true; // a short action list — BODY labels, like the profile menu
-        // An empty Quality section is not drawn at all — a heading over nothing would read as a
-        // menu that failed to load.
-        let sections = if forced { vec![options] } else { vec![quality_sec, options] };
+        // An empty section is not drawn at all — a heading over nothing would read as a menu that
+        // failed to load. With the statistics row gone (#494) the Options section is empty outside
+        // lab builds, and under Force Direct Play the Quality section is empty too, so each section
+        // is admitted only when it actually holds rows.
+        let mut sections = Vec::new();
+        if !quality_sec.rows.is_empty() {
+            sections.push(quality_sec);
+        }
+        if !options.rows.is_empty() {
+            sections.push(options);
+        }
         table.set_sections(sections, initial, false);
         // `rows` *is* the index→action map, so it must stay one-to-one with what was built above.
         debug_assert_eq!(rows.len() as i32, table.n_rows());
@@ -356,7 +359,6 @@ fn rows_for(forced: bool) -> Vec<Action> {
             .map(|q| Action::SetQuality(*q))
             .collect()
     };
-    v.push(Action::ToggleStats);
     if crate::lab::menu_row_enabled() {
         v.push(Action::SendDiagnostics);
     }
@@ -533,15 +535,17 @@ mod tests {
     #[test]
     fn a_selection_maps_to_its_row() {
         let rows = rows_for(false);
-        // Quality leads Options — see this module's doc — so row 0 is the ladder's head, not the
-        // Stats toggle. `sel` is ONE flat index over both sections, so this is the join that a
-        // section split could quietly break: get either side's push order wrong and a press
-        // commits its neighbour.
+        // Quality is the whole menu now — see this module's doc — so row 0 is the ladder's head and
+        // every rung maps to its own row. `sel` is ONE flat index, so this pins the join that a
+        // section split could quietly break.
         for (i, q) in crate::route::available_quality_ladder().iter().enumerate() {
             assert_eq!(action_at(&rows, i as i32), Action::SetQuality(*q));
         }
         let n = crate::route::available_quality_ladder().len() as i32;
-        assert_eq!(action_at(&rows, n), Action::ToggleStats);
+        assert!(
+            !matches!(action_at(&rows, n), Action::SetQuality(_)),
+            "one past the ladder is Options (or out of range), never a rung"
+        );
     }
 
     #[test]
@@ -563,30 +567,28 @@ mod tests {
     }
 
     /// **Quality must stay entirely ahead of Options in the flat row order.** The two `TableView`
-    /// sections are built by one pass over [`rows_for`]'s list (see
-    /// [`MoreMenuState::open_focused`]), so this is the one test that actually guards "Quality
-    /// first, Options after" as a property of the list rather than of a couple of hand-picked
-    /// indices — get a future row added on the wrong side of the split and nothing here fails
-    /// loudly; `on_ok` just returns the wrong `Action` for the row a viewer pressed.
+    /// sections are built by one pass over [`rows_for`]'s list (see [`MoreMenuState::open_focused`]),
+    /// so this is the one test that actually guards "Quality first, Options after" as a property of
+    /// the list rather than of a couple of hand-picked indices. Since #494 the Options section is
+    /// empty outside lab builds, so the guard is: the ladder's rows fill the head of the list, and
+    /// nothing after them is a rung.
     #[test]
-    fn every_quality_rung_sits_ahead_of_the_stats_toggle() {
+    fn quality_leads_and_options_trails_in_the_flat_row_order() {
         let rows = rows_for(false);
-        let stats_i = rows
-            .iter()
-            .position(|a| *a == Action::ToggleStats)
-            .expect("the toggle is always in the menu");
+        let ladder = crate::route::available_quality_ladder().len();
         for (i, a) in rows.iter().enumerate() {
-            if matches!(a, Action::SetQuality(_)) {
-                assert!(
-                    i < stats_i,
-                    "{a:?} at row {i} must come before Stats for nerds at row {stats_i}"
-                );
+            if i < ladder {
+                assert!(matches!(a, Action::SetQuality(_)), "row {i} must be a rung: {a:?}");
+            } else {
+                assert!(!matches!(a, Action::SetQuality(_)), "row {i} must be Options: {a:?}");
             }
         }
     }
 
     /// **Force Direct Play leaves no Quality section**: no rung can change what plays under it,
-    /// so none is offered, and a quality entry (`new_quality`) lands on the first Options row.
+    /// so none is offered. A quality entry (`new_quality`) then lands on the first Options row,
+    /// which since #494 is empty outside lab builds — under Force Direct Play the menu is the lab
+    /// diagnostics row or nothing at all.
     #[test]
     fn forced_direct_play_offers_no_quality_rung_and_lands_on_the_first_option() {
         let forced = rows_for(true);
@@ -594,10 +596,13 @@ mod tests {
             !forced.iter().any(|a| matches!(a, Action::SetQuality(_))),
             "forced direct play must not offer a quality rung: {forced:?}"
         );
-        assert_eq!(forced.first(), Some(&Action::ToggleStats));
+        // no rung to focus: a quality entry falls back to row 0, and row 0 is not a rung.
         for q in crate::route::QUALITY_LADDER {
             assert_eq!(initial_selection(&forced, Some(q)), 0);
-            assert_eq!(action_at(&forced, initial_selection(&forced, Some(q))), Action::ToggleStats);
+            assert!(
+                !matches!(action_at(&forced, 0), Action::SetQuality(_)),
+                "a forced quality entry lands on an Options row, never a rung"
+            );
         }
         // not forced: the ladder is unchanged, in order, ahead of Options
         let open = rows_for(false);
@@ -654,13 +659,13 @@ mod focus_tests {
         })
     }
 
-    /// A three-row menu (two synthetic quality rungs, then `Stats for nerds`) — mirrors the real
+    /// A three-row menu (two synthetic quality rungs, then an Options row) - mirrors the real
     /// menu's order (Quality leads, Options trails; this module's doc) rather than contradicting
     /// it, built the same way [`MoreMenuState::open_focused`] does but without a `PlaybackSession`
-    /// — no row here reads one.
+    /// - no row here reads one.
     fn three_row_menu() -> MoreMenuState {
         let mut sec = Section::new("Quality");
-        for label in ["Rung A", "Rung B", "Stats for nerds"] {
+        for label in ["Rung A", "Rung B", "Diagnostics"] {
             sec = sec.row(Row::new(label));
         }
         let mut table = TableView::new();
@@ -671,7 +676,7 @@ mod focus_tests {
             rows: vec![
                 Action::SetQuality(crate::route::Quality::Original),
                 Action::SetQuality(crate::route::Quality::Auto),
-                Action::ToggleStats,
+                Action::SendDiagnostics,
             ],
         }
     }

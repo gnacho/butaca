@@ -70,7 +70,7 @@ pub(crate) mod master_detail; // RESTRUCTURE (spec §10): reusable two-region fo
 // ladders. Its deletion readout now borrows the Session owner's immutable publication;
 // no module-level deletion counter remains for a newly mounted screen to poll.
 pub(crate) mod motion; // RESTRUCTURE (spec §4.2): the spring integrators' own exp/sin_cos + the soft-float table
-pub mod more_menu; // the player's `…` overflow popover (holds the Stats for nerds toggle)
+pub mod more_menu; // the player's picture-quality popover (the quality ladder, behind the gauge disc)
 pub mod nav; // the page transition's PRESENTATION, published once a frame from the container
 pub mod overdraw; // dev-only DRAW-CLASS ledger + mask — the attribution instrument (docs/backdrop-blur-profiling.md Part 5)
 pub mod pill; // THE CAPSULE OUTLINE — three blended arcs per corner, solved; not a stadium

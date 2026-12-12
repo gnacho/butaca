@@ -4379,6 +4379,12 @@ pub struct TransportButton {
     /// row's IDENTITY (what a click and the focus cursor address), not its appearance.
     pub icon: Option<crate::ui::icons::Icon>,
     pub focused: bool,
+    /// **The pointer is over this disc, without focus having followed it** (#493). The transport's
+    /// discs register `Hover::Ignore` (a pointer over them does not park the D-pad focus), so a bare
+    /// `focused` flag leaves them with no feedback at all while pointed at. This third state gives
+    /// them a face distinct from focus: a brighter film + the pure-white rim, never the violet
+    /// [`ACCENT`] plate focus paints.
+    pub pointed: bool,
     /// WHICH GROUND this disc stands on — see [`ControlGround`]. It defaults to
     /// [`Keyed`](ControlGround::Keyed) like every other control face, even though this family's one
     /// caller is the player HUD: the default belongs to the WIDGET, and a widget that assumed its
@@ -4397,6 +4403,7 @@ impl TransportButton {
             which,
             icon: None,
             focused: false,
+            pointed: false,
             ground: ControlGround::Keyed,
             palette: ControlPalette::default(),
             scale: 1.0,
@@ -4404,6 +4411,11 @@ impl TransportButton {
     }
     pub fn focused(mut self, f: bool) -> Self {
         self.focused = f;
+        self
+    }
+    /// Mark the disc as pointed-at by the pointer, with no focus change - see [`Self::pointed`].
+    pub fn pointed(mut self, f: bool) -> Self {
+        self.pointed = f;
         self
     }
     /// Wear this glyph instead of the one this position implies — see [`Self::icon`].
@@ -4447,6 +4459,19 @@ impl View for TransportButton {
         // in the picture. `ControlGround::Unkeyed` is the answer the HUD passes in, and it holds
         // because the HUD's own ramp is under the disc — the glyph's contrast comes from the ramp
         // plus the film, not from the plate alone.
+        //
+        // **Pointed (#493) is a THIRD state, distinct from focus.** The discs ignore pointer hover
+        // (`Hover::Ignore`, so a pointer never parks focus on them), which left them with no feedback
+        // at all while pointed at. A pointed disc takes the brighter `CONTROL_POINTED_FILL_UNKEYED`
+        // film and the focused pure-white rim, so the pointer's nearness is visible without the
+        // violet plate and cast that say "the remote is here". Focus outranks it: a focused disc
+        // never draws pointed.
+        let pointed = self.pointed && !self.focused;
+        let (top, body) = if pointed {
+            (theme::CONTROL_POINTED_FILL_UNKEYED, theme::CONTROL_POINTED_FILL_UNKEYED)
+        } else {
+            (face.top, face.body)
+        };
         if self.focused {
             control_cast(p, r, r.w * 0.5);
         }
@@ -4454,9 +4479,9 @@ impl View for TransportButton {
             p,
             r,
             r.w * 0.5,
-            face.top,
-            face.body,
-            self.focused,
+            top,
+            body,
+            self.focused || pointed,
             self.ground,
         );
         let id = self.icon.unwrap_or(match self.which {

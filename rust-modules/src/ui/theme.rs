@@ -532,6 +532,16 @@ pub const CONTROL_IDLE_INK: [f32; 4] = WHITE;
 /// Same stop as [`HAIRLINE`] and deliberately its own role — retuning a divider must not restyle
 /// every control the player draws.
 pub const CONTROL_IDLE_FILL_UNKEYED: [f32; 4] = with_a(WHITE, 0.10);
+/// The **pointed** (pointer-hover) control face on the unkeyed ground - a film one step brighter
+/// than [`CONTROL_IDLE_FILL_UNKEYED`] and well short of the focused [`ACCENT`] plate.
+///
+/// It answers the transport discs' only need for a THIRD state (the player HUD is the one surface
+/// whose pointer hover does not park focus, since the discs are `Hover::Ignore`): the pointer is ON
+/// the disc but the D-pad focus is elsewhere, so the control must read as reachable without
+/// stealing the focus fill. The state is the brighter film plus the focused pure-white rim
+/// ([`CONTROL_RIM_FOCUS_UNKEYED`]), never the violet plate focus paints - a pointer's nearness and
+/// the remote's focus are two different claims, and each gets its own face.
+pub const CONTROL_POINTED_FILL_UNKEYED: [f32; 4] = with_a(WHITE, 0.22);
 /// The idle film's edge on the unkeyed ground. The keyed card constant ([`CARD_SHEEN`], .22 at
 /// 1px) left only a faint alpha step over the .10 film and disappeared in the TV panel's video
 /// composition. This edge keeps the same white material and 1.25px geometry as unkeyed focus, but

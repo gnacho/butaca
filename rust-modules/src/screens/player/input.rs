@@ -188,6 +188,13 @@ pub(crate) struct HudState {
     /// Origin of the pointer motion waiting to prove intent after a hand dismissal. Net displacement
     /// from this point must reach 4 logical px; sub-pixel drift around it never accumulates into a reveal.
     pointer_origin: Option<(f32, f32)>,
+    /// **Which transport disc the pointer is over, if any** (#493). `None` = none. It is the HUD's
+    /// POINTER-derived presentation state, not logical state (like [`pointer_origin`](Self::pointer_origin)):
+    /// the discs ignore pointer hover (`Hover::Ignore`), so the pointer never parks focus on them,
+    /// and this field is what `draw_hud` reads to give a pointed disc its distinct third face. It is
+    /// NOT canonicalised - a replay re-derives it from the replayed pointer events, and it moves no
+    /// decision the recorder grades.
+    pub(crate) pointed: Option<i32>,
     /// the focus cursor, reset per session by `start_playback`
     pub(crate) nav: HudNav,
     /// **The auto-hide deadline, as an absolute `SDL_GetTicks` instant** — `0` = expired.
@@ -227,6 +234,7 @@ impl HudState {
     /// Focus at rest, no timer, nothing dismissed, no segment seen yet, discs in the control row.
     pub(crate) const IDLE: HudState = HudState {
         pointer_origin: None,
+        pointed: None,
         nav: HudNav::HOME,
         until: 0,
         dismissed: false,
@@ -300,6 +308,10 @@ impl HudState {
         // the whole of `note_global_press`, the ONLY caller: an unsupported press never reaches
         // here, so a colour button over a film no longer raises the transport.
         self.dismissed = false;
+        // A bound key is the viewer reaching for the remote, not the pointer: clear the disc the
+        // pointer was over, so a hidden Magic-Remote cursor cannot leave a stale pointed face on a
+        // disc after the D-pad reveals the transport (#493).
+        self.pointed = None;
     }
 
     /// A FRESH segment offer takes the control row: put the HUD ON SCREEN and, from rest, park the
@@ -530,6 +542,18 @@ mod hud_visibility_tests {
             hud.note_fresh_press(&ps, 10_000, false);
             assert!(!hud.visible_at_press, "the press found a hand-hidden HUD");
             assert!(!hud.dismissed, "the same bound press wakes it for the next decision");
+        });
+    }
+
+    /// A bound key press is the viewer reaching for the remote, not the pointer: it clears the disc
+    /// the pointer was over, so a hidden Magic-Remote cursor cannot leave a stale pointed face.
+    #[test]
+    fn a_bound_key_press_clears_the_pointed_disc() {
+        let ps = crate::route::PlaybackSession::IDLE;
+        with_state(PlaybackState::Playing, || {
+            let mut hud = HudState { pointed: Some(2), ..HudState::IDLE };
+            hud.note_fresh_press(&ps, 10_000, false);
+            assert_eq!(hud.pointed, None, "the remote, not the pointer, is in charge now");
         });
     }
 

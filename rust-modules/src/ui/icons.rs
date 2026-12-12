@@ -39,8 +39,9 @@ pub enum Icon {
     Agreement,
     Cc,
     Audio,
-    /// **A SINGLE note** — the detail hero's audio-language disc. [`Icon::Audio`] is the library's
-    /// double note and reads as a stereo mark; the owner asked for the simple one here.
+    /// **A SINGLE note** — the audio-language disc: the detail hero's and, since #495, the player
+    /// transport's. [`Icon::Audio`] is the library's double note and reads as a stereo mark; the
+    /// owner asked for the simple one here.
     Note,
     Check,
     Chevron, // points RIGHT; the directional variants below are separate masks (the
@@ -186,7 +187,20 @@ pub enum Icon {
     Close,
     /// A horizontal ellipsis — "more options". The player transport's third control disc, which
     /// opens the overflow popover (`ui/more_menu.rs`). Overflow, so it sits at the END of the row.
+    ///
+    /// **Superseded on the disc by [`Icon::Gauge`]** (#495): the popover that disc opens is the
+    /// QUALITY ladder now, so the disc wears a gauge, and this mark is kept for the one surface
+    /// where a trailing ellipsis still means "there is more".
     More,
+    /// A speedometer **gauge** — the player transport's picture-quality disc, which opens the
+    /// quality ladder (`ui/more_menu.rs`'s Auto / Original / 1080p … rows). It replaced
+    /// [`Icon::More`]'s three dots (#495), which read as "overflow" where the menu is now a
+    /// QUALITY picker; a level on a meter states what the press is for. Taken from Lucide's
+    /// `gauge`: a 270° stroked arc opening at the bottom and a needle pointing up-right, both
+    /// subpaths of ONE path, so the rasterizer winding-unions them and no seam can form (the
+    /// needle ends inside the arc, so the two never meet). Stoked at the Cc/Audio/Note family's
+    /// 2.4 weight so the disc reads as one of its row.
+    Gauge,
     /// The magnifier — the only pill in the shared top strip that is a MARK instead of a word
     /// (`ui_kits/tv-app/SearchScreen.jsx`). Drawn at 1.15× the strip's own type rung, inked exactly as a
     /// label would be, so it reads as one of the row rather than as an ornament on it.
@@ -457,6 +471,7 @@ fn src(id: Icon) -> &'static str {
         Icon::PlayStart => include_str!("../../../assets/icons/play-start.svg"),
         Icon::Close => include_str!("../../../assets/icons/close.svg"),
         Icon::More => include_str!("../../../assets/icons/more.svg"),
+        Icon::Gauge => include_str!("../../../assets/icons/gauge.svg"),
         Icon::Search => include_str!("../../../assets/icons/search.svg"),
         Icon::Settings => include_str!("../../../assets/icons/settings.svg"),
         Icon::Home => include_str!("../../../assets/icons/home.svg"),
@@ -790,6 +805,25 @@ mod ink_tests {
             for i in 0..px {
                 for (x, y) in [(i, 0), (i, px - 1), (0, i), (px - 1, i)] {
                     assert_eq!(alpha(x, y), 0, "Collection has ink on the border at {px}px ({x},{y})");
+                }
+            }
+        }
+    }
+
+    /// The new quality gauge (#495) at the sizes the transport's quality disc draws it (`DISC_ICON_RATIO`
+    /// of a 64px and a tool-width disc): it rasterizes (nanosvg parses the two-subpath arc+needle
+    /// construction), reaches full opacity, and leaves the border clean.
+    #[test]
+    fn the_quality_gauge_rasterizes_clean_at_its_disc_sizes() {
+        for px in [34, 44, 64] {
+            let rgba = crate::svg::rasterize(src(Icon::Gauge), px, px)
+                .unwrap_or_else(|| panic!("Gauge failed to rasterize at {px}px"));
+            let alpha = |x: i32, y: i32| rgba[((y * px + x) * 4 + 3) as usize];
+            let max_alpha = (0..px).flat_map(|y| (0..px).map(move |x| alpha(x, y))).max().unwrap();
+            assert_eq!(max_alpha, 255, "Gauge never reaches full opacity at {px}px");
+            for i in 0..px {
+                for (x, y) in [(i, 0), (i, px - 1), (0, i), (px - 1, i)] {
+                    assert_eq!(alpha(x, y), 0, "Gauge has ink on the border at {px}px ({x},{y})");
                 }
             }
         }
