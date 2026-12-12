@@ -218,7 +218,10 @@ impl CollectionScreen {
             Some(0) => Some(LibraryReq::Tab(HomeTab::Home)),
             Some(1) => Some(LibraryReq::Tab(HomeTab::Movies)),
             Some(2) => Some(LibraryReq::Tab(HomeTab::Shows)),
-            Some(3) => Some(LibraryReq::Tab(HomeTab::Search)),
+            Some(3) => {
+                crate::route::set_search_scope(None);
+                Some(LibraryReq::Tab(HomeTab::Search))
+            }
             Some(4) => Some(LibraryReq::Account),
             Some(5) => Some(LibraryReq::Tab(HomeTab::Videos)),
             Some(6) => Some(LibraryReq::Tab(HomeTab::Favorites)),

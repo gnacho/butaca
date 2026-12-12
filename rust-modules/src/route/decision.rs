@@ -4936,6 +4936,20 @@ pub(crate) fn remember_library_view_mode(key: i64, mode: u8) {
     });
 }
 
+/// **The search scope a Library page asks for** — `Some(kind)` when the magnifying glass is
+/// pressed over a library (search only that kind), `None` for the account-wide search. A process
+/// global beside [`SHOW_RECENTLY_ADDED`]: the Library sets it in the same frame it emits the
+/// Search request, and the search store reads it when it spawns its first fetch.
+static SEARCH_SCOPE: Mutex<Option<crate::browse::SecKind>> = Mutex::new(None);
+
+pub(crate) fn set_search_scope(kind: Option<crate::browse::SecKind>) {
+    *SEARCH_SCOPE.lock().unwrap_or_else(|e| e.into_inner()) = kind;
+}
+
+pub(crate) fn search_scope() -> Option<crate::browse::SecKind> {
+    *SEARCH_SCOPE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 pub(crate) fn set_default_quality(q: Quality) -> bool {
     let q = supported_quality(q);
     let saved = crate::server::session::update_with_outcome(|s| Some(s.with_playback_quality(q)))
