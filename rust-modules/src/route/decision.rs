@@ -6201,14 +6201,17 @@ fn jellyfin_retranscode_as(
         return None;
     }
     let c = crate::jellyfin::client()?;
-    // The MediaSource id, derived exactly as `build_stream_jellyfin` does (`""` when the part IS
-    // the item id — a GUID item with no separate source).
+    // The MediaSource id. **An item whose only source is its own id still sends that id**: the
+    // server ignores `AudioStreamIndex`/`SubtitleStreamIndex` when `MediaSourceId` is absent, so
+    // the old `""`-when-`part == rk` rule silently dropped the track contract on every single-source
+    // film — the viewer picked a language and got the default (#469). Jellyfin's own clients send
+    // the id in exactly this case.
     let part = ps
         .request
         .as_ref()
         .map(|request| request.part.clone())
         .unwrap_or_default();
-    let msid = if part == rk { String::new() } else { part };
+    let msid = crate::route::media_source_id_for(&rk, &part).to_string();
     // The chosen track, by the stream INDEX the server selects on (`convert_stream` mirrors
     // Jellyfin's `Index` into `Stream.id`, and `cur_audio_sid` holds the user's pick).
     let audio_index = cur_audio_sid(ps) as i32;
