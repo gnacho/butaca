@@ -220,11 +220,11 @@ impl LibraryScreen {
         for &elem in self.toolbar_elems() {
             let Some(placed) = <Self as Focusable<H>>::place(self, &elem, f.cx, At::Drawn) else { continue };
             let focused = f.focus.current.is_some_and(|key| key.elem == elem);
-            if matches!(elem, FAVORITES) {
-                // A verb pill: `Favoritos` states itself when it is ON, like the old unwatched pill.
+            if matches!(elem, FAVORITES | PAGING_PREV | PAGING_NEXT) {
+                // A verb pill: `Favoritos` states itself when ON, and the chevrons page the grid.
                 let label = self.control_label(elem);
                 crate::ui::widgets::TabPill::new(label.as_ptr(), theme::size::CAPTION, placed.rect)
-                    .selected(self.favorites_on(f.cx))
+                    .selected(elem == FAVORITES && self.favorites_on(f.cx))
                     .focused(focused)
                     .draw(&env, p);
             } else {

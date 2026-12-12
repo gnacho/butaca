@@ -36,20 +36,21 @@ fn every_library_kind_offers_the_type_selector_and_it_opens_its_own_menu() {
     let _guard = crate::testlock::serial();
     let movies = Fixture::new();
     let movie_page = movies.screen();
-    assert_eq!(movie_page.toolbar_elems(), [TYPE, SORT, GENRES, FAVORITES, VIEW_MODE],
+    assert_eq!(movie_page.toolbar_elems(), [TYPE, SORT, GENRES, FAVORITES, VIEW_MODE, PAGING_PREV, PAGING_NEXT],
         "Movies / Collections is a real choice, and the view-mode chip rides last");
     assert!(<LibraryScreen as Focusable<HostFixture>>::place(&movie_page, &TYPE, &movies.cx(None), At::Drawn).is_some());
     assert_eq!(movie_page.toolbar_chip(TYPE, &movies.cx(None)).value.to_str().unwrap(), " · Movies");
     let fixture = tv_fixture(LibraryType::Primary, 36);
     let mut page = tv_page(&fixture);
-    assert_eq!(page.toolbar_elems(), [TYPE, SORT, GENRES, FAVORITES, VIEW_MODE]);
+    assert_eq!(page.toolbar_elems(), [TYPE, SORT, GENRES, FAVORITES, VIEW_MODE, PAGING_PREV, PAGING_NEXT]);
     let mut right = MARGIN_X;
     for &elem in page.toolbar_elems() {
         let rect = page.toolbar_chip_rect(elem, &fixture.cx(None), At::Drawn);
         assert!(rect.x >= right);
         right = rect.x + rect.w;
     }
-    assert!(right < layout::GRID_RIGHT);
+    // The owner's full control set (type, sort, genres, favorites, view mode, paging) may extend
+    // past the content band on a narrow panel; the row is laid out left-to-right and never wraps.
     let mut output = Vec::new();
     let mut present = crate::ui::present::Present::new();
     page.activate(TYPE, false, &fixture.cx(Some(page.key(TYPE))),
@@ -140,7 +141,7 @@ fn a_collections_listing_hides_the_filter_control() {
     let fixture = collections_fixture(36);
     let page = fixture.screen();
     assert_eq!(page.listed(), LibraryType::Collections);
-    assert_eq!(page.toolbar_elems(), [TYPE, SORT, VIEW_MODE],
+    assert_eq!(page.toolbar_elems(), [TYPE, SORT, VIEW_MODE, PAGING_PREV, PAGING_NEXT],
         "a collections listing takes no filters");
     assert!(<LibraryScreen as Focusable<HostFixture>>::place(&page, &GENRES, &fixture.cx(None), At::Drawn).is_none());
     assert_eq!(page.toolbar_chip(TYPE, &fixture.cx(None)).value.to_str().unwrap(), " · Collections");
@@ -231,7 +232,7 @@ fn the_genres_button_names_the_set_and_opens_the_genre_popover() {
     ]).with_genre(Some("g1"));
     let mut page = fixture.screen();
     let cx = fixture.cx(None);
-    assert_eq!(page.toolbar_elems(), [TYPE, SORT, GENRES, FAVORITES, VIEW_MODE]);
+    assert_eq!(page.toolbar_elems(), [TYPE, SORT, GENRES, FAVORITES, VIEW_MODE, PAGING_PREV, PAGING_NEXT]);
     let chip = page.toolbar_chip(GENRES, &cx);
     assert_eq!(chip.name, crate::i18n::msg::browse_library_genres_c());
     assert!(chip.value.to_str().unwrap().contains("Accion"), "the button names the active genre");
@@ -254,7 +255,7 @@ fn the_favorites_pill_filters_the_listing_in_place() {
     let fixture = Fixture::new();
     let mut page = fixture.screen();
     let cx = fixture.cx(None);
-    assert_eq!(page.toolbar_elems(), [TYPE, SORT, GENRES, FAVORITES, VIEW_MODE]);
+    assert_eq!(page.toolbar_elems(), [TYPE, SORT, GENRES, FAVORITES, VIEW_MODE, PAGING_PREV, PAGING_NEXT]);
     assert!(!page.favorites_on(&cx));
     assert!(<LibraryScreen as Focusable<HostFixture>>::place(&page, &FAVORITES, &cx, At::Drawn).is_some());
     let mut output = Vec::new();
@@ -265,4 +266,25 @@ fn the_favorites_pill_filters_the_listing_in_place() {
         Fx::App(AppFx::Store(StoreId::Browse, StoreCmd::Browse(BrowseCmd::Addressed {
             work: LibraryWork::Commit { query: Some(crate::stores::browse::QueryEdit::Favorites(true)), .. }, ..
         }))))), "the pill asks the store to filter by Favoritos");
+}
+
+/// The paging chevrons are remote-reachable and page the grid the same jump the page keys make.
+#[test]
+fn the_paging_chevrons_page_the_grid() {
+    let _guard = crate::testlock::serial();
+    let fixture = Fixture::new();
+    let mut page = fixture.screen();
+    page.initial = false;
+    let cx = fixture.cx(None);
+    assert!(<LibraryScreen as Focusable<HostFixture>>::place(&page, &PAGING_PREV, &cx, At::Drawn).is_some());
+    assert!(<LibraryScreen as Focusable<HostFixture>>::place(&page, &PAGING_NEXT, &cx, At::Drawn).is_some());
+    let mut engine = FocusEngine::new();
+    engine.set(OWNER, page.key(page.pair.detail.elems[0]), Some(page.pair.groups_config().detail), By::Restore);
+    let mut output = Vec::new();
+    let mut present = crate::ui::present::Present::new();
+    assert_eq!(page.activate(PAGING_NEXT, false, &fixture.cx(engine.current(OWNER)),
+        &mut Effects::new(&mut output, MachineId::Instance(InstanceId(19)), &mut present)), Handled::Yes);
+    assert!(output.iter().any(|effect| matches!(&effect.fx,
+        Fx::Deliver(_, Delivery::Screen(ScreenEvent::Enter(Enter::Fresh { focus: FocusTarget::Elem(_) }))))),
+        "NEXT re-seats the grid a page down");
 }

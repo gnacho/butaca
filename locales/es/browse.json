@@ -460,6 +460,8 @@
   "browse.library.view_mode.list": "Lista",
   "browse.library.view_mode.illustration": "Ilustración",
   "browse.library.view_mode.thumbnail": "Miniatura",
+  "browse.library.page_prev": "‹",
+  "browse.library.page_next": "›",
   "browse.library.videos": {
     "one": "{count} vídeo",
     "many": "{count} vídeos",

@@ -73,6 +73,9 @@ const VIEW_MODE: u32 = 14;
 const GENRES: u32 = 11;
 /// **The Favoritos toggle** — filters the listing to the viewer's hearted items.
 const FAVORITES: u32 = 9;
+/// **The visible paging controls** — previous / next page, beside the count.
+const PAGING_PREV: u32 = 15;
+const PAGING_NEXT: u32 = 16;
 const SORT: u32 = 1;
 const RETRY: u32 = 3;
 const MORE: u32 = 4;
@@ -735,6 +738,11 @@ impl LibraryScreen {
                 }, fx);
             }
             return Handled::Yes;
+        }
+        // **Paging**: the chevrons page the grid, the same jump the PageUp/PageDown keys make.
+        if matches!(elem, PAGING_PREV | PAGING_NEXT) {
+            let direction = if elem == PAGING_PREV { -1 } else { 1 };
+            return self.command(LibraryCmd::Page(direction), cx, fx);
         }
         if [TYPE, SORT, GENRES, MORE].contains(&elem) {
             if let (Some(target), Some(placed)) = (self.requested_address(cx), <Self as Focusable<H>>::place(self, &elem, cx, At::SpringTarget)) {

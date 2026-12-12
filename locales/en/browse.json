@@ -2057,6 +2057,14 @@
     "value": "Thumbnail",
     "description": "browse library view_mode.thumbnail"
   },
+  "browse.library.page_prev": {
+    "value": "‹",
+    "description": "browse library page_prev, the previous-page chevron beside the count"
+  },
+  "browse.library.page_next": {
+    "value": "›",
+    "description": "browse library page_next, the next-page chevron beside the count"
+  },
   "browse.library.videos": {
     "value": {
       "one": "{count} video",

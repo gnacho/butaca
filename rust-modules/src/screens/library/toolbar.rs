@@ -20,9 +20,14 @@ impl Chip {
 impl LibraryScreen {
     /// Every library lists more than one type ([`crate::browse::LibraryType::offered`]), so TYPE
     /// always leads; the Géneros button and the Favoritos toggle go while the listed type takes
-    /// filters (collections take none), and the view-mode chip always rides last.
+    /// filters (collections take none), the view-mode chip rides last, and the paging chevrons
+    /// close the row.
     pub(super) fn toolbar_elems(&self) -> &'static [u32] {
-        if self.listed.filters() { &[TYPE, SORT, GENRES, FAVORITES, VIEW_MODE] } else { &[TYPE, SORT, VIEW_MODE] }
+        if self.listed.filters() {
+            &[TYPE, SORT, GENRES, FAVORITES, VIEW_MODE, PAGING_PREV, PAGING_NEXT]
+        } else {
+            &[TYPE, SORT, VIEW_MODE, PAGING_PREV, PAGING_NEXT]
+        }
     }
 
     /// The count the reference prints ahead of the row: `13 de 16` — what this page has loaded of
@@ -37,11 +42,13 @@ impl LibraryScreen {
         CString::new(format!("{shown} de {total}")).unwrap_or_default()
     }
 
-    /// A label for the Favoritos verb pill.
+    /// A label for the Favoritos pill and the paging chevrons.
     pub(super) fn control_label(&self, elem: u32) -> &'static CStr {
         match elem {
             FAVORITES => crate::i18n::msg::browse_kind_favorites_c(),
-            _ => unreachable!("only the Favoritos pill reaches control_label"),
+            PAGING_PREV => crate::i18n::msg::browse_library_page_prev_c(),
+            PAGING_NEXT => crate::i18n::msg::browse_library_page_next_c(),
+            _ => unreachable!("only the pill and chevrons reach control_label"),
         }
     }
 
@@ -60,9 +67,9 @@ impl LibraryScreen {
         }
     }
 
-    /// One control's width: a chip measured by its two runs, the Favoritos pill by its label.
+    /// One control's width: a chip measured by its two runs, a verb pill by its label.
     pub(super) fn control_width<H: LibraryLike>(&self, elem: u32, cx: &Cx<'_, H>) -> f32 {
-        if matches!(elem, FAVORITES) {
+        if matches!(elem, FAVORITES | PAGING_PREV | PAGING_NEXT) {
             cx.measure.width(self.control_label(elem), crate::ui::theme::size::CAPTION, false)
                 + 2.0 * crate::ui::widgets::STRIP_PAD
         } else {
