@@ -1374,18 +1374,11 @@ impl HomeScreen {
                     .h(crate::ui::label::HAlign::Center)
                     .v(crate::ui::label::VAlign::Middle)
                     .draw(p, r);
-                // … and the caption under it, centred, at 24/500.
-                Label::new(text.as_ptr(), theme::size::CAPTION, theme::LIBRARY_CAPTION)
-                    .h(crate::ui::label::HAlign::Center)
-                    .draw(
-                        p,
-                        Rect::new(
-                            r.x,
-                            r.y + r.h + crate::ui::landing_hero::LIBRARY_CAPTION_GAP,
-                            r.w,
-                            crate::ui::landing_hero::LIBRARY_CAPTION_BAND,
-                        ),
-                    );
+                // **Nothing under the card.** There used to be a second copy of the same word
+                // as a caption below it (`… 24/500`), and the row read as a rendering mistake
+                // rather than as a label and its card (#508): the tile already names the library
+                // in its own middle. The band the caption used is still reserved by the layout, so
+                // the shelves below and the hit rects do not move.
             }
             // The reference's focus face: a 4px accent outline at 4px offset — drawn at the
             // card's own radius, and OUTSIDE the plate so it reads as a ring around it.
