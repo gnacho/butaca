@@ -121,6 +121,9 @@ fn bare(_guard: &crate::testlock::Serial, sid: ServerId, rk: &str) -> DetailScre
         related: CardRow::new(),
         extras: CardRow::new(),
         cast: CardRow::new(),
+        guest_stars: CardRow::new(),
+        season_rail: CardRow::new(),
+        rail_seated: false,
         tabs: TabStrip::new(),
         season_pop: CtlPop::new(),
         ctl_pop: CtlPop::new(),
@@ -264,7 +267,7 @@ fn logical_hash_names_the_full_restore_target() {
         section: 2,
         col: 1,
         ep_text: true,
-        saved_col: [0, 1, 2, 3, 4, 5, 0],
+        saved_col: [0, 1, 2, 3, 4, 5, 0, 0],
         season: Some(2),
     };
     let right = left.clone();
@@ -3386,14 +3389,14 @@ fn the_episode_strip_sits_under_a_heading_that_names_its_season() {
     let measure = crate::ui::fixture::FixtureMeasure;
     let d = screen.detail(test_store().view()).unwrap();
     assert!(episodes::HEAD_H > 0.0, "the band exists");
-    // The still and the text block start one band lower than the section's top.
-    assert_eq!(episodes::still_rect(0, 0.0, 0.0).y, episodes::HEAD_H);
-    // The text block starts under its still, inside the same band (the block is padded UP by its
-    // own text padding, so it is not exactly the still's foot plus the gap).
-    let text = episodes::meta_rect(&d.episodes[0], 0, 0.0, 0.0, &measure).y;
-    assert!(text > episodes::HEAD_H + episodes::H, "the text sits under its still");
-    assert!(text < episodes::HEAD_H + episodes::H + episodes::META_TOP, "…and inside the gap");
-    // …and the block the layout reserves grew by the same band.
-    assert!(episodes::block_h(d, &measure) >= episodes::HEAD_H + episodes::H);
+    // The still and the text block start one band below the section's top.
+    let still = episodes::still_rect(0, 0.0, 0.0);
+    assert!(still.y > episodes::HEAD_H, "the still sits under the heading");
+    // The text block sits BESIDE the still, not under it (issue #498).
+    let text = episodes::meta_rect(&d.episodes[0], 0, 0.0, 0.0, &measure);
+    assert!(text.x >= still.x + episodes::W, "the text sits right of its still");
+    assert!((text.y - still.y).abs() < episodes::ROW_H, "the text shares the still's row");
+    // …and the block the layout reserves is the heading plus the stacked rows.
+    assert!(episodes::block_h(d, &measure) >= episodes::HEAD_H + episodes::ROW_H);
     clear();
 }

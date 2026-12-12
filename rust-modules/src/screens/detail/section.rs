@@ -19,13 +19,18 @@ pub(crate) enum SectionId {
     Episode = 2,
     Related = 3,
     Cast = 4,
-    /// **Reserved, not drawn.** Slot 5 belonged to the About footer the owner's pass removed; the
-    /// number stays allocated so a `Spot` saved by an older build still names the same sections
-    /// (`metadata::SPOT_SECTION_SLOTS` counts slots, not screens).
+    /// Guest stars, the row under the cast (the owner's #500 pass). Slot 5 is the number the
+    /// retired About footer held; it is reused rather than re-numbered, so the slots above it
+    /// keep their existing ids.
+    GuestStars = 5,
     Extras = 6,
+    /// "More from season X" — an episode's sibling rail (the owner's #499 pass). Only an episode
+    /// detail draws it; a show never has a leaf's season, so the slot never collides with another
+    /// section on the same page.
+    SeasonRail = 7,
 }
 
-const _: () = assert!(SLOTS == (SectionId::Extras as usize) + 1);
+const _: () = assert!(SLOTS == (SectionId::SeasonRail as usize) + 1);
 /// The hero is slot 0, which is what `DetailScreen::sections` and every `Spot` walk assume.
 const _: () = assert!(SectionId::Hero.raw() == 0);
 
