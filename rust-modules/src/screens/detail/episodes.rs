@@ -41,9 +41,10 @@ const META_BOTTOM_PAD: f32 = 24.0;
 const TEXT_PAD_X: f32 = theme::space::XS;
 const TEXT_PAD_Y: f32 = theme::space::SM;
 pub(crate) const STALE_ALPHA: f32 = 0.35;
-/// **The band over the list that names what is in it**: the season's own title and how many of
-/// its chapters are watched. The reference heads its episode list that way.
-pub(crate) const HEAD_H: f32 = 92.0;
+/// **The band over the list that says what is in it**: one caption line with how many chapters
+/// the season holds and how many are watched. It was two lines while the band repeated the
+/// season's title; the tabs above already name it (`draw_header`).
+pub(crate) const HEAD_H: f32 = 48.0;
 /// The heading's left inset: it stands over the first still, not on the page margin.
 const HEAD_INSET: f32 = 16.0;
 
@@ -107,22 +108,15 @@ pub(crate) fn still_rect(i: usize, top: f32, scroll: f32) -> Rect {
     )
 }
 
-/// **The heading over the list**, drawn at the section's own top: the season's title at the
-/// `HEADLINE` rung and, under it, how many chapters it holds and how many of them are watched.
+/// **The heading over the list**: how many chapters the season holds and how many are watched.
+///
+/// It does NOT repeat the season's title. The season tabs directly above it are a selector whose
+/// lit pill already names the season being listed, so printing it again at the `HEADLINE` rung
+/// read as two headings for one list — on a one-season show, the page said "Season 1" twice with
+/// nothing between them.
 fn draw_header(p: Painter, d: &Detail, top: f32, measure: &dyn crate::ui::machine::Measure) {
     let Some(season) = d.seasons.get(d.cur_season) else { return };
-    let title = if season.title.is_empty() {
-        crate::i18n::msg::browse_detail_season_number(season.index)
-    } else {
-        season.title.clone()
-    };
     let x = crate::ui::consts::MARGIN_X + HEAD_INSET;
-    if let Ok(text) = CString::new(title) {
-        crate::ui::label::Label::new(text.as_ptr(), theme::size::HEADLINE, theme::TEXT_PRIMARY)
-            .bold()
-            .v(crate::ui::label::VAlign::Middle)
-            .draw(p, Rect::new(x, top, crate::ui::consts::SCR_W - x - crate::ui::consts::MARGIN_X, 40.0));
-    }
     // The counts come off the season the server sent, and fall back to what is loaded when it sent
     // none: a heading that states a number nobody can check is worse than the list itself.
     let leaf = if season.leaf_count > 0 { season.leaf_count } else { d.episodes.len() as i64 };
@@ -134,7 +128,7 @@ fn draw_header(p: Painter, d: &Detail, top: f32, measure: &dyn crate::ui::machin
     if let Ok(text) = CString::new(sub) {
         crate::ui::label::Label::new(text.as_ptr(), theme::size::CAPTION, theme::TEXT_SECONDARY)
             .v(crate::ui::label::VAlign::Middle)
-            .draw(p, Rect::new(x, top + 44.0, crate::ui::consts::SCR_W - x - crate::ui::consts::MARGIN_X, 30.0));
+            .draw(p, Rect::new(x, top, crate::ui::consts::SCR_W - x - crate::ui::consts::MARGIN_X, 30.0));
     }
     let _ = measure;
 }
