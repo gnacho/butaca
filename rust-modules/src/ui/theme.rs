@@ -378,6 +378,11 @@ pub const THEME_GROUNDS: [[f32; 4]; 4] = [
 pub const ROW_FOCUS_FILL: [f32; 4] = [1.0, 1.0, 1.0, 0.16];
 /// Near-black ink/glyphs drawn over [`ACCENT`].
 pub const ACCENT_INK: [f32; 4] = rgb8(0xff, 0xf3, 0xe4);
+/// **The ink for a LIGHT control plate.** `CONTROL_FOCUS_FACE_L` is 0.972 — the ambient palettes'
+/// focused face is nearly white — so a near-white ink on it is invisible: the failure read-out's
+/// *Cambiar calidad* pill was white on white on the simulator. This is the other end of the pair
+/// `ACCENT_INK` belongs to; the face picks whichever of the two its plate can be read against.
+pub const INK_ON_LIGHT_PLATE: [f32; 4] = SURFACE_APP;
 /// Alias for [`ACCENT_INK`] read from the "ink over accent" intent. The one legitimate alias in this
 /// file: it is the same ROLE under a second name, not a second role that happens to share a stop.
 pub const INK_ON_ACCENT: [f32; 4] = ACCENT_INK;

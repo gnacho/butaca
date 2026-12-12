@@ -6298,6 +6298,22 @@ fn linearize(c: f32) -> f32 {
 fn rel_luma(c: [f32; 4]) -> f32 {
     0.2126 * linearize(c[0]) + 0.7152 * linearize(c[1]) + 0.0722 * linearize(c[2])
 }
+/// **Which ink a control plate can be read against.** The focused face is not one colour: the
+/// chrome's violet (`JELLYFIN_VIOLET`, where the owner chose white at ~3.8:1) and the ambient
+/// palettes' `CONTROL_FOCUS_FACE_L` 0.972 plate, which is nearly white and needs the near-black.
+/// So the light ink is kept while it clears the large-text floor and the dark one takes over when
+/// it does not — the case a fixed token made invisible (the failure read-out's *Cambiar calidad*
+/// pill was white on white, measured on the simulator).
+fn ink_on_plate(plate: [f32; 4]) -> [f32; 4] {
+    /// WCAG AA for large text, which a control label at `CAPTION` bold is.
+    const LARGE_TEXT: f32 = 3.0;
+    if contrast(plate, theme::TEXT_PRIMARY) >= LARGE_TEXT {
+        theme::TEXT_PRIMARY
+    } else {
+        theme::INK_ON_LIGHT_PLATE
+    }
+}
+
 /// WCAG contrast ratio between two opaque colours, brighter over darker.
 fn contrast(a: [f32; 4], b: [f32; 4]) -> f32 {
     let (x, y) = (rel_luma(a), rel_luma(b));
@@ -7659,10 +7675,13 @@ impl ControlStyle {
             ControlStyle::Accent if focused => ControlFace {
                 top: palette.focus_top,
                 body: palette.focus_body,
-                // **White, not the accent plate's near-black.** That ink was tuned for a warm
-                // off-white plate; on the chrome's violet it measured ~2:1, which is what made the
-                // focused control look "wrong" rather than merely a different hue.
-                ink: theme::TEXT_PRIMARY,
+                // **The ink follows the PLATE, not the palette's name.** White was chosen for the
+                // chrome's violet plate (#7373CB) because the accent's near-black measured ~2:1 on
+                // it. But the ambient palettes resolve to a LIGHT plate (the failure read-out's
+                // *Cambiar calidad* was white on near-white on the simulator), so the same rule is
+                // what made that button unreadable. Whichever of the two the plate has more
+                // contrast with wins.
+                ink: ink_on_plate(palette.focus_top),
                 spent: palette.spent,
             },
             ControlStyle::Accent => flat(palette.idle, theme::CONTROL_IDLE_INK, palette.spent),
