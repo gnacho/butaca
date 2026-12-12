@@ -4592,11 +4592,19 @@ static SUBTITLE_SCALE_STEP: AtomicU8 = AtomicU8::new(0);
 static SUBTITLE_POSITION_STEP: AtomicU8 = AtomicU8::new(0);
 static SUBTITLE_BACKGROUND_STEP: AtomicU8 = AtomicU8::new(0);
 
-/// What each picker offers, as the count of steps. Step 0 is the factory appearance, so an absent
-/// preference and an explicit factory pick draw the same thing.
+/// What each picker offers, as the count of steps.
 pub(crate) const SUBTITLE_SCALE_STEPS: u8 = 5;
 pub(crate) const SUBTITLE_POSITION_STEPS: u8 = 5;
 pub(crate) const SUBTITLE_BACKGROUND_STEPS: u8 = 3;
+
+/// The size step that draws what the app shipped before the picker existed: the composed header's
+/// Inter 24. It sits in the middle of the ladder, so the picker's `Normal` is the factory look and
+/// an absent preference (0 was the old factory step, now `smaller`'s neighbour) lands here.
+pub(crate) const SUBTITLE_SCALE_FACTORY: u8 = 2;
+
+/// One font size per size step, strictly increasing so the picker's labels walk the ladder in
+/// order: smaller, small, normal, large, larger.
+const SUBTITLE_FONT_SIZES: [u32; SUBTITLE_SCALE_STEPS as usize] = [18, 21, 24, 30, 38];
 
 pub(crate) fn subtitle_scale_step() -> u8 {
     SUBTITLE_SCALE_STEP.load(Ordering::Relaxed)
@@ -4679,10 +4687,10 @@ pub(crate) fn set_subtitle_background_step(step: u8) -> bool {
 pub(crate) fn subtitle_style_overrides() -> String {
     let (scale, position, background) =
         (subtitle_scale_step(), subtitle_position_step(), subtitle_background_step());
-    if scale == 0 && position == 0 && background == 0 {
+    if scale == SUBTITLE_SCALE_FACTORY && position == 0 && background == 0 {
         return String::new();
     }
-    let font_size = [24u32, 18, 21, 30, 38][usize::from(scale)];
+    let font_size = SUBTITLE_FONT_SIZES[usize::from(scale)];
     let margin_v = [0u32, 20, 45, 70, 90][usize::from(position)];
     let (border_style, back_colour) = match background {
         1 => (3, "&H80000000"),

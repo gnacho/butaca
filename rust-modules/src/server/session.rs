@@ -516,9 +516,14 @@ pub struct Session {
     #[serde(default, deserialize_with = "de_soft_i64", skip_serializing_if = "is_zero")]
     pub(crate) lip_sync_offset_ms: i64,
     /// Install-wide subtitle size step, applied to text tracks the app turns into ASS itself
-    /// (SRT/VTT). 0 is the built-in size, so a session persisted before the field existed
+    /// (SRT/VTT). Absence is [`crate::route::SUBTITLE_SCALE_FACTORY`], the size the composed
+    /// header drew before the picker existed, so a session persisted before the field existed
     /// round-trips byte-identical. Auxiliary ASS/SSA tracks keep the style their author wrote.
-    #[serde(default, deserialize_with = "de_soft_u8", skip_serializing_if = "is_zero_u8")]
+    #[serde(
+        default = "default_subtitle_scale",
+        deserialize_with = "de_soft_subtitle_scale",
+        skip_serializing_if = "is_factory_subtitle_scale"
+    )]
     pub(crate) subtitle_scale: u8,
     /// Install-wide subtitle vertical position step, same scope and same default-as-absence.
     #[serde(default, deserialize_with = "de_soft_u8", skip_serializing_if = "is_zero_u8")]
@@ -658,7 +663,11 @@ struct CanonicalSessionPreferences {
     direct_play_mode: DirectPlayMode,
     #[serde(default, deserialize_with = "de_soft_i64", skip_serializing_if = "is_zero")]
     lip_sync_offset_ms: i64,
-    #[serde(default, deserialize_with = "de_soft_u8", skip_serializing_if = "is_zero_u8")]
+    #[serde(
+        default = "default_subtitle_scale",
+        deserialize_with = "de_soft_subtitle_scale",
+        skip_serializing_if = "is_factory_subtitle_scale"
+    )]
     subtitle_scale: u8,
     #[serde(default, deserialize_with = "de_soft_u8", skip_serializing_if = "is_zero_u8")]
     subtitle_position: u8,
@@ -717,7 +726,7 @@ impl Default for CanonicalSessionPreferences {
             playback_quality: None,
             direct_play_mode: DirectPlayMode::Auto,
             lip_sync_offset_ms: 0,
-            subtitle_scale: 0,
+            subtitle_scale: crate::route::SUBTITLE_SCALE_FACTORY,
             subtitle_position: 0,
             subtitle_background: 0,
             theme_index: 0,
@@ -1967,6 +1976,30 @@ where
 
 fn is_zero_u8(v: &u8) -> bool {
     *v == 0
+}
+
+/// The step a session without a size pick draws: the size the composed header always drew.
+fn default_subtitle_scale() -> u8 {
+    crate::route::SUBTITLE_SCALE_FACTORY
+}
+
+/// The size ladder is the player's, so persistence cannot invent a step past its end: a future
+/// build's larger step lands on the largest this one knows, and garbage lands on the factory size
+/// rather than on whatever happens to be `0`.
+fn de_soft_subtitle_scale<'de, D>(d: D) -> Result<u8, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let Ok(v) = serde_json::Value::deserialize(d) else {
+        return Ok(crate::route::SUBTITLE_SCALE_FACTORY);
+    };
+    Ok(v.as_u64()
+        .and_then(|n| u8::try_from(n).ok())
+        .map_or(crate::route::SUBTITLE_SCALE_FACTORY, crate::route::clamp_subtitle_scale_step))
+}
+
+fn is_factory_subtitle_scale(v: &u8) -> bool {
+    *v == crate::route::SUBTITLE_SCALE_FACTORY
 }
 
 /// Playback quality is a preference, not a credential gate. A value written by a newer build or
