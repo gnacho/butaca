@@ -178,7 +178,7 @@ fn library_strip_profile_navigation_and_armed_pill_use_the_actual_engine_identit
         NavOp::Present(AppArg::LibraryMenu(
             crate::screens::registry::LibraryMenuArg {
                 host: instance,
-                kind: crate::screens::registry::LibraryMenuKind::Filter,
+                kind: crate::screens::registry::LibraryMenuKind::Genre,
                 anchor: [0; 4],
                 target: crate::stores::browse::SectionAddress {
                     epoch: id.epoch,

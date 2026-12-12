@@ -867,9 +867,8 @@ impl BrowseState {
         self.requery();
         true
     }
-    /// **Replace the whole genre filter with one genre, or with none.** This is the Filter MENU's
-    /// semantics: its rows are a radio, so choosing one drops whatever else was on. The Géneros
-    /// panel adds and removes one at a time ([`Store::toggle_genre_by_id`]).
+    /// **Replace the whole genre filter with one genre, or with none.** This is the Géneros
+    /// popover's semantics: its rows are a radio, so choosing one drops whatever else was on.
     fn set_genre_by_id(&mut self, id: Option<&str>) -> bool {
         if id.is_some() && self.cur_state().is_some_and(|state| {
             state.library_type != LibraryType::Primary
@@ -889,27 +888,6 @@ impl BrowseState {
                 None => false,
             },
         }
-    }
-    /// **Add or remove ONE genre**, which is what a Géneros chip does. Returns whether the filter
-    /// actually changed (a genre the section never advertised is refused).
-    fn toggle_genre_by_id(&mut self, id: &str) -> bool {
-        if self.cur_state().is_some_and(|state| state.library_type != LibraryType::Primary) {
-            return false;
-        }
-        let Some(genre) = self.genres().iter().find(|genre| genre.id == id).cloned() else {
-            return false;
-        };
-        let mut next: Vec<Arc<GenreEntry>> = self
-            .cur_state()
-            .map(|state| state.genre_filter.clone())
-            .unwrap_or_default();
-        let already = next.iter().position(|on| on.id == genre.id);
-        match already {
-            Some(index) => { next.remove(index); }
-            None => next.push(Arc::new(genre)),
-        }
-        self.replace_genres(next);
-        true
     }
     /// Install a new genre set and re-query: the letters describe the old filter combination
     /// (issue #37), so they go too.
@@ -1185,7 +1163,6 @@ impl BrowseState {
                     }
                     Some(QueryEdit::Unwatched(on)) => self.set_unwatched(on),
                     Some(QueryEdit::Genre(id)) => self.set_genre_by_id(id.as_deref()),
-                    Some(QueryEdit::GenreToggle(id)) => self.toggle_genre_by_id(&id),
                     Some(QueryEdit::LibraryType(library_type)) => self.set_library_type(library_type),
                     None => true,
                 }

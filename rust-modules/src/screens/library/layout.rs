@@ -58,11 +58,13 @@ pub(super) use crate::ui::poster_grid::{GridBand, MAX_GRID_BANDS};
 pub(super) const MAX_LETTERS: usize = 64;
 pub(super) const CONTENT_TOP: f32 = crate::ui::consts::GRID_TOP_Y;
 pub(super) const LIBRARY_ROW_H: f32 = crate::ui::widgets::StatusOverlay::CTRL_H + crate::ui::consts::CARD_DY + crate::ui::consts::TITLE_DY;
-/// **The head's three lines**: the title, the reference's tab band and the control chips. The tab
-/// band sits where the chips used to (`tabs::TAB_BAND_Y`), so the head grows by exactly the band
-/// (`58 + 20`) and nothing above or below it moves.
-pub(super) const GRID_HEAD_H: f32 = super::tabs::CHIP_BAND_Y
-    + super::tabs::CHIP_H
+/// The control row's own height (the chips' 52).
+pub(super) const CHIP_H: f32 = 52.0;
+/// Where the control row sits inside the head: one `CARD_DY` under the title line.
+pub(super) const CHIP_BAND_Y: f32 = crate::ui::consts::TITLE_DY + crate::ui::consts::CARD_DY;
+/// **The head's two lines**: the title and the control row.
+pub(super) const GRID_HEAD_H: f32 = CHIP_BAND_Y
+    + CHIP_H
     + crate::ui::consts::CARD_DY;
 pub(super) const RAIL_TRACK_W: f32 = crate::ui::poster_grid::RAIL_TRACK_W;
 pub(super) const RAIL_PITCH: f32 = 34.0;
@@ -94,11 +96,6 @@ pub(super) struct Layout {
     /// An empty answer under the heading row: the document keeps one grid pitch below the
     /// heading for its read-out, so the read-out scrolls with the page and never lands on a shelf.
     pub empty: bool,
-    /// **How tall the reference's Géneros panel is**, air included, under the control row. `0` =
-    /// no panel: a collections listing (no filters) and a library whose genre list has not landed
-    /// close the grid up to the control row. A height and not a flag, because the panel WRAPS: it
-    /// is as tall as its chips need, which depends on how their titles measure.
-    pub genre_band: f32,
     episodes: bool,
     pub view_mode: ViewMode,
     pitches: [f32; MAX_SHELVES],
@@ -106,11 +103,11 @@ pub(super) struct Layout {
 }
 
 impl Layout {
-    pub(super) const SHAPE: &'static str = "LibraryLayout{libraries:bool,shelves:u32,rows:u32,grid_head:bool,status:bool,empty:bool,genre_band:f32,episodes:bool,view_mode:u8,pitches:[f32;12],grid_bands:[(row:u32,expansion:f32)]}";
+    pub(super) const SHAPE: &'static str = "LibraryLayout{libraries:bool,shelves:u32,rows:u32,grid_head:bool,status:bool,empty:bool,episodes:bool,view_mode:u8,pitches:[f32;12],grid_bands:[(row:u32,expansion:f32)]}";
 
     pub(super) fn write(&self, c: &mut crate::ui::machine::Canon) {
-        let Self { libraries, shelves, rows, grid_head, status, empty, genre_band, episodes, view_mode, pitches, grid_bands } = self;
-        c.bool(*libraries).u32(*shelves as u32).u32(*rows as u32).bool(*grid_head).bool(*status).bool(*empty).f32(*genre_band).bool(*episodes).u32(view_mode.code() as u32);
+        let Self { libraries, shelves, rows, grid_head, status, empty, episodes, view_mode, pitches, grid_bands } = self;
+        c.bool(*libraries).u32(*shelves as u32).u32(*rows as u32).bool(*grid_head).bool(*status).bool(*empty).bool(*episodes).u32(view_mode.code() as u32);
         for pitch in pitches { c.f32(*pitch); }
         c.seq(grid_bands.iter().filter(|band| band.row != usize::MAX).count());
         for band in grid_bands.iter().filter(|band| band.row != usize::MAX) {
@@ -130,7 +127,6 @@ impl Layout {
             grid_head,
             status: false,
             empty: false,
-            genre_band: 0.0,
             episodes: false,
             view_mode: ViewMode::Illustration,
             pitches,
@@ -143,11 +139,6 @@ impl Layout {
     }
 
     /// This layout with the Géneros panel band at `h` — see [`Layout::genre_band`].
-    pub(super) fn with_genre_band(mut self, h: f32) -> Self {
-        self.genre_band = h;
-        self
-    }
-
     pub(super) fn with_episodes(self, episodes: bool) -> Self { Self { episodes, ..self } }
 
     pub(super) fn with_view_mode(self, view_mode: ViewMode) -> Self { Self { view_mode, ..self } }
@@ -255,11 +246,7 @@ impl Layout {
 
     pub(super) fn grid_top(&self) -> f32 {
         self.grid_block_top()
-            + if self.grid_head {
-                GRID_HEAD_H + self.genre_band
-            } else {
-                0.0
-            }
+            + if self.grid_head { GRID_HEAD_H } else { 0.0 }
     }
 
     pub(super) fn row_y(&self, row: usize, scroll: f32) -> f32 {

@@ -5,8 +5,6 @@ use crate::ui::value_chip::ValueChip;
 
 /// Air between the count and the row's first control.
 pub(super) const COUNT_GAP: f32 = 24.0;
-/// `padding: 0 24px` on the reference's control pills.
-pub(super) const CONTROL_PAD_X: f32 = 24.0;
 
 pub(super) struct Chip {
     pub name: &'static CStr,
@@ -21,11 +19,10 @@ impl Chip {
 
 impl LibraryScreen {
     /// Every library lists more than one type ([`crate::browse::LibraryType::offered`]), so TYPE
-    /// always leads; FILTER goes while the listed type takes no filters (collections).
+    /// always leads; the Géneros button goes while the listed type takes filters (collections take
+    /// none), and the view-mode chip always rides last.
     pub(super) fn toolbar_elems(&self) -> &'static [u32] {
-        // The reference's control row: the chips, then the `Solo no vistas` pill. It is a filter,
-        // so it goes where filters are supported (a collections listing takes none).
-        if self.listed.filters() { &[TYPE, SORT, FILTER, UNWATCHED, VIEW_MODE] } else { &[TYPE, SORT, VIEW_MODE] }
+        if self.listed.filters() { &[TYPE, SORT, GENRES, VIEW_MODE] } else { &[TYPE, SORT, VIEW_MODE] }
     }
 
     /// The count the reference prints ahead of the row: `13 de 16` — what this page has loaded of
@@ -40,14 +37,6 @@ impl LibraryScreen {
         CString::new(format!("{shown} de {total}")).unwrap_or_default()
     }
 
-    /// A label for the verb pill that states itself when it is ON.
-    pub(super) fn control_label(&self, elem: u32) -> &'static CStr {
-        match elem {
-            UNWATCHED => crate::i18n::msg::browse_library_unwatched_only_c(),
-            _ => unreachable!("only the verb pill reaches control_label"),
-        }
-    }
-
     /// The view mode's name, for the chip's value.
     pub(super) fn view_mode_title(mode: crate::screens::library::layout::ViewMode) -> &'static str {
         match mode {
@@ -57,20 +46,9 @@ impl LibraryScreen {
         }
     }
 
-    /// One control's width: a chip is measured by its two runs, a verb pill by its label alone.
+    /// One control's width: a chip measured by its two runs.
     pub(super) fn control_width<H: LibraryLike>(&self, elem: u32, cx: &Cx<'_, H>) -> f32 {
-        if matches!(elem, UNWATCHED) {
-            cx.measure.width(self.control_label(elem), crate::ui::theme::size::CAPTION, false)
-                + 2.0 * CONTROL_PAD_X
-        } else {
-            self.toolbar_chip(elem, cx).width(cx.measure)
-        }
-    }
-
-    /// **Is the `Solo no vistas` pill on?** The listing's own filter, so the pill cannot disagree
-    /// with what is on screen.
-    pub(super) fn unwatched_on<H: LibraryLike>(&self, cx: &Cx<'_, H>) -> bool {
-        H::listing(cx).unwatched()
+        self.toolbar_chip(elem, cx).width(cx.measure)
     }
 
     pub(super) fn view_section<H: LibraryLike>(&self, cx: &Cx<'_, H>) -> Option<usize> {
@@ -133,23 +111,18 @@ impl LibraryScreen {
         } else if elem == VIEW_MODE {
             (crate::i18n::msg::browse_library_view_mode_c(), Self::view_mode_title(self.view_mode).to_owned())
         } else {
-            // **The reference's `Filtrar (1)`**: the chip carries how many genres are on, and the
-            // names of the ones that are, because the set can hold several.
+            // **The Géneros button** carries how many genres are on, and the names of the ones
+            // that are, because the set can hold several (the popover's radio narrows it to one).
             let genres: Vec<String> = match queued {
                 Some(GridAction::Genre { id }) => id.iter().cloned().collect(),
                 _ => listing.genres_on().iter().map(|genre| genre.title.clone()).collect(),
             };
-            let unwatched = match queued {
-                Some(GridAction::Unwatched { desired }) => *desired,
-                _ => listing.unwatched(),
+            let value = if genres.is_empty() {
+                crate::i18n::msg::browse_library_all().to_owned()
+            } else {
+                genres.join(", ")
             };
-            let value = match (genres.is_empty(), unwatched) {
-                (true, false) => crate::i18n::msg::browse_library_all().to_owned(),
-                (true, true) => crate::i18n::msg::browse_library_unwatched().to_owned(),
-                (false, false) => genres.join(", "),
-                (false, true) => crate::i18n::msg::browse_library_genre_unwatched(&genres.join(", ")),
-            };
-            (crate::i18n::msg::browse_library_filter_c(), value)
+            (crate::i18n::msg::browse_library_genres_c(), value)
         };
         Chip { name, value: CString::new(format!(" · {value}")).unwrap_or_default(), note: None }
     }
@@ -165,8 +138,7 @@ impl LibraryScreen {
             At::Drawn => (&self.layout, self.scroll.pos),
             At::SpringTarget => (&self.target_layout, self.scroll_target),
         };
-        // Under the reference's tab band — see `tabs::CHIP_BAND_Y`.
-        Rect::new(x, CONTENT_TOP + layout.grid_block_top() + super::tabs::CHIP_BAND_Y - scroll,
-            self.control_width(elem, cx), super::tabs::CHIP_H)
+        Rect::new(x, CONTENT_TOP + layout.grid_block_top() + super::layout::CHIP_BAND_Y - scroll,
+            self.control_width(elem, cx), super::layout::CHIP_H)
     }
 }

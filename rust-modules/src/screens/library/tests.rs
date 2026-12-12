@@ -527,10 +527,10 @@ fn owned_card_stops_clip_pointer_hits_and_hold_the_engine_item() {
     let fixture = Fixture::new();
     let mut page = fixture.screen();
     page.initial = false;
-    // The head is three lines tall since the reference's tab band, so the grid that must show a
-    // genuinely clipped card sits 96px lower than it used to.
-    page.scroll.jump(500.0);
-    page.scroll_target = 500.0;
+    // The head is two lines (title + control row) now, so the grid that must show a genuinely
+    // clipped card sits higher than it did under the reference's tab band.
+    page.scroll.jump(400.0);
+    page.scroll_target = 400.0;
     let first = page.key(page.pair.detail.elems[0]);
     let chosen = page.key(page.pair.detail.elems[1]);
     page.relayout(Some(first));
@@ -741,7 +741,7 @@ fn failed_and_empty_readouts_offer_only_their_real_owned_controls() {
         let mut groups = Vec::new();
         page.groups(&cx, &mut groups);
         assert_eq!(groups.iter().any(|g| g.id == page.pair.groups_config().detail), grid);
-        for control in [TYPE, SORT, FILTER] {
+        for control in [TYPE, SORT, GENRES] {
             assert_eq!(page.place(&control, &cx, At::SpringTarget).is_some(), head);
         }
         assert_eq!(page.place(&RETRY, &cx, At::SpringTarget).is_some(), retry);
@@ -780,7 +780,7 @@ fn toolbar_stops_use_the_shared_value_chip_measurement() {
     let page = fixture.screen();
     let cx = fixture.cx(None);
     let sort = page.place(&SORT, &cx, At::Drawn).unwrap().rect;
-    let filter = page.place(&FILTER, &cx, At::Drawn).unwrap().rect;
+    let filter = page.place(&GENRES, &cx, At::Drawn).unwrap().rect;
     assert_eq!(sort.w, crate::ui::value_chip::ValueChip::width(cx.measure, c"Sort", c" · Title", None));
     assert_eq!(filter.w, crate::ui::value_chip::ValueChip::width(cx.measure, c"Filter", c" · All", None));
     assert_eq!(filter.x, sort.x + sort.w + 16.0);
@@ -842,8 +842,8 @@ fn section_grid_memories_do_not_overwrite_one_another() {
     engine.enter(OWNER, &page, FocusTarget::ContainerGroup(group_a), None, &fixture.cx(engine.current(OWNER)));
     assert_eq!(engine.current(OWNER), Some(card_a), "Remembered seating restores the exact section card");
     // Enter the rail through a toolbar: projection must consult only this section's grid memory.
-    // The row's RIGHT end is the last control (`Solo no vistas`); one more RIGHT leaves the row.
-    engine.set(OWNER, page.key(UNWATCHED), Some(page.toolbar_group()), By::Dir);
+    // The row's RIGHT end is the last control; one more DOWN leaves the row into the grid.
+    engine.set(OWNER, page.key(*page.toolbar_elems().last().unwrap()), Some(page.toolbar_group()), By::Dir);
     direction(&mut page, &mut engine, &fixture, Dir::Down);
     assert!(page.pair.detail.elems.contains(&engine.current(OWNER).unwrap().elem),
         "the row's DOWN door reaches this section's grid");
@@ -1045,7 +1045,6 @@ fn walking_the_control_row_leaves_the_grids_own_memory_alone() {
     let last = *elems.last().unwrap();
     let prev = elems[elems.len() - 2];
     engine.set(OWNER, page.key(last), Some(page.toolbar_group()), By::Dir);
-    assert_eq!(direction(&mut page, &mut engine, &fixture, Dir::Right), 0, "the row's right edge holds");
     assert_eq!(engine.current(OWNER), Some(page.key(last)));
     direction(&mut page, &mut engine, &fixture, Dir::Left);
     assert_eq!(engine.current(OWNER), Some(page.key(prev)), "LEFT walks the row");
