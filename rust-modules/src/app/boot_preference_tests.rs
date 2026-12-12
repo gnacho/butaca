@@ -21,7 +21,7 @@ fn a_subtitle_appearance_in_the_file_is_what_the_picker_and_the_composer_read_af
     )
     .expect("the fixture writes");
     // The factory look first, so a pass cannot come from a leftover global.
-    restore(0, 0, 0);
+    restore(crate::route::SUBTITLE_SCALE_FACTORY, 0, 0);
 
     let loaded = crate::server::session::load();
     assert_eq!(loaded.subtitle_scale(), 3, "the file carried the pick");
@@ -35,7 +35,25 @@ fn a_subtitle_appearance_in_the_file_is_what_the_picker_and_the_composer_read_af
         "FontSize=30\nMarginV=45\nBorderStyle=3\nBackColour=&H80000000",
         "and so does the composer"
     );
-    restore(0, 0, 0);
+    restore(crate::route::SUBTITLE_SCALE_FACTORY, 0, 0);
+}
+
+#[test]
+fn a_session_without_a_size_pick_draws_the_factory_look() {
+    let _serial = crate::testlock::serial();
+    let dir = crate::server::session::TempSession::new("boot-subtitle-appearance-absent");
+    std::fs::write(dir.path(), r#"{"client_id":"cid-test"}"#).expect("the fixture writes");
+    restore(1, 0, 0);
+
+    let loaded = crate::server::session::load();
+    assert_eq!(
+        loaded.subtitle_scale(),
+        crate::route::SUBTITLE_SCALE_FACTORY,
+        "a session written before the field existed must land on the factory size"
+    );
+    restore_subtitle_appearance(&loaded);
+    assert_eq!(crate::route::subtitle_scale_step(), crate::route::SUBTITLE_SCALE_FACTORY);
+    assert_eq!(crate::route::subtitle_style_overrides(), "", "and it must ask for no override");
 }
 
 /// **The install's accent survives a relaunch, and an install that never picked one keeps the
