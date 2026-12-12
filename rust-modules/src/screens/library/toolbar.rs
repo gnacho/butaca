@@ -49,7 +49,21 @@ impl LibraryScreen {
             SUGGESTIONS => crate::i18n::msg::browse_library_suggestions_c(),
             PAGING_PREV => crate::i18n::msg::browse_library_page_prev_c(),
             PAGING_NEXT => crate::i18n::msg::browse_library_page_next_c(),
-            _ => unreachable!("only the pill and chevrons reach control_label"),
+            VIEW_MODE => Self::view_mode_label(self.view_mode),
+            _ => unreachable!("only the pills and chevrons reach control_label"),
+        }
+    }
+
+    /// **The view mode as a pill that names the MODE, not the axis.** As a
+    /// `Modo de vista · Ilustración` chip it took 400px of a row that already holds six other
+    /// controls and the count, and the paging chevrons were pushed off the panel's right edge
+    /// (#504's row, seen on the simulator). One word says the same thing inside a pill the size of
+    /// its neighbours, and the button still cycles Lista → Ilustración → Miniatura.
+    pub(super) fn view_mode_label(mode: crate::screens::library::layout::ViewMode) -> &'static CStr {
+        match mode {
+            crate::screens::library::layout::ViewMode::List => crate::i18n::msg::browse_library_view_mode_list_c(),
+            crate::screens::library::layout::ViewMode::Illustration => crate::i18n::msg::browse_library_view_mode_illustration_c(),
+            crate::screens::library::layout::ViewMode::Thumbnail => crate::i18n::msg::browse_library_view_mode_thumbnail_c(),
         }
     }
 
@@ -59,18 +73,9 @@ impl LibraryScreen {
         H::listing(cx).favorites()
     }
 
-    /// The view mode's name, for the chip's value.
-    pub(super) fn view_mode_title(mode: crate::screens::library::layout::ViewMode) -> &'static str {
-        match mode {
-            crate::screens::library::layout::ViewMode::List => crate::i18n::msg::browse_library_view_mode_list(),
-            crate::screens::library::layout::ViewMode::Illustration => crate::i18n::msg::browse_library_view_mode_illustration(),
-            crate::screens::library::layout::ViewMode::Thumbnail => crate::i18n::msg::browse_library_view_mode_thumbnail(),
-        }
-    }
-
     /// One control's width: a chip measured by its two runs, a verb pill by its label.
     pub(super) fn control_width<H: LibraryLike>(&self, elem: u32, cx: &Cx<'_, H>) -> f32 {
-        if matches!(elem, FAVORITES | SUGGESTIONS | PAGING_PREV | PAGING_NEXT) {
+        if matches!(elem, FAVORITES | SUGGESTIONS | PAGING_PREV | PAGING_NEXT | VIEW_MODE) {
             cx.measure.width(self.control_label(elem), crate::ui::theme::size::CAPTION, false)
                 + 2.0 * crate::ui::widgets::STRIP_PAD
         } else {
@@ -135,8 +140,6 @@ impl LibraryScreen {
                 _ => listing.sorts().get(listing.sort_index()),
             };
             (crate::i18n::msg::browse_library_sort_c(), sort.map_or(crate::i18n::msg::browse_library_title(), |sort| sort.title.as_str()).to_owned())
-        } else if elem == VIEW_MODE {
-            (crate::i18n::msg::browse_library_view_mode_c(), Self::view_mode_title(self.view_mode).to_owned())
         } else {
             // **The Géneros button** carries how many genres are on, and the names of the ones
             // that are, because the set can hold several (the popover's radio narrows it to one).

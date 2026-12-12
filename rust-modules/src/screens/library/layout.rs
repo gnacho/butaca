@@ -338,7 +338,12 @@ impl Layout {
 /// as every other column has between it and its neighbour. The track's right edge lands on the safe
 /// frame, which is the one place in that band a 44px strip fits whole.
 pub(super) fn rail_geom(n: usize) -> (f32, f32, f32, f32) {
-    const TOP: f32 = 232.0 + 8.0;
+    // **The rail starts where the WALL starts, not inside the control row.** It used to be pinned
+    // at a literal 240, which is inside the toolbar band: with the row grown to eight controls
+    // (#504) the rail drew over the `next` chevron at the tail. `CONTENT_TOP + GRID_HEAD_H` is the
+    // first row's own top, so the letters hang beside the wall and never over the controls above
+    // it.
+    const TOP: f32 = CONTENT_TOP + GRID_HEAD_H;
     let visible = ((SCR_H - MARGIN_Y - TOP - RAIL_CAP_PAD) / RAIL_PITCH).floor().max(1.0);
     let height = visible.min(n as f32) * RAIL_PITCH;
     let cx = GRID_RIGHT + RAIL_AIR + RAIL_TRACK_W * 0.5;

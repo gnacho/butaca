@@ -229,7 +229,7 @@ impl LibraryScreen {
         for &elem in self.toolbar_elems() {
             let Some(placed) = <Self as Focusable<H>>::place(self, &elem, f.cx, At::Drawn) else { continue };
             let focused = f.focus.current.is_some_and(|key| key.elem == elem);
-            if matches!(elem, FAVORITES | SUGGESTIONS | PAGING_PREV | PAGING_NEXT) {
+            if matches!(elem, FAVORITES | SUGGESTIONS | PAGING_PREV | PAGING_NEXT | VIEW_MODE) {
                 // A verb pill: `Favoritos` states itself when ON, `Sugerencias` is a button, and
                 // the chevrons page the grid.
                 let label = self.control_label(elem);

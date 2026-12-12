@@ -418,7 +418,10 @@ fn owned_rail_keeps_the_fixed_legacy_origin_and_short_window() {
         let mut groups = Vec::new();
         page.pair.master.groups(&fixture.cx(Some(page.key(page.pair.detail.elems[0]))), &mut groups);
         let rail = groups.first().expect("the fixture has a real rail").extent;
-        assert_eq!(rail.y, 240.0, "the rail is not attached to the scrolling first grid row");
+        // The rail hangs beside the WALL: its band starts at the first grid row's top, so it
+        // cannot draw over the control row above it (which grew to eight controls, #504).
+        assert_eq!(rail.y, layout::CONTENT_TOP + layout::GRID_HEAD_H,
+            "the rail is not attached to the scrolling first grid row");
         if n == 9 { assert_eq!(rail.h, 9.0 * layout::RAIL_PITCH); }
         else { assert!(rail.h < n as f32 * layout::RAIL_PITCH, "long alphabets scroll at the same pitch"); }
     }
