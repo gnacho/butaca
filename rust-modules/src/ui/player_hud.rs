@@ -413,13 +413,16 @@ pub(crate) const CTRL_Y: f32 = BTN_Y;
 /// `MARGIN_X` together on 2026-08-23 — they are one right edge by design, so they take one number.
 pub(crate) const CTRL_RIGHT: f32 = SCR_W - crate::ui::consts::MARGIN_X;
 /// How many items the row can hold: five transport discs (seek back, Play/Pause, seek forward,
-/// previous chapter, next chapter) and five tools (Skip to next episode, Stop, Subtitles, Audio,
-/// More).
+/// previous chapter, next chapter) and four tools (Skip to next episode, Subtitles, Audio, More).
+///
+/// **There is no Stop disc.** Leaving the item is the remote's Back, one key everyone already has
+/// and one the row cannot improve on; a second control that did the same thing only spent a slot
+/// and read as a riskier way to do it (#519).
 ///
 /// **The row is not a fixed size.** A movie, or the last episode of a series, has nowhere to skip
-/// to, so it draws nine; [`ControlSlot::Discs { next: false }`] carries that as data and
+/// to, so it draws eight; [`ControlSlot::Discs { next: false }`] carries that as data and
 /// [`disc_count`]/[`disc_action`] are the one place the resulting index order is written down.
-const BTN_N: i32 = 10;
+const BTN_N: i32 = 9;
 
 /// The CONTROL ROW's focus pop — one spring per item ([`crate::ui::widgets::CtlPop`]), so the
 /// control being left shrinks while the arriving one grows instead of both snapping.
@@ -574,14 +577,12 @@ pub(crate) enum DiscAction {
     NextChapter,
     /// Starts the next episode. Only ever present when the queue has a successor.
     Next,
-    /// Leaves the item (back to wherever the player was entered from).
-    Stop,
     Subtitles,
     Audio,
     More,
 }
 
-/// How many discs this row holds: six on a series with another episode queued, five otherwise.
+/// How many discs this row holds: nine on a series with another episode queued, eight otherwise.
 pub(crate) const fn disc_count(next: bool) -> i32 {
     if next {
         BTN_N
@@ -591,7 +592,7 @@ pub(crate) const fn disc_count(next: bool) -> i32 {
 }
 
 /// How many tools the right-hand cluster holds: Skip to next episode is the conditional one, so
-/// five with a successor and four without. The transport cluster is always [`TRANSPORT_N`].
+/// four with a successor and three without. The transport cluster is always [`TRANSPORT_N`].
 pub(crate) const fn tool_count(next: bool) -> i32 {
     if next {
         BTN_N - TRANSPORT_N
@@ -604,25 +605,23 @@ pub(crate) const fn tool_count(next: bool) -> i32 {
 /// drawn FIRST: the three controls that leave or start playback sit together at the left of the
 /// row, and the three that open a panel keep the right edge they have always had.
 pub(crate) fn disc_action(idx: i32, next: bool) -> Option<DiscAction> {
-    const WITH_NEXT: [DiscAction; 10] = [
+    const WITH_NEXT: [DiscAction; 9] = [
         DiscAction::SeekBack,
         DiscAction::PlayPause,
         DiscAction::SeekForward,
         DiscAction::PrevChapter,
         DiscAction::NextChapter,
         DiscAction::Next,
-        DiscAction::Stop,
         DiscAction::Subtitles,
         DiscAction::Audio,
         DiscAction::More,
     ];
-    const NO_NEXT: [DiscAction; 9] = [
+    const NO_NEXT: [DiscAction; 8] = [
         DiscAction::SeekBack,
         DiscAction::PlayPause,
         DiscAction::SeekForward,
         DiscAction::PrevChapter,
         DiscAction::NextChapter,
-        DiscAction::Stop,
         DiscAction::Subtitles,
         DiscAction::Audio,
         DiscAction::More,
@@ -680,7 +679,7 @@ fn ctrl_slot_measure(label: &str, measure: &dyn crate::ui::machine::Measure) -> 
 /// separate if-chains, with nothing to keep them agreeing and nothing to test.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ControlSlot {
-    /// The ordinary transport row — Play/Pause, Stop, [Skip to next], Subtitles, Audio, More.
+    /// The ordinary transport row — Play/Pause, [Skip to next], Subtitles, Audio, More.
     ///
     /// `next` is whether the skip disc is in the row: only a series with another episode queued
     /// has one. It is DATA on the occupant rather than a sixth disc drawn dead on a movie, because
@@ -2107,7 +2106,6 @@ pub(crate) fn draw_hud(
                         Some(DiscAction::PrevChapter) => crate::ui::icons::Icon::ChapterBack,
                         Some(DiscAction::NextChapter) => crate::ui::icons::Icon::ChapterNext,
                         Some(DiscAction::Next) => crate::ui::icons::Icon::SkipNext,
-                        Some(DiscAction::Stop) => crate::ui::icons::Icon::Stop,
                         Some(DiscAction::Subtitles) => crate::ui::icons::Icon::Cc,
                         Some(DiscAction::Audio) => crate::ui::icons::Icon::Note,
                         Some(DiscAction::More) | None => crate::ui::icons::Icon::Gauge,
@@ -2349,23 +2347,23 @@ mod tests {
     #[test]
     fn the_disc_row_puts_the_transport_cluster_first_and_keeps_the_panel_discs_right() {
         use DiscAction::*;
-        assert_eq!(disc_count(false), 9);
-        assert_eq!(disc_count(true), 10);
-        assert_eq!(tool_count(false), 4);
-        assert_eq!(tool_count(true), 5);
+        assert_eq!(disc_count(false), 8);
+        assert_eq!(disc_count(true), 9);
+        assert_eq!(tool_count(false), 3);
+        assert_eq!(tool_count(true), 4);
         assert_eq!(
             (0..disc_count(false)).map(|i| disc_action(i, false).unwrap()).collect::<Vec<_>>(),
-            vec![SeekBack, PlayPause, SeekForward, PrevChapter, NextChapter, Stop, Subtitles, Audio, More],
-            "a movie: no disc to skip to"
+            vec![SeekBack, PlayPause, SeekForward, PrevChapter, NextChapter, Subtitles, Audio, More],
+            "a movie: no disc to skip to, and no Stop: Back leaves the player"
         );
         assert_eq!(
             (0..disc_count(true)).map(|i| disc_action(i, true).unwrap()).collect::<Vec<_>>(),
-            vec![SeekBack, PlayPause, SeekForward, PrevChapter, NextChapter, Next, Stop, Subtitles, Audio, More],
+            vec![SeekBack, PlayPause, SeekForward, PrevChapter, NextChapter, Next, Subtitles, Audio, More],
             "a series with another episode queued"
         );
         // Past the last disc there is no action, on either width — the OK handler falls through to
         // a no-op rather than acting on an index the row never drew.
-        assert_eq!(disc_action(9, false), None);
+        assert_eq!(disc_action(8, false), None);
         assert_eq!(disc_action(10, true), None);
         assert_eq!(disc_action(-1, true), None);
         // The panel discs are the LAST three whatever the width, and they are TOOLS: the row is

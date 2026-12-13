@@ -1089,12 +1089,6 @@ pub(crate) unsafe fn activate_player_row(
                 // current state is.
                 set_transport_paused(pa, !paused());
             }
-            Some(DiscAction::Stop) => {
-                // Leaves the item. `finish_playback` is the path Skip Credits takes on a `final`
-                // segment and the one EOS takes: it stops the engine, posts the stopped timeline
-                // (which is what commits the watched state) and pops the player.
-                let _ = finish_playback(ps, pa, refresh_hubs_at, pages, bridge);
-            }
             Some(DiscAction::Next) => {
                 play_up_next(ps, pa, HUD_LINGER_MS, pages, bridge);
             }
