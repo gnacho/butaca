@@ -1212,12 +1212,13 @@ fn pick_dp_audio_eligible(
 /// layer, but the RENDER half of the list is still what decides
 /// whether an embedded pick can be drawn instead of triggering a burn. Spellings are the FFmpeg/
 /// Stream.codec aliases tracks arrive as (`movtext` as in Roku; `dvd` beside `vobsub` /
-/// `dvd_subtitle`). Obscure `ff.rs` Plain aliases (`vplayer`, `jacosub`, ...) stay off this list
+/// `dvd_subtitle`; `pgssub`, which is the spelling Jellyfin 12 actually sends for a PGS
+/// track — measured on the house library, 2731 of them). Obscure `ff.rs` Plain aliases (`vplayer`, `jacosub`, ...) stay off this list
 /// on purpose — unknown selected codecs take the client-render fallback below rather than a
 /// full re-encode.
-const DP_SUBTITLE_CODECS: &str = "srt,subrip,ass,ssa,mov_text,movtext,webvtt,text,pgs,hdmv_pgs_subtitle,vobsub,dvd,dvd_subtitle,dvdsub,dvb_subtitle,dvbsub";
+const DP_SUBTITLE_CODECS: &str = "srt,subrip,ass,ssa,mov_text,movtext,webvtt,text,pgs,pgssub,hdmv_pgs_subtitle,vobsub,dvd,dvd_subtitle,dvdsub,dvb_subtitle,dvbsub";
 
-fn is_dp_subtitle(codec: &str) -> bool {
+pub(crate) fn is_dp_subtitle(codec: &str) -> bool {
     let codec = codec.to_ascii_lowercase();
     DP_SUBTITLE_CODECS.split(',').any(|c| c == codec)
 }
