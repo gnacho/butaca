@@ -1354,3 +1354,42 @@ fn the_remote_reaches_the_shared_bar_from_settings() {
         "OK on the pill asks for its destination"
     );
 }
+
+
+/// **The bar's top-left corner holds ONE thing, and a surface takes it** (#447).
+///
+/// Opening Library's Sort menu drew the shared Back control over the Butaca wordmark: the two are
+/// different draw paths into the same box, and each was answering only for itself. The rule is
+/// that the brand leaves the corner while a surface is up, and this pins both halves of it — the
+/// page that wears the bar paints the brand when nothing is open, and NO page paints it while a
+/// surface owns the corner.
+///
+/// **This drives `Bridge::paints_wordmark`** — the exact decision `draw_chrome` makes at the
+/// wordmark — for `draws_chrome_for`'s reason: `draw_chrome`'s body measures real strings with no
+/// font loaded on a host, so the paint cannot be driven end to end and the rule has to be pinned
+/// where it is decided. Observed RED by dropping the `!nav.surface_open` term (every bar-wearing
+/// page then kept its brand under an open surface).
+#[test]
+fn the_bars_wordmark_stands_down_while_a_surface_owns_the_corner() {
+    let corner_free = crate::ui::screen::NavPresentation::default();
+    let surface_up = crate::ui::screen::NavPresentation { surface_open: true, ..corner_free };
+    for r in every_route() {
+        let name = super::super::words::route_word(&r);
+        let wears_the_bar = r.chrome() == Chrome::TabBar;
+        assert_eq!(
+            Bridge::paints_wordmark(&r, &corner_free), wears_the_bar,
+            "{name}: the brand belongs to the page that wears the bar, and only to it"
+        );
+        assert!(
+            !Bridge::paints_wordmark(&r, &surface_up),
+            "{name}: a surface owns the top-left corner, so the brand must leave it"
+        );
+    }
+    // Settings is the surface whose own disc the owner saw behind the wordmark, so its host page
+    // is the case that has to hold: the bar is drawn a second time above it, and that pass is the
+    // one that must arrive with no brand.
+    assert_eq!(AppArg::Settings(SettingsPage::Root).chrome(), Chrome::TabBar,
+        "premise: Settings' host bar is the shared one");
+    assert!(!Bridge::paints_wordmark(&AppArg::Library, &surface_up),
+        "opening the Sort menu leaves Library's bar up — with no wordmark in the disc's corner");
+}
