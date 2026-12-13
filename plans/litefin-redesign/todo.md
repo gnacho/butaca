@@ -417,16 +417,19 @@ blocker: the flow is unchanged, only what it draws.
 
 ### Blocked
 
-- **The genre row of the details table cannot be a FOCUS GROUP yet**, so its chips stay pointer
-  stops (the pre-existing behaviour, no regression). Measured on 2026-12-07, with everything else
-  identical: composing the group makes `record_fixture.py` refuse this fixture's re-recording with
-  `replay: REFUSED — unsupported controlled playback effect` (`ContentReq::Play` has no controlled
-  bootstrap), because the recorded flow's 25 DOWNs and one OK now land on a different control and
-  the OK reaches a playable item; with the group left out, the same build records fine and the gate
-  grades SAME. `--keys` with 26 DOWNs refuses at the same point. The tool now HAS an input-only
-  adoption path (see Completed), so the missing piece is a recording of the new flow, not a
-  permission. Next attempt should drive a flow that does not end on a card press (a BACK-only walk),
-  or grow the recorder a controlled `ContentReq::Play` so a flow may legitimately end on a film.
+- **The genre row of the details table is reachable with the remote, and NOT the way it reads**
+  (2026-12-13, #445). The row is a focus group: UP from the first shelf lands on it and LEFT/RIGHT
+  walk the chips, which is what makes them reachable with a D-pad at all. It is deliberately NOT in
+  the DOWN walk (`groups` marks it `AxisMask::HORIZONTAL`), so DOWN off the action row still goes
+  straight to the shelves, as the reference's page and its recording have it.
+  What is still missing is the natural order - DOWN through the table, one extra move on the way to
+  the shelves - because that shifts every press of `12-filmography-detail-return`, and re-recording
+  it is refused: measured 2026-12-07 and again 2026-12-13, the shifted flow's single OK lands on a
+  control the controlled recorder will not run (`ContentReq::Play` then, the Library's genre filter
+  now). The tool HAS an input-only adoption path (see Completed), so the missing piece is a
+  recording of the new flow, not a permission: a BACK-only walk, or a controlled `ContentReq::Play`
+  so a flow may legitimately end on a film. When that lands, drop the `HORIZONTAL` mask, delete the
+  UP step in `DetailScreen::neighbour` and let the arrows walk the page in the order it is drawn.
 
 ## Changelog
 
