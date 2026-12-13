@@ -22,6 +22,11 @@ pub(crate) const BACK_DISC: Rect = Rect::new(
 /// frees the height the details table below needs.
 pub(crate) const POSTER_W: f32 = 440.0;
 pub(crate) const POSTER_H: f32 = 660.0;
+/// **An episode has no poster, and its artwork is a landscape still.** Drawn at the poster
+/// column's own width — so the copy column beside it does not move — with the still's own height
+/// and its head on the poster's. Cropping a 16:9 frame into the 2:3 column cut a face out of the
+/// middle of the shot (#509); every other surface already draws an episode at its own aspect.
+pub(crate) const STILL_H: f32 = POSTER_W * 9.0 / 16.0;
 /// The air between the poster column and the copy (the reference's `gap: 64px`).
 pub(crate) const POSTER_GAP: f32 = 64.0;
 /// **The hero's one top edge, solved from the poster.** The poster is 75% of the screen and
@@ -35,6 +40,16 @@ pub(crate) const POSTER_Y: f32 = HERO_TOP;
 /// (title logo, identity, ratings, synopsis, people, actions) starts here, so the poster never
 /// shares ink with the text.
 pub(crate) const HERO_TEXT_X: f32 = MARGIN_X + POSTER_W + POSTER_GAP;
+
+/// The hero artwork's box for the item whose art is being drawn: the 2:3 poster column for a
+/// film, show, season or collection, and the 16:9 still box for an episode (`kind == 3`, the
+/// catalog's own numbering). One function so the branch that picks the art and the box it lands
+/// in cannot disagree.
+pub(crate) fn hero_art(kind: i32) -> Rect {
+    let h = if kind == 3 { STILL_H } else { POSTER_H };
+    Rect::new(MARGIN_X, POSTER_Y, POSTER_W, h)
+}
+
 /// The title band's BOTTOM edge — its anchor (`HeroLogo` places by the band's foot), and the line
 /// the identity row hangs under.
 ///
@@ -429,5 +444,25 @@ mod tests {
             POSTER_Y >= MARGIN_Y,
             "the poster starts below the overscan margin"
         );
+    }
+
+    /// #509: an episode's artwork is a 16:9 still, and the box it is drawn in has to be its own
+    /// aspect. Same width and head as the poster column, so the copy beside it does not move.
+    #[test]
+    fn an_episodes_still_gets_its_own_aspect_in_the_poster_column() {
+        assert!(
+            (POSTER_W / STILL_H - 16.0 / 9.0).abs() < 1e-6,
+            "the still box is 16:9"
+        );
+        assert!(STILL_H < POSTER_H, "a still is shorter than a poster");
+        let still = hero_art(3);
+        let poster = hero_art(0);
+        assert_eq!((still.x, still.y, still.w), (poster.x, poster.y, poster.w));
+        assert_eq!(still.h, STILL_H);
+        assert_eq!(poster.h, POSTER_H);
+        // A show (1), a season (2) and a collection (4) keep the poster column.
+        for kind in [0, 1, 2, 4] {
+            assert_eq!(hero_art(kind).h, POSTER_H, "kind {kind}");
+        }
     }
 }

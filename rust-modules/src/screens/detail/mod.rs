@@ -2660,13 +2660,10 @@ impl DetailScreen {
         // episode falls back to the shelf's series poster), resolved at the tile's own size so a
         // 4K library is not upscaled into it.
         if preview_art_visible(self.preview_chrome) {
-            let poster_rect = Rect::new(
-                crate::ui::consts::MARGIN_X,
-                crate::ui::detail_layout::POSTER_Y,
-                crate::ui::detail_layout::POSTER_W,
-                crate::ui::detail_layout::POSTER_H,
-            );
+            // The box follows the ART's own kind, not the page's: an episode's still is drawn
+            // 16:9 (`hero_art`), because squeezing it into the 2:3 column cut the frame (#509).
             if let Some(d) = d.filter(|d| d.kind != "episode" && !d.thumb.is_empty()) {
+                // This branch excludes episodes, so the art is always poster-shaped.
                 crate::ui::card_row::draw_tile(
                     chrome,
                     crate::ui::widgets::Art::Thumb {
@@ -2674,7 +2671,7 @@ impl DetailScreen {
                         key: &d.thumb,
                         res: (440, 660),
                     },
-                    poster_rect,
+                    crate::ui::detail_layout::hero_art(0),
                     1.0,
                     &crate::ui::card_row::RowStyle::HOME,
                     None,
@@ -2687,7 +2684,7 @@ impl DetailScreen {
                         key: &m.thumb,
                         res: (440, 660),
                     },
-                    poster_rect,
+                    crate::ui::detail_layout::hero_art(m.kind),
                     1.0,
                     &crate::ui::card_row::RowStyle::HOME,
                     None,
@@ -2700,7 +2697,7 @@ impl DetailScreen {
                         key: &d.thumb,
                         res: (440, 660),
                     },
-                    poster_rect,
+                    crate::ui::detail_layout::hero_art(3),
                     1.0,
                     &crate::ui::card_row::RowStyle::HOME,
                     None,
