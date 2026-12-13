@@ -1491,6 +1491,9 @@ pub(crate) fn arm_seek(target_ns: i64) {
     let t = target_ns.max(0);
     SHARED.seek_to_ns.store(t, Ordering::Release);
     SHARED.disp_base.store(0, Ordering::Relaxed);
+    // Direct play seeks the file itself; an HLS start offset left over from an earlier transcode
+    // would make the next playlist skip to it.
+    SHARED.hls_start_ns.store(-1, Ordering::Relaxed);
     SHARED.playpos_ns.store(t, Ordering::Relaxed); // instant HUD feedback until frames land
 }
 
@@ -1518,8 +1521,10 @@ pub(crate) fn resume_at(ps: &mut crate::route::PlaybackSession, resume_ns: i64) 
         arm_seek(resume_ns); // direct-play: av_seek the file at the first open
         ResumeOutcome::Prepared
     } else if crate::route::transcode_seek(ps, resume_ns / 1_000_000_000).is_some() {
-        // transcode: the encode restarts at &offset (0-based); disp_base carries the offset
+        // transcode: the playlist read starts at the segment covering the offset (a transcode
+        // cannot be seeked by URL — see `hls_start_ns`), and disp_base carries the offset.
         SHARED.disp_base.store(resume_ns, Ordering::Relaxed);
+        SHARED.hls_start_ns.store(resume_ns, Ordering::Relaxed);
         SHARED.playpos_ns.store(resume_ns, Ordering::Relaxed);
         log(&format!(
             "resume(transcode): restart at offset {}s",
@@ -1595,6 +1600,10 @@ fn reload_transcode_start(ps: &mut crate::route::PlaybackSession, pa: &mut super
     ));
     teardown(ps, pa, true); // keep the session; reload mode
     SHARED.disp_base.store(offset_ns, Ordering::Relaxed); // transcode is 0-based at content=offset
+    // ...and the HLS cursor has to make that true: it starts at the segment covering the offset,
+    // which is the only thing that makes the server encode from there. One-shot, consumed by the
+    // first playlist read (a later variant switch must not jump back here).
+    SHARED.hls_start_ns.store(offset_ns, Ordering::Relaxed);
     SHARED.playpos_ns.store(offset_ns, Ordering::Relaxed);
     Some(start_bufferfeed_for(ps, pa, ticket))
 }
