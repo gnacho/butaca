@@ -1240,6 +1240,30 @@ impl Bridge {
         use crate::ui::screen::ScreenArg;
         !matches!(arg.chrome(), crate::ui::machine::Chrome::None)
     }
+
+    /// **Does this frame's bar paint the wordmark?** — one corner, one occupant (#447).
+    ///
+    /// The brand and the control a surface offers as its way out are drawn into the same box at
+    /// the top left: the wordmark at [`crate::ui::widgets::CHROME_MARGIN_X`] with its own height,
+    /// the shared Back disc at [`crate::ui::widgets::back_control_frame`]. Both paths live at once
+    /// and a surface's control lands on the brand — the Settings sidebar's disc was the one the
+    /// owner saw sitting behind "butaca". The rule is therefore that a surface takes the corner
+    /// and the brand leaves it: while [`NavPresentation::surface_open`], the wordmark is not
+    /// painted at all, which is a visibility answer rather than a shove to a second position the
+    /// bar has no room for.
+    ///
+    /// It is a named predicate beside [`Self::draws_chrome_for`] for that one's reason: a host
+    /// test cannot drive `draw_chrome`'s body (real text measurement with no font loaded), so the
+    /// state rule has to be callable by itself. Its route term is the BAR
+    /// ([`crate::ui::machine::Chrome::TabBar`]) rather than `draws_chrome_for`'s "paints something":
+    /// a page that keeps only the clock reaches that method and returns before the brand, so the
+    /// narrower question is the one that answers for the corner.
+    ///
+    /// [`NavPresentation::surface_open`]: crate::ui::screen::NavPresentation::surface_open
+    fn paints_wordmark(arg: &AppArg, nav: &crate::ui::screen::NavPresentation) -> bool {
+        use crate::ui::screen::ScreenArg;
+        arg.chrome() == crate::ui::machine::Chrome::TabBar && !nav.surface_open
+    }
 }
 
 impl Bridge {
@@ -1344,9 +1368,9 @@ impl Rig<AppHost> for Bridge {
             hair,
             0.0,
         );
-        // The wordmark shares the top-left box with a menu-less surface's Back disc, so it stands
-        // down while a surface is up (`NavPresentation::surface_open`).
-        if !nav.surface_open {
+        // The wordmark shares the top-left box with a surface's control, so it stands down while
+        // one is up ([`Self::paints_wordmark`]).
+        if Self::paints_wordmark(arg, &nav) {
             crate::ui::widgets::draw_wordmark(p);
         }
         let chrome = self.chrome.read(self.strip.chip_expand_pos());
