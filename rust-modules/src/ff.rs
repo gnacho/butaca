@@ -5125,7 +5125,7 @@ fn hls_cursor_next(
             HlsExit::Failed("HLS media playlist rejected")
         })?;
         cursor.target_duration_secs = media.target_duration_secs;
-        let start_index = media
+        let mut start_index = media
             .preferred_start_index()
             .map_err(|_| HlsExit::Failed("HLS start offset is outside the supported timeline"))?;
         let total_ns = i64::try_from(
@@ -5144,6 +5144,28 @@ fn hls_cursor_next(
         })?;
         let mut skipped = 0usize;
         if !cursor.start_applied {
+            // A transcode cannot be seeked by URL: the server encodes from the segment the client
+            // asks for and from nowhere else (a PlaybackInfo StartTimeTicks is dropped, measured).
+            // The pump armed the target before this Load, so the first segment fetched is the one
+            // covering it — which is also what makes the server start ffmpeg with `-ss`.
+            let pending = SHARED.hls_start_ns.swap(-1, Ordering::Relaxed);
+            if pending > 0 {
+                let (index, segment_start_ns) = media.segment_at(pending).map_err(|_| {
+                    HlsExit::Failed("HLS seek offset is outside the supported timeline")
+                })?;
+                start_index = index;
+                // The picture is the boundary at or before the request, so the clock has to say
+                // THAT. A playhead claiming a position the picture has not reached is the whole
+                // defect this path exists to remove.
+                SHARED.disp_base.store(segment_start_ns, Ordering::Relaxed);
+                SHARED.playpos_ns.store(segment_start_ns, Ordering::Relaxed);
+                crate::player::log(&format!(
+                    "hls: seek start segment={index} at {}ms (asked {}ms of {} segments)",
+                    segment_start_ns / 1_000_000,
+                    pending / 1_000_000,
+                    media.segments.len()
+                ));
+            }
             let first_sequence = media
                 .segments
                 .get(start_index)
