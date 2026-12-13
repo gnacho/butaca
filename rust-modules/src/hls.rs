@@ -320,6 +320,36 @@ impl MediaPlaylist {
         }
         Ok(self.segments.len())
     }
+
+    /// The segment a play request must START at to cover `offset_ns`, and where that segment
+    /// begins on this playlist's own timeline.
+    ///
+    /// HLS cannot start in the middle of a segment: the encoder is asked for a segment boundary.
+    /// Jellyfin 12.4.0 (measured against a live server) honours that and nothing else — a
+    /// `PlaybackInfo` carrying `StartTimeTicks` comes back as a URL without it, and the encode
+    /// still starts at zero. So a seek lands at the boundary at or BEFORE the target, never past
+    /// it, and the caller reports the boundary time rather than the requested one.
+    pub(crate) fn segment_at(&self, offset_ns: i64) -> Result<(usize, i64), Error> {
+        let target = u128::try_from(offset_ns.max(0)).map_err(|_| Error::DurationOverflow)?;
+        let mut elapsed: u128 = 0;
+        let mut last_start: u128 = 0;
+        for (index, segment) in self.segments.iter().enumerate() {
+            let end = elapsed
+                .checked_add(segment.duration.as_nanos())
+                .ok_or(Error::DurationOverflow)?;
+            if end > target {
+                return Ok((index, i64::try_from(elapsed).unwrap_or(i64::MAX)));
+            }
+            last_start = elapsed;
+            elapsed = end;
+        }
+        // A target at or past the end: the last segment is the only honest answer. An index one
+        // past it would wait for media this playlist is never going to add.
+        Ok((
+            self.segments.len().saturating_sub(1),
+            i64::try_from(last_start).unwrap_or(i64::MAX),
+        ))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1431,6 +1461,26 @@ mod tests {
         assert_eq!(negative.preferred_start_index(), Ok(2));
         negative.start_offset_micros = Some(6_000_000);
         assert_eq!(negative.preferred_start_index(), Ok(3));
+    }
+
+    #[test]
+    fn a_seek_lands_on_the_segment_that_covers_it_and_never_past_the_end() {
+        let base = source("/session/index.m3u8");
+        let parsed = parse_media(
+            &base,
+            "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:2,\n00000.ts\n#EXTINF:2,\n00001.ts\n#EXTINF:2,\n00002.ts\n#EXT-X-ENDLIST\n",
+        )
+        .unwrap();
+        // Inside a segment: that segment, and the boundary is its start, not the request.
+        assert_eq!(parsed.segment_at(0), Ok((0, 0)));
+        assert_eq!(parsed.segment_at(1_999_000_000), Ok((0, 0)));
+        assert_eq!(parsed.segment_at(2_000_000_000), Ok((1, 2_000_000_000)));
+        assert_eq!(parsed.segment_at(5_900_000_000), Ok((2, 4_000_000_000)));
+        // At or past the end: the last segment, never an index that cannot be served.
+        assert_eq!(parsed.segment_at(6_000_000_000), Ok((2, 4_000_000_000)));
+        assert_eq!(parsed.segment_at(i64::MAX), Ok((2, 4_000_000_000)));
+        // A negative offset is the head of the stream, not a refused seek.
+        assert_eq!(parsed.segment_at(-5_000_000_000), Ok((0, 0)));
     }
 
     #[test]
