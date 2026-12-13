@@ -131,6 +131,39 @@ pub(super) fn height(d: &Detail, top: f32, measure: &dyn crate::ui::machine::Mea
     rows.last().map_or(0.0, |last| last.rule_y - top + ROW_GAP)
 }
 
+/// **The genre row as one rectangle, and how many chips it really holds** — what the row's focus
+/// group is made of. The field, not the whole row: the key column is a label, not a control.
+///
+/// `None` when the first row the table drew is not the genres' (an item with studios and no
+/// genres), when the row overflowed into nothing, or when the item carries no genres at all. The
+/// count is the chips that were PLACED, which is the count the cursor may walk (`GENRES_MAX` is
+/// only the cap: a long genre name can cost the row its last chip) — and it is why the group's
+/// `len` and the chips' indices come from one place.
+pub(super) fn genre_field(
+    d: &Detail,
+    top: f32,
+    measure: &dyn crate::ui::machine::Measure,
+) -> Option<(Rect, usize)> {
+    let rows = rows(d, top, measure);
+    let row = rows.first()?;
+    let first = row.chips.first()?;
+    // A studio chip carries no element, and the studios row is the one that must stay unwalked.
+    if first.elem.is_none() {
+        return None;
+    }
+    let last = row.chips.last()?;
+    let n = row.chips.iter().take_while(|c| c.elem.is_some()).count();
+    Some((
+        Rect::new(
+            first.rect.x,
+            first.rect.y,
+            last.rect.x + last.rect.w - first.rect.x,
+            first.rect.h,
+        ),
+        n,
+    ))
+}
+
 /// Paint the table: each key on the page's margin, its chips after it, and the rule under the row.
 pub(super) fn draw(
     p: Painter,

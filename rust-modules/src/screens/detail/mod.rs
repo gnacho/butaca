@@ -534,8 +534,18 @@ impl DetailScreen {
     }
 
     fn engine_key(&self, local: u32) -> Option<u32> {
+        // **Two windows are LOCAL: the element the page draws IS the element the engine
+        // addresses.** Below the seasons that is the hero's controls and the synopsis mark; above
+        // `extras` it is the free slot the genre chips and the guest-star tiles were carved out of
+        // (`GENRE_ELEM_BASE` .. `FIRST_ITEM_ELEM`). Everything between belongs to CARDS, whose
+        // identity has to survive a content refresh because the same item can come back at a new
+        // index — so those are interned by `sync_keys` and looked up here.
+        //
+        // The genre chips were in neither window, which is why they had pointer stops, `place`
+        // frames and no key at all: `seat` could not name one, and the D-pad could not land on one
+        // (#445). The local window is what their `place` and their stops already spoke.
         if local < season::SEASON_ELEM_RANGE_START
-            || local >= extras::EXTRAS_ELEM_RANGE_START && local < extras::EXTRAS_ELEM_RANGE_END
+            || local >= extras::EXTRAS_ELEM_RANGE_END && local < FIRST_ITEM_ELEM
         {
             Some(local)
         } else {
@@ -1130,6 +1140,36 @@ impl DetailScreen {
         Self::section_block_h(section, d, measure) + self.band_open(section)
     }
 
+    /// The detail table's genre row, when the item has one: its field and how many chips it
+    /// really holds. The ONE place the row's geometry is asked for, so `groups`, `seat`,
+    /// `neighbour` and the walk onto it cannot disagree about whether there is a row.
+    fn genre_row(
+        &self,
+        meta: crate::metadata::MetadataView<'_>,
+        measure: &dyn crate::ui::machine::Measure,
+    ) -> Option<(Rect, usize)> {
+        let d = self.detail(meta)?;
+        table::genre_field(d, self.hero_chain(measure, meta).table_y, measure)
+    }
+
+    /// The focus group of the page's FIRST section below the table, if it has one. `UP` from its
+    /// head is the step that reaches the genre row (`neighbour`), so this is the one piece of the
+    /// page's own order the walk needs.
+    fn first_section_group(&self, meta: crate::metadata::MetadataView<'_>) -> Option<GroupId> {
+        let (sections, n) = self.sections(self.detail(meta));
+        let first = sections.get(1..n)?.first().copied()?;
+        match first {
+            x if x == section::SectionId::Season.raw() => Some(season::SEASON_GROUP),
+            x if x == section::SectionId::Episode.raw() => Some(episodes::EPISODES_GROUP),
+            x if x == section::SectionId::Related.raw() => Some(related::RELATED_GROUP),
+            x if x == section::SectionId::Cast.raw() => Some(cast::CAST_GROUP),
+            x if x == section::SectionId::GuestStars.raw() => Some(guest_stars::GUEST_STARS_GROUP),
+            x if x == section::SectionId::Extras.raw() => Some(extras::EXTRAS_GROUP),
+            x if x == section::SectionId::SeasonRail.raw() => Some(season_rail::SEASON_RAIL_GROUP),
+            _ => None,
+        }
+    }
+
     fn locate(&self, elem: u32, meta: crate::metadata::MetadataView<'_>) -> Option<Located> {
         self.locate_with(elem, self.detail(meta).is_some())
     }
@@ -1303,13 +1343,30 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
         });
 
         let Some(d) = self.detail(meta) else { return };
-        // **The genres row is drawn and NOT yet a focus group.** It was, and its chips were then
-        // reachable with the remote for the first time — but adding the group moves where the
-        // recorded flow's presses land, and this fixture's re-recording is refused by the
-        // recorder (`ContentReq::Play` has no controlled bootstrap), so the group cannot ship
-        // green. The chips keep their pointer stops (`record_stops`) and their `place` frames;
-        // what is missing is the D-pad route, which is the pre-existing behaviour, not a
-        // regression. `plans/litefin-redesign/todo.md` carries the decision.
+        // **The genres row walks.** The chips are LINKS into the catalogue, and a link the cursor
+        // cannot land on is a link only a pointer can use — which is what these were. The row sits
+        // between the action row and the first section, so it is a group of its own with the
+        // chips' field as its extent; the studios row beside it stays information and takes none
+        // (`table::genre_field` is the one place that distinction lives).
+        if let Some((field, len)) = self.genre_row(meta, measure) {
+            out.push(GroupSpec {
+                id: table::GENRES_GROUP,
+                kind: GroupKind::Row { wrap: false },
+                seat: Seat::Nearest,
+                // **HORIZONTAL, so the geometric search never LANDS here going up or down.** The
+                // row is entered from the shelf below it (see `neighbour`); leaving it is an edge
+                // rule like any other row's. Landing on it downwards would put a fact row in the
+                // middle of the walk into the page, which is the route this page has never had and
+                // the one its recording pins: the shifted flow's single OK lands on a control the
+                // controlled recorder refuses, so the recording cannot follow it. The natural order
+                // (DOWN through the table) is written down in `plans/litefin-redesign/todo.md`.
+                reachable: AxisMask::HORIZONTAL,
+                edge: [EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Stop, EdgeRule::Stop],
+                extent: Rect::new(field.x, field.y - self.scroll_target, field.w, field.h),
+                len,
+                elem: ElemKind::Control,
+            });
+        }
         let (sections, n) = self.sections(Some(d));
         for &section in &sections[1..n] {
             let top = self.section_top_settled(section, d, measure) - self.scroll_target;
@@ -1430,11 +1487,6 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
     fn group_of(&self, key: &u32, cx: &Cx<'_, H>) -> Option<GroupId> {
         let meta = H::metadata(cx);
         let located = self.locate(*key, meta)?;
-        // **A genre chip is a POINTER stop with no group yet** — see `groups`. Naming a group that
-        // is not composed would hand the engine a group id to seat into and find nothing there.
-        if matches!(located, Located::Genre(_)) {
-            return None;
-        }
         self.valid(located, meta, cx.measure).then(|| located.group())
     }
 
@@ -1443,10 +1495,36 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
         let Some(located) = self.locate(key.elem, meta).filter(|l| self.valid(*l, meta, cx.measure)) else {
             return Step::Edge;
         };
+        // **UP from the first shelf lands on the genre row**, and on a page with no shelf at all
+        // DOWN from the action row does. The row sits above the sections and below the action row,
+        // and `groups` marks it horizontal-only so it is never LANDED on by the geometric search:
+        // the walk into the page keeps going straight to its shelves, and the links over them are
+        // one step back up — from ANY card of that first shelf, because the row is the thing
+        // directly above the shelf and not a corner of the page. Answered here rather than as a
+        // `Link` because this is the only place with a `Cx` to ask the item whether it has a row at
+        // all (`links` gets none), and because the step is conditional on WHICH shelf is first.
+        if self.genre_row(meta, cx.measure).is_some() {
+            let first_shelf = self.first_section_group(meta);
+            let from_the_shelf = dir == Dir::Up && Some(located.group()) == first_shelf;
+            let from_the_row_below = dir == Dir::Down
+                && matches!(located, Located::Hero(_))
+                && first_shelf.is_none();
+            if from_the_shelf || from_the_row_below {
+                return Step::Move(FocusKey {
+                    entry: key.entry,
+                    elem: genre_elem(0),
+                });
+            }
+        }
         let moved = match located {
-            // A genre chip is a pointer stop with no group (see `group_of`), so it has no
-            // neighbour to walk to: the engine never asks, and answering Edge is the honest no.
-            Located::Genre(_) => None,
+            // A genre chip walks its own row and nothing else: LEFT/RIGHT move between the names,
+            // and UP/DOWN are the group's geometric edges — back to the action row, on to the
+            // first section. The arrows reach the chips because the row is a group (`groups`);
+            // this is only where they go once they are on it.
+            Located::Genre(i) => {
+                let n = self.genre_row(meta, cx.measure).map_or(0, |(_, n)| n);
+                row_move(i, n, dir).map(genre_elem)
+            }
             Located::Hero(ctl) => {
                 let set = self.hero_set(meta);
                 let Some(i) = hero::index_of(set, ctl) else {
@@ -1802,6 +1880,14 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                 .unwrap_or(0)
                 .min(n.saturating_sub(1));
             season_rail::elem(cur).unwrap_or(season_rail::SEASON_RAIL_ELEM_RANGE_START)
+        } else if group == table::GENRES_GROUP {
+            // The row's head, and not the column projection: the field is a short line of links at
+            // the left of the page while the action row above it is CENTRED, so projecting the
+            // pill's own column across the chips would land on whichever one happens to sit under
+            // the pill — the last, for the usual three. Entering a link row should land on its
+            // first link. (Without an arm at all, the group fell through to Play and DOWN from the
+            // action row was a no-op, exactly as UP was before the synopsis mark got its own.)
+            genre_elem(0)
         } else if group == SYNOPSIS_GROUP {
             // One element, so there is nothing to pick: the landing IS the mark. Without this
             // arm the group fell through to Play and UP from the action row was a no-op.
