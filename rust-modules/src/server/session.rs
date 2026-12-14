@@ -589,6 +589,19 @@ pub struct Session {
     /// has no mute, so this is also the only sound control.
     #[serde(default = "default_true", deserialize_with = "de_soft_bool_on")]
     pub(crate) trailer_autoplay: bool,
+    /// **The UI's text size**: 0 small, 1 normal, 2 large. Absence is normal (1). Written only
+    /// when it is not normal, so a session persisted before the field round-trips byte-identical.
+    #[serde(default, deserialize_with = "de_soft_u8_opt", skip_serializing_if = "Option::is_none")]
+    pub(crate) text_scale: Option<u8>,
+    /// **Card labels**: 0 title and year, 1 title only, 2 hidden. Absence is 0.
+    #[serde(default, deserialize_with = "de_soft_u8_opt", skip_serializing_if = "Option::is_none")]
+    pub(crate) card_labels: Option<u8>,
+    /// **Blur the focused item's backdrop behind the page.** Absence is on.
+    #[serde(default = "default_true", deserialize_with = "de_soft_bool_on")]
+    pub(crate) backdrop_blur: bool,
+    /// **Show the wall clock in the bar.** Absence is on.
+    #[serde(default = "default_true", deserialize_with = "de_soft_bool_on")]
+    pub(crate) show_clock: bool,
     /// **How bright the client-rendered subtitles are drawn** — white, or a rung of the grey
     /// ladder under it. Install-wide like [`Session::playback_quality`], because it answers a fact
     /// about the PANEL (an HDR picture maps graphics white to a searing level) rather than about
@@ -700,6 +713,14 @@ struct CanonicalSessionPreferences {
     last_hero_blur: Option<[[f32; 3]; 4]>,
     #[serde(default = "default_true", deserialize_with = "de_soft_bool_on")]
     trailer_autoplay: bool,
+    #[serde(default, deserialize_with = "de_soft_u8_opt", skip_serializing_if = "Option::is_none")]
+    text_scale: Option<u8>,
+    #[serde(default, deserialize_with = "de_soft_u8_opt", skip_serializing_if = "Option::is_none")]
+    card_labels: Option<u8>,
+    #[serde(default = "default_true", deserialize_with = "de_soft_bool_on")]
+    backdrop_blur: bool,
+    #[serde(default = "default_true", deserialize_with = "de_soft_bool_on")]
+    show_clock: bool,
     #[serde(default, deserialize_with = "de_soft_subtitle_tone")]
     subtitle_tone: SubtitleTone,
     #[serde(default, deserialize_with = "de_soft_vec", skip_serializing_if = "Vec::is_empty")]
@@ -742,6 +763,10 @@ impl Default for CanonicalSessionPreferences {
             series_tracks: Vec::new(),
             last_hero_blur: None,
             trailer_autoplay: true,
+            text_scale: None,
+            card_labels: None,
+            backdrop_blur: true,
+            show_clock: true,
             subtitle_tone: SubtitleTone::White,
             plaintext_consent: Vec::new(),
             audio_enhancements: crate::playback::AudioEnhancements::NONE,
@@ -797,6 +822,10 @@ fn split_public(session: &Session) -> Result<crate::storage::state::PublicPayloa
         series_tracks: session.series_tracks.clone(),
         last_hero_blur: session.last_hero_blur,
         trailer_autoplay: session.trailer_autoplay,
+        text_scale: session.text_scale,
+        card_labels: session.card_labels,
+        backdrop_blur: session.backdrop_blur,
+        show_clock: session.show_clock,
         subtitle_tone: session.subtitle_tone,
         plaintext_consent: session.plaintext_consent.clone(),
         audio_enhancements: session.audio_enhancements,
@@ -874,6 +903,10 @@ pub(crate) fn join_canonical(
         series_tracks: preferences.series_tracks,
         last_hero_blur: preferences.last_hero_blur,
         trailer_autoplay: preferences.trailer_autoplay,
+        text_scale: preferences.text_scale,
+        card_labels: preferences.card_labels,
+        backdrop_blur: preferences.backdrop_blur,
+        show_clock: preferences.show_clock,
         subtitle_tone: preferences.subtitle_tone,
         plaintext_consent: preferences.plaintext_consent,
         audio_enhancements: preferences.audio_enhancements,
@@ -911,6 +944,10 @@ fn public_session(public: &crate::storage::state::PublicPayload) -> Session {
         series_tracks: preferences.series_tracks,
         last_hero_blur: preferences.last_hero_blur,
         trailer_autoplay: preferences.trailer_autoplay,
+        text_scale: preferences.text_scale,
+        card_labels: preferences.card_labels,
+        backdrop_blur: preferences.backdrop_blur,
+        show_clock: preferences.show_clock,
         subtitle_tone: preferences.subtitle_tone,
         plaintext_consent: preferences.plaintext_consent,
         audio_enhancements: preferences.audio_enhancements,
@@ -1966,6 +2003,11 @@ fn is_false(v: &bool) -> bool {
 
 /// The subtitle appearance steps read the same way as `de_soft_i64`: a value this build cannot
 /// interpret degrades to the built-in look rather than making the enclosing [`Session`] disappear.
+fn de_soft_u8_opt<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u8>, D::Error> {
+    let value = Value::deserialize(d)?;
+    Ok(serde_json::from_value(value).ok())
+}
+
 fn de_soft_u8<'de, D>(d: D) -> Result<u8, D::Error>
 where
     D: Deserializer<'de>,
@@ -2166,6 +2208,68 @@ impl Session {
     pub(crate) fn with_show_recently_added(&self, on: bool) -> Self {
         let mut next = self.clone();
         next.show_recently_added = on;
+        next
+    }
+
+    /// The UI text size step (0 small, 1 normal, 2 large).
+    pub(crate) fn text_scale(&self) -> u8 {
+        self.text_scale.filter(|s| *s <= 2).unwrap_or(1)
+    }
+
+    pub(crate) fn with_text_scale(&self, step: u8) -> Self {
+        let mut next = self.clone();
+        let step = step.min(2);
+        next.text_scale = (step != 1).then_some(step);
+        next
+    }
+
+    /// Card labels mode (0 title and year, 1 title only, 2 hidden).
+    pub(crate) fn card_labels(&self) -> u8 {
+        self.card_labels.filter(|m| *m <= 2).unwrap_or(0)
+    }
+
+    pub(crate) fn with_card_labels(&self, mode: u8) -> Self {
+        let mut next = self.clone();
+        let mode = mode.min(2);
+        next.card_labels = (mode != 0).then_some(mode);
+        next
+    }
+
+    pub(crate) fn with_theme_index(&self, index: u8) -> Self {
+        let mut next = self.clone();
+        next.theme_index = index;
+        next
+    }
+
+    pub(crate) fn with_accent_index(&self, index: u8) -> Self {
+        let mut next = self.clone();
+        next.accent_index = index;
+        next
+    }
+
+    pub(crate) fn backdrop_blur(&self) -> bool {
+        self.backdrop_blur
+    }
+
+    pub(crate) fn with_backdrop_blur(&self, on: bool) -> Self {
+        let mut next = self.clone();
+        next.backdrop_blur = on;
+        next
+    }
+
+    pub(crate) fn show_clock(&self) -> bool {
+        self.show_clock
+    }
+
+    pub(crate) fn with_show_clock(&self, on: bool) -> Self {
+        let mut next = self.clone();
+        next.show_clock = on;
+        next
+    }
+
+    pub(crate) fn with_trailer_autoplay(&self, on: bool) -> Self {
+        let mut next = self.clone();
+        next.trailer_autoplay = on;
         next
     }
 
@@ -5025,6 +5129,32 @@ mod up_next_preference_tests {
             let round: Session = serde_json::from_value(encoded).unwrap();
             assert_eq!(round.up_next_policy(), policy);
         }
+    }
+
+    /// The appearance preferences added with the Ajustes mockup (2026-12-14): defaults and a
+    /// byte-identical round-trip when unset, and the chosen value back through the preferences
+    /// object after it is set.
+    #[test]
+    fn the_appearance_switches_default_softly_and_round_trip() {
+        let session: Session = serde_json::from_value(serde_json::json!({"text_scale":"future","card_labels":7,"backdrop_blur":null,"show_clock":null})).unwrap();
+        assert_eq!(session.text_scale(), 1, "an unreadable text size is normal");
+        assert_eq!(session.card_labels(), 0, "an out-of-range label mode is title and year");
+        assert!(session.backdrop_blur(), "absence is on");
+        assert!(session.show_clock(), "absence is on");
+        let encoded = serde_json::to_value(CanonicalSessionPreferences::default()).unwrap();
+        for key in ["text_scale", "card_labels"] {
+            assert!(!encoded.as_object().unwrap().contains_key(key),
+                "the default omission survives: {encoded}");
+        }
+        let set = Session::default().with_text_scale(2).with_card_labels(2)
+            .with_backdrop_blur(false).with_show_clock(false);
+        assert_eq!((set.text_scale(), set.card_labels(), set.backdrop_blur(), set.show_clock()), (2, 2, false, false));
+        let back: CanonicalSessionPreferences = serde_json::from_value(serde_json::json!({
+            "text_scale": set.text_scale, "card_labels": set.card_labels,
+            "backdrop_blur": set.backdrop_blur, "show_clock": set.show_clock
+        })).unwrap();
+        assert_eq!((back.text_scale, back.card_labels, back.backdrop_blur, back.show_clock),
+            (Some(2), Some(2), false, false), "the canonical preferences object carries them");
     }
 
     #[test]

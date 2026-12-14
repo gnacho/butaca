@@ -390,11 +390,80 @@ pub(crate) fn theme_index() -> u8 {
 pub(crate) fn set_theme_index(index: u8) {
     THEME_INDEX.store(index % THEME_GROUNDS.len() as u8, std::sync::atomic::Ordering::Relaxed);
 }
-/// **The colour the frame is cleared to**, as runtime state: index 0 is [`THEME_GROUNDS`]' first
-/// entry, which IS [`CLEAR_RGB`], so an install that never picked a theme clears to the exact grey
-/// it always did.
+/// **The install's page ground**, the four *Tema* cards' backs: `0` today's grey, `1` pure black
+/// (OLED), `2` the accent's tint (10% of the accent over #0c0c0c) and `3` the warm ambient
+/// fallback (#14100c). Every page paints through this beside the frame clear, so the chosen theme
+/// reaches the whole surface and not only the hole behind it.
+pub fn surface_app() -> [f32; 4] {
+    match theme_index() {
+        1 => rgb8(0x00, 0x00, 0x00),
+        2 => themed_tint(0.10),
+        3 => rgb8(0x14, 0x10, 0x0c),
+        _ => SURFACE_APP,
+    }
+}
+
+/// `amount` of the install's accent over the tinted theme's own `#0c0c0c` base.
+fn themed_tint(amount: f32) -> [f32; 4] {
+    mix(rgb8(0x0c, 0x0c, 0x0c), accent(), amount)
+}
+
+/// The panel sheet for the current theme: today's near-opaque warm panel, or the same 98.5% over
+/// the theme's own ground (the mockup's per-theme panel colour).
+pub fn panel_top() -> [f32; 4] {
+    match theme_index() {
+        1 => with_a(rgb8(0x0a, 0x0a, 0x0a), 0.985),
+        2 => with_a(themed_tint(0.16), 0.985),
+        3 => with_a(rgb8(0x1e, 0x18, 0x12), 0.985),
+        _ => PANEL_TOP,
+    }
+}
+
+pub fn panel_bot() -> [f32; 4] {
+    match theme_index() {
+        1 => with_a(rgb8(0x0a, 0x0a, 0x0a), 0.985),
+        2 => with_a(themed_tint(0.16), 0.985),
+        3 => with_a(rgb8(0x1e, 0x18, 0x12), 0.985),
+        _ => PANEL_BOT,
+    }
+}
+
+/// The theme cards' four swatch stops (`top`, `bot`): the mockup's own previews — Jellyfin's
+/// #181818, pure black #0a0a0a, the accent-tinted panel and the ambient warm-to-cool gradient.
+pub fn theme_swatch(k: usize) -> ([f32; 4], [f32; 4]) {
+    match k {
+        1 => (rgb8(0x0a, 0x0a, 0x0a), rgb8(0x0a, 0x0a, 0x0a)),
+        2 => {
+            let c = themed_tint(0.16);
+            (c, c)
+        }
+        3 => (rgb8(0x3a, 0x24, 0x14), rgb8(0x0d, 0x22, 0x38)),
+        _ => (rgb8(0x18, 0x18, 0x18), rgb8(0x18, 0x18, 0x18)),
+    }
+}
+
+/// **The accent as INK** for the install's chosen accent: the design's violet ink at the default,
+/// and a lifted tone of the accent otherwise (so a coloured word still clears its ground).
+pub fn accent_text() -> [f32; 4] {
+    if accent_index() == 0 {
+        ACCENT_TEXT
+    } else {
+        mix(accent(), [1.0, 1.0, 1.0, 1.0], 0.38)
+    }
+}
+
+/// The ink a filled accent plate carries: dark on the light accents (lima, amber), white on the
+/// rest — the mockup's own luminance rule.
+pub fn ink_on_accent() -> [f32; 4] {
+    let a = accent();
+    let lum = 0.299 * a[0] + 0.587 * a[1] + 0.114 * a[2];
+    if lum > 0.6 { SURFACE_APP } else { CHROME_TEXT }
+}
+
+/// **The colour the frame is cleared to**, as runtime state: index 0 is [`CLEAR_RGB`], so an
+/// install that never picked a theme clears to the exact grey it always did.
 pub fn clear_rgb() -> (f32, f32, f32) {
-    let c = THEME_GROUNDS[theme_index() as usize];
+    let c = surface_app();
     (c[0], c[1], c[2])
 }
 

@@ -121,6 +121,9 @@ fn meta_line(collection: &Collection) -> CString {
 }
 
 pub(crate) fn member_label(item: &CatalogMovie) -> String {
+    if crate::route::card_labels() == 2 {
+        return String::new();
+    }
     match item.kind {
         2 if item.season_index > 0 => crate::i18n::msg::browse_collection_season_mark(item.season_index as i64),
         3 => crate::ui::fmt::episode_address(item.season_index as i64, item.ep_index as i64).to_string(),

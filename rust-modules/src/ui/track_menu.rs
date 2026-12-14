@@ -617,7 +617,7 @@ impl TrackMenuState {
 
         // frosted panel card — near-opaque dark (no true backdrop blur on the GLES plane, so a solid
         // dark card approximates it); only a hint of video shows through
-        p.rect(r, 28.0, theme::PANEL_TOP, theme::PANEL_BOT, 0.0);
+        p.rect(r, 28.0, theme::panel_top(), theme::panel_bot(), 0.0);
 
         self.table.draw(p, r, measure);
     }

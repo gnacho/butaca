@@ -293,12 +293,11 @@ fn left_inside_the_family_pops_the_inner_stack_and_never_dismisses_the_surface()
     assert_eq!(rig.roots, 0, "nothing reached the platform");
 }
 
-/// **The composition, at the surface's own root — the second LEFT.** The same press, one
-/// level shallower, is declined by the surface (`Handled::No`), becomes the dispatcher's
-/// `pending_back` and is resolved at the same frame's nav commit by dismissing the whole
-/// surface. This is the half that must NOT change: `request`'s new "a Pop that would
-/// empty the stack dismisses" guard deliberately does not cover BACK, because the
-/// container's answer to a root BACK can be more than a dismissal.
+/// **The composition, at the surface's own root — the two LEFTs.** The first LEFT off a row
+/// reaches the rail (the page's declared link beats the table's `Nav(Back)` edge); the second,
+/// off the rail's own left edge, is declined by the surface (`Handled::No`), becomes the
+/// dispatcher's `pending_back` and is resolved at the same frame's nav commit by dismissing the
+/// whole surface.
 #[test]
 fn left_at_the_surfaces_own_root_dismisses_it() {
     let _g = crate::testlock::serial();
@@ -308,13 +307,26 @@ fn left_at_the_surfaces_own_root_dismisses_it() {
     frame(&mut d, &mut rig, 32, vec![key(Key::Left, tick(32))]);
     assert!(
         path(&d, id).starts_with("settings/root:"),
+        "the first LEFT stays on the page: {}",
+        path(&d, id)
+    );
+    assert_ne!(d.nav.modals.top().unwrap().phase, Phase::Closing, "surface stays open");
+    let rail = 0x5000_0000_u32;
+    assert!(
+        d.focus().is_some_and(|k| k.elem >= rail && k.elem < rail + 16),
+        "LEFT off the first row lands on the rail beside it: {:?}",
+        d.focus()
+    );
+    frame(&mut d, &mut rig, 48, vec![key(Key::Left, tick(48))]);
+    assert!(
+        path(&d, id).starts_with("settings/root:"),
         "the stack never moved: {}",
         path(&d, id)
     );
     assert_eq!(
         d.nav.modals.top().unwrap().phase,
         Phase::Closing,
-        "the refusal became the container's BACK, in the same frame"
+        "the rail's LEFT edge refusal became the container's BACK, in the same frame"
     );
     assert_ne!(
         d.nav.input_owner(),

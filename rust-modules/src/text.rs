@@ -738,6 +738,20 @@ fn log_font_fallback_once() {
     });
 }
 
+/// **The pixel size a face is OPENED at**, after the *Tamaño del texto* preference
+/// (`route::text_scale`): 0 small (0.875), 1 normal (the identity), 2 large (1.15). Every draw and
+/// measure reaches a face through the three openers below, so widths, heights, cap bands and the
+/// glyph textures all move together; the cache slot stays keyed by the logical rung. Normal is the
+/// exact identity, so every test and recording written before the preference sees the same faces.
+fn face_pt(size: usize) -> c_int {
+    let sz = size as c_int;
+    match crate::route::text_scale() {
+        0 => ((sz as f32) * 0.875).round().max(8.0) as c_int,
+        2 => ((sz as f32) * 1.15).round().max(8.0) as c_int,
+        _ => sz,
+    }
+}
+
 unsafe fn font_at(role: FontRole, sz: c_int, bold: c_int) -> *mut TtfFont {
     let sz = sz.clamp(8, FONT_SLOTS as c_int - 1) as usize;
     let arr = if bold != 0 {
@@ -748,9 +762,9 @@ unsafe fn font_at(role: FontRole, sz: c_int, bold: c_int) -> *mut TtfFont {
     debug_assert!((role as usize) < FONT_ROLES, "font role {role:?} has no face array slot");
     let arr = &mut arr[(role as usize).min(FONT_ROLES - 1)];
     if arr[sz].is_null() {
-        arr[sz] = TTF_OpenFont(app_font(role, bold != 0).as_ptr(), sz as c_int);
+        arr[sz] = TTF_OpenFont(app_font(role, bold != 0).as_ptr(), face_pt(sz));
         if arr[sz].is_null() {
-            arr[sz] = TTF_OpenFont(app_font(role, false).as_ptr(), sz as c_int);
+            arr[sz] = TTF_OpenFont(app_font(role, false).as_ptr(), face_pt(sz));
             if arr[sz].is_null() {
                 // DroidSans is NOT an acceptable outcome, and it used to be an invisible one: the
                 // app booted looking plausible while every rung of the theme::size ladder rendered
@@ -761,7 +775,7 @@ unsafe fn font_at(role: FontRole, sz: c_int, bold: c_int) -> *mut TtfFont {
                 // tools/font-hint-audit.py reads HOST files, so it structurally cannot catch this.
                 // Say so once, loudly, so it is a reportable bug rather than a mystery.
                 log_font_fallback_once();
-                arr[sz] = TTF_OpenFont(DROIDSANS.as_ptr(), sz as c_int);
+                arr[sz] = TTF_OpenFont(DROIDSANS.as_ptr(), face_pt(sz));
             }
             if !arr[sz].is_null() && bold != 0 {
                 TTF_SetFontStyle(arr[sz], TTF_STYLE_BOLD);
@@ -800,9 +814,9 @@ unsafe fn inter_font_at(sz: c_int, bold: c_int) -> *mut TtfFont {
         &mut *addr_of_mut!(FONTS_INTER)
     };
     if arr[sz].is_null() {
-        arr[sz] = TTF_OpenFont(inter_font(bold != 0).as_ptr(), sz as c_int);
+        arr[sz] = TTF_OpenFont(inter_font(bold != 0).as_ptr(), face_pt(sz));
         if arr[sz].is_null() {
-            arr[sz] = TTF_OpenFont(inter_font(false).as_ptr(), sz as c_int);
+            arr[sz] = TTF_OpenFont(inter_font(false).as_ptr(), face_pt(sz));
         }
         if !arr[sz].is_null() && bold != 0 {
             TTF_SetFontStyle(arr[sz], TTF_STYLE_BOLD);
@@ -956,7 +970,7 @@ unsafe fn link_font(role: FontRole, link: Link, sz: c_int, bold: c_int) -> *mut 
                 let Ok(c) = CString::new(file.into_os_string().into_encoded_bytes()) else {
                     return std::ptr::null_mut();
                 };
-                arr[sz] = TTF_OpenFont(c.as_ptr(), sz as c_int);
+                arr[sz] = TTF_OpenFont(c.as_ptr(), face_pt(sz));
                 if !arr[sz].is_null() {
                     // The same light-hinting contract the base face is opened under (see `font_at`).
                     TTF_SetFontHinting(arr[sz], TTF_HINTING_LIGHT);

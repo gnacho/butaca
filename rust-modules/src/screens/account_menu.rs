@@ -725,7 +725,7 @@ impl<H: AppLike> Screen<H> for AccountMenuScreen {
                     p,
                     &t,
                     TAG_SZ,
-                    crate::ui::theme::CHROME_GOLD,
+                    crate::ui::theme::accent_text(),
                     right,
                     q.cy() + TAG_INK_DY,
                     TAG_TRACK,

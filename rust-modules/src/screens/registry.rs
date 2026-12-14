@@ -74,6 +74,15 @@ pub(crate) enum PreferenceCmd {
     UpNextWindow { seconds: i64, reply: std::sync::mpsc::Sender<bool> },
     /// What a server-marked intro or credits segment does when the playhead reaches it (#370).
     MarkerPolicy { policy: crate::server::session::MarkerPolicy, reply: std::sync::mpsc::Sender<bool> },
+    /// The Ajustes/Apariencia controls (2026-12-14): UI text size, card labels, blurred backdrop,
+    /// the bar's clock and the hero's trailer autoplay.
+    TextScale { step: u8, reply: std::sync::mpsc::Sender<bool> },
+    CardLabels { mode: u8, reply: std::sync::mpsc::Sender<bool> },
+    BackdropBlur { on: bool, reply: std::sync::mpsc::Sender<bool> },
+    ShowClock { on: bool, reply: std::sync::mpsc::Sender<bool> },
+    TrailerAutoplay { on: bool, reply: std::sync::mpsc::Sender<bool> },
+    Theme { index: u8, reply: std::sync::mpsc::Sender<bool> },
+    Accent { index: u8, reply: std::sync::mpsc::Sender<bool> },
 }
 
 /// **What the item context menu asks of the loop**, once its own `step` has resolved the pressed

@@ -207,7 +207,7 @@ struct Backdrop {
 impl Backdrop {
     fn new() -> Self {
         Self {
-            wash: AmbientWash::flat(theme::SURFACE_APP),
+            wash: AmbientWash::flat(theme::surface_app()),
             grid_target: AmbientWash::blue(AmbientWash::BLUE_W),
             art: Spring::at(0.0),
             outgoing_art: Spring::at(0.0),
@@ -256,7 +256,7 @@ impl Backdrop {
         if self.outgoing_tex.0 != 0 {
             self.outgoing_art.step(1.0, AmbientWash::K, dt);
         }
-        if let Some(item) = grid_item.filter(|m| m.has_blur) {
+        if let Some(item) = grid_item.filter(|m| m.has_blur && crate::route::backdrop_blur()) {
             self.grid_target = AmbientWash::blue_keyed(item.blur, PageGround::CARD_W);
         }
         self.wash.step(
@@ -278,7 +278,7 @@ impl Backdrop {
         let incoming_a = reveal(self.tex.0, &self.art);
         let outgoing_a = reveal(self.outgoing_tex.0, &self.outgoing_art);
         let card_a = (incoming_a * (1.0 - env.sp)).clamp(0.0, 1.0);
-        p.rect(Rect::FULL, 0.0, theme::SURFACE_APP, theme::SURFACE_APP, 0.0);
+        p.rect(Rect::FULL, 0.0, theme::surface_app(), theme::surface_app(), 0.0);
         if card_a > 0.01 {
             let (inner, radius) = (landing_hero::CARD_INNER, landing_hero::CARD_RAD);
             let art = |tex: (u32, f32, f32), a: f32| {
@@ -324,12 +324,12 @@ impl Backdrop {
             // The ring LAST, so it survives the two washes: a 4px accent stroke on the card's own
             // radius, which is the reference's `border: 4px solid var(--acc)`.
             p.rring(landing_hero::CARD, radius, landing_hero::CARD_RING,
-                theme::with_a(crate::ui::ACCENT, card_a));
+                theme::with_a(theme::accent(), card_a));
         }
         // The DIVE: the panel takes the wash over as the card leaves, and the shelves rise on it.
         if env.sp > 0.001 {
             let wash = !wash_hidden(env.sp, incoming_a, slide.map(|_| outgoing_a))
-                && !self.wash.is_flat(theme::SURFACE_APP, AmbientWash::FLAT_EPS);
+                && !self.wash.is_flat(theme::surface_app(), AmbientWash::FLAT_EPS);
             if wash {
                 self.wash.draw_ground(p, Rect::FULL, None, None);
             }
@@ -1383,7 +1383,7 @@ impl HomeScreen {
             // The reference's focus face: a 4px accent outline at 4px offset — drawn at the
             // card's own radius, and OUTSIDE the plate so it reads as a ring around it.
             if focus == Some(Located::Library(index)) {
-                p.rring(r.inset(-4.0), LIBRARY_RAD + 4.0, 4.0, theme::with_a(crate::ui::ACCENT, a));
+                p.rring(r.inset(-4.0), LIBRARY_RAD + 4.0, 4.0, theme::with_a(theme::accent(), a));
             }
         }
         let _ = measure;
@@ -1475,7 +1475,7 @@ impl HomeScreen {
         let (fill, ink) = if primary {
             (theme::CHROME_TEXT, theme::CHROME_GROUND)
         } else {
-            (crate::ui::ACCENT, crate::ui::ACCENT_INK)
+            (theme::accent(), theme::ACCENT_INK)
         };
         Button::new(label.as_ptr(), theme::size::CAPTION, pill)
             .icon(Icon::Play)
@@ -2697,13 +2697,13 @@ fn row_reveal_band(top: f32, h: f32) -> (f32, f32) {
 
 fn wash_corners(hero: Option<&CatalogMovie>, grid: [[f32; 4]; 4], snap: f32) -> [[f32; 4]; 4] {
     let hero = hero
-        .filter(|m| m.has_blur)
+        .filter(|m| m.has_blur && crate::route::backdrop_blur())
         .map(|m| AmbientWash::blue_keyed(m.blur, HERO_WASH_W))
         .unwrap_or_else(|| AmbientWash::blue(HERO_WASH_W));
     let t = snap.clamp(0.0, 1.0);
     // A focused tile with no envelope of its own must not erase the backdrop the page already
     // had. Keep the hero's attenuated wash in that case; a real tile wash still takes over.
-    let grid = if grid == [theme::SURFACE_APP; 4] { hero } else { grid };
+    let grid = if grid == [theme::surface_app(); 4] { hero } else { grid };
     std::array::from_fn(|i| theme::mix(hero[i], grid[i], t))
 }
 fn wash_hidden(snap: f32, art: f32, outgoing: Option<f32>) -> bool {

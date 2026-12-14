@@ -447,7 +447,7 @@ impl SubtitlesPanelState {
             .alpha(appear)
             .translate(0.0, crate::ui::popover::Popover::RISE * (1.0 - appear));
         let r = self.panel_rect();
-        p.rect(r, 28.0, theme::PANEL_TOP, theme::PANEL_BOT, 0.0);
+        p.rect(r, 28.0, theme::panel_top(), theme::panel_bot(), 0.0);
         self.table.draw(p, r, measure);
     }
 }
