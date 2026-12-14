@@ -78,8 +78,11 @@ impl ServersPage {
     /// the password sign-in form in add-server mode. Two doors to a second server, kept apart: the
     /// Settings root's Quick Connect row, and this password row.
     ///
-    /// The sign-out row lives here rather than on the Settings root: it is an action about the
-    /// account this page lists, and the root reads better as the two doors that add a server.
+    /// **Cambiar servidor o perfil** (2026-12-14): each row is one profile ON one server (the
+    /// account name labels it, the URL is the detail), so this page is where both are changed.
+    /// The two ways to add one follow — by password and by Quick Connect. Signing out moved back
+    /// to the Settings root, where it is red and asks first: a destructive row on a picker was one
+    /// D-pad slip from a sign-out.
     fn sections(servers: &[ServerEntry], active: usize) -> Vec<Section> {
         let mut servers_section = Section::new("");
         for (i, server) in servers.iter().enumerate() {
@@ -94,12 +97,12 @@ impl ServersPage {
                 .detail(crate::i18n::msg::settings_servers_add_password_detail())
                 .chevron(true),
         );
-        let sign_out_section = Section::new("").row(
-            Row::new(crate::i18n::msg::settings_servers_disconnect())
-                .detail(crate::i18n::msg::settings_servers_disconnect_detail())
-                .destructive(true),
+        let quick_section = Section::new("").row(
+            Row::new(crate::i18n::msg::settings_servers_quick())
+                .detail(crate::i18n::msg::settings_servers_quick_detail())
+                .chevron(true),
         );
-        vec![servers_section, add_section, sign_out_section]
+        vec![servers_section, add_section, quick_section]
     }
 
     fn view(&self) -> TableScreen<'_> {
@@ -107,8 +110,8 @@ impl ServersPage {
             Header::new(
                 RouteLayout::screen(),
                 Some(crate::i18n::msg::settings_title()),
-                crate::i18n::msg::settings_servers_select(),
-                crate::i18n::msg::settings_servers_copy(),
+                crate::i18n::msg::settings_servers_switch(),
+                crate::i18n::msg::settings_servers_switch_copy(),
             )
             .with_back_disc(),
             &self.table,
@@ -125,9 +128,8 @@ impl ServersPage {
             // The *Add by password* row, the flat index right after the server rows.
             fx.push(Fx::App(AppFx::Loop(LoopReq::JfAddServer)));
         } else if row as usize == self.count + 1 {
-            // The sign-out row, last: it takes the active entry away and lands on the sign-in
-            // screen, which is what the Settings root's row used to do.
-            fx.push(Fx::App(AppFx::Loop(LoopReq::JfDisconnectServer)));
+            // *Conexión rápida*, last: the code-based add, over this page.
+            fx.push(Fx::App(AppFx::Loop(LoopReq::JfQuickConnect)));
         }
     }
 }
@@ -235,7 +237,7 @@ mod tests {
         );
         assert_eq!(page.count, 2);
         let rows: Vec<_> = page.table.sections.iter().flat_map(|s| &s.rows).collect();
-        assert_eq!(rows.len(), 4, "two server rows, the add row and sign out");
+        assert_eq!(rows.len(), 4, "two server rows, then the two ways to add one");
         assert_eq!(rows[0].label, "gleb");
         assert_eq!(rows[0].detail, "http://10.0.0.2:8096");
         assert!(!rows[0].checked);
@@ -243,7 +245,8 @@ mod tests {
         assert!(rows[1].checked, "the active server carries the check");
         assert_eq!(rows[2].label, crate::i18n::msg::settings_servers_add_password());
         assert!(rows[2].ticon.is_some(), "the add row wears the drill-in chevron");
-        assert_eq!(rows[3].label, crate::i18n::msg::settings_servers_disconnect());
+        assert_eq!(rows[3].label, crate::i18n::msg::settings_servers_quick());
+        assert!(rows.iter().all(|row| !row.destructive), "signing out lives on the Settings root");
     }
 
     /// A switch request names the list index of the pressed row.
@@ -290,10 +293,9 @@ mod tests {
         assert_eq!(reqs, vec![LoopReq::JfAddServer]);
     }
 
-    /// The sign-out row is the one after *Add by password*, and it asks the loop to drop the
-    /// active entry: the same request the Settings root used to raise.
+    /// The row after *Add by password* is Quick Connect.
     #[test]
-    fn activating_the_sign_out_row_requests_a_disconnect() {
+    fn activating_the_last_row_requests_quick_connect() {
         let mut page = ServersPage::with_servers(
             EntryId(0),
             vec![server("http://10.0.0.2:8096", "a"), server("http://10.0.0.3:8096", "b")],
@@ -302,7 +304,7 @@ mod tests {
         let mut out = Vec::new();
         let mut present = Present::new();
         let mut fx = Effects::new(&mut out, MachineId::Instance(InstanceId(0)), &mut present);
-        page.activate(3, &mut fx); // two server rows, the add row, then sign out
+        page.activate(3, &mut fx); // two server rows, the add row, then Quick Connect
         let reqs: Vec<_> = out
             .iter()
             .filter_map(|st| match &st.fx {
@@ -310,6 +312,6 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(reqs, vec![LoopReq::JfDisconnectServer]);
+        assert_eq!(reqs, vec![LoopReq::JfQuickConnect]);
     }
 }

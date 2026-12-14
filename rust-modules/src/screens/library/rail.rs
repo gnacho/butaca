@@ -141,7 +141,8 @@ impl RailPart {
             let focused = f.focus.current == Some(FocusKey { entry: self.entry, elem: self.elems[index] });
             let ink = if focused {
                 let disc = Rect::new(slot.cx() - 19.0, slot.cy() - 19.0, 38.0, 38.0);
-                q.rect(disc, 19.0, theme::CHROME_LIT, theme::CHROME_LIT, 0.0);
+                q.rect(disc, 19.0, theme::FOCUS_PLATE, theme::FOCUS_PLATE, 0.0);
+                q.rring(disc, 19.0, theme::FOCUS_RIM_W, theme::FOCUS_RIM);
                 theme::TEXT_PRIMARY
             } else if current == Some(index) { theme::TEXT_PRIMARY } else { theme::TEXT_SECONDARY };
             crate::ui::label::Label::new(label.as_ptr(), theme::size::CAPTION, ink).bold()

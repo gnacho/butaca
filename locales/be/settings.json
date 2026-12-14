@@ -1,6 +1,6 @@
 {
  "settings.title": "Налады",
- "settings.rail.account": "Уліковы запіс",
+ "settings.rail.account": "Уліковы запіс і сервер",
  "settings.rail.home": "Галоўны экран",
  "settings.rail.playback": "Прайграванне",
  "settings.rail.subtitles": "Субцітры",
@@ -245,5 +245,10 @@
  "settings.playback.subtitle_background.detail": "Плашка за тэкстам.",
  "settings.servers.change": "Змяніць сервер",
  "settings.servers.active_tag": "Актыўны",
- "settings.servers.change.detail": "Экраны паказваюць актыўны сервер. Кожны захоўвае ўласны ўваход."
+ "settings.servers.change.detail": "Экраны паказваюць актыўны сервер. Кожны захоўвае ўласны ўваход.",
+ "settings.servers.switch": "Змяніць сервер або профіль",
+ "settings.servers.switch.detail": "Усе серверы і профілі на гэтым тэлевізары",
+ "settings.servers.switch_copy": "Выберыце, хто глядзіць і на якім серверы. Кожны сервер захоўвае свой уваход.",
+ "settings.servers.disconnect_question": "Адключыцца ад гэтага сервера?",
+ "settings.servers.disconnect_body": "Гэты тэлевізар забудзе ўваход на гэты сервер. Яго можна дадаць зноў праз «Змяніць сервер або профіль»."
 }

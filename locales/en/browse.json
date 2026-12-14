@@ -2397,5 +2397,13 @@
   "browse.search.your_server": {
     "value": "your server",
     "description": "browse search your_server"
+  },
+  "browse.view.networks": {
+    "value": "Networks",
+    "description": "The Networks (studios) tab of a TV library in the Jellyfin-TV-style top bar"
+  },
+  "browse.view.upcoming": {
+    "value": "Upcoming",
+    "description": "The Upcoming tab of a TV library in the Jellyfin-TV-style top bar"
   }
 }

@@ -47,8 +47,9 @@ pub(crate) enum Action {
     /// A configured server row (index into `jellyfin::boot::load_servers`) — sign in against it
     /// and make it active, the same real action `ServersPage` requests.
     SwitchServer(usize),
-    /// The *Add by password* row — arm add-server mode on the sign-in form.
-    AddServer,
+    /// **Cambiar servidor o perfil** (2026-12-14) — open the one page that lists every server and
+    /// profile on this TV (`LoopReq::AccountServers`), rather than repeating that list here.
+    SwitchProfile,
 }
 
 /// The profile menu's element namespace for the two dynamic row kinds. The four fixed actions keep
@@ -67,7 +68,7 @@ impl Action {
             Action::Settings => 3,
             Action::SendDiagnostics => 4,
             Action::SwitchServer(i) => SERVER_BASE + i as u32,
-            Action::AddServer => ADD_ELEM,
+            Action::SwitchProfile => ADD_ELEM,
         }
     }
 }
@@ -261,7 +262,7 @@ fn label(a: Action) -> &'static str {
         Action::SignIn => crate::i18n::msg::settings_account_sign_in(),
         Action::Settings => crate::i18n::msg::settings_account_settings(),
         Action::SendDiagnostics => crate::i18n::msg::settings_account_diagnostics(),
-        Action::AddServer => crate::i18n::msg::settings_servers_add_password(),
+        Action::SwitchProfile => crate::i18n::msg::settings_servers_switch(),
         Action::None | Action::SwitchServer(_) => "",
     }
 }
@@ -378,12 +379,15 @@ impl AccountMenuScreen {
         self.servers = servers;
         self.active = active;
         self.rows.clear();
-        for i in 0..self.servers.len() {
-            self.rows.push(Action::SwitchServer(i));
+        // **Only the ACTIVE server's card**, then the one door to change it (2026-12-14): the
+        // menu says where you are and offers *Cambiar servidor o perfil*; the full list of
+        // servers and profiles lives on that page, so the menu stays two presses short.
+        if self.active < self.servers.len() {
+            self.rows.push(Action::SwitchServer(self.active));
         }
-        self.rows.push(Action::AddServer);
-        // The native additions follow, below the server choices: sign-in/sign-out, Settings, and
-        // the compile-time lab action.
+        self.rows.push(Action::SwitchProfile);
+        // The native additions follow: sign-in when signed out, Settings, and the compile-time
+        // lab action.
         self.rows.extend(rows_for(signed_in));
         // **The panel is the PROFILE's, not the server picker's** (#503): it carries the server
         // list, the door to add one AND Settings, so its title is whose menu this is — the signed
@@ -428,8 +432,9 @@ impl AccountMenuScreen {
             Action::SignIn => Some(LoopReq::AccountSignIn),
             Action::Settings => Some(LoopReq::AccountSettings),
             Action::SendDiagnostics => Some(LoopReq::AccountSendDiagnostics),
-            Action::SwitchServer(i) => Some(LoopReq::JfSwitchServer(i)),
-            Action::AddServer => Some(LoopReq::JfAddServer),
+            // The active server's card is a statement of where you are; pressing it opens the
+            // same page as the door below it rather than re-signing into the server you are on.
+            Action::SwitchServer(_) | Action::SwitchProfile => Some(LoopReq::AccountServers),
             Action::None => None,
         };
         if let Some(req) = req {
@@ -465,9 +470,9 @@ impl AccountMenuScreen {
                     active: *idx == self.active,
                 }
             }
-            Some(Action::AddServer) => RowFace::Add {
-                name: crate::i18n::msg::settings_servers_add(),
-                detail: crate::i18n::msg::settings_servers_add_detail(),
+            Some(Action::SwitchProfile) => RowFace::Add {
+                name: crate::i18n::msg::settings_servers_switch(),
+                detail: crate::i18n::msg::settings_servers_switch_detail(),
             },
             Some(a) => RowFace::Action { name: label(*a) },
             None => RowFace::Action { name: "" },
@@ -680,10 +685,9 @@ impl<H: AppLike> Screen<H> for AccountMenuScreen {
                 RowFace::Add { name, detail } => (*name, Some(*detail), false, false),
                 RowFace::Action { name } => (*name, None, false, false),
             };
-            let name_text = match &face {
-                RowFace::Add { .. } => format!("+ {name}"),
-                _ => name.to_string(),
-            };
+            // The door card names a destination now (*Cambiar servidor o perfil*), not an
+            // addition, so it carries no `+`.
+            let name_text = name.to_string();
             let name_cs = std::ffi::CString::new(name_text).unwrap_or_default();
             // `.sm-server .who b` computes to **900** — Manrope's ExtraBold cut, one notch above the
             // avatar's 800 and two above the interface's 700. It is the heaviest cut the reference
@@ -778,7 +782,7 @@ mod tests {
         let mut menu = AccountMenuScreen::new(EntryId(0));
         menu.build();
         // The reference's dialog plus the one press a signed-out menu has nowhere else.
-        assert_eq!(menu.rows, vec![Action::AddServer, Action::SignIn, Action::Settings]);
+        assert_eq!(menu.rows, vec![Action::SwitchProfile, Action::SignIn, Action::Settings]);
     }
 
     #[test]
@@ -797,9 +801,10 @@ mod tests {
         assert!(menu.built);
         assert_eq!(menu.header, "demo",
             "the profile menu is titled with the signed-in account's own name (#503)");
-        // **Signed in, the dialog is the server cards and *Add server*, then Settings** (which
-        // moved here from the bar's gear, #503). `Cerrar sesión` is Settings' own row.
-        assert_eq!(menu.rows, vec![Action::AddServer, Action::Settings]);
+        // **Signed in, the dialog is the active server's card (none configured here), the door to
+        // Cambiar servidor o perfil, then Settings** (2026-12-14). `Desconectar` is Settings' own
+        // row, behind a confirmation.
+        assert_eq!(menu.rows, vec![Action::SwitchProfile, Action::Settings]);
 
         crate::jellyfin::uninstall();
         let _ = server.finish();

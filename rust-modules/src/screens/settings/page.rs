@@ -206,6 +206,17 @@ struct State {
     confirming: bool,
     affirmative: bool,
     alert_scroll: u32,
+    /// Which question the page's one alert is asking ([`AlertKind`]).
+    alert_kind: AlertKind,
+}
+
+/// **The two questions the Settings root can ask** before acting: forcing direct play, and —
+/// since 2026-12-14 — disconnecting from the server, which used to happen on one press.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+enum AlertKind {
+    #[default]
+    ForceDirectPlay,
+    Disconnect,
 }
 
 impl LogicalState for State {
@@ -219,6 +230,7 @@ impl LogicalState for State {
             .bool(self.confirming)
             .bool(self.affirmative)
             .u32(self.alert_scroll)
+            .u8(self.alert_kind as u8)
             .u32(self.values.len() as u32);
         for v in &self.values {
             c.str(v);
@@ -284,6 +296,7 @@ impl RootPage {
                 direct_play: crate::route::direct_play_mode(),
                 values: Vec::new(),
                 confirming: false,
+                alert_kind: AlertKind::ForceDirectPlay,
                 affirmative: false,
                 alert_scroll: 0,
             },
@@ -809,7 +822,7 @@ impl RootPage {
             url
         };
         triples.push((
-            Row::new(crate::i18n::msg::settings_servers_current())
+            Row::new(crate::i18n::msg::settings_servers_switch())
                 .detail(detail)
                 // **A connected server wears the dot** (the mockup's own mark): its value is a
                 // STATE, not a choice, and the dot is what says so before the words are read.
@@ -941,6 +954,12 @@ impl RootPage {
         self.focus(fx, GroupId(0));
     }
 
+    /// Whether the page is asking the Desconectar question (test read-out).
+    #[cfg(test)]
+    pub(super) fn asking_to_disconnect(&self) -> bool {
+        self.state.confirming && self.state.alert_kind == AlertKind::Disconnect && self.alert.is_open()
+    }
+
     pub(super) fn activate(&mut self, row: usize, fx: &mut Effects<'_, InnerHost>) {
         if self.state.busy {
             return;
@@ -966,6 +985,8 @@ impl RootPage {
                 if value == Value::DirectPlay(DirectPlayMode::Forced)
                     && self.state.direct_play != DirectPlayMode::Forced
                 {
+                    self.state.alert_kind = AlertKind::ForceDirectPlay;
+                    self.alert.relabel(crate::i18n::msg::settings_playback_enable_force_c());
                     self.alert.open(
                         crate::i18n::msg::settings_playback_force_question_c(),
                         crate::i18n::msg::settings_playback_force_body(),
@@ -998,7 +1019,21 @@ impl RootPage {
             }
             Action::Servers => fx.push(Fx::Nav(NavOp::Push(SettingsPage::Servers))),
             Action::AddServer => fx.push(Fx::App(AppFx::Loop(super::super::registry::LoopReq::JfQuickConnect))),
-            Action::SignOut => fx.push(Fx::App(AppFx::Loop(super::super::registry::LoopReq::JfDisconnectServer))),
+            // **Desconectar asks first** (2026-12-14): it signs this TV out of the server and
+            // lands on the sign-in screen, which is too much to happen on one press.
+            Action::SignOut => {
+                self.state.alert_kind = AlertKind::Disconnect;
+                self.alert.open_destructive(
+                    crate::i18n::msg::settings_servers_disconnect_question_c(),
+                    crate::i18n::msg::settings_servers_disconnect_body(),
+                    crate::i18n::msg::settings_servers_disconnect_c(),
+                );
+                self.state.confirming = true;
+                self.state.affirmative = false;
+                self.state.alert_scroll = self.alert.scroll_target_bits();
+                self.focus(fx, ALERT_GROUP);
+                return;
+            }
         }
         fx.invalidate(crate::ui::present::Provenance::Input);
     }
@@ -1163,6 +1198,17 @@ impl Machine<InnerHost> for RootPage {
                 self.state.affirmative = self.alert.choice();
                 self.state.alert_scroll = self.alert.scroll_target_bits();
                 return handled;
+            }
+            PromptStep::Answer(yes) if self.state.alert_kind == AlertKind::Disconnect => {
+                self.state.confirming = false;
+                self.state.alert_kind = AlertKind::ForceDirectPlay;
+                self.alert.relabel(crate::i18n::msg::settings_playback_enable_force_c());
+                if yes {
+                    fx.push(Fx::App(AppFx::Loop(super::super::registry::LoopReq::JfDisconnectServer)));
+                }
+                self.focus(fx, GroupId(0));
+                fx.invalidate(crate::ui::present::Provenance::Input);
+                return Handled::Yes;
             }
             PromptStep::Answer(yes) => {
                 if yes {
@@ -1777,7 +1823,7 @@ mod tests {
                     crate::i18n::msg::settings_library_recently_added(),
                     "row {i} is not the switch its action toggles"
                 ),
-                Action::Servers => assert_eq!(row.label, crate::i18n::msg::settings_servers_current()),
+                Action::Servers => assert_eq!(row.label, crate::i18n::msg::settings_servers_switch()),
                 Action::AddServer => assert_eq!(row.label, crate::i18n::msg::settings_servers_add()),
                 Action::SignOut => {
                     assert_eq!(row.label, crate::i18n::msg::settings_servers_disconnect())

@@ -340,7 +340,7 @@ fn recents<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '_, H>, p
                 ),
                 crate::ui::table::PILL_RAD,
                 crate::ui::table::PILL_RAD,
-                theme::CHROME_LIT,
+                theme::FOCUS_PLATE,
             );
         }
         let Some(run) = screen.render.recent_runs.get(index) else {

@@ -39,13 +39,18 @@ impl<'a> ValueChip<'a> {
 
 impl View for ValueChip<'_> {
     fn draw(&self, _: &Env, p: Painter) {
+        // Focus is the lavender plate and its rim (2026-12-14), the same face as every other
+        // control; the violet fill it used read as "this filter is active".
         let (fill, value_ink, name_ink) = if self.focused {
-            (super::ACCENT, super::ACCENT_INK, theme::with_a(super::ACCENT_INK, NOTE_ALPHA))
+            (theme::FOCUS_PLATE, theme::TEXT_PRIMARY, theme::TEXT_SECONDARY)
         } else {
             (theme::CONTROL_IDLE_FILL, theme::CONTROL_IDLE_INK, theme::TEXT_SECONDARY)
         };
         let r = self.rect;
         p.rrect(r, r.h * 0.5, r.h * 0.5, fill);
+        if self.focused {
+            p.rring(r, r.h * 0.5, theme::FOCUS_RIM_W, theme::FOCUS_RIM);
+        }
         let y = crate::text::text_vcenter_y(theme::size::LABEL, 1, r.y + r.h * 0.5);
         let mut x = r.x + PAD;
         x += p.text(self.name.as_ptr(), x, y, theme::size::LABEL, name_ink, 0, 0);
@@ -56,7 +61,7 @@ impl View for ValueChip<'_> {
                 theme::with_a(value_ink, NOTE_ALPHA), 0, 0);
         }
         icons::draw(p, self.icon, Rect::new(x + ICON_GAP, r.y + (r.h - ICON_SIZE) * 0.5, ICON_SIZE, ICON_SIZE),
-            if self.focused { super::ACCENT_INK } else { theme::TEXT_SECONDARY });
+            if self.focused { theme::TEXT_PRIMARY } else { theme::TEXT_SECONDARY });
     }
 }
 

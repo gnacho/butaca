@@ -1,0 +1,9 @@
+{
+  "expected": "0x6034b81edeb04330",
+  "first_frame": 45,
+  "from_state_fp": 11278721810121708147,
+  "got": "0xede1a88f28425335",
+  "preceding_event_kinds": [],
+  "reason": "the Settings root and the unprofiled server rows were reorganised (account category renamed Cuenta y servidor, Disconnect moved to the root behind a confirmation, the profile menu now opens the server/profile page), so the frame that mounts Settings carries a new state and measures the new row label 'Switch server or profile'",
+  "to_state_fp": 11278721810121708147
+}

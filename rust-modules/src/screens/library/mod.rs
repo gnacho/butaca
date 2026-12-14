@@ -806,7 +806,10 @@ impl LibraryScreen {
             Some(4) => Some(LibraryReq::Account),
             Some(5) => Some(LibraryReq::Tab(HomeTab::Videos)),
             Some(6) => Some(LibraryReq::Tab(HomeTab::Favorites)),
-            _ => None,
+            // The library row's own marks and tabs.
+            _ if elem == crate::ui::dispatch::LIBRARY_BACK_KEY => Some(LibraryReq::BackToHome { kind: self.kind }),
+            _ => crate::collection::LibView::from_strip_key(elem)
+                .map(|view| LibraryReq::View { kind: self.kind, view }),
         };
         if let Some(req) = req { fx.push(Fx::App(AppFx::Library(req))); return Handled::Yes; }
         if elem == RETRY && self.readout == Readout::Failed

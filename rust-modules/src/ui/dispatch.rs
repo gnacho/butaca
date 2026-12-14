@@ -48,6 +48,13 @@ use super::{Painter, Rect};
 /// A removed pill therefore cannot renumber another destination or collide with a page's tile.
 pub const STRIP_BASE: u32 = 0xFFFF_0000;
 
+/// The Back mark of a library's own bar (`app::chrome::ChromeMode::Library`), a stable id the
+/// global row of destinations never uses.
+pub const LIBRARY_BACK_KEY: u32 = STRIP_BASE + 7;
+
+/// The first library-view key: `LIBRARY_VIEW_KEY_BASE + LibView::id()`.
+pub const LIBRARY_VIEW_KEY_BASE: u32 = STRIP_BASE + 16;
+
 /// The Back control's group id - the second chrome group the dispatcher composes above the page's
 /// own, the twin of `containers::tabs::STRIP`. One element, addressed by
 /// `ui::table_screen::CRUMB_ELEM` (`screens::registry::HEADER_CRUMB` on the screen side), and it

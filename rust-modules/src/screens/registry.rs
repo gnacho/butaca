@@ -255,6 +255,9 @@ pub(crate) enum LibraryReq {
     OpenGenre(String),
     /// **The menu's Playlists row**: open the playlists page (a destination, not a listing type).
     Playlists,
+    /// **A tab of a library's own bar** (2026-12-14): `Main` is the Library page, every other
+    /// view is its listing over the shared paged grid.
+    View { kind: crate::stores::browse::SecKind, view: crate::collection::LibView },
 }
 
 /// **Bounded actions emitted by the owned Playlists page.** The page names the item; the loop
@@ -1247,6 +1250,10 @@ pub(crate) enum LoopReq {
     /// software, and LG requires the privacy notice to be readable in the app rather than only on
     /// the store listing.
     AccountSettings,
+    /// **The account menu's *Cambiar servidor o perfil*** (2026-12-14): PRESENTS the Settings
+    /// surface rooted at its server-and-profile page — one place to change who is watching and on
+    /// which server, instead of a second copy of that list inside the menu.
+    AccountServers,
     /// Lab builds only, and it changes no route: the tester stays where they were and the toast
     /// says what happened.
     AccountSendDiagnostics,
@@ -1756,7 +1763,7 @@ impl crate::ui::screen::ScreenArg for AppArg {
     fn chrome(&self) -> Chrome {
         match self {
             AppArg::Home | AppArg::Library | AppArg::Search => Chrome::TabBar,
-            AppArg::Content(ContentArg::Collection(id)) if id.is_favorites() => Chrome::TabBar,
+            AppArg::Content(ContentArg::Collection(id)) if id.is_listing() => Chrome::TabBar,
             // **The detail page has NO bar and keeps the clock** (the reference draws a back disc
             // and the time, nothing else). It wore the shared bar from mockup phase 1; phase 4
             // takes it off, which is what makes the header's own disc the page's way back.

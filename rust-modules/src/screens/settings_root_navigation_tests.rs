@@ -163,7 +163,7 @@ fn navigation_rows_push_their_existing_pages_and_sign_out_disconnects() {
     let _g = crate::testlock::serial();
     let _sess = scratch_session("root-preference-actions");
     for (label, wanted) in [
-        (crate::i18n::msg::settings_servers_current(), SettingsPage::Servers),
+        (crate::i18n::msg::settings_servers_switch(), SettingsPage::Servers),
     ] {
         let mut root = RootPage::new(EntryId(0));
         let mut out = Vec::new();
@@ -181,8 +181,11 @@ fn navigation_rows_push_their_existing_pages_and_sign_out_disconnects() {
     let mut fx = Effects::new(&mut out, MachineId::Instance(InstanceId(0)), &mut present);
     let sign_out = row_of(&root, crate::i18n::msg::settings_servers_disconnect());
     root.activate(sign_out as usize, &mut fx);
-    assert!(out.iter().any(|st| matches!(st.fx, Fx::App(AppFx::Loop(LoopReq::JfDisconnectServer)))),
-        "the disconnect row uses the existing disconnect flow");
+    // **Desconectar asks first** (2026-12-14): the press opens the destructive confirmation and
+    // requests nothing yet; the existing disconnect flow runs only on the alert's affirmative.
+    assert!(!out.iter().any(|st| matches!(st.fx, Fx::App(AppFx::Loop(LoopReq::JfDisconnectServer)))),
+        "one press must not sign the television out");
+    assert!(root.asking_to_disconnect(), "the press opens the Desconectar question");
     assert!(!out.iter().any(|st| matches!(st.fx, Fx::Nav(_))));
 }
 
