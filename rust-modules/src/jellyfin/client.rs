@@ -837,6 +837,69 @@ impl JfClient {
         ))
     }
 
+    /// **One page of a library VIEW** (2026-12-14, the Jellyfin-TV-style library tabs). `types`
+    /// is the kind's `IncludeItemTypes` (`Movie`, `Series`, `Video`). Every view is an `Items`
+    /// envelope, so the grid maps the rows the way it maps any listing; genres and studios come
+    /// back as their own `Genre`/`Studio` items, which the caller turns into tiles.
+    pub(crate) fn library_view_page(
+        &self,
+        view: crate::collection::LibView,
+        types: &str,
+        start: i64,
+        limit: i64,
+    ) -> Option<ItemsResult> {
+        use crate::collection::LibView;
+        let user_id = self.user_id()?;
+        let paging = format!("StartIndex={start}&Limit={limit}");
+        let fields = format!("Fields={}&EnableImageTypes=Primary,Backdrop", Self::LISTING_FIELDS);
+        let path = match view {
+            // `Main` is the Library page, never a listing; answering it like Favorites keeps a
+            // stray request harmless.
+            LibView::Main | LibView::Favorites => format!(
+                "/Users/{user_id}/Items?Recursive=true&IncludeItemTypes={types}&Filters=IsFavorite\
+                 &SortBy=SortName&SortOrder=Ascending&{paging}&{fields}"),
+            LibView::Suggestions => format!(
+                "/Users/{user_id}/Suggestions?Type={types}&{paging}&{fields}"),
+            LibView::Collections => format!(
+                "/Users/{user_id}/Items?Recursive=true&IncludeItemTypes=BoxSet\
+                 &SortBy=SortName&SortOrder=Ascending&{paging}&{fields}"),
+            LibView::Genres => format!(
+                "/Genres?UserId={user_id}&IncludeItemTypes={types}&Recursive=true\
+                 &SortBy=SortName&SortOrder=Ascending&{paging}&EnableImageTypes=Primary"),
+            LibView::Studios => format!(
+                "/Studios?UserId={user_id}&IncludeItemTypes={types}&Recursive=true\
+                 &SortBy=SortName&SortOrder=Ascending&{paging}&EnableImageTypes=Primary"),
+            LibView::Upcoming => format!(
+                "/Shows/Upcoming?UserId={user_id}&{paging}&{fields}"),
+            LibView::Episodes => format!(
+                "/Users/{user_id}/Items?Recursive=true&IncludeItemTypes=Episode\
+                 &SortBy=DatePremiered,SortName&SortOrder=Descending&{paging}&{fields}"),
+        };
+        self.get_json(&path)
+    }
+
+    /// One page of the items tagged with a genre — the grid a Géneros tile opens.
+    pub(crate) fn genre_items(&self, genre_id: &str, types: &str, start: i64, limit: i64) -> Option<ItemsResult> {
+        let user_id = self.user_id()?;
+        self.get_json(&format!(
+            "/Users/{user_id}/Items?Recursive=true&IncludeItemTypes={types}&GenreIds={genre_id}\
+             &SortBy=SortName&SortOrder=Ascending&StartIndex={start}&Limit={limit}\
+             &Fields={}&EnableImageTypes=Primary,Backdrop",
+            Self::LISTING_FIELDS
+        ))
+    }
+
+    /// One page of the items from one studio or network — the grid a Redes tile opens.
+    pub(crate) fn studio_items(&self, studio_id: &str, types: &str, start: i64, limit: i64) -> Option<ItemsResult> {
+        let user_id = self.user_id()?;
+        self.get_json(&format!(
+            "/Users/{user_id}/Items?Recursive=true&IncludeItemTypes={types}&StudioIds={studio_id}\
+             &SortBy=SortName&SortOrder=Ascending&StartIndex={start}&Limit={limit}\
+             &Fields={}&EnableImageTypes=Primary,Backdrop",
+            Self::LISTING_FIELDS
+        ))
+    }
+
     pub(crate) fn collection_children(
         &self,
         boxset_id: &str,

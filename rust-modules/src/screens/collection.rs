@@ -213,8 +213,14 @@ impl CollectionScreen {
     }
 
     fn activate_strip<H: ContentLike + CollectionLike>(&self, elem: u32, fx: &mut Effects<'_, H>) -> Handled {
-        if !self.id.is_favorites() { return Handled::No; }
+        if !self.id.is_listing() { return Handled::No; }
+        let library = self.id.library_view();
         let req = match elem.checked_sub(crate::ui::dispatch::STRIP_BASE) {
+            _ if elem == crate::ui::dispatch::LIBRARY_BACK_KEY => {
+                library.map(|(kind, _)| LibraryReq::BackToHome { kind })
+            }
+            _ if crate::collection::LibView::from_strip_key(elem).is_some() => library.zip(crate::collection::LibView::from_strip_key(elem))
+                .map(|((kind, _), view)| LibraryReq::View { kind, view }),
             Some(0) => Some(LibraryReq::Tab(HomeTab::Home)),
             Some(1) => Some(LibraryReq::Tab(HomeTab::Movies)),
             Some(2) => Some(LibraryReq::Tab(HomeTab::Shows)),
@@ -251,7 +257,7 @@ impl CollectionScreen {
             self.links_c.push(Link { from: HEADER_GROUP, dir: Dir::Down, to: GRID_GROUP });
             self.links_c.push(Link { from: GRID_GROUP, dir: Dir::Up, to: HEADER_GROUP });
         }
-        if self.id.is_favorites() && !collection.items.is_empty() {
+        if self.id.is_listing() && !collection.items.is_empty() {
             // Favorites wears the shared tab bar. An ordinary collection keeps its own full-page
             // focus graph: there is no visible strip for these links to reach.
             self.links_c.push(Link { from: STRIP, dir: Dir::Down, to: GRID_GROUP });
@@ -469,22 +475,22 @@ impl CollectionScreen {
     /// collection mark would read as a stray icon before the grid appears, so this page draws no
     /// header art at all; every ordinary collection keeps its tile.
     fn shows_header_art(&self, _collection: &Collection) -> bool {
-        !self.id.is_favorites()
+        !self.id.is_listing()
     }
 
     /// The page's grid top: the shared geometry, or the compact one the favourites page uses
     /// because its header carries no art and no fetched summary (#318).
-    fn grid_top(&self) -> f32 { if self.id.is_favorites() { FAV_GRID_TOP } else { GRID_TOP } }
+    fn grid_top(&self) -> f32 { if self.id.is_listing() { FAV_GRID_TOP } else { GRID_TOP } }
 
     /// The "Items" heading's cap top, under the header the page actually draws.
     fn items_heading_y(&self) -> f32 {
-        if self.id.is_favorites() { FAV_ITEMS_HEADING_Y } else { ITEMS_HEADING_Y }
+        if self.id.is_listing() { FAV_ITEMS_HEADING_Y } else { ITEMS_HEADING_Y }
     }
 
     /// The header text column's left edge and width: beside the art, or the full content width
     /// on a page that draws none.
-    fn text_x(&self) -> f32 { if self.id.is_favorites() { MARGIN_X } else { COL_X } }
-    fn text_w(&self) -> f32 { if self.id.is_favorites() { SCR_W - 2.0 * MARGIN_X } else { TEXT_W } }
+    fn text_x(&self) -> f32 { if self.id.is_listing() { MARGIN_X } else { COL_X } }
+    fn text_w(&self) -> f32 { if self.id.is_listing() { SCR_W - 2.0 * MARGIN_X } else { TEXT_W } }
 
     fn draw_header(&self, p: Painter, collection: &Collection, focused: bool,
         measure: &dyn crate::ui::machine::Measure) {
@@ -513,7 +519,7 @@ impl CollectionScreen {
         // shared wordmark already owns that corner, so a `Favoritos` title landed under the
         // `butaca` mark and read as two logos stacked. The strip's own pill names the page, and
         // the grid heading below still says what the list is.
-        if !self.id.is_favorites() {
+        if !self.id.is_listing() {
             let title = measure.fit_line(name, text_w, theme::size::DISPLAY, true);
             Label::new(title.as_ptr(), theme::size::DISPLAY, theme::TEXT_PRIMARY).bold()
                 .v(VAlign::CapTop).draw(p, Rect::new(text_x, HEADER_TOP + dy, text_w, 0.0));
@@ -625,8 +631,8 @@ impl<H: ContentLike + CollectionLike> Focusable<H> for CollectionScreen {
                 extent: self.header_rect(), len: 1, elem: ElemKind::Bare });
         }
         if collection.status == CollectionStatus::Failed {
-            let rect = Self::status_overlay(Some(collection), cx.tick.ms, cx.measure, self.id.is_favorites()).action_frame_measured(cx.measure)
-                .unwrap_or(Self::status_frame(self.id.is_favorites()));
+            let rect = Self::status_overlay(Some(collection), cx.tick.ms, cx.measure, self.id.is_listing()).action_frame_measured(cx.measure)
+                .unwrap_or(Self::status_frame(self.id.is_listing()));
             out.push(GroupSpec { id: STATUS_GROUP, kind: GroupKind::Free, seat: Seat::First,
                 reachable: AxisMask::BOTH, edge: [EdgeRule::Stop; 4], extent: rect, len: 1, elem: ElemKind::Bare });
         }
@@ -655,7 +661,7 @@ impl<H: ContentLike + CollectionLike> Focusable<H> for CollectionScreen {
                 Some(Placed { rect, rest_rect: rect, clip: Rect::FULL, index: Some(0) })
             }
             Located::Retry => {
-                let rect = Self::status_overlay(Some(collection), cx.tick.ms, cx.measure, self.id.is_favorites()).action_frame_measured(cx.measure)?;
+                let rect = Self::status_overlay(Some(collection), cx.tick.ms, cx.measure, self.id.is_listing()).action_frame_measured(cx.measure)?;
                 Some(Placed { rect, rest_rect: rect, clip: Rect::FULL, index: Some(0) })
             }
             Located::Card(index) => {
@@ -713,7 +719,7 @@ impl<H: ContentLike + CollectionLike> Machine<H> for CollectionScreen {
                 }
                 fx.invalidate(Provenance::Input); Handled::Yes
             }
-            ScreenEvent::Activate(elem) if !self.id.is_favorites()
+            ScreenEvent::Activate(elem) if !self.id.is_listing()
                 && *elem == crate::screens::registry::HEADER_CRUMB => {
                 fx.push(crate::ui::machine::Fx::App(AppFx::Content(ContentReq::Back))); Handled::Yes
             }
@@ -723,16 +729,26 @@ impl<H: ContentLike + CollectionLike> Machine<H> for CollectionScreen {
             ScreenEvent::Activate(elem) if *elem == HEADER_ELEM => {
                 self.activate_header(cx, fx); Handled::Yes
             }
-            ScreenEvent::Activate(elem) if self.id.is_favorites()
+            ScreenEvent::Activate(elem) if self.id.is_listing()
                 && *elem >= crate::ui::dispatch::STRIP_BASE => self.activate_strip(*elem, fx),
             ScreenEvent::PressCommit(_) => {
-                if let Some(key) = cx.focus.current.filter(|key| self.id.is_favorites()
+                if let Some(key) = cx.focus.current.filter(|key| self.id.is_listing()
                     && key.elem >= crate::ui::dispatch::STRIP_BASE) {
                     return self.activate_strip(key.elem, fx);
                 }
                 if let Some(item) = self.focused_item(cx.focus.current, cx) {
-                    fx.push(crate::ui::machine::Fx::App(AppFx::Content(ContentReq::Push(
-                        ContentArg::Detail { sid: item.sid, rk: item.rk.clone() }))));
+                    // A listing tile (a genre, a studio) opens its own listing, and a box set
+                    // opens as a collection; everything else is an item with a detail page.
+                    let arg = if item.rk.starts_with('@') {
+                        ContentArg::Collection(crate::collection::CollectionRef {
+                            sid: item.sid, rk: item.rk.clone(), sec: 0, tag: 0, name: item.title.clone() })
+                    } else if item.kind == crate::catalog::KIND_COLLECTION {
+                        ContentArg::Collection(crate::collection::CollectionRef::by_rk(
+                            item.sid, &item.rk, 0, &item.title))
+                    } else {
+                        ContentArg::Detail { sid: item.sid, rk: item.rk.clone() }
+                    };
+                    fx.push(crate::ui::machine::Fx::App(AppFx::Content(ContentReq::Push(arg))));
                 }
                 Handled::Yes
             }
@@ -783,7 +799,7 @@ impl<H: ContentLike + CollectionLike> Screen<H> for CollectionScreen {
     fn crumb(&self, _cx: &Cx<'_, H>) -> Option<std::borrow::Cow<'_, str>> { None }
     fn back_control(&self, _cx: &Cx<'_, H>) -> Option<crate::ui::Rect> {
         // the Favourites page wears no disc: it is a root, not a page you left
-        (!self.id.is_favorites()).then(crate::ui::widgets::back_control_frame)
+        (!self.id.is_listing()).then(crate::ui::widgets::back_control_frame)
     }
     fn prepare(&mut self, _budget: &mut crate::ui::frame::Budget, _cx: &Cx<'_, H>) {}
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, H>) {
@@ -802,7 +818,7 @@ impl<H: ContentLike + CollectionLike> Screen<H> for CollectionScreen {
             }
             if collection.status == CollectionStatus::Ready { self.draw_grid(f, collection); }
             else {
-                let overlay = Self::status_overlay(Some(collection), f.cx.tick.ms, f.measure, self.id.is_favorites())
+                let overlay = Self::status_overlay(Some(collection), f.cx.tick.ms, f.measure, self.id.is_listing())
                     .focused(f.focus.current.is_some_and(|key| key.entry == self.entry && key.elem == RETRY_ELEM));
                 overlay.draw_measured(&Env::inert(), p, f.measure);
                 if let Some(rect) = overlay.action_frame_measured(f.measure) {
@@ -811,9 +827,9 @@ impl<H: ContentLike + CollectionLike> Screen<H> for CollectionScreen {
                 }
             }
         } else {
-            Self::status_overlay(None, f.cx.tick.ms, f.measure, self.id.is_favorites()).draw_measured(&Env::inert(), p, f.measure);
+            Self::status_overlay(None, f.cx.tick.ms, f.measure, self.id.is_listing()).draw_measured(&Env::inert(), p, f.measure);
         }
-        if !self.id.is_favorites() {
+        if !self.id.is_listing() {
             crate::ui::widgets::draw_back_control(p, crate::ui::widgets::back_control_focused(f));
             crate::ui::widgets::back_control_stop(f, self.entry, crate::screens::registry::HEADER_CRUMB);
         }

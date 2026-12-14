@@ -559,5 +559,7 @@
     "other": "{count} fuentes compartidas"
   },
   "browse.search.unreachable": "No se puede conectar con {sources}",
-  "browse.search.your_server": "tu servidor"
+  "browse.search.your_server": "tu servidor",
+  "browse.view.networks": "Redes",
+  "browse.view.upcoming": "Próximamente"
 }

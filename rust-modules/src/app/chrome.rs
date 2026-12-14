@@ -6,6 +6,27 @@ use crate::ui::dispatch::STRIP_BASE;
 use crate::ui::machine::{FocusKey, Measure};
 use crate::ui::widgets::{self, ChromeRead, ProfileChipRead, TabLabels, TopFocus};
 use crate::stores::browse::{DirectoryView, SecKind};
+use crate::collection::LibView;
+
+/// **Which vocabulary the shared bar speaks** (2026-12-14, the Jellyfin-TV-style bar). On Home,
+/// Search, Favorites, Detail and Settings it is the GLOBAL row of destinations. Inside a library —
+/// the Library page itself or one of its view listings — it becomes that library's own row:
+/// a Back mark, a Home mark, the kind's tabs ([`LibView::tabs`]) and the Search mark.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) enum ChromeMode {
+    #[default]
+    Global,
+    Library(SecKind),
+}
+
+/// The Back mark of a library row, owned by the strip's control namespace.
+pub(crate) const BACK_KEY: u32 = crate::ui::dispatch::LIBRARY_BACK_KEY;
+
+/// The strip key of one library view.
+pub(crate) fn view_key(view: LibView) -> u32 {
+    view.strip_key()
+}
+
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Pill {
@@ -62,6 +83,10 @@ fn pill_index(
 #[derive(Default)]
 pub(crate) struct ChromeSnapshot {
     tabs_generation: Option<u32>,
+    /// The vocabulary asked for this frame ([`Self::set_mode`]) and the one the labels were built
+    /// for; a difference rebuilds them exactly as a new directory generation does.
+    mode: ChromeMode,
+    built_mode: Option<ChromeMode>,
     profile_generation: Option<u32>,
     session_watch: crate::server::session::VisibleSessionWatch,
     labels: Vec<String>,
@@ -84,10 +109,35 @@ impl ChromeSnapshot {
     pub(crate) fn refresh_with_profile(&mut self, measure: &dyn Measure, directory: DirectoryView<'_>,
         captured: Option<(&crate::server::session::CurrentProfile, &crate::server::session::Session)>) {
         let generation = directory.tabs_gen();
-        if self.tabs_generation != Some(generation) {
+        if self.tabs_generation != Some(generation) || self.built_mode != Some(self.mode) {
             self.labels.clear();
             self.icons.clear();
             self.keys.clear();
+            self.built_mode = Some(self.mode);
+        }
+        if let (ChromeMode::Library(kind), true) = (self.mode, self.labels.is_empty()) {
+            // **A library's own row**: Back and Home as bare marks at the leading edge, the kind's
+            // tabs as words, Search as a bare mark at the end. Marks carry no word here because
+            // the words are the tabs; a mark with an empty label draws as a square
+            // (`widgets::tab_widths`).
+            self.labels.push(String::new());
+            self.icons.push(Some(crate::ui::icons::Icon::ChevronLeft));
+            self.keys.push(BACK_KEY);
+            self.labels.push(String::new());
+            self.icons.push(Some(crate::ui::icons::Icon::Home));
+            self.keys.push(STRIP_BASE);
+            for view in LibView::tabs(kind) {
+                self.labels.push(view.label(kind));
+                self.icons.push(None);
+                self.keys.push(view_key(*view));
+            }
+            self.labels.push(String::new());
+            self.icons.push(Some(crate::ui::icons::Icon::Search));
+            self.keys.push(STRIP_BASE + 3);
+            self.widths = widgets::tab_widths(&self.labels, &self.icons, measure);
+            self.tabs_generation = Some(generation);
+        }
+        if self.labels.is_empty() {
             // The supplied mockup names every destination in the strip. Keep the stable keys and
             // measured labels while leaving the mark channel empty.
             self.labels.push(crate::i18n::msg::browse_chrome_home().into());
@@ -155,6 +205,21 @@ impl ChromeSnapshot {
         self.keys.iter().position(|key| *key == elem).unwrap_or(0) as u32
     }
 
+    /// Ask for a vocabulary; the next refresh rebuilds the row when it differs.
+    pub(crate) fn set_mode(&mut self, mode: ChromeMode) {
+        self.mode = mode;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn mode(&self) -> ChromeMode {
+        self.mode
+    }
+
+    /// The pill index of a library view in the library row (0 when absent).
+    pub(crate) fn view_selection(&self, view: LibView) -> u32 {
+        self.keys.iter().position(|key| *key == view_key(view)).unwrap_or(0) as u32
+    }
+
     pub(crate) fn search_selection(&self) -> u32 {
         self.keys.iter().position(|key| *key == STRIP_BASE + 3).unwrap_or(0) as u32
     }
@@ -188,6 +253,7 @@ impl ChromeSnapshot {
     #[cfg(test)]
     pub(crate) fn seed_for_test(&mut self, name: &str, initial: &str, labels: &[&str], measure: &dyn Measure) {
         self.tabs_generation = Some(1);
+        self.built_mode = Some(self.mode);
         self.labels = labels.iter().map(|s| (*s).to_owned()).collect();
         self.icons = vec![None; self.labels.len()];
         self.keys = (0..self.labels.len()).map(|i| STRIP_BASE + i as u32).collect();
@@ -281,6 +347,35 @@ mod tests {
         assert_eq!((chip.x, chip.y, chip.w, chip.h),
             (widgets::CHIP_FRAME.x, widgets::CHIP_FRAME.y, widgets::CHIP_FRAME.w, widgets::CHIP_FRAME.h),
             "the profile chip is the member the click test reads, at its own frame");
+    }
+
+    /// **Inside a library the bar speaks that library's own row** (2026-12-14): Back and Home as
+    /// bare marks, the kind's Jellyfin-TV tabs, Search as a bare mark — and back to the global row
+    /// the moment the mode returns to Global.
+    #[test]
+    fn a_library_mode_publishes_back_home_its_tabs_and_search() {
+        let directory = directory(&[SecKind::Movie, SecKind::Show]);
+        let mut snapshot = ChromeSnapshot {
+            profile_generation: Some(crate::server::session::current_gen()), ..Default::default()
+        };
+        snapshot.set_mode(ChromeMode::Library(SecKind::Show));
+        snapshot.refresh(&crate::ui::fixture::FixtureMeasure, directory.view());
+        assert_eq!(snapshot.mode(), ChromeMode::Library(SecKind::Show));
+        let views: Vec<u32> = LibView::tabs(SecKind::Show).iter().map(|v| view_key(*v)).collect();
+        let mut want = vec![BACK_KEY, STRIP_BASE];
+        want.extend(views);
+        want.push(STRIP_BASE + 3);
+        assert_eq!(snapshot.keys, want);
+        assert_eq!(snapshot.labels[0], "", "Back is a bare mark");
+        assert_eq!(snapshot.labels[2], "TV Shows", "the first tab is the library's own kind");
+        assert_eq!(snapshot.labels.len(), 2 + 7 + 1, "Series has seven Jellyfin-TV tabs");
+        assert_eq!(snapshot.view_selection(LibView::Upcoming), 4);
+        assert_eq!(LibView::from_strip_key(view_key(LibView::Studios)), Some(LibView::Studios));
+        assert_eq!(LibView::from_strip_key(BACK_KEY), None, "Back is not a view");
+
+        snapshot.set_mode(ChromeMode::Global);
+        snapshot.refresh(&crate::ui::fixture::FixtureMeasure, directory.view());
+        assert_eq!(snapshot.keys, vec![STRIP_BASE, STRIP_BASE + 1, STRIP_BASE + 2, STRIP_BASE + 6, STRIP_BASE + 3]);
     }
 
     #[test]

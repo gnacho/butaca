@@ -255,6 +255,9 @@ pub(crate) enum LibraryReq {
     OpenGenre(String),
     /// **The menu's Playlists row**: open the playlists page (a destination, not a listing type).
     Playlists,
+    /// **A tab of a library's own bar** (2026-12-14): `Main` is the Library page, every other
+    /// view is its listing over the shared paged grid.
+    View { kind: crate::stores::browse::SecKind, view: crate::collection::LibView },
 }
 
 /// **Bounded actions emitted by the owned Playlists page.** The page names the item; the loop
@@ -1756,7 +1759,7 @@ impl crate::ui::screen::ScreenArg for AppArg {
     fn chrome(&self) -> Chrome {
         match self {
             AppArg::Home | AppArg::Library | AppArg::Search => Chrome::TabBar,
-            AppArg::Content(ContentArg::Collection(id)) if id.is_favorites() => Chrome::TabBar,
+            AppArg::Content(ContentArg::Collection(id)) if id.is_listing() => Chrome::TabBar,
             // **The detail page has NO bar and keeps the clock** (the reference draws a back disc
             // and the time, nothing else). It wore the shared bar from mockup phase 1; phase 4
             // takes it off, which is what makes the header's own disc the page's way back.

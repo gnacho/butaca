@@ -147,6 +147,12 @@ pub(crate) fn movie_from_dto_source(
 /// `/Items/{id}/Images/{kind}` with the server's cache tag when the payload named one. An image
 /// the server says does not exist becomes an EMPTY path — the poster store already treats "" as
 /// "no art", and requesting a nonexistent image would burn a worker on a 404 per tile.
+/// An item's Primary image path, or empty when it has none — for the listing tiles (genres,
+/// studios) that are not catalog items of their own.
+pub(crate) fn primary_image_path(it: &BaseItemDto) -> String {
+    image_path(it, "Primary", it.image_tags.get("Primary"))
+}
+
 fn image_path(it: &BaseItemDto, kind: &str, tag: Option<&String>) -> String {
     match tag {
         Some(t) => format!("/Items/{}/Images/{kind}?tag={t}", it.id),

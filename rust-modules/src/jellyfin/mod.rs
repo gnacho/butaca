@@ -96,7 +96,7 @@ pub(crate) mod signin;
 pub(crate) mod switch;
 
 pub(crate) use client::{AuthError, AuthOk, JfClient};
-pub(crate) use convert::{boxset_from_dto, movie_from_dto};
+pub(crate) use convert::{boxset_from_dto, movie_from_dto, primary_image_path};
 pub(crate) use dto::{BaseItemDto, ItemsResult, ViewDto};
 
 use crate::registry::ServerId;

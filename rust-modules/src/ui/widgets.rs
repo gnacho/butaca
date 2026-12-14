@@ -5739,6 +5739,10 @@ const TAB_ICON_PILL_W: f32 = 51.0;
 /// Icon → label air inside a named pill, the reference's `#mainnav a { gap: 12px }`. Litefin gives
 /// every destination BOTH a mark and its word, where the previous comp drew a mark alone.
 const TAB_ICON_GAP: f32 = 12.0;
+/// A bare mark's square pill (the library row's Back, Home and Search, 2026-12-14): the glyph and
+/// the same air either side that a word gets from [`TAB_PILL_PAD`], halved, because a glyph has no
+/// side bearings of its own to stand in for the rest.
+const TAB_ICON_ONLY_W: f32 = TAB_ICON_D + TAB_PILL_PAD;
 /// The mark inside it, at 1.15× the strip's own type rung (BODY 28 → 32) — the design system's
 /// `--btn-icon-ratio`, the same ratio every icon-and-label control in the app uses.
 /// The mark's own box: the comp draws a 24px viewBox at 18px inside that button (its ink measures
@@ -6721,7 +6725,10 @@ fn tab_metrics_from(labels: &[String], icons: &[Option<crate::ui::icons::Icon>],
     let widths = words.iter().enumerate().map(|(i, word)| {
         // a MARK is a square at the control family's height, because a mark is not measured like
         // a word - the same rule the Search pill has always carried, now keyed on the face.
-        if icons.get(i).copied().flatten().is_some() {
+        if icons.get(i).copied().flatten().is_some() && word.as_bytes().is_empty() {
+            // A BARE mark (a library row's Back, Home and Search): the glyph alone, square.
+            TAB_ICON_ONLY_W
+        } else if icons.get(i).copied().flatten().is_some() {
             TAB_ICON_D + TAB_ICON_GAP + measure(word) + 2.0 * TAB_PILL_PAD
         } else { measure(word) + 2.0 * TAB_PILL_PAD }
     }).collect();
@@ -7220,7 +7227,17 @@ impl StripRender {
                 // booleans, or a mid-travel label could darken toward ACCENT_INK with nothing bright
                 // under it (`cap_cover` is the one rule both sides read).
                 let (fm, sm) = self.top_strip.mixes((px, widths[i]));
-                if let Some(icon) = data.mark(i) {
+                if let (Some(icon), true) = (data.mark(i), labels[i].as_bytes().is_empty()) {
+                    // A bare mark, centred in its square pill.
+                    let d = TAB_ICON_D;
+                    let ir = Rect::new(r.x + (r.w - d) * 0.5, r.y + (r.h - d) * 0.5, d, d);
+                    crate::ui::icons::draw(
+                        p,
+                        icon,
+                        ir,
+                        TabPill::mixed_ink_with(StripInks::MOCKUP, fm, sm),
+                    );
+                } else if let Some(icon) = data.mark(i) {
                     // **A mark AND its word** (Litefin): the glyph leads at the pill's padding edge
                     // and the label follows [`TAB_ICON_GAP`] later, both inked from the same
                     // `mixed_ink` so the pair darkens under the focus capsule as one object.

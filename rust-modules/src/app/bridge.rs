@@ -722,6 +722,15 @@ impl Bridge {
         let route = &route;
         let search = *route == AppArg::Search;
         let favorites = matches!(route, AppArg::Content(ContentArg::Collection(id)) if id.is_favorites());
+        // A library VIEW page (Sugerencias, Géneros, a genre's grid…) wears its library's row.
+        let view_page = library_view_of(route);
+        let library_kind = (*route == AppArg::Library)
+            .then(|| self.directory.view().current().map(|i| self.directory.view().sections()[i].kind))
+            .flatten();
+        self.chrome.set_mode(match (library_kind, view_page) {
+            (Some(kind), _) | (None, Some((kind, _))) => crate::app::chrome::ChromeMode::Library(kind),
+            _ => crate::app::chrome::ChromeMode::Global,
+        });
         // Detail also wears the bar (mockup fidelity phase 1): the same strip, with no pill
         // selected — it is not a tab destination, so `strip_fallback` stays `None`.
         let detail = matches!(route, AppArg::Content(ContentArg::Detail { .. }));
@@ -733,9 +742,14 @@ impl Bridge {
         // "the top menu inside Settings does not navigate" (2026-12-06). No `strip_fallback` —
         // Settings is not a tab destination, exactly like Detail.
         let settings = matches!(route, AppArg::Settings(_));
-        if matches!(route, AppArg::Home | AppArg::Library) || search || favorites || detail || settings {
+        if matches!(route, AppArg::Home | AppArg::Library) || search || favorites || view_page.is_some()
+            || detail || settings {
             if !detail && !settings {
-                d.nav.tabs.strip_fallback = Some(if search {
+                d.nav.tabs.strip_fallback = Some(if let Some((_, view)) = view_page {
+                    crate::app::chrome::view_key(view)
+                } else if library_kind.is_some() {
+                    crate::app::chrome::view_key(crate::collection::LibView::Main)
+                } else if search {
                     crate::ui::dispatch::STRIP_BASE + 3
                 } else if favorites {
                     crate::ui::dispatch::STRIP_BASE + 6
@@ -749,7 +763,11 @@ impl Bridge {
             } else {
                 refresh_chrome(&mut self.chrome, &self.measure, self.directory.view(), None);
             }
-            self.chrome_selection = if *route == AppArg::Library {
+            self.chrome_selection = if let Some((_, view)) = view_page {
+                self.chrome.view_selection(view)
+            } else if library_kind.is_some() {
+                self.chrome.view_selection(crate::collection::LibView::Main)
+            } else if *route == AppArg::Library {
                 self.directory.view().current().map(|i| self.chrome.library_selection(self.directory.view().sections()[i].kind)).unwrap_or(0)
             } else if search {
                 self.chrome.search_selection()
@@ -827,6 +845,21 @@ impl Bridge {
             .view_tab
             .map(|t| t as i32)
             .unwrap_or_else(|| {
+                // A library page and its own views answer in the LIBRARY row's order, not in the
+                // global pills' (`pill_of_arg`): on the library page the global Section pill's
+                // index lands on Home (the row's own tab is after Back and Home), and on a view
+                // it answered 0 (the Back mark). The row's order is the kind's tab list after
+                // those two marks.
+                let row = match d.top_arg() {
+                    Some(AppArg::Library) => self.directory.view().current()
+                        .map(|i| (self.directory.view().sections()[i].kind, crate::collection::LibView::Main)),
+                    arg => arg.and_then(library_view_of),
+                };
+                if let Some((kind, view)) = row {
+                    let slot = crate::collection::LibView::tabs(kind).iter()
+                        .position(|v| *v == view).unwrap_or(0);
+                    return 2 + slot as i32;
+                }
                 d.top_arg()
                     .and_then(|arg| pill_of_arg(arg, self.directory.view()))
                     .unwrap_or(0) as i32
@@ -1411,6 +1444,9 @@ impl Rig<AppHost> for Bridge {
     /// [`crate::ui::dispatch::Rig::strip_fallback`] for why the dispatcher has to ask at the commit
     /// rather than read the frame's capture.
     fn strip_fallback(&self, arg: &AppArg) -> Option<u32> {
+        if let Some((_, view)) = library_view_of(arg) {
+            return Some(crate::app::chrome::view_key(view));
+        }
         pill_of_arg(arg, self.directory.view()).and_then(|i| self.chrome.elem_at(i))
     }
     fn surface_scope(&mut self) -> Option<crate::ui::popover::host::Live> {
@@ -2650,6 +2686,14 @@ pub(crate) fn nav_push_with_return(
 /// The Library's pill is its TYPE, and the argument carries none (which library the grid shows is
 /// the `browse` store's business): the answer is the section the store is pointing at, which
 /// `nav_tab`'s `LibraryCmd::Enter` has already aimed.
+/// The library view a page argument names, if it is one of a library's own listing pages.
+fn library_view_of(arg: &AppArg) -> Option<(crate::browse::SecKind, crate::collection::LibView)> {
+    match arg {
+        AppArg::Content(ContentArg::Collection(id)) => id.library_view(),
+        _ => None,
+    }
+}
+
 fn pill_of_arg(arg: &AppArg, directory: crate::stores::browse::DirectoryView<'_>) -> Option<usize> {
     use crate::app::chrome::{pill_of, Pill};
     match arg {
@@ -2713,6 +2757,24 @@ pub(crate) fn nav_tab(
         )),
         HomeTab::Search => AppArg::Search,
     };
+    nav_peer(d, arg, ret);
+}
+
+/// **A tab of a library's own bar** (2026-12-14). `Main` re-enters the Library page for that
+/// kind; every other view selects its listing as a peer page, so switching tabs never deepens the
+/// history and Back from any of them returns where the library was entered from.
+pub(crate) fn nav_library_view(
+    d: &mut Dispatcher<AppHost>, rig: &mut Bridge,
+    kind: crate::browse::SecKind, view: crate::collection::LibView,
+    ret: Option<ReturnState<u32, PageMemory>>,
+) {
+    if view == crate::collection::LibView::Main {
+        rig.enter_library(kind);
+        nav_peer(d, AppArg::Library, ret);
+        return;
+    }
+    let arg = AppArg::Content(ContentArg::Collection(
+        crate::collection::CollectionRef::view(crate::jellyfin::SERVER_ID, kind, view)));
     nav_peer(d, arg, ret);
 }
 
