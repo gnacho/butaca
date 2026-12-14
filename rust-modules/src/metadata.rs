@@ -3726,7 +3726,7 @@ mod marker_tests {
             "the last frame still offers it"
         );
         assert!(
-            tail(80_000, 89_999).is_none(),
+            tail(3 * w - 1, 3 * w - 1).is_none(),
             "short items never grow a tail"
         );
         assert!(
