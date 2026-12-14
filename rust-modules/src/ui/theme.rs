@@ -341,8 +341,40 @@ pub const FOCUS_PLATE_TOP: [f32; 4] = LAVENDER_650;
 pub const FOCUS_RIM: [f32; 4] = LAVENDER_400;
 /// The focus rim's stroke width.
 pub const FOCUS_RIM_W: f32 = 2.0;
-/// **The ring a focused CARD (poster, tile, chip link) wears**: lighter than [`FOCUS_RIM`] because it
-/// stands on artwork rather than on the plate.
+/// **The ring a focused CARD (poster, tile, cast headshot) wears** — the mockup's `.fc` rule:
+/// `outline: 4px solid var(--acc); outline-offset: 4px`, with the install's own accent as that
+/// variable. The owner's call of 2026-12-14: where the mockup states a focus treatment, the
+/// mockup wins over the lavender plate (which stays for table rows, the rail and the bar).
+pub const CARD_FOCUS_W: f32 = 4.0;
+pub const CARD_FOCUS_OFFSET: f32 = 4.0;
+/// The mockup's `.fc` pop: `transform: scale(1.03)`.
+pub const CARD_FOCUS_SCALE: f32 = 1.03;
+/// A focused card's ring colour: the accent, as the reference's `var(--acc)`.
+pub fn card_focus_ring() -> [f32; 4] {
+    accent()
+}
+/// The mockup's `.cb` rule — an action disc, a genre chip: `outline: 3px solid #fff;
+/// outline-offset: 3px; transform: scale(1.06)`.
+pub const DISC_FOCUS_W: f32 = 3.0;
+pub const DISC_FOCUS_OFFSET: f32 = 3.0;
+pub const DISC_FOCUS_SCALE: f32 = 1.06;
+/// The mockup's `.ep` row (an episode): the accent outline at a 2px offset over a white 8% wash.
+pub const ROW_FOCUS_W: f32 = 4.0;
+pub const ROW_FOCUS_OFFSET: f32 = 2.0;
+pub const EPISODE_FOCUS_WASH: [f32; 4] = with_a(WHITE, 0.08);
+/// The mockup's `.ob` (a player transport disc): a white 16% face under a white 60% outline.
+pub const PLAYER_DISC_FOCUS_FILL: [f32; 4] = with_a(WHITE, 0.16);
+pub const PLAYER_DISC_FOCUS_RING: [f32; 4] = with_a(WHITE, 0.60);
+/// The reference menu panel's hairline: `border: 1px solid rgba(255,255,255,0.12)`.
+pub const MENU_PANEL_RIM: [f32; 4] = with_a(WHITE, 0.12);
+/// The mockup's `.opt` (a row of the player's track/options menu): a white 12% wash, no outline.
+pub const MENU_ROW_FOCUS_FILL: [f32; 4] = with_a(WHITE, 0.12);
+/// The mockup's `.h` (a Settings control) and `.ss` (the season stripe): a 3px white outline at a
+/// 2px offset.
+pub const CONTROL_FOCUS_OUTLINE: [f32; 4] = WHITE;
+pub const CONTROL_FOCUS_W: f32 = 3.0;
+pub const CONTROL_FOCUS_OFFSET: f32 = 2.0;
+/// Kept as the chip ring's old name while its one caller moves to the `.cb` rule.
 pub const CARD_FOCUS_RING: [f32; 4] = LAVENDER_300;
 /// **The accent as INK** — selected tab words, active-filter values, `ACTIVO` tags, kickers.
 /// [`ACCENT`] itself is a FILL colour and measures ~4.4:1 as text; this stop clears ~6:1.
@@ -480,7 +512,7 @@ pub const THEME_GROUNDS: [[f32; 4]; 4] = [
 /// its server cards and its settings cards both light with. White rather than a hue: the comp keeps
 /// its violet and its blue for MARKS (the avatar's gradient, the `ACTIVO` tag) and lights every
 /// surface it can focus the same way.
-pub const ROW_FOCUS_FILL: [f32; 4] = FOCUS_PLATE;
+pub const ROW_FOCUS_FILL: [f32; 4] = MENU_ROW_FOCUS_FILL;
 /// Near-black ink/glyphs drawn over [`ACCENT`].
 pub const ACCENT_INK: [f32; 4] = rgb8(0xff, 0xf3, 0xe4);
 /// **The ink for a LIGHT control plate.** `CONTROL_FOCUS_FACE_L` is 0.972 — the ambient palettes'
@@ -576,8 +608,8 @@ pub const CHROME_PANEL: [f32; 4] = rgb8(0x1b, 0x1b, 0x1e);
 pub const CHROME_PANEL_RIM: [f32; 4] = [1.0, 1.0, 1.0, 0.14];
 pub const CHROME_ROW_FILL: [f32; 4] = [1.0, 1.0, 1.0, 0.05];
 pub const CHROME_ROW_RIM: [f32; 4] = [1.0, 1.0, 1.0, 0.10];
-pub const CHROME_ROW_FOCUS: [f32; 4] = FOCUS_PLATE;
-pub const CHROME_ROW_FOCUS_RIM: [f32; 4] = FOCUS_RIM;
+pub const CHROME_ROW_FOCUS: [f32; 4] = with_a(WHITE, 0.16);
+pub const CHROME_ROW_FOCUS_RIM: [f32; 4] = with_a(WHITE, 0.40);
 pub const CHROME_OK: [f32; 4] = rgb8(0x4c, 0xaf, 0x50);
 /// The comp still spells this token `--gold`; its value is Jellyfin blue, and it is what the
 /// `ACTIVO` tag and the interface's own accent marks are set in.

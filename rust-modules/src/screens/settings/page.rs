@@ -504,9 +504,10 @@ impl RootPage {
     /// The block the appearance panel draws between the section title and its first control: a
     /// focus outline made of four strips, the same face the rail's cursor wears.
     fn focus_outline(p: Painter, rect: Rect) {
-        const RING: f32 = 3.0;
-        let col = theme::CHROME_TEXT;
-        let f = rect.inset(-RING);
+        // The reference's `.h` rule: `outline: 3px solid #fff; outline-offset: 2px`.
+        const RING: f32 = theme::CONTROL_FOCUS_W;
+        let col = theme::CONTROL_FOCUS_OUTLINE;
+        let f = rect.inset(-(theme::CONTROL_FOCUS_OFFSET + RING));
         p.rect(Rect::new(f.x, f.y, f.w, RING), 0.0, col, col, 0.0);
         p.rect(Rect::new(f.x, f.y + f.h - RING, f.w, RING), 0.0, col, col, 0.0);
         p.rect(Rect::new(f.x, f.y + RING, RING, f.h - 2.0 * RING), 0.0, col, col, 0.0);
@@ -703,7 +704,7 @@ impl RootPage {
     /// one a press would act on.
     fn draw_rail(&self, f: &mut DrawFrame<'_, '_, InnerHost>) {
         const LABEL_SZ: i32 = 26;
-        const RING: f32 = 3.0;
+        const RING: f32 = theme::CONTROL_FOCUS_W;
         let p = f.painter;
         let panel = RouteLayout::settings_rail();
         p.rect(panel, 0.0, theme::panel_top(), theme::panel_bot(), 0.0);
@@ -725,8 +726,8 @@ impl RootPage {
             if cursor == Some(stop) {
                 // Four strips rather than a filled rect behind the plate: the panel is one
                 // gradient over the whole frame, so a "hole" refilled per plate would not match it.
-                let col = theme::CHROME_TEXT;
-                let frame = plate.inset(-RING);
+                let col = theme::CONTROL_FOCUS_OUTLINE;
+                let frame = plate.inset(-(theme::CONTROL_FOCUS_OFFSET + RING));
                 p.rect(Rect::new(frame.x, frame.y, frame.w, RING), 0.0, col, col, 0.0);
                 p.rect(
                     Rect::new(frame.x, frame.y + frame.h - RING, frame.w, RING),

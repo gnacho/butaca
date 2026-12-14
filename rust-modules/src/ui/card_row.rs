@@ -110,7 +110,7 @@ impl RowStyle {
         gap: crate::ui::consts::GAP,
         margin_x: MARGIN_X,
         radius: theme::CARD_RING_RAD,
-        focus_scale: 1.09,
+        focus_scale: theme::CARD_FOCUS_SCALE,
         k_scale: K_SCALE,
         k_scroll: K_SCROLL,
         circular: false,
@@ -131,7 +131,7 @@ impl RowStyle {
         gap: 32.0,
         margin_x: crate::ui::consts::MARGIN_ART_X,
         radius: 14.0,
-        focus_scale: 1.09,
+        focus_scale: theme::CARD_FOCUS_SCALE,
         k_scale: K_SCALE,
         k_scroll: K_SCROLL,
         circular: false,
@@ -150,7 +150,7 @@ impl RowStyle {
         gap: 36.0,
         margin_x: crate::ui::consts::MARGIN_ART_X,
         radius: 14.0,
-        focus_scale: 1.09,
+        focus_scale: theme::CARD_FOCUS_SCALE,
         k_scale: K_SCALE,
         k_scroll: K_SCROLL,
         circular: false,
@@ -178,7 +178,7 @@ impl RowStyle {
         gap: 28.0,
         margin_x: MARGIN_X,
         radius: theme::CARD_RING_RAD,
-        focus_scale: 1.09,
+        focus_scale: theme::CARD_FOCUS_SCALE,
         k_scale: K_SCALE,
         k_scroll: K_SCROLL,
         circular: false,
@@ -202,7 +202,7 @@ impl RowStyle {
         gap: 40.0, // w+gap = 230 = detail CAST_SLOT (per-member pitch)
         margin_x: MARGIN_X,
         radius: 14.0, // rounded corners (HOME_POSTER's), not a circle
-        focus_scale: 1.13,
+        focus_scale: theme::CARD_FOCUS_SCALE,
         k_scale: K_SCALE,
         k_scroll: K_SCROLL,
         circular: false,
@@ -720,6 +720,20 @@ pub(crate) fn paint_visible(p: Painter, rect: Rect, scale: f32, labelled: bool) 
 /// The card's NAME is [`draw_tile_caption`], deliberately a second call rather than a parameter: the
 /// hero's poster and an episode's still are drawn through this same function and are not cards of a
 /// row, so the artwork and the row's caption are two decisions a surface makes separately.
+/// **A focused card's outline, the reference's `.fc` rule** (`outline: 4px solid var(--acc);
+/// outline-offset: 4px`): the ring's INNER edge sits one offset outside the card, so the stroke
+/// is centred half a width further out again. One function, so the shelves, the grids, the cast
+/// row and the person page cannot draw three different rings.
+pub(crate) fn focus_outline(p: Painter, rect: Rect, rad: f32) {
+    let out = theme::CARD_FOCUS_OFFSET + theme::CARD_FOCUS_W * 0.5;
+    p.rring(
+        rect.inset(-out),
+        rad + out,
+        theme::CARD_FOCUS_W,
+        theme::card_focus_ring(),
+    );
+}
+
 pub(crate) fn draw_tile(
     p: Painter,
     art: Art,
@@ -953,6 +967,9 @@ pub(crate) fn draw_focused(
     // `card` takes the RESTING rect and the scale, not the popped rect: whatever it sets from the
     // tile's size (a fan's live name) must not re-layout on every frame of a pop.
     card(p, rect.scaled(1.0 / s), art, rad, true, s, f);
+    // **The mockup's `.fc` focus outline**: 4px in the accent, 4px outside the card's own edge,
+    // ramped in with the pop so it arrives with the tile rather than blinking on.
+    focus_outline(p.alpha(f), rect, rad);
     if let Some(frac) = resume {
         resume_bar(p, rect, frac, rad, sty.bar);
     }

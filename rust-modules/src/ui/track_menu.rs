@@ -617,7 +617,12 @@ impl TrackMenuState {
 
         // frosted panel card — near-opaque dark (no true backdrop blur on the GLES plane, so a solid
         // dark card approximates it); only a hint of video shows through
-        p.rect(r, 28.0, theme::panel_top(), theme::panel_bot(), 0.0);
+        // The reference's own panel: `border-radius: 24px` on a near-opaque dark card with a
+        // white-12% hairline. The WIDTH stays this app's (560/620): the reference's 520 has no
+        // source line and no badge column, and `the_subtitles_panel_fits_its_rows` measures that
+        // those two need the room on the television.
+        p.rect(r, 24.0, theme::panel_top(), theme::panel_bot(), 0.0);
+        p.rring(r, 24.0, 1.0, theme::MENU_PANEL_RIM);
 
         self.table.draw(p, r, measure);
     }
