@@ -1,9 +1,9 @@
 {
-  "expected": "0xf2c3ce55ee787144",
-  "first_frame": 42,
+  "expected": "0xfeca062afc8c7d6c",
+  "first_frame": 43,
   "from_state_fp": 11278721810121708147,
-  "got": "0x0a31928627488607",
+  "got": "0x359cc1ef922d26fa",
   "preceding_event_kinds": [],
-  "reason": "the default Up Next window dropped from 30 s to 10 s, so the Settings row reads 10 s and the synthesized end-of-episode tail starts ten seconds before the end (#527); the auto-advance countdown now only runs in that last stretch",
+  "reason": "the Settings rail now follows the mockup (Cuenta, Apariencia, Pantalla de inicio, Reproduccion, Subtitulos) and the Apariencia section draws its own panel, so the section order and the rail's stops moved",
   "to_state_fp": 11278721810121708147
 }

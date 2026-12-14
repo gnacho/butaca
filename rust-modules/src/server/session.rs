@@ -597,10 +597,10 @@ pub struct Session {
     #[serde(default, deserialize_with = "de_soft_u8_opt", skip_serializing_if = "Option::is_none")]
     pub(crate) card_labels: Option<u8>,
     /// **Blur the focused item's backdrop behind the page.** Absence is on.
-    #[serde(default = "default_true", deserialize_with = "de_soft_bool_on")]
+    #[serde(default = "default_true", deserialize_with = "de_soft_bool_on", skip_serializing_if = "is_true")]
     pub(crate) backdrop_blur: bool,
     /// **Show the wall clock in the bar.** Absence is on.
-    #[serde(default = "default_true", deserialize_with = "de_soft_bool_on")]
+    #[serde(default = "default_true", deserialize_with = "de_soft_bool_on", skip_serializing_if = "is_true")]
     pub(crate) show_clock: bool,
     /// **How bright the client-rendered subtitles are drawn** — white, or a rung of the grey
     /// ladder under it. Install-wide like [`Session::playback_quality`], because it answers a fact
@@ -717,9 +717,9 @@ struct CanonicalSessionPreferences {
     text_scale: Option<u8>,
     #[serde(default, deserialize_with = "de_soft_u8_opt", skip_serializing_if = "Option::is_none")]
     card_labels: Option<u8>,
-    #[serde(default = "default_true", deserialize_with = "de_soft_bool_on")]
+    #[serde(default = "default_true", deserialize_with = "de_soft_bool_on", skip_serializing_if = "is_true")]
     backdrop_blur: bool,
-    #[serde(default = "default_true", deserialize_with = "de_soft_bool_on")]
+    #[serde(default = "default_true", deserialize_with = "de_soft_bool_on", skip_serializing_if = "is_true")]
     show_clock: bool,
     #[serde(default, deserialize_with = "de_soft_subtitle_tone")]
     subtitle_tone: SubtitleTone,
@@ -2003,6 +2003,10 @@ fn is_false(v: &bool) -> bool {
 
 /// The subtitle appearance steps read the same way as `de_soft_i64`: a value this build cannot
 /// interpret degrades to the built-in look rather than making the enclosing [`Session`] disappear.
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
 fn de_soft_u8_opt<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u8>, D::Error> {
     let value = Value::deserialize(d)?;
     Ok(serde_json::from_value(value).ok())
