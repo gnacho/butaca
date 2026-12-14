@@ -1117,7 +1117,9 @@ impl RouteLayout {
             // one would put its own edge inside the overscan exclusion zone, which is the defect
             // `CHIP_FRAME` records for the profile chip. The chevron's bearing supplies the lead.
             let w = (self.crumb_rect(back_to, measure).w + theme::space::XS).min(self.narrative.w);
-            p.rrect(Rect::new(self.narrative.x, top, w, h), h * 0.5, h * 0.5, theme::CHROME_LIT);
+            let r = Rect::new(self.narrative.x, top, w, h);
+            p.rrect(r, h * 0.5, h * 0.5, theme::FOCUS_PLATE);
+            p.rring(r, h * 0.5, theme::FOCUS_RIM_W, theme::FOCUS_RIM);
         }
         icons::draw(
             p,

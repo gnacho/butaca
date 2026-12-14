@@ -2819,7 +2819,7 @@ impl DetailScreen {
                 let ink = if cx.focus.current.is_some_and(|k| {
                     k.entry == self.entry && k.elem == hero::ELEM_SYNOPSIS_MORE
                 }) {
-                    theme::CHROME_LIT
+                    theme::ACCENT_TEXT
                 } else {
                     theme::TEXT_TERTIARY
                 };
@@ -2949,8 +2949,16 @@ impl DetailScreen {
             (d.audio.iter().any(|s| s.ad), crate::i18n::msg::widgets_badge_ad()),
         ] {
             if present {
-                x += crate::ui::widgets::keyline_chip(p, x, cy, label, theme::TEXT_SECONDARY, measure)
-                    + theme::space::XS;
+                // The same outlined tag as the resolution beside it: one tag style per meta line.
+                x += crate::ui::widgets::badge(
+                    p,
+                    x,
+                    cy,
+                    label,
+                    None,
+                    crate::ui::widgets::BadgeStyle::Filled,
+                    measure,
+                ) + theme::space::XS;
             }
         }
         // **The genres and the studios are NOT here any more.** The reference puts them in the

@@ -1,6 +1,6 @@
 {
  "settings.title": "Ajustes",
- "settings.rail.account": "Cuenta",
+ "settings.rail.account": "Cuenta y servidor",
  "settings.rail.home": "Pantalla de inicio",
  "settings.rail.playback": "Reproducción",
  "settings.rail.subtitles": "Subtítulos",
@@ -243,5 +243,10 @@
  "settings.playback.subtitle_background.detail": "Recuadro detrás del texto.",
  "settings.servers.change": "Cambiar de servidor",
  "settings.servers.active_tag": "Activo",
- "settings.servers.change.detail": "Las pantallas muestran el servidor activo. Cada uno guarda su propio inicio de sesión."
+ "settings.servers.change.detail": "Las pantallas muestran el servidor activo. Cada uno guarda su propio inicio de sesión.",
+ "settings.servers.switch": "Cambiar servidor o perfil",
+ "settings.servers.switch.detail": "Todos tus servidores y perfiles",
+ "settings.servers.switch_copy": "Elige quién ve y en qué servidor. Cada servidor guarda su propio inicio de sesión.",
+ "settings.servers.disconnect_question": "¿Desconectar de este servidor?",
+ "settings.servers.disconnect_body": "Este televisor olvidará el inicio de sesión en este servidor. Podrás volver a añadirlo desde Cambiar servidor o perfil."
 }

@@ -832,8 +832,9 @@ mod search_action_tests {
 fn library_request_allowed(route: &AppArg, request: &crate::screens::registry::LibraryReq) -> bool {
     use crate::screens::registry::LibraryReq;
     if matches!(route, AppArg::Library) { return true; }
-    matches!(route, AppArg::Content(ContentArg::Collection(id)) if id.is_favorites())
-        && matches!(request, LibraryReq::Tab(_) | LibraryReq::Account)
+    matches!(route, AppArg::Content(ContentArg::Collection(id)) if id.is_listing())
+        && matches!(request, LibraryReq::Tab(_) | LibraryReq::Account | LibraryReq::View { .. }
+            | LibraryReq::BackToHome { .. })
 }
 
 #[cfg(test)]
@@ -901,6 +902,11 @@ fn library_requests(app: &mut App, now: u32) {
             LibraryReq::BackToHome { kind } => {
                 bridge::nav_tab(&mut app.pages, &mut app.bridge, HomeTab::Home,
                     Some(crate::app::chrome::Pill::Section(kind)), Some(ret));
+            }
+            // A tab of the library's own bar: the Library page for `Main`, the view's listing
+            // otherwise — a PEER selection, so Back still returns to Home.
+            LibraryReq::View { kind, view } => {
+                bridge::nav_library_view(&mut app.pages, &mut app.bridge, kind, view, Some(ret));
             }
             // The Library's own tab band: the same command the TYPE menu's row delivers.
             LibraryReq::Tab(tab) => {

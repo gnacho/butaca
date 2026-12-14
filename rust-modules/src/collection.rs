@@ -30,7 +30,162 @@ pub(crate) struct CollectionRef {
 /// header that never lands and a job of its own.
 pub(crate) const FAVORITES_RK: &str = "@favorites";
 
+/// **A library VIEW** — one tab of the Jellyfin-TV-style bar a library wears (2026-12-14). `Main`
+/// is the Library page itself (shelves + grid); every other view is a [`Listing`] over the shared
+/// paged grid this module already runs for Favorites, so a new tab is a query, not a new page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum LibView {
+    Main,
+    Suggestions,
+    Favorites,
+    Collections,
+    Genres,
+    Upcoming,
+    Studios,
+    Episodes,
+}
+
+impl LibView {
+    /// Every view, in the stable order its [`id`](Self::id) indexes.
+    pub(crate) const ALL: [LibView; 8] = [LibView::Main, LibView::Suggestions, LibView::Favorites,
+        LibView::Collections, LibView::Genres, LibView::Upcoming, LibView::Studios, LibView::Episodes];
+
+    /// A stable small integer for the view — the strip key offset (`ui::dispatch`), never a
+    /// display position.
+    pub(crate) fn id(self) -> u32 {
+        Self::ALL.iter().position(|v| *v == self).unwrap_or(0) as u32
+    }
+
+    pub(crate) fn from_id(id: u32) -> Option<Self> {
+        Self::ALL.get(id as usize).copied()
+    }
+
+    /// The strip key of this view in a library's own bar.
+    pub(crate) fn strip_key(self) -> u32 {
+        crate::ui::dispatch::LIBRARY_VIEW_KEY_BASE + self.id()
+    }
+
+    /// The library view a strip key names, if it is one.
+    pub(crate) fn from_strip_key(elem: u32) -> Option<Self> {
+        elem.checked_sub(crate::ui::dispatch::LIBRARY_VIEW_KEY_BASE).and_then(Self::from_id)
+    }
+
+    fn slug(self) -> &'static str {
+        match self {
+            LibView::Main => "main",
+            LibView::Suggestions => "suggestions",
+            LibView::Favorites => "favorites",
+            LibView::Collections => "collections",
+            LibView::Genres => "genres",
+            LibView::Upcoming => "upcoming",
+            LibView::Studios => "studios",
+            LibView::Episodes => "episodes",
+        }
+    }
+
+    fn from_slug(slug: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|v| v.slug() == slug)
+    }
+
+    /// **The tabs a library of this kind wears, in bar order** — Jellyfin's own TV layout:
+    /// Películas · Sugerencias · Favoritos · Colecciones · Géneros for films, and Series ·
+    /// Sugerencias · Próximamente · Favoritos · Géneros · Redes · Episodios for shows.
+    pub(crate) fn tabs(kind: crate::browse::SecKind) -> &'static [LibView] {
+        use crate::browse::SecKind;
+        match kind {
+            SecKind::Movie => &[LibView::Main, LibView::Suggestions, LibView::Favorites,
+                LibView::Collections, LibView::Genres],
+            SecKind::Show => &[LibView::Main, LibView::Suggestions, LibView::Upcoming,
+                LibView::Favorites, LibView::Genres, LibView::Studios, LibView::Episodes],
+            SecKind::Video => &[LibView::Main, LibView::Favorites],
+        }
+    }
+
+    /// The tab's word. `Main` is the library's own kind ("Películas", "Series").
+    pub(crate) fn label(self, kind: crate::browse::SecKind) -> String {
+        use crate::browse::SecKind;
+        use crate::i18n::msg;
+        match self {
+            LibView::Main => match kind {
+                SecKind::Movie => msg::browse_kind_movies(),
+                SecKind::Show => msg::browse_kind_tv_shows(),
+                SecKind::Video => msg::browse_kind_other_videos(),
+            }.to_owned(),
+            LibView::Suggestions => msg::browse_library_suggestions().to_owned(),
+            LibView::Favorites => msg::browse_kind_favorites().to_owned(),
+            LibView::Collections => msg::browse_kind_collections().to_owned(),
+            LibView::Genres => msg::browse_library_genres().to_owned(),
+            LibView::Upcoming => msg::browse_view_upcoming().to_owned(),
+            LibView::Studios => msg::browse_view_networks().to_owned(),
+            LibView::Episodes => msg::browse_kind_episodes().to_owned(),
+        }
+    }
+}
+
+/// What a reserved (`@`-prefixed) collection id lists instead of a box set's members.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Listing {
+    /// The global strip's Favorites page (every kind).
+    Favorites,
+    /// One library view of one kind.
+    View(LibView, crate::browse::SecKind),
+    /// The items of one genre, reached from a kind's Géneros view.
+    Genre(String, crate::browse::SecKind),
+    /// The items of one studio or network, reached from a kind's Redes view.
+    Studio(String, crate::browse::SecKind),
+}
+
+impl Listing {
+    /// The Jellyfin item type(s) a kind lists.
+    pub(crate) fn item_types(kind: crate::browse::SecKind) -> &'static str {
+        use crate::browse::SecKind;
+        match kind {
+            SecKind::Movie => "Movie",
+            SecKind::Show => "Series",
+            SecKind::Video => "Video",
+        }
+    }
+}
+
 impl CollectionRef {
+    /// A library view's page (`LibView::Main` has none: it is the Library route).
+    pub(crate) fn view(sid: ServerId, kind: crate::browse::SecKind, view: LibView) -> Self {
+        Self { sid, rk: format!("@view/{}/{}", view.slug(), kind.wire()), sec: 0, tag: 0,
+            name: view.label(kind) }
+    }
+
+    /// Whether this id is a reserved LISTING (Favorites, a library view, a genre or a studio)
+    /// rather than a server box set: no header to fetch, and the page wears the shared bar.
+    pub(crate) fn is_listing(&self) -> bool {
+        self.rk.starts_with('@')
+    }
+
+    /// The listing a reserved id names, or `None` for an ordinary box set.
+    pub(crate) fn listing(&self) -> Option<Listing> {
+        if self.is_favorites() { return Some(Listing::Favorites); }
+        let rest = self.rk.strip_prefix('@')?;
+        let mut parts = rest.splitn(3, '/');
+        let (tag, a, b) = (parts.next()?, parts.next()?, parts.next()?);
+        let kind = crate::browse::SecKind::from_wire(b)?;
+        match tag {
+            "view" => LibView::from_slug(a).filter(|v| *v != LibView::Main).map(|v| Listing::View(v, kind)),
+            "genre" if !a.is_empty() => Some(Listing::Genre(a.to_owned(), kind)),
+            "studio" if !a.is_empty() => Some(Listing::Studio(a.to_owned(), kind)),
+            _ => None,
+        }
+    }
+
+    /// **The library tab this page belongs to**, for the bar: a genre's items sit under Géneros,
+    /// a studio's under Redes. `None` off the library views (Favorites, a box set).
+    pub(crate) fn library_view(&self) -> Option<(crate::browse::SecKind, LibView)> {
+        match self.listing()? {
+            Listing::View(view, kind) => Some((kind, view)),
+            Listing::Genre(_, kind) => Some((kind, LibView::Genres)),
+            Listing::Studio(_, kind) => Some((kind, LibView::Studios)),
+            Listing::Favorites => None,
+        }
+    }
+
     /// A link that knows the collection's item id (a library tile, a box set card).
     pub(crate) fn by_rk(sid: ServerId, rk: &str, sec: i64, name: &str) -> Self {
         Self { sid, rk: rk.to_owned(), sec, tag: 0, name: name.to_owned() }
@@ -121,7 +276,7 @@ impl Collection {
     fn loading(id: CollectionRef, want: usize) -> Self {
         // The favourites page has no server item to read a header from: its title is the one the
         // strip pill carries, and it is ready the moment it opens.
-        let header_ready = id.is_favorites();
+        let header_ready = id.is_listing();
         Self { title: id.name.clone(), id, summary: String::new(), thumb: String::new(),
             child_count: 0, order: None, items: Vec::new(), total: 0, status: CollectionStatus::Loading,
             more: true, offset: 0, want, header_ready }
@@ -212,10 +367,10 @@ impl CollectionState {
     fn job(&self) -> Option<Job> {
         let c = self.current.as_ref()?;
         if c.status == CollectionStatus::Unavailable || c.status == CollectionStatus::Empty { return None; }
-        if c.id.is_favorites() {
-            // No header to read: the favourites listing IS the first page of the grid.
+        if c.id.is_listing() {
+            // No header to read: a listing IS the first page of the grid.
             return if c.more && c.items.len() < c.want {
-                Some(Job::Favorites { start: c.offset })
+                Some(Job::Listing { rk: c.id.rk.clone(), start: c.offset })
             } else {
                 None
             };
@@ -325,8 +480,8 @@ impl CollectionState {
 enum Job {
     Header { rk: String },
     Children { rk: String, start: usize },
-    /// One page of the account's favourite items — the strip's Favorites grid.
-    Favorites { start: usize },
+    /// One page of a reserved listing — Favorites, a library view, a genre or a studio.
+    Listing { rk: String, start: usize },
 }
 
 /// A collection row's header fields, as the metadata read returns them.
@@ -378,22 +533,55 @@ fn run_job_jellyfin(
                     .collect();
                 Landing::Page { start, got, items, total }
             }
-            Job::Favorites { start } => {
-                let page = jc
-                    .favorites_page(start as i64, PAGE_SIZE as i64)
-                    .ok_or(Landing::Transport)?;
+            Job::Listing { rk, start } => {
+                let id = CollectionRef { sid, rk, sec: 0, tag: 0, name: String::new() };
+                let listing = id.listing().ok_or(Landing::Missing)?;
+                let (s, n) = (start as i64, PAGE_SIZE as i64);
+                let page = match &listing {
+                    Listing::Favorites => jc.favorites_page(s, n),
+                    Listing::View(view, kind) => jc.library_view_page(*view, Listing::item_types(*kind), s, n),
+                    Listing::Genre(genre, kind) => jc.genre_items(genre, Listing::item_types(*kind), s, n),
+                    Listing::Studio(studio, kind) => jc.studio_items(studio, Listing::item_types(*kind), s, n),
+                }.ok_or(Landing::Transport)?;
                 let total = page.total.max(0) as usize;
                 let got = page.items.len();
                 let items = page
                     .items
                     .iter()
-                    .filter_map(|it| crate::jellyfin::movie_from_dto(it, sid, 0))
+                    .filter_map(|it| listing_row(it, sid, &listing))
                     .collect();
                 Landing::Page { start, got, items, total }
             }
         })
     };
     run().unwrap_or_else(|failed| failed)
+}
+
+/// One row of a listing page. Genres and studios are not playable items: they become tiles whose
+/// id is the reserved `@genre/…`/`@studio/…` listing they open, so activating one opens its grid
+/// rather than a detail page. Box sets keep their own id and open as a collection.
+fn listing_row(it: &crate::jellyfin::BaseItemDto, sid: ServerId, listing: &Listing) -> Option<CatalogMovie> {
+    let kind = match listing {
+        Listing::View(_, kind) => Some(*kind),
+        _ => None,
+    };
+    match (it.kind.as_str(), kind) {
+        ("Genre", Some(kind)) | ("MusicGenre", Some(kind)) => Some(tag_tile(it, sid, "genre", kind)),
+        ("Studio", Some(kind)) => Some(tag_tile(it, sid, "studio", kind)),
+        ("BoxSet", _) => crate::jellyfin::boxset_from_dto(it, sid),
+        _ => crate::jellyfin::movie_from_dto(it, sid, 0),
+    }
+}
+
+fn tag_tile(it: &crate::jellyfin::BaseItemDto, sid: ServerId, tag: &str, kind: crate::browse::SecKind) -> CatalogMovie {
+    CatalogMovie {
+        sid,
+        title: it.name.clone(),
+        thumb: crate::jellyfin::primary_image_path(it),
+        rk: format!("@{tag}/{}/{}", it.id, kind.wire()),
+        kind: crate::catalog::KIND_COLLECTION,
+        ..Default::default()
+    }
 }
 
 /// A BoxSet's header fields from its own item DTO — the same Name/art/ChildCount the browse card
@@ -556,5 +744,51 @@ mod tests {
             rk: "a".into(), on: true }));
         let item = &state.view().current().unwrap().items[0];
         assert!(item.watched && !item.unwatched);
+    }
+}
+
+#[cfg(test)]
+mod library_view_tests {
+    use super::*;
+    use crate::browse::SecKind;
+
+    #[test]
+    fn a_view_id_round_trips_through_its_reserved_rk() {
+        for kind in [SecKind::Movie, SecKind::Show] {
+            for view in LibView::tabs(kind).iter().copied().filter(|v| *v != LibView::Main) {
+                let id = CollectionRef::view(crate::jellyfin::SERVER_ID, kind, view);
+                assert!(id.is_listing());
+                assert!(!id.is_favorites());
+                assert_eq!(id.listing(), Some(Listing::View(view, kind)));
+                assert_eq!(id.library_view(), Some((kind, view)));
+                assert_eq!(LibView::from_id(view.id()), Some(view));
+            }
+        }
+    }
+
+    #[test]
+    fn genre_and_studio_listings_sit_under_their_tabs() {
+        let genre = CollectionRef { sid: crate::jellyfin::SERVER_ID, rk: "@genre/abc/movie".into(),
+            sec: 0, tag: 0, name: "Acción".into() };
+        assert_eq!(genre.listing(), Some(Listing::Genre("abc".into(), SecKind::Movie)));
+        assert_eq!(genre.library_view(), Some((SecKind::Movie, LibView::Genres)));
+        let studio = CollectionRef { rk: "@studio/xyz/show".into(), ..genre.clone() };
+        assert_eq!(studio.library_view(), Some((SecKind::Show, LibView::Studios)));
+        let favorites = CollectionRef::favorites(crate::jellyfin::SERVER_ID, "Favoritos");
+        assert_eq!(favorites.listing(), Some(Listing::Favorites));
+        assert_eq!(favorites.library_view(), None, "the global Favorites page keeps the global row");
+        let boxset = CollectionRef::by_rk(crate::jellyfin::SERVER_ID, "boxset", 0, "Saga");
+        assert!(!boxset.is_listing());
+        assert_eq!(boxset.listing(), None);
+        let broken = CollectionRef { rk: "@view/main/movie".into(), ..genre };
+        assert_eq!(broken.listing(), None, "Main is the Library route, never a listing");
+    }
+
+    #[test]
+    fn movies_and_shows_wear_the_jellyfin_tv_tabs() {
+        assert_eq!(LibView::tabs(SecKind::Movie), &[LibView::Main, LibView::Suggestions,
+            LibView::Favorites, LibView::Collections, LibView::Genres]);
+        assert_eq!(LibView::tabs(SecKind::Show), &[LibView::Main, LibView::Suggestions,
+            LibView::Upcoming, LibView::Favorites, LibView::Genres, LibView::Studios, LibView::Episodes]);
     }
 }

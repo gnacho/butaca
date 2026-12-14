@@ -1323,6 +1323,8 @@ impl TableView {
                 ink
             } else if row.dim {
                 dimc
+            } else if row.destructive {
+                theme::DANGER_TEXT
             } else {
                 white
             };
@@ -1330,9 +1332,9 @@ impl TableView {
                 if cards { theme::TABLE_CARD_FILL } else { PANEL_BG }
             } else if cards {
                 // a badge knocked out of the focused card gets the wash's flattened colour
-                theme::mix(theme::TABLE_CARD_FILL, theme::CHROME_LIT, 0.24)
+                theme::mix(theme::TABLE_CARD_FILL, theme::FOCUS_PLATE, 0.5)
             } else {
-                theme::CHROME_LIT
+                theme::FOCUS_PLATE
             };
             let cyc = sy + h * 0.5; // row vertical center
 

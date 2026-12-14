@@ -574,5 +574,7 @@
     "other": "{count} агульнай крыніцы"
   },
   "browse.search.unreachable": "Недаступныя: {sources}",
-  "browse.search.your_server": "ваш сервер"
+  "browse.search.your_server": "ваш сервер",
+  "browse.view.networks": "Тэлеканалы",
+  "browse.view.upcoming": "Хутка"
 }

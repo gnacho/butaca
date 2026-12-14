@@ -5040,19 +5040,25 @@ impl TabPill {
             }
             None => match self.style {
                 TabStyle::Button if self.focused => {
-                    (Some(crate::ui::ACCENT), crate::ui::ACCENT_INK, 1.0)
+                    (Some(theme::FOCUS_PLATE), theme::TEXT_PRIMARY, 1.0)
+                }
+                TabStyle::Button if self.selected && self.ground == ControlGround::Unkeyed => {
+                    // Over video the selected tab keeps the quiet plated tint: accent ink on a
+                    // film would be the one coloured word over a moving picture.
+                    (Some(theme::TAB_PLATE_SELECTED), theme::TEXT_PRIMARY, 1.0)
                 }
                 TabStyle::Button if self.selected => {
-                    // Both standalone neighbours already have a resting plate. Use the shared
-                    // plated-selection tint so the active mode stays visible beside that ground.
-                    (Some(theme::TAB_PLATE_SELECTED), theme::TEXT_PRIMARY, 1.0)
+                    // An ON toggle (Favoritos) keeps the idle plate and says so in the accent's
+                    // ink (2026-12-14): the same "active value" mark a filter chip uses, so a
+                    // filled violet pill never has to mean both "on" and "focused".
+                    (Some(self.ground.idle_fill()), theme::ACCENT_TEXT, 1.0)
                 }
                 // The standalone pill is a CONTROL FACE, so its idle fill is the one the GROUND
                 // supplies — the light film over video, the dark plate on a page. See
                 // [`ControlGround`], and the rim it is drawn with below.
                 TabStyle::Button => (Some(self.ground.idle_fill()), theme::CONTROL_IDLE_INK, 1.0),
                 TabStyle::Segment { .. } if self.focused => {
-                    (Some(crate::ui::ACCENT), crate::ui::ACCENT_INK, 1.0)
+                    (Some(theme::FOCUS_PLATE), theme::TEXT_PRIMARY, 1.0)
                 }
                 TabStyle::Segment { selected: true } if self.plated => {
                     (Some(theme::TAB_PLATE_SELECTED), theme::TEXT_PRIMARY, 1.0)
@@ -5631,15 +5637,32 @@ impl TabStrip {
         // The SELECTION capsule never scales, on either strip. It marks which season you are
         // browsing, which is a fact about the page and not about the control under your thumb — and
         // a plate that dipped with the press would say the selection had moved when it had not.
-        cap(
-            &self.sel,
-            sel_col,
-            matches!(ground, TabGround::Tracked { glass: true }).then_some(theme::GLASS_RIM),
-            1.0,
-            // No cast: it marks a PAGE fact (which department you are browsing), not the control
-            // under your thumb, and only the thing focus is actually on lifts off the page.
-            false,
-        );
+        if plated {
+            cap(
+                &self.sel,
+                sel_col,
+                None,
+                1.0,
+                // No cast: it marks a PAGE fact (which department you are browsing), not the
+                // control under your thumb, and only the thing focus is actually on lifts off the
+                // page.
+                false,
+            );
+        } else {
+            // **2026-12-14: the shared bar marks the ACTIVE tab with an accent bar under its word,
+            // not a filled pill.** A violet pill read as "focused" from the couch, and when focus
+            // and selection sat on the same tab one of them disappeared. The bar travels with the
+            // same capsule spring the pill did, inset by the pill's own padding so it underlines
+            // the word rather than the whole plate.
+            let (x, w) = self.sel.span();
+            let a = self.sel.alpha();
+            let inset = TAB_PILL_PAD.min(w * 0.25);
+            if a > 0.004 && w > 2.0 * inset + 0.5 {
+                let bar_h = theme::SELECTION_UNDERLINE_H;
+                let r = Rect::new(x + inset, top + h - 2.0 - bar_h - 4.0, w - 2.0 * inset, bar_h);
+                p.alpha(a).rrect(r, bar_h * 0.5, bar_h * 0.5, sel_col);
+            }
+        }
         // The FOCUS capsule keeps its near-white fill: it is the one thing on this row that must not
         // read as a material, because the material is what everything else here is and focus has to
         // be the exception. On a TRACKED strip it wore two stops of shadow for a while — near-white
@@ -5659,7 +5682,7 @@ impl TabStrip {
         // and it had the identical defect for the identical reason, so `cast: true` below.
         match ground {
             TabGround::Plated { pop } => {
-                cap(&self.foc, theme::CHROME_LIT, Some(theme::CARD_SHEEN), pop, true)
+                cap(&self.foc, theme::FOCUS_PLATE, Some(theme::FOCUS_RIM), pop, true)
             }
             // **The second comp's focused tab is the ACCENT**, not a white wash: `#mainnav
             // button.is-focused { background: var(--accent); color:#fff; transform:scale(1.07);
@@ -5681,7 +5704,7 @@ impl TabStrip {
                         theme::with_a(theme::TAB_FOCUS_FILL, TAB_FOCUS_GLOW_A),
                     );
                 }
-                cap(&self.foc, theme::CHROME_LIT, None, TAB_FOCUS_SCALE, false)
+                cap(&self.foc, theme::FOCUS_PLATE, Some(theme::FOCUS_RIM), TAB_FOCUS_SCALE, false)
             }
         }
     }
@@ -5716,6 +5739,10 @@ const TAB_ICON_PILL_W: f32 = 51.0;
 /// Icon → label air inside a named pill, the reference's `#mainnav a { gap: 12px }`. Litefin gives
 /// every destination BOTH a mark and its word, where the previous comp drew a mark alone.
 const TAB_ICON_GAP: f32 = 12.0;
+/// A bare mark's square pill (the library row's Back, Home and Search, 2026-12-14): the glyph and
+/// the same air either side that a word gets from [`TAB_PILL_PAD`], halved, because a glyph has no
+/// side bearings of its own to stand in for the rest.
+const TAB_ICON_ONLY_W: f32 = TAB_ICON_D + TAB_PILL_PAD;
 /// The mark inside it, at 1.15× the strip's own type rung (BODY 28 → 32) — the design system's
 /// `--btn-icon-ratio`, the same ratio every icon-and-label control in the app uses.
 /// The mark's own box: the comp draws a 24px viewBox at 18px inside that button (its ink measures
@@ -6698,7 +6725,10 @@ fn tab_metrics_from(labels: &[String], icons: &[Option<crate::ui::icons::Icon>],
     let widths = words.iter().enumerate().map(|(i, word)| {
         // a MARK is a square at the control family's height, because a mark is not measured like
         // a word - the same rule the Search pill has always carried, now keyed on the face.
-        if icons.get(i).copied().flatten().is_some() {
+        if icons.get(i).copied().flatten().is_some() && word.as_bytes().is_empty() {
+            // A BARE mark (a library row's Back, Home and Search): the glyph alone, square.
+            TAB_ICON_ONLY_W
+        } else if icons.get(i).copied().flatten().is_some() {
             TAB_ICON_D + TAB_ICON_GAP + measure(word) + 2.0 * TAB_PILL_PAD
         } else { measure(word) + 2.0 * TAB_PILL_PAD }
     }).collect();
@@ -7197,7 +7227,17 @@ impl StripRender {
                 // booleans, or a mid-travel label could darken toward ACCENT_INK with nothing bright
                 // under it (`cap_cover` is the one rule both sides read).
                 let (fm, sm) = self.top_strip.mixes((px, widths[i]));
-                if let Some(icon) = data.mark(i) {
+                if let (Some(icon), true) = (data.mark(i), labels[i].as_bytes().is_empty()) {
+                    // A bare mark, centred in its square pill.
+                    let d = TAB_ICON_D;
+                    let ir = Rect::new(r.x + (r.w - d) * 0.5, r.y + (r.h - d) * 0.5, d, d);
+                    crate::ui::icons::draw(
+                        p,
+                        icon,
+                        ir,
+                        TabPill::mixed_ink_with(StripInks::MOCKUP, fm, sm),
+                    );
+                } else if let Some(icon) = data.mark(i) {
                     // **A mark AND its word** (Litefin): the glyph leads at the pill's padding edge
                     // and the label follows [`TAB_ICON_GAP`] later, both inked from the same
                     // `mixed_ink` so the pair darkens under the focus capsule as one object.
@@ -7358,16 +7398,12 @@ impl ControlPalette {
     /// renderer must not re-derive it from a poster's ambient key. Idle and spent keep the
     /// palette's own roles — this changes the LIT state only.
     pub fn lit() -> Self {
-        let mut p = Self::default();
-        p.focus_top = theme::CHROME_LIT;
-        p.focus_body = theme::with_a(theme::CHROME_LIT, 0.92);
-        // **Every button, not only the lit one** (the owner's 2026-11-10 pass: "de hecho todos los
-        // botones #7373CB"). The idle face is the same tone, quieter: a control at rest reads as
-        // the same family as the one under the cursor, which is what makes the whole row feel like
-        // one set. `spent` stays the palette's own, since it encodes a countdown rather than a
-        // colour choice.
-        p.idle = theme::with_a(theme::CHROME_LIT, IDLE_TINT);
-        p
+        // **2026-12-14: one focus face for the whole app.** The violet-everywhere pass (2026-11-10,
+        // "todos los botones #7373CB") made every control in Ajustes read as selected; the lavender
+        // plate replaces it, so this is now the default palette under its old name, kept so
+        // callers that ask for "the chrome's lit tone" still compile to the shared face.
+        let _ = IDLE_TINT;
+        Self::default()
     }
 }
 
@@ -7396,16 +7432,13 @@ impl ControlPalette {
         let keyed = |l: f32, scale: f32, alpha: f32| {
             oklab_to_srgb([l, ha * chroma * scale, hb * chroma * scale], alpha)
         };
-        let focus_top = keyed(
-            theme::CONTROL_FOCUS_FACE_L,
-            theme::CONTROL_FOCUS_AMBIENT_C,
-            1.0,
-        );
-        let focus_body = keyed(
-            theme::CONTROL_FOCUS_FACE_L - theme::CONTROL_FOCUS_BODY_STEP,
-            theme::CONTROL_FOCUS_AMBIENT_C,
-            1.0,
-        );
+        // **The focused face is the lavender plate on every ground** (2026-12-14). It used to be
+        // a near-white face tinted by the page's key (`CONTROL_FOCUS_FACE_L` 0.972), which the
+        // owner rejected on sight ("no me gusta el blanco de fondo"). The ambient key still tints
+        // the IDLE face, so a row at rest keeps belonging to its artwork; focus is one fixed,
+        // quieter colour the eye learns once.
+        let focus_top = theme::FOCUS_PLATE_TOP;
+        let focus_body = theme::FOCUS_PLATE;
         let idle = keyed(
             theme::CONTROL_IDLE_FACE_L,
             theme::CONTROL_IDLE_AMBIENT_C,
@@ -7625,6 +7658,11 @@ fn control_cast(p: Painter, r: Rect, rad: f32) {
 /// with no painter in it — the one place the two edges are chosen between, so a test can grade the
 /// choice without a GL context (nothing on the host draws a pixel).
 fn control_rim_spec(focused: bool, ground: ControlGround) -> ([f32; 4], f32, f32) {
+    if focused && ground == ControlGround::Keyed {
+        // The lavender plate is dark, so its edge is what finds it from the couch: a soft
+        // lavender line rather than the shared white sheen, with no extra crown on top.
+        return (theme::FOCUS_RIM, 0.0, theme::FOCUS_RIM_W);
+    }
     if ground == ControlGround::Unkeyed {
         if focused {
             // No top boost: the perimeter is already pure white and there is nothing brighter to
@@ -7663,12 +7701,12 @@ impl ControlStyle {
         };
         match self {
             ControlStyle::Accent if ground == ControlGround::Unkeyed && focused => {
-                flat(theme::ACCENT, theme::ACCENT_INK, theme::CONTROL_SPENT_FILL)
+                flat(theme::FOCUS_PLATE, theme::TEXT_PRIMARY, theme::CONTROL_SPENT_FILL)
             }
             ControlStyle::Accent if ground == ControlGround::Unkeyed => flat(
-                // The idle face over video is the chrome tone at a film's weight, so the transport
-                // and the hero's discs are the same colour family as everything else.
-                theme::with_a(theme::CHROME_LIT, UNKEYED_IDLE_TINT),
+                // The idle face over video is the light film the unkeyed tokens describe; the
+                // violet tint it wore made every transport disc read as already selected.
+                { let _ = UNKEYED_IDLE_TINT; theme::CONTROL_IDLE_FILL_UNKEYED },
                 theme::CONTROL_IDLE_INK,
                 theme::CONTROL_SPENT_FILL,
             ),
@@ -7693,7 +7731,7 @@ impl ControlStyle {
                 spent: palette.spent,
             },
             ControlStyle::Keyline if focused => {
-                flat(theme::ACCENT, theme::ACCENT_INK, theme::CONTROL_SPENT_FILL)
+                flat(theme::FOCUS_PLATE, theme::TEXT_PRIMARY, theme::CONTROL_SPENT_FILL)
             }
             ControlStyle::Keyline => flat(
                 theme::PILL_KEYLINE_BG,
@@ -8158,7 +8196,9 @@ pub(crate) fn badge(
             col
         }
         BadgeStyle::Filled => {
-            p.rrect(r, 7.0, 7.0, theme::BADGE_FILL);
+            // Drawn as the shared OUTLINE tag since 2026-12-14 (see [`theme::BADGE_RIM`]); the
+            // variant keeps its name so callers that ask for "a meta tag" are unchanged.
+            p.rring(r, 7.0, theme::BADGE_RIM_W, theme::BADGE_RIM);
             theme::TEXT_HEADING
         }
         BadgeStyle::OverArt => {

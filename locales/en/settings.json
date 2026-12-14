@@ -4,7 +4,7 @@
   "description": "Settings, account, onboarding or privacy UI: settings.title"
  },
  "settings.rail.account": {
-  "value": "Account",
+  "value": "Account & server",
   "description": "Settings section rail: the server account this television is signed in with."
  },
  "settings.rail.home": {
@@ -982,5 +982,25 @@
  "settings.servers.change.detail": {
   "value": "The screens show the active server. Each one keeps its own sign-in.",
   "description": "Settings: the account dialog's line under its title."
+ },
+ "settings.servers.switch": {
+  "value": "Switch server or profile",
+  "description": "Account menu and Settings: the row that opens the one page listing every server and profile on this TV."
+ },
+ "settings.servers.switch.detail": {
+  "value": "Every server and profile on this TV",
+  "description": "Account menu: the line under the Switch server or profile row."
+ },
+ "settings.servers.switch_copy": {
+  "value": "Choose who is watching and on which server. Each server keeps its own sign-in.",
+  "description": "Settings: the Switch server or profile page's subtitle."
+ },
+ "settings.servers.disconnect_question": {
+  "value": "Disconnect from this server?",
+  "description": "Settings: the confirmation alert's question before signing out of the current server."
+ },
+ "settings.servers.disconnect_body": {
+  "value": "This TV will forget its sign-in on this server. You can add it again from Switch server or profile.",
+  "description": "Settings: the confirmation alert's body before signing out of the current server."
  }
 }
