@@ -936,19 +936,24 @@ if len(staged) != 1 and not REQUIRE_PACKAGE:
     # cheap path as well — which is the one `release.yml`'s `prepare` runs BEFORE it writes a tag.
     # Catching a missing note here costs a job; catching it after the build costs a tag that
     # points at a release nobody can publish.
-    # **The brand mark is ONE drawing and the launcher tile is a composite of it.**
-    # `assets/logo-glyph.svg` is the arch on transparency (what the splash lays down beside the
-    # wordmark); `assets/logo-mark.svg` re-states the same path on the tile's ground, because an
-    # SVG cannot include another reliably through `rsvg-convert`. Two copies of one path is exactly
-    # the drift this file exists to catch, and it would be silent: the launcher tile would keep an
-    # older mark than the app draws in its own bar.
+    # **The brand mark is ONE drawing, and the tile and the splash are composites of it.**
+    # `assets/logo-glyph.svg` is the armchair mark on transparency (what the splash lays down
+    # beside the wordmark); `assets/logo-mark.svg` re-states it on the launcher tile, because an
+    # SVG cannot include another reliably through `rsvg-convert`; `assets/splash.svg` is that same
+    # mark beside the wordmark (`assets/nombre.svg`). Copies of one drawing are exactly the drift
+    # this file exists to catch, and it would be silent: the launcher tile would keep an older
+    # mark than the app draws in its own splash.
     _glyph = (ROOT / "assets/logo-glyph.svg").read_text(encoding="utf-8")
     _tile = (ROOT / "assets/logo-mark.svg").read_text(encoding="utf-8")
+    _splash = (ROOT / "assets/splash.svg").read_text(encoding="utf-8")
+    _word = (ROOT / "assets/nombre.svg").read_text(encoding="utf-8")
     # `\s` before the attribute: `id="brand"` also ends in `d="`, and matching that would compare
     # the gradient ids rather than the geometry.
-    _paths = lambda text: sorted(set(re.findall(r'\sd="([^"]+)"', text)))
+    _paths = lambda text: set(re.findall(r'\sd="([^"]+)"', text))
     check(bool(_paths(_glyph)) and _paths(_glyph) == _paths(_tile),
           "the launcher tile's mark is the brand glyph's own path")
+    check(_paths(_splash) == _paths(_glyph) | _paths(_word),
+          "the splash is the brand mark plus the wordmark, and nothing else")
 
     if tracked_appinfo["id"] == flavor.STABLE_ID:
         print("== release documents (tracked) ==")
