@@ -1837,9 +1837,9 @@ pub(crate) fn draw_playbar(p: Painter, bar: Playbar<'_>, measure: &dyn crate::ui
     p.rect(Rect::new(sx, sy, sw, sh), sh * 0.5, track, track, 0.0);
     let fw = (sw as f64 * frac) as f32;
     if fw > sh * 0.5 {
-        p.rrect(Rect::new(sx, sy, fw, sh), sh * 0.5, 0.0, theme::ACCENT);
+        p.rrect(Rect::new(sx, sy, fw, sh), sh * 0.5, 0.0, theme::accent());
     } else if fw > 0.0 {
-        p.rrect(Rect::new(sx, sy, fw, sh), fw * 0.5, 0.0, theme::ACCENT);
+        p.rrect(Rect::new(sx, sy, fw, sh), fw * 0.5, 0.0, theme::accent());
     }
     // **A chapter's start is a mark on the rail**: the reference's 3x20 tick at 70% white, centred
     // on the boundary and drawn OVER the fill so it reads in both states. The first chapter starts

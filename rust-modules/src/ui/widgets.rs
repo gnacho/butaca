@@ -108,7 +108,7 @@ impl Glass {
 /// bar above it still read as one family of object.
 ///
 /// `field` is `None`, or not latched yet (the first frame, a refused sample, a panel over the video
-/// plane): the flat near-opaque sheet ([`theme::PANEL_TOP`]/[`theme::PANEL_BOT`]) with the same rim.
+/// plane): the flat near-opaque sheet ([`theme::panel_top()`]/[`theme::panel_bot()`]) with the same rim.
 /// Never a blank, and never the frost alone — [`theme::PANEL_FROST_TOP`] is only legal over the
 /// field it is frosting.
 ///
@@ -128,7 +128,7 @@ pub(crate) fn panel_ground(
     let (top, bot) = if drew {
         panel_frost()
     } else {
-        (theme::PANEL_TOP, theme::PANEL_BOT)
+        (theme::panel_top(), theme::panel_bot())
     };
     crate::ui::profile::phase("panel.frost", || {
         p.rect_rimmed(r, radius, top, bot, theme::GLASS_RIM, boost);
@@ -557,7 +557,7 @@ pub(crate) fn poster_label(
     text: &str,
     measure: &dyn crate::ui::machine::Measure,
 ) {
-    if text.is_empty() { return; }
+    if text.is_empty() || crate::route::card_labels() == 2 { return; }
     const INSET_X: f32 = 16.0;
     const INSET_BOT: f32 = 14.0;
     const SCRIM_H: f32 = 72.0;
@@ -859,7 +859,7 @@ pub(crate) fn draw_watched_disc(p: Painter, card: Rect, s: f32) {
     let d = 40.0 * s;
     let inset = 12.0 * s;
     let disc = Rect::new(card.x + card.w - d - inset, card.y + inset, d, d);
-    p.rect(disc, d * 0.5, theme::ACCENT, theme::ACCENT, 0.0);
+    p.rect(disc, d * 0.5, theme::accent(), theme::accent(), 0.0);
     let glyph = d * 0.56;
     crate::ui::icons::draw(p, crate::ui::icons::Icon::Check,
         Rect::new(disc.x + (d - glyph) * 0.5, disc.y + (d - glyph) * 0.5, glyph, glyph),
@@ -3087,7 +3087,7 @@ impl View for PageDots {
             // accent, the rest `rgba(255,255,255,.45)`), so the pager reads as part of the page's
             // colour story rather than as a fourth white mark on the bar.
             let col = if active {
-                crate::ui::ACCENT
+                theme::accent()
             } else {
                 crate::ui::theme::with_a(crate::ui::theme::TEXT_PRIMARY, 0.45)
             };
@@ -3215,11 +3215,11 @@ impl View for Spinner {
 /// toward its target and keep drawing at full strength. That is twelve springs, and a screen that
 /// hand-rolls them ends up doing index arithmetic over a flat array. Fading a wash toward the app's
 /// own GROUND is the one case the cascade *does* handle, and it belongs to the cascade: an alpha
-/// below 1 mixes the corners toward [`theme::SURFACE_APP`] inside `Painter::ambient`, which is what
+/// below 1 mixes the corners toward [`theme::surface_app()`] inside `Painter::ambient`, which is what
 /// lets a whole page — wash included — dip for [`ui::nav`](crate::ui::nav)'s route transition.
 ///
 /// Blend the corners toward a base surface with [`theme::mix`] before handing them over: a wash
-/// keyed at full strength is a photograph, not a wash, and mixing toward [`theme::SURFACE_APP`]
+/// keyed at full strength is a photograph, not a wash, and mixing toward [`theme::surface_app()`]
 /// means "no artwork" is simply the app's own flat ground with no special case.
 #[derive(Clone, Copy)]
 pub(crate) struct AmbientWash {
@@ -3272,13 +3272,13 @@ impl AmbientWash {
     ///
     /// The bound is what makes it safe to be the page's ground everywhere: with the source capped at
     /// [`GROUND_LUMA`], the brightest ground is ≈60/255 and the darkest (black corners) ≈33/255 —
-    /// clear of the near-black 25/255 that [`theme::SURFACE_APP`]'s own doc rejects as too dark for
+    /// clear of the near-black 25/255 that [`theme::surface_app()`]'s own doc rejects as too dark for
     /// a card shadow to read against. No floor constant is needed; `GROUND_W ≤ 0.26` IS the floor.
     pub(crate) const GROUND_W: f32 = 0.26;
 
     /// How close a wash must be to the colour it is drawn over before a screen stops drawing it —
     /// [`is_flat`](Self::is_flat)'s epsilon, ONE 8-bit code, below which the panel cannot show a
-    /// difference. ([`theme::SURFACE_APP`] is snapped to exact 8-bit codes for the `GL_DITHER`
+    /// difference. ([`theme::surface_app()`] is snapped to exact 8-bit codes for the `GL_DITHER`
     /// reason in its own doc, so that is the unit this is reasoned in.)
     ///
     /// It lives beside the type rather than in a screen because the skip is worth ~2.07M fragments
@@ -3286,17 +3286,17 @@ impl AmbientWash {
     /// simply lacked the test — one value here is what stops the two from drifting apart again.
     pub(crate) const FLAT_EPS: f32 = 1.0 / 255.0;
 
-    /// A dissolve target: corner `i` mixed from [`theme::SURFACE_APP`] toward `src[i]` by `w[i]`
+    /// A dissolve target: corner `i` mixed from [`theme::surface_app()`] toward `src[i]` by `w[i]`
     /// ("how much of this source shows through at that corner"). The mix is the TYPE's contract (see
     /// the docs above) rather than a loop each screen writes, so "no artwork" is the app's own flat
     /// ground on every page **by construction** — `w = 0` returns exactly the surface. Colours that
     /// came from ARTWORK go through [`keyed`](Self::keyed), which caps them first.
-    pub(crate) const fn target(src: [[f32; 4]; 4], w: [f32; 4]) -> [[f32; 4]; 4] {
+    pub(crate) fn target(src: [[f32; 4]; 4], w: [f32; 4]) -> [[f32; 4]; 4] {
         [
-            theme::mix(theme::SURFACE_APP, src[0], w[0]),
-            theme::mix(theme::SURFACE_APP, src[1], w[1]),
-            theme::mix(theme::SURFACE_APP, src[2], w[2]),
-            theme::mix(theme::SURFACE_APP, src[3], w[3]),
+            theme::mix(theme::surface_app(), src[0], w[0]),
+            theme::mix(theme::surface_app(), src[1], w[1]),
+            theme::mix(theme::surface_app(), src[2], w[2]),
+            theme::mix(theme::surface_app(), src[3], w[3]),
         ]
     }
 
@@ -3305,7 +3305,7 @@ impl AmbientWash {
     pub(crate) const BLUE_W: [f32; 4] = theme::AMBIENT_BLUE_W;
 
     /// [`target`](Self::target) for the artwork-less blue ground.
-    pub(crate) const fn blue(w: [f32; 4]) -> [[f32; 4]; 4] {
+    pub(crate) fn blue(w: [f32; 4]) -> [[f32; 4]; 4] {
         Self::target(theme::WASH_BLUE_CORNERS, w)
     }
 
@@ -3334,11 +3334,11 @@ impl AmbientWash {
     /// the legibility contract `widgets_ambient_ground_tests.rs` grades; nothing may reach them by
     /// re-writing this line.
     pub(crate) fn keyed_one(c: [f32; 3], w: f32) -> [f32; 4] {
-        theme::mix(theme::SURFACE_APP, ground_capped(c), w)
+        theme::mix(theme::surface_app(), ground_capped(c), w)
     }
 
     /// A wash resting flat on one colour — what a page opens as before any item keys it.
-    pub(crate) const fn flat(c: [f32; 4]) -> Self {
+    pub(crate) fn flat(c: [f32; 4]) -> Self {
         AmbientWash {
             corners: [[Spring::at(c[0]), Spring::at(c[1]), Spring::at(c[2])]; 4],
         }
@@ -3364,7 +3364,7 @@ impl AmbientWash {
     /// Is this wash within `eps` of the flat colour `c` on every corner channel? A wash that has
     /// resolved to the app's own clear colour is a ~2M-fragment full-screen fill that changes
     /// nothing, and a screen must be able to skip it. (`eps` is naturally one 8-bit code —
-    /// [`theme::SURFACE_APP`] is snapped to exact codes for the `GL_DITHER` reason in its own doc,
+    /// [`theme::surface_app()`] is snapped to exact codes for the `GL_DITHER` reason in its own doc,
     /// so that is the unit this value is reasoned in.) Its own method because the corner springs are
     /// private.
     pub(crate) fn is_flat(&self, c: [f32; 4], eps: f32) -> bool {
@@ -3631,9 +3631,9 @@ impl PageGround {
 
     /// A ground resting on the app's own surface, dissolving toward the shared blue fallback
     /// until something focused hands it colours.
-    pub(crate) const fn new() -> Self {
+    pub(crate) fn new() -> Self {
         PageGround {
-            wash: AmbientWash::flat(theme::SURFACE_APP),
+            wash: AmbientWash::flat(theme::surface_app()),
             target: AmbientWash::blue(AmbientWash::BLUE_W),
         }
     }
@@ -3677,7 +3677,7 @@ impl PageGround {
     /// this type DOES keep is the one above it: a ground that has resolved to the clear colour is
     /// not drawn at all, so the frames it costs nothing are the frames it shows nothing.
     pub(crate) fn draw(&self, p: Painter, r: Rect) {
-        if self.wash.is_flat(theme::SURFACE_APP, AmbientWash::FLAT_EPS) {
+        if self.wash.is_flat(theme::surface_app(), AmbientWash::FLAT_EPS) {
             return;
         }
         self.wash.draw(p, r);
@@ -3687,7 +3687,7 @@ impl PageGround {
     /// path asks it for itself.
     #[cfg(test)]
     pub(crate) fn is_flat(&self) -> bool {
-        self.wash.is_flat(theme::SURFACE_APP, AmbientWash::FLAT_EPS)
+        self.wash.is_flat(theme::surface_app(), AmbientWash::FLAT_EPS)
     }
 
     /// The ground's live corners, for a test that wants to see WHERE it got to.
@@ -4815,7 +4815,7 @@ impl StripInks {
     pub(crate) const DEFAULT: Self = Self {
         idle: theme::TEXT_READING,
         selected: theme::TEXT_PRIMARY,
-        focused: crate::ui::ACCENT_INK,
+        focused: theme::ACCENT_INK,
     };
     /// `#mainnav button` idle `--muted`, `.current` `--text-hi`, `.is-focused` `#2a160c`.
     pub(crate) const MOCKUP: Self = Self {
@@ -4977,7 +4977,7 @@ impl TabPill {
                 theme::TEXT_PRIMARY,
                 selected.clamp(0.0, 1.0),
             ),
-            crate::ui::ACCENT_INK,
+            theme::ACCENT_INK,
             focus.clamp(0.0, 1.0),
         )
     }
@@ -5051,7 +5051,7 @@ impl TabPill {
                     // An ON toggle (Favoritos) keeps the idle plate and says so in the accent's
                     // ink (2026-12-14): the same "active value" mark a filter chip uses, so a
                     // filled violet pill never has to mean both "on" and "focused".
-                    (Some(self.ground.idle_fill()), theme::ACCENT_TEXT, 1.0)
+                    (Some(self.ground.idle_fill()), theme::accent_text(), 1.0)
                 }
                 // The standalone pill is a CONTROL FACE, so its idle fill is the one the GROUND
                 // supplies — the light film over video, the dark plate on a page. See
@@ -5632,7 +5632,7 @@ impl TabStrip {
         let sel_col = if plated {
             theme::TAB_PLATE_SELECTED_OVER
         } else {
-            crate::ui::ACCENT
+            theme::accent()
         };
         // The SELECTION capsule never scales, on either strip. It marks which season you are
         // browsing, which is a fact about the page and not about the control under your thumb — and
@@ -7287,7 +7287,7 @@ impl StripRender {
 /// There used to be a fourth, `Primary`: an always-filled cool-white CTA. It went with
 /// `theme::FILL_PRIMARY` in the 2026-08-13 palette sync — **nothing is filled by rank, only by
 /// focus**, so a control that lights up while the remote is elsewhere is a lie about where you are,
-/// and at ten feet its white was indistinguishable from [`theme::ACCENT`] anyway. It had no callers
+/// and at ten feet its white was indistinguishable from [`theme::accent()`] anyway. It had no callers
 /// by then; the hero Play pill has been `Accent` for months.
 #[derive(Clone, Copy)]
 pub enum ControlStyle {
@@ -7352,7 +7352,7 @@ pub enum ControlStyle {
 ///
 /// It changes the parts that require KNOWING the ground: `Keyed` accepts a [`ControlPalette`] for
 /// both face levels, while `Unkeyed` drops that palette, uses the HUD's light film and stronger
-/// idle edge at rest, flattens focus back to [`theme::ACCENT`] and raises its rim to pure white.
+/// idle edge at rest, flattens focus back to [`theme::accent()`] and raises its rim to pure white.
 /// Focus still means the same
 /// thing on both grounds — bright face, dark ink, pop and cast — but video cannot borrow a hue from
 /// pixels this process never sees.
@@ -7363,7 +7363,7 @@ pub enum ControlGround {
     Keyed,
     /// The VIDEO PLANE, under the HUD's own ramp: ambient tint is disabled, idle becomes the light
     /// film ([`theme::CONTROL_IDLE_FILL_UNKEYED`]) with its visible idle edge
-    /// ([`theme::CONTROL_RIM_IDLE_UNKEYED`]); focus is flat [`theme::ACCENT`] and its edge is the
+    /// ([`theme::CONTROL_RIM_IDLE_UNKEYED`]); focus is flat [`theme::accent()`] and its edge is the
     /// pure-white line ([`theme::CONTROL_RIM_FOCUS_UNKEYED`]).
     Unkeyed,
 }
@@ -7410,9 +7410,9 @@ impl ControlPalette {
 impl Default for ControlPalette {
     fn default() -> Self {
         Self::ambient([
-            theme::SURFACE_APP[0],
-            theme::SURFACE_APP[1],
-            theme::SURFACE_APP[2],
+            theme::surface_app()[0],
+            theme::surface_app()[1],
+            theme::surface_app()[2],
         ])
     }
 }
@@ -7446,7 +7446,7 @@ impl ControlPalette {
         );
         let spent = theme::mix(
             focus_top,
-            theme::SURFACE_APP,
+            theme::surface_app(),
             1.0 - theme::CONTROL_SPENT_FOCUS_W,
         );
         Self {

@@ -268,14 +268,14 @@ impl RouteGround {
     /// line; laying this colour over the cut at a falling alpha dissolves it instead. The constant
     /// a caller would otherwise guess cannot work here — the ground is keyed to the host page's
     /// artwork, so it is a different colour on every person's page. Before the first latch this is
-    /// `theme::SURFACE_APP` everywhere, the same flat answer an unlatched field's own [`Role::Ground`]
+    /// `theme::surface_app()` everywhere, the same flat answer an unlatched field's own [`Role::Ground`]
     /// draw falls back to — [`UnderlayField::sample`] has no such guard of its own (an unlatched
     /// field's cells are zero, not the surface), so it belongs here rather than being forwarded raw.
     pub(crate) fn sample(&self, x: f32, y: f32) -> [f32; 3] {
         if self.field.is_latched() {
             self.field.sample(x, y)
         } else {
-            SURFACE_APP_RGB
+            surface_app_rgb()
         }
     }
 
@@ -283,7 +283,7 @@ impl RouteGround {
         ControlPalette::ambient(if self.field.is_latched() {
             self.field.key()
         } else {
-            SURFACE_APP_RGB
+            surface_app_rgb()
         })
     }
 
@@ -292,11 +292,10 @@ impl RouteGround {
     }
 }
 
-const SURFACE_APP_RGB: [f32; 3] = [
-    theme::SURFACE_APP[0],
-    theme::SURFACE_APP[1],
-    theme::SURFACE_APP[2],
-];
+fn surface_app_rgb() -> [f32; 3] {
+    let c = theme::surface_app();
+    [c[0], c[1], c[2]]
+}
 
 /// The one nested-route transition of the Settings family: the surface's page push
 /// (`screens::settings::RouteSurface`) and a page's own in-place submenu (the Settings page's
@@ -1284,7 +1283,7 @@ mod tests {
 
     #[test]
     fn a_pre_home_ground_is_latched_from_its_explicit_seed_before_drawing() {
-        let rgb = [super::theme::SURFACE_APP[0], super::theme::SURFACE_APP[1], super::theme::SURFACE_APP[2]];
+        let rgb = [super::theme::surface_app()[0], super::theme::surface_app()[1], super::theme::surface_app()[2]];
         let seed = [rgb; 4];
         let ground = super::RouteGround::for_home(Some(seed));
         assert!(ground.is_latched());
@@ -2028,7 +2027,7 @@ mod tests {
 
     /// **The regression this fallback shipped with**: a device capture of first-run consent read as
     /// "no ambient light" because three of the four authored stops sat within ~15 8-bit codes of
-    /// `theme::SURFACE_APP` in both hue and luminance — a wash with almost no wash in it. A real
+    /// `theme::surface_app()` in both hue and luminance — a wash with almost no wash in it. A real
     /// keyed hero ground gets its contrast from an actual photograph; this one has to author its
     /// own, so it is pinned directly: the brightest and darkest corners must differ by a real
     /// multiple (not `AmbientWash`'s own ~1.8x floor, which a near-uniform fallback could still
@@ -2072,7 +2071,7 @@ mod tests {
     fn every_fallback_corner_is_visibly_apart_from_the_app_surface() {
         for (i, corner) in theme::ROUTE_GROUND_FALLBACK.iter().enumerate() {
             let d: f32 = (0..3)
-                .map(|ch| (corner[ch] - theme::SURFACE_APP[ch]).abs())
+                .map(|ch| (corner[ch] - theme::surface_app()[ch]).abs())
                 .sum::<f32>()
                 / 3.0;
             assert!(

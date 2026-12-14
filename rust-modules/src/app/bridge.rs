@@ -1358,6 +1358,7 @@ impl Rig<AppHost> for Bridge {
         // required, because it is not part of that plate: a barless page has no plate to plan.
         use crate::ui::screen::ScreenArg as _;
         if arg.chrome() == crate::ui::machine::Chrome::Clock {
+            if !crate::route::show_clock() { return; }
             let p = crate::ui::Painter::root().alpha(nav.chrome_alpha);
             // **The barless clock is the reference's OWN**: 28px and near-white, because it sits on
             // the artwork, not on the bar's plate (at the bar's 17px `--muted` it disappeared into
@@ -1412,12 +1413,14 @@ impl Rig<AppHost> for Bridge {
         crate::ui::widgets::profile_chip_with(p, chrome.profile, chrome.chip_expand, bar_face);
         // The mockup's clock: 17px/700 `--muted`, right-aligned on the 72px margin, centred on the
         // bar's line. The chip sits one gap left of it (Settings moved into the profile menu, #503).
-        draw_clock(p, crate::ui::Rect::new(
-            crate::ui::consts::SCR_W - crate::ui::widgets::CHROME_MARGIN_X - crate::ui::widgets::CLOCK_W,
-            crate::ui::widgets::TOP_BAR_LINE_Y,
-            crate::ui::widgets::CLOCK_W,
-            crate::ui::widgets::CHIP_D,
-        ), 17, crate::ui::theme::CHROME_MUTED);
+        if crate::route::show_clock() {
+            draw_clock(p, crate::ui::Rect::new(
+                crate::ui::consts::SCR_W - crate::ui::widgets::CHROME_MARGIN_X - crate::ui::widgets::CLOCK_W,
+                crate::ui::widgets::TOP_BAR_LINE_Y,
+                crate::ui::widgets::CLOCK_W,
+                crate::ui::widgets::CHIP_D,
+            ), 17, crate::ui::theme::CHROME_MUTED);
+        }
     }
     /// See [`crate::ui::dispatch::Rig::scrim_chrome_read`] — a scrim lift borrows the SAME
     /// captured profile, labels and unfurl [`Bridge::draw_chrome`] used. The dispatcher adds this
