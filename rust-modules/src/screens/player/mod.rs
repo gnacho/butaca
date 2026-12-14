@@ -588,7 +588,12 @@ impl<H: PlayerLike + crate::screens::registry::MetadataLike> Machine<H> for Play
                 // segment. Stepped for the whole route, not per-overlay: the countdown must keep
                 // running whichever panel is up (`up_next::tick`).
                 let was_armed = self.up_next.armed();
-                self.up_next.tick(self.slot, tick.ms, crate::route::up_next_auto_advances());
+                let remaining_ms = {
+                    let dur = crate::player::duration_ns();
+                    (dur > 0).then(|| (dur - crate::player::playpos_ns()).max(0) / 1_000_000)
+                };
+                self.up_next.tick(self.slot, tick.ms, crate::route::up_next_auto_advances(),
+                    remaining_ms);
                 if !was_armed && self.up_next.armed() {
                     if let Some(next) = crate::route::up_next(H::session(cx)) {
                         // The tile went up: the only moment the app commits to an auto-advance.

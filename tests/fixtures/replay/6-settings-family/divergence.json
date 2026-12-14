@@ -1,9 +1,9 @@
 {
-  "expected": "0x6034b81edeb04330",
-  "first_frame": 45,
+  "expected": "0xf2c3ce55ee787144",
+  "first_frame": 42,
   "from_state_fp": 11278721810121708147,
-  "got": "0xede1a88f28425335",
+  "got": "0x0a31928627488607",
   "preceding_event_kinds": [],
-  "reason": "the Settings root and the unprofiled server rows were reorganised (account category renamed Cuenta y servidor, Disconnect moved to the root behind a confirmation, the profile menu now opens the server/profile page), so the frame that mounts Settings carries a new state and measures the new row label 'Switch server or profile'",
+  "reason": "the default Up Next window dropped from 30 s to 10 s, so the Settings row reads 10 s and the synthesized end-of-episode tail starts ten seconds before the end (#527); the auto-advance countdown now only runs in that last stretch",
   "to_state_fp": 11278721810121708147
 }

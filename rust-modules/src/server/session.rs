@@ -1081,8 +1081,10 @@ impl MarkerPolicy {
 }
 
 /// Seconds before the end at which the Up Next card appears where the server marks no credits.
-/// The picker's step, and the value the file omits, are both the same number.
-pub(crate) const UP_NEXT_WINDOW_DEFAULT_S: i64 = 30;
+/// A few seconds, not half a minute: on a short episode a wide window offers the next one for a
+/// tenth of the runtime (owner, 2026-12-14). Ten is also the auto-advance countdown itself, so
+/// the button's fill and the episode's end land together. The value the file omits is this one.
+pub(crate) const UP_NEXT_WINDOW_DEFAULT_S: i64 = 10;
 /// The clamp the picker and the writer both obey: below it the card is a flash, above it the card
 /// covers a short episode.
 pub(crate) const UP_NEXT_WINDOW_MIN_S: i64 = 5;

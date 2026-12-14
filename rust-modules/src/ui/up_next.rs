@@ -89,7 +89,14 @@ impl Countdown {
 /// `auto` is the user's policy, read by the caller so this stays free of globals: with the card
 /// set to wait for a decision nothing arms, and the tile stays up as a plain "OK to play" target
 /// (the same shape [`cancel`] leaves behind) until the segment ends.
-pub(crate) fn tick(&mut self, slot: crate::ui::player_hud::ControlSlot, now: u32, auto: bool) {
+///
+/// `remaining_ms` is the playback's own time left, when the container reports it. The clock only
+/// arms inside the last [`COUNTDOWN_MS`] and never runs past the end of the episode: the card may
+/// appear earlier (the user's window, or a server credits marker that starts minutes before the
+/// end), but Auto must not cut the episode. `None` (no duration published) keeps the old
+/// behaviour of arming on appearance for one countdown.
+pub(crate) fn tick(&mut self, slot: crate::ui::player_hud::ControlSlot, now: u32, auto: bool,
+    remaining_ms: Option<i64>) {
     if !is_shown(slot) {
         // segment over (or the queue emptied): drop the deadline AND the cancel latch, so the
         // next episode's credits arm normally instead of inheriting this one's refusal
@@ -97,7 +104,12 @@ pub(crate) fn tick(&mut self, slot: crate::ui::player_hud::ControlSlot, now: u32
         return;
     }
     if auto && self.deadline == 0 && !self.cancelled {
-        self.deadline = now.wrapping_add(COUNTDOWN_MS).max(1);
+        let wait = match remaining_ms {
+            Some(left) if left > COUNTDOWN_MS as i64 => return,
+            Some(left) => left.max(0) as u32,
+            None => COUNTDOWN_MS,
+        };
+        self.deadline = now.wrapping_add(wait).max(1);
     }
 }
 }
@@ -398,11 +410,11 @@ mod tests {
         });
         let mut c = Countdown::default();
         for now in [16u32, 1_000, 60_000] {
-            c.tick(credits, now, false);
+            c.tick(credits, now, false, None);
             assert!(!c.armed(), "waiting for a decision means no clock at {now} ms");
             assert!(!c.expired(now + COUNTDOWN_MS + 1), "and it never expires");
         }
-        c.tick(credits, 70_000, true);
+        c.tick(credits, 70_000, true, None);
         assert!(c.armed(), "the automatic policy is what arms it");
         assert!(c.expired(80_000));
     }
@@ -431,6 +443,36 @@ mod tests {
     fn the_primary_is_the_right_hand_item_and_the_countdown_survives_it() {
         assert_eq!(PRIMARY_BTN, BTN_NEXT);
         assert!(countdown_may_run(true, true, PRIMARY_BTN));
+    }
+
+    /// **Auto never cuts the episode** (owner, 2026-12-14): the card may appear at the user's
+    /// window (or a server credits marker that starts minutes before the end), but the countdown
+    /// only arms inside its last [`COUNTDOWN_MS`] and expires at the episode's end, not before.
+    /// With the old appearance-armed clock and a 30 s window the successor started 20 s early.
+    #[test]
+    fn the_auto_countdown_never_expires_before_the_episode_ends() {
+        let credits = crate::ui::player_hud::ControlSlot::UpNext(crate::metadata::Marker {
+            kind: crate::metadata::MarkerKind::Credits,
+            start_ms: 0,
+            end_ms: 60_000,
+            final_seg: true,
+        });
+        let mut c = Countdown::default();
+        // The card is up with a full window left: the clock waits.
+        c.tick(credits, 1_000, true, Some(30_000));
+        assert!(!c.armed(), "the clock does not run while more than the countdown remains");
+        // The last ten seconds arm it, and it expires at the end, not before.
+        c.tick(credits, 50_000, true, Some(COUNTDOWN_MS as i64));
+        assert!(c.armed());
+        assert!(!c.expired(50_000 + COUNTDOWN_MS - 1), "one ms before the end it is still running");
+        assert!(c.expired(50_000 + COUNTDOWN_MS), "expires at the episode's end");
+        assert!(!c.expired(50_000), "and never a frame earlier than it was armed");
+        // Appearing inside the last ten seconds uses the time actually left, not a full countdown.
+        let mut late = Countdown::default();
+        late.tick(credits, 5_000, true, Some(3_000));
+        assert!(late.armed());
+        assert!(!late.expired(7_999));
+        assert!(late.expired(8_000));
     }
 
     /// Geometry, from the design's own column: the two pills share a baseline and the control row's
