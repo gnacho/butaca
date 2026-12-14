@@ -186,7 +186,7 @@ impl InfoPanelState {
         let (card, pad) = card_geometry();
         let (cx, cyt, _cw, ch) = (card.x, card.y, card.w, card.h);
         // near-opaque dark card keeps the title/synopsis legible over any scene
-        let cardbg = theme::PANEL_TOP;
+        let cardbg = theme::panel_top();
         p.rrect(card, 28.0, 28.0, cardbg);
 
         // still (16:9), left — the *episode's* thumbnail (or the movie's landscape art). `ch` is sized

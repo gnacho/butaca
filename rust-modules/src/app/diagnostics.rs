@@ -1612,7 +1612,7 @@ pub(crate) fn draw(&self) {
     // Its own opaque ground. On the player route the UI plane is cleared fully TRANSPARENT, so a
     // scrim would leave the picture showing through the text — the one condition a photograph of
     // this has to survive.
-    p.rect(frame, 24.0, theme::PANEL_TOP, theme::PANEL_BOT, 0.0);
+    p.rect(frame, 24.0, theme::panel_top(), theme::panel_bot(), 0.0);
 
     let layout = self.header_layout();
     let inner = frame.x + PAD;

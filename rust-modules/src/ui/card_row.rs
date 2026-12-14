@@ -872,18 +872,22 @@ impl TileLabel {
         self.settle_lag = lag;
         self
     }
-    /// Title only — the plain poster shelf.
+    /// Title only — the plain poster shelf. *Etiquetas de tarjeta: Ocultas* (2) leaves no title.
     pub(crate) fn title(t: &str) -> Self {
         TileLabel {
-            title: std::ffi::CString::new(t).ok(),
+            title: (crate::route::card_labels() != 2)
+                .then(|| std::ffi::CString::new(t).ok())
+                .flatten(),
             ..Default::default()
         }
     }
-    /// Title + a caption line; an empty caption is simply absent (never a blank row).
+    /// Title + a caption line; an empty caption is simply absent (never a blank row). *Solo título*
+    /// (1) and *Ocultas* (2) drop the caption, and `height` drops its room with it.
     pub(crate) fn titled(t: &str, caption: &str) -> Self {
         TileLabel {
-            caption: std::ffi::CString::new(caption)
-                .ok()
+            caption: (crate::route::card_labels() == 0)
+                .then(|| std::ffi::CString::new(caption).ok())
+                .flatten()
                 .filter(|_| !caption.is_empty()),
             ..Self::title(t)
         }
@@ -901,6 +905,9 @@ impl TileLabel {
     /// budget marquees in place rather than growing the block, so this no longer varies with the
     /// row style at all.
     pub(crate) fn height(caption: bool) -> f32 {
+        if crate::route::card_labels() == 2 {
+            return 0.0;
+        }
         UNDER_DROP
             + UNDER_LINE_H
             + if caption {
@@ -1066,11 +1073,16 @@ pub(crate) fn strip<'a>(
 /// season names its show, and anything else is its title over its [`focused_caption`]. The
 /// Library grid and the Collection page share it, so one item reads the same on both.
 pub(crate) fn poster_label(item: &crate::catalog::CatalogMovie) -> TileLabel {
+    if crate::route::card_labels() == 2 {
+        return TileLabel::default();
+    }
     if item.kind == 2 && !item.show_title.is_empty() {
         return TileLabel::titled(&item.title, &item.show_title);
     }
     let mut label = TileLabel::title(&item.title);
-    label.caption = focused_caption(item, false);
+    if crate::route::card_labels() == 0 {
+        label.caption = focused_caption(item, false);
+    }
     label
 }
 

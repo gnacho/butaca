@@ -46,11 +46,11 @@ fn the_root_is_the_mockups_one_page_of_four_sections() {
     let _sess = scratch_session("jellyfin-root-rows");
     let root = RootPage::new(EntryId(0));
     let headers: Vec<&str> = root.table.sections.iter().map(|s| s.header.as_str()).collect();
-    assert_eq!(headers.len(), 4, "cuenta, reproducción, pantalla de inicio, subtítulos");
+    assert_eq!(headers.len(), 4, "cuenta, pantalla de inicio, reproducción, subtítulos (Apariencia draws its own panel)");
     assert_eq!(root.table.sections[0].rows.len(), 3, "server, add another, disconnect");
-    assert!(root.table.sections[1].rows.len() >= 5,
+    assert_eq!(root.table.sections[1].rows.len(), 1, "show recently added");
+    assert!(root.table.sections[2].rows.len() >= 5,
         "quality, direct play, audio sync, next episode, skip");
-    assert_eq!(root.table.sections[2].rows.len(), 1, "show recently added");
     assert_eq!(root.table.sections[3].rows.len(), 3, "the three subtitle rows");
     assert_eq!(root.table.cols(), 1, "one column of cards beside the rail");
 }

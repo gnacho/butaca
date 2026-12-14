@@ -4708,6 +4708,119 @@ pub(crate) fn subtitle_style_overrides() -> String {
     format!("FontSize={font_size}\nMarginV={margin_v}\nBorderStyle={border_style}\nBackColour={back_colour}")
 }
 
+/// **The install's appearance switches** (2026-12-14, the Ajustes mockup): the UI text size
+/// (0 small, 1 normal, 2 large), the card-label mode (0 title and year, 1 title only, 2 hidden),
+/// whether the focused item's backdrop is blurred, and whether the bar shows the wall clock.
+/// Process-wide atomics beside the other preferences the draw path reads, restored at boot.
+static TEXT_SCALE: AtomicU8 = AtomicU8::new(1);
+static CARD_LABELS: AtomicU8 = AtomicU8::new(0);
+static BACKDROP_BLUR: AtomicU8 = AtomicU8::new(1);
+static SHOW_CLOCK: AtomicU8 = AtomicU8::new(1);
+
+pub(crate) fn text_scale() -> u8 {
+    TEXT_SCALE.load(Ordering::Relaxed)
+}
+
+pub(crate) fn restore_text_scale(step: u8) {
+    #[cfg(test)]
+    crate::testlock::assert_held("the text-size preference (restore_text_scale)");
+    TEXT_SCALE.store(step.min(2), Ordering::Relaxed);
+}
+
+pub(crate) fn set_text_scale(step: u8) -> bool {
+    let step = step.min(2);
+    let saved = crate::server::session::update_with_outcome(|s| Some(s.with_text_scale(step)))
+        .is_some_and(|write| matches!(write.classify(),
+            crate::server::session::async_persistence::CompletionOutcome::Durable(_)));
+    if saved { restore_text_scale(step); }
+    saved
+}
+
+pub(crate) fn card_labels() -> u8 {
+    CARD_LABELS.load(Ordering::Relaxed)
+}
+
+pub(crate) fn restore_card_labels(mode: u8) {
+    #[cfg(test)]
+    crate::testlock::assert_held("the card-label preference (restore_card_labels)");
+    CARD_LABELS.store(mode.min(2), Ordering::Relaxed);
+}
+
+pub(crate) fn set_card_labels(mode: u8) -> bool {
+    let mode = mode.min(2);
+    let saved = crate::server::session::update_with_outcome(|s| Some(s.with_card_labels(mode)))
+        .is_some_and(|write| matches!(write.classify(),
+            crate::server::session::async_persistence::CompletionOutcome::Durable(_)));
+    if saved { restore_card_labels(mode); }
+    saved
+}
+
+pub(crate) fn blurred_backdrop() -> bool {
+    BACKDROP_BLUR.load(Ordering::Relaxed) != 0
+}
+
+pub(crate) fn restore_backdrop_blur(on: bool) {
+    #[cfg(test)]
+    crate::testlock::assert_held("the backdrop-blur preference (restore_backdrop_blur)");
+    BACKDROP_BLUR.store(on as u8, Ordering::Relaxed);
+}
+
+pub(crate) fn set_backdrop_blur(on: bool) -> bool {
+    let saved = crate::server::session::update_with_outcome(|s| Some(s.with_backdrop_blur(on)))
+        .is_some_and(|write| matches!(write.classify(),
+            crate::server::session::async_persistence::CompletionOutcome::Durable(_)));
+    if saved { restore_backdrop_blur(on); }
+    saved
+}
+
+pub(crate) fn show_clock() -> bool {
+    SHOW_CLOCK.load(Ordering::Relaxed) != 0
+}
+
+pub(crate) fn restore_show_clock(on: bool) {
+    #[cfg(test)]
+    crate::testlock::assert_held("the clock preference (restore_show_clock)");
+    SHOW_CLOCK.store(on as u8, Ordering::Relaxed);
+}
+
+pub(crate) fn set_show_clock(on: bool) -> bool {
+    let saved = crate::server::session::update_with_outcome(|s| Some(s.with_show_clock(on)))
+        .is_some_and(|write| matches!(write.classify(),
+            crate::server::session::async_persistence::CompletionOutcome::Durable(_)));
+    if saved { restore_show_clock(on); }
+    saved
+}
+
+/// **The install's look, persisted**: the background theme and the accent, applied to the live
+/// tables as soon as the write is durable (the settings mockup's Apariencia section).
+pub(crate) fn set_theme_index(index: u8) -> bool {
+    let index = index % crate::ui::theme::THEME_GROUNDS.len() as u8;
+    let saved = crate::server::session::update_with_outcome(|s| Some(s.with_theme_index(index)))
+        .is_some_and(|write| matches!(write.classify(),
+            crate::server::session::async_persistence::CompletionOutcome::Durable(_)));
+    if saved { crate::ui::theme::set_theme_index(index); }
+    saved
+}
+
+pub(crate) fn set_accent_index(index: u8) -> bool {
+    let index = index % crate::ui::theme::ACCENTS.len() as u8;
+    let saved = crate::server::session::update_with_outcome(|s| Some(s.with_accent_index(index)))
+        .is_some_and(|write| matches!(write.classify(),
+            crate::server::session::async_persistence::CompletionOutcome::Durable(_)));
+    if saved { crate::ui::theme::set_accent_index(index); }
+    saved
+}
+
+pub(crate) fn trailer_autoplay() -> bool {
+    crate::server::session::peek().trailer_autoplay()
+}
+
+pub(crate) fn set_trailer_autoplay(on: bool) -> bool {
+    crate::server::session::update_with_outcome(|s| Some(s.with_trailer_autoplay(on)))
+        .is_some_and(|write| matches!(write.classify(),
+            crate::server::session::async_persistence::CompletionOutcome::Durable(_)))
+}
+
 /// What an episode ending does. A process-wide atomic beside [`LIP_SYNC_OFFSET_MS`] for the same
 /// reason: the player reads it while drawing the control row, and a lock there would be a lock in
 /// the draw path.

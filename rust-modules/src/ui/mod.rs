@@ -106,7 +106,7 @@ pub mod xfade; // content cross-fade: fade out → swap the data at the floor �
 /// The focus fill — a near-white with near-black ink/icons over it, and the only fill a control
 /// lights up with. The focused control (button, pill, menu row) fills ACCENT; its label/glyph
 /// draws in ACCENT_INK. Idle controls use a faint white fill + white ink.
-/// Canonical values now live in [`theme`]; re-exported so existing `crate::ui::ACCENT` sites hold.
+/// Canonical values now live in [`theme`]; re-exported so existing `theme::accent()` sites hold.
 pub use theme::{ACCENT, ACCENT_INK};
 
 // ---- The UI panic barrier -------------------------------------------------------------------
@@ -1197,7 +1197,7 @@ impl Painter {
     }
     /// Bilinear 4-corner gradient. The written pixels stay OPAQUE — this primitive REPLACES what is
     /// under it (see [`AmbientWash`](crate::ui::widgets::AmbientWash)) — but it is no longer blind
-    /// to the cascade: an alpha below 1 mixes every corner toward [`theme::SURFACE_APP`] instead of
+    /// to the cascade: an alpha below 1 mixes every corner toward [`theme::surface_app()`] instead of
     /// being ignored. That is the only reading of "fade this out" an opaque full-screen field HAS,
     /// and it is the right one: the app's ground is what lies behind a page (`gfx::frame_clear` lays
     /// down `theme::CLEAR_RGB`, the same colour), so at alpha 0 the wash IS the ground and
@@ -1312,11 +1312,11 @@ impl Painter {
     }
     /// A wash's corners through the cascade — [`ambient`](Self::ambient)'s rule, which
     /// [`ambient_art`](Self::ambient_art) must apply identically: the wash stays OPAQUE, so an alpha
-    /// below 1 mixes it toward [`theme::SURFACE_APP`] rather than thinning it, and the rgb gain
+    /// below 1 mixes it toward [`theme::surface_app()`] rather than thinning it, and the rgb gain
     /// scales what is left.
     fn wash_corners(self, k: [[f32; 3]; 4]) -> [[f32; 3]; 4] {
         let a = self.a.clamp(0.0, 1.0);
-        let g = theme::SURFACE_APP; // `theme::mix` is rgba; a wash corner is rgb
+        let g = theme::surface_app(); // `theme::mix` is rgba; a wash corner is rgb
         let k = if a >= 1.0 {
             k
         } else {
@@ -1378,7 +1378,7 @@ impl Painter {
     }
     /// [`field`](Self::field) as an OPAQUE GROUND — the field counterpart of
     /// [`ambient`](Self::ambient), and it reads a fade the same way that one does: an alpha below 1
-    /// mixes the ground toward [`theme::SURFACE_APP`], never toward transparency, because the app's
+    /// mixes the ground toward [`theme::surface_app()`], never toward transparency, because the app's
     /// own ground is what lies behind a page and "fade this out" has no other reading for an opaque
     /// full-screen field.
     ///
@@ -1399,7 +1399,7 @@ impl Painter {
         // The cascade's alpha is spent HERE, on the mix, so neither draw may take it again.
         let full = Self { a: 1.0, ..self };
         if a < 1.0 {
-            let g = theme::SURFACE_APP;
+            let g = theme::surface_app();
             full.rect(r, 0.0, g, g, 0.0);
         }
         full.field(r, tex, theme::with_a(theme::TINT_WHITE, a));

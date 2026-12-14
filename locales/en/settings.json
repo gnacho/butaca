@@ -1002,5 +1002,133 @@
  "settings.servers.disconnect_body": {
   "value": "This TV will forget its sign-in on this server. You can add it again from Switch server or profile.",
   "description": "Settings: the confirmation alert's body before signing out of the current server."
+ },
+ "settings.rail.appearance": {
+  "value": "Appearance",
+  "description": "Settings section rail: the look of the interface."
+ },
+ "settings.appearance.title": {
+  "value": "Appearance",
+  "description": "Settings section: theme, accent, text size, card labels and switches."
+ },
+ "settings.appearance.theme": {
+  "value": "Theme",
+  "description": "The background theme picker's heading."
+ },
+ "settings.appearance.theme.jellyfin_dark": {
+  "value": "Jellyfin dark",
+  "description": "Theme card: Jellyfin's own grey."
+ },
+ "settings.appearance.theme.jellyfin_dark.detail": {
+  "value": "Jellyfin's #101010 grey",
+  "description": "Theme card description."
+ },
+ "settings.appearance.theme.black": {
+  "value": "Pure black",
+  "description": "Theme card: OLED black."
+ },
+ "settings.appearance.theme.black.detail": {
+  "value": "OLED black, no backlight",
+  "description": "Theme card description."
+ },
+ "settings.appearance.theme.tinted": {
+  "value": "Tinted",
+  "description": "Theme card: tinted with the accent."
+ },
+ "settings.appearance.theme.tinted.detail": {
+  "value": "Background tinted with the accent",
+  "description": "Theme card description."
+ },
+ "settings.appearance.theme.ambient": {
+  "value": "Ambient",
+  "description": "Theme card: takes the artwork's colour."
+ },
+ "settings.appearance.theme.ambient.detail": {
+  "value": "Takes the artwork's colour",
+  "description": "Theme card description."
+ },
+ "settings.appearance.accent": {
+  "value": "Accent colour",
+  "description": "The accent disc picker's heading."
+ },
+ "settings.appearance.accent.blue": {
+  "value": "Jellyfin blue",
+  "description": "Accent disc name."
+ },
+ "settings.appearance.accent.purple": {
+  "value": "Jellyfin purple",
+  "description": "Accent disc name."
+ },
+ "settings.appearance.accent.lime": {
+  "value": "Lime",
+  "description": "Accent disc name."
+ },
+ "settings.appearance.accent.pink": {
+  "value": "Pink",
+  "description": "Accent disc name."
+ },
+ "settings.appearance.accent.amber": {
+  "value": "Amber",
+  "description": "Accent disc name."
+ },
+ "settings.appearance.accent.red": {
+  "value": "Red",
+  "description": "Accent disc name."
+ },
+ "settings.appearance.text_size": {
+  "value": "Text size",
+  "description": "Segmented control label."
+ },
+ "settings.appearance.text_size.small": {
+  "value": "Small",
+  "description": "Text size option."
+ },
+ "settings.appearance.text_size.normal": {
+  "value": "Normal",
+  "description": "Text size option."
+ },
+ "settings.appearance.text_size.large": {
+  "value": "Large",
+  "description": "Text size option."
+ },
+ "settings.appearance.card_labels": {
+  "value": "Card labels",
+  "description": "Segmented control label."
+ },
+ "settings.appearance.card_labels.title_year": {
+  "value": "Title and year",
+  "description": "Card label option."
+ },
+ "settings.appearance.card_labels.title_only": {
+  "value": "Title only",
+  "description": "Card label option."
+ },
+ "settings.appearance.card_labels.hidden": {
+  "value": "Hidden",
+  "description": "Card label option."
+ },
+ "settings.appearance.trailer": {
+  "value": "Trailer autoplay",
+  "description": "Switch label."
+ },
+ "settings.appearance.trailer.detail": {
+  "value": "Plays the trailer on Detail after 3 s",
+  "description": "Switch description."
+ },
+ "settings.appearance.clock": {
+  "value": "Clock on screen",
+  "description": "Switch label."
+ },
+ "settings.appearance.clock.detail": {
+  "value": "Shows the time at the top right",
+  "description": "Switch description."
+ },
+ "settings.appearance.blur": {
+  "value": "Blurred backdrop",
+  "description": "Switch label."
+ },
+ "settings.appearance.blur.detail": {
+  "value": "Uses the focused item's artwork as the background",
+  "description": "Switch description."
  }
 }
