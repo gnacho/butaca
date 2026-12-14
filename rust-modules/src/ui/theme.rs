@@ -51,6 +51,21 @@ const WARM_ACCENT: [f32; 4] = rgb8(0xed, 0x3e, 0x35);
 const WARM_GOLD: [f32; 4] = rgb8(0xe8, 0xa0, 0x4c);
 const JELLYFIN_VIOLET: [f32; 4] = rgb8(0xaa, 0x5c, 0xc3);
 const JELLYFIN_BLUE: [f32; 4] = rgb8(0x00, 0xa4, 0xdc);
+// The LAVENDER stops: the focus plate and the marks around it (the owner's 2026-12-14 pass, the
+// "menú dinámico estilo Jellyfin TV" canvas). A lit control is a dark lavender plate with a soft
+// rim, never white and never the accent itself, so "where the remote is" and "what is selected or
+// primary" stop sharing one colour.
+const LAVENDER_300: [f32; 4] = rgb8(0xb9, 0xa6, 0xd6);
+const LAVENDER_400: [f32; 4] = rgb8(0x8f, 0x79, 0xb0);
+const LAVENDER_650: [f32; 4] = rgb8(0x43, 0x3a, 0x5c);
+const LAVENDER_700: [f32; 4] = rgb8(0x3a, 0x31, 0x50);
+/// The accent lifted for INK: Jellyfin violet at a lightness that clears ~6:1 on the ground.
+const VIOLET_300: [f32; 4] = rgb8(0xc4, 0x8b, 0xe0);
+/// The quiet plum of an avatar or a library card with no artwork: violet family, low chroma.
+const PLUM_800: [f32; 4] = rgb8(0x3a, 0x2f, 0x4f);
+// MIST: the cool lavender-greys that replace the warm sand inks on the violet-night ground.
+const MIST_300: [f32; 4] = rgb8(0xc6, 0xc0, 0xd6);
+const MIST_400: [f32; 4] = rgb8(0xb0, 0xaa, 0xc2);
 
 // Cool — blue-leaning: everything that is text, and artwork that has not loaded.
 const COOL_0: [f32; 4] = rgb8(0xf7, 0xfa, 0xfc);
@@ -112,16 +127,17 @@ const GREEN_500: [f32; 4] = rgb8(0x2f, 0xae, 0x5b);
 
 // ── Text ────────────────────────────────────────────────────────────────────
 /// Primary reading text / high-emphasis title. Collapses the 3-4 near-whites.
-/// The hero's kicker ink: the mockup's gold, one job only. Not [`ACCENT`], which is the focus
-/// fill and the control plate — a label painted in the fill colour would read as a control.
-pub const KICKER_INK: [f32; 4] = JELLYFIN_BLUE;
+/// The hero's kicker ink: the accent lifted to an ink ([`ACCENT_TEXT`]'s stop). Jellyfin blue
+/// used to sit here as a second accent; the 2026-12-14 pass keeps ONE accent family on screen.
+pub const KICKER_INK: [f32; 4] = VIOLET_300;
 /// The Settings surface's own ground, supplied by the owner (`#53395D`).
 pub const SETTINGS_GROUND: [f32; 4] = rgb8(0x53, 0x39, 0x5d);
 pub const TEXT_PRIMARY: [f32; 4] = WARM_0;
 /// Section headings ("Related", "Cast & Crew", About headings) — a touch below primary.
 pub const TEXT_HEADING: [f32; 4] = WARM_0;
-/// Secondary text: metadata lines, idle row titles.
-pub const TEXT_SECONDARY: [f32; 4] = WARM_500;
+/// Secondary text: metadata lines, idle row titles. A cool lavender-grey (MIST) rather than the
+/// warm sand it was: sand on the violet-night ground read as a second, unrelated palette.
+pub const TEXT_SECONDARY: [f32; 4] = MIST_300;
 /// **Reading copy** — a multi-line paragraph someone actually reads through, one step brighter than
 /// the label grey above it (`#cdd3dd`, `Details Screen.dc.html`). Its one job today is the detail
 /// hero's synopsis, which is the longest run of text on the page and sits over the backdrop scrim;
@@ -133,7 +149,7 @@ pub const TEXT_SECONDARY: [f32; 4] = WARM_500;
 /// to clear the 3:1 the synopsis is graded at over bright artwork.
 pub const TEXT_READING: [f32; 4] = rgb8(0xd8, 0xd4, 0xf0);
 /// Tertiary text: runtime, kickers, inactive tabs, About labels, dim/empty states.
-pub const TEXT_TERTIARY: [f32; 4] = WARM_700;
+pub const TEXT_TERTIARY: [f32; 4] = MIST_400;
 /// The `·` between fine-print facts, and **only** that — a step below the words it separates.
 /// Both mocks set every separator dot `opacity:.45` against the run around it, and the reason is
 /// worth keeping: a dot at the full ink of its neighbours joins the list instead of punctuating
@@ -314,6 +330,26 @@ pub mod logo {
 /// the page ground so a lit control separates from it without going white.
 pub const CHROME_LIT: [f32; 4] = JELLYFIN_VIOLET;
 pub const ACCENT: [f32; 4] = JELLYFIN_VIOLET;
+/// **The focus plate** — what every control, row, tab and crumb lights with when the remote is on
+/// it (2026-12-14). A dark lavender, deliberately NOT white and NOT [`ACCENT`]: the accent now
+/// means "selected" or "primary", and white shouted from the couch. Its ink is
+/// [`TEXT_PRIMARY`] (`widgets::ink_on_plate` picks it by contrast).
+pub const FOCUS_PLATE: [f32; 4] = LAVENDER_700;
+/// The focus plate's lit top stop — a step lighter, so a focused face keeps its two-stop volume.
+pub const FOCUS_PLATE_TOP: [f32; 4] = LAVENDER_650;
+/// The focus plate's rim: what separates it from a dark ground at TV distance.
+pub const FOCUS_RIM: [f32; 4] = LAVENDER_400;
+/// The focus rim's stroke width.
+pub const FOCUS_RIM_W: f32 = 2.0;
+/// **The ring a focused CARD (poster, tile, chip link) wears**: lighter than [`FOCUS_RIM`] because it
+/// stands on artwork rather than on the plate.
+pub const CARD_FOCUS_RING: [f32; 4] = LAVENDER_300;
+/// **The accent as INK** — selected tab words, active-filter values, `ACTIVO` tags, kickers.
+/// [`ACCENT`] itself is a FILL colour and measures ~4.4:1 as text; this stop clears ~6:1.
+pub const ACCENT_TEXT: [f32; 4] = VIOLET_300;
+/// The selected tab's mark: a short accent bar under its word, never a filled pill, so selection
+/// and focus can sit on the same tab and both still read.
+pub const SELECTION_UNDERLINE_H: f32 = 3.0;
 /// **The accent colour, as the install picks it in Ajustes.** Six discs in the reference; index 0
 /// is Jellyfin's violet, which is what every build before the picker shipped drew, so an install
 /// that never opened the page keeps the exact colour it had.
@@ -375,7 +411,7 @@ pub const THEME_GROUNDS: [[f32; 4]; 4] = [
 /// its server cards and its settings cards both light with. White rather than a hue: the comp keeps
 /// its violet and its blue for MARKS (the avatar's gradient, the `ACTIVO` tag) and lights every
 /// surface it can focus the same way.
-pub const ROW_FOCUS_FILL: [f32; 4] = [1.0, 1.0, 1.0, 0.16];
+pub const ROW_FOCUS_FILL: [f32; 4] = FOCUS_PLATE;
 /// Near-black ink/glyphs drawn over [`ACCENT`].
 pub const ACCENT_INK: [f32; 4] = rgb8(0xff, 0xf3, 0xe4);
 /// **The ink for a LIGHT control plate.** `CONTROL_FOCUS_FACE_L` is 0.972 — the ambient palettes'
@@ -453,7 +489,7 @@ pub const CHROME_INK: [f32; 4] = rgb8(0xff, 0xff, 0xff);
 pub const CHROME_ACCENT: [f32; 4] = rgb8(0xaa, 0x5c, 0xc3);
 /// `#mainnav button.is-focused { background: var(--accent) }` — the bar's focused tab, which is this
 /// violet and not the app's warm `ACCENT` (#ffcea3). Its ink is white (`color:#fff`).
-pub const TAB_FOCUS_FILL: [f32; 4] = rgb8(0xaa, 0x5c, 0xc3);
+pub const TAB_FOCUS_FILL: [f32; 4] = FOCUS_PLATE;
 pub const CHROME_TEXT: [f32; 4] = rgb8(0xff, 0xff, 0xff);
 pub const CHROME_MUTED: [f32; 4] = [1.0, 1.0, 1.0, 0.55];
 pub const CHROME_INK_ON_LIT: [f32; 4] = rgb8(0xff, 0xff, 0xff);
@@ -471,17 +507,17 @@ pub const CHROME_PANEL: [f32; 4] = rgb8(0x1b, 0x1b, 0x1e);
 pub const CHROME_PANEL_RIM: [f32; 4] = [1.0, 1.0, 1.0, 0.14];
 pub const CHROME_ROW_FILL: [f32; 4] = [1.0, 1.0, 1.0, 0.05];
 pub const CHROME_ROW_RIM: [f32; 4] = [1.0, 1.0, 1.0, 0.10];
-pub const CHROME_ROW_FOCUS: [f32; 4] = [1.0, 1.0, 1.0, 0.16];
-pub const CHROME_ROW_FOCUS_RIM: [f32; 4] = [1.0, 1.0, 1.0, 0.40];
+pub const CHROME_ROW_FOCUS: [f32; 4] = FOCUS_PLATE;
+pub const CHROME_ROW_FOCUS_RIM: [f32; 4] = FOCUS_RIM;
 pub const CHROME_OK: [f32; 4] = rgb8(0x4c, 0xaf, 0x50);
 /// The comp still spells this token `--gold`; its value is Jellyfin blue, and it is what the
 /// `ACTIVO` tag and the interface's own accent marks are set in.
-pub const CHROME_GOLD: [f32; 4] = rgb8(0x00, 0xa4, 0xdc);
+pub const CHROME_GOLD: [f32; 4] = ACCENT_TEXT;
 pub const CHROME_GROUND_A: f32 = 0.82;
 /// `#avatar`: `linear-gradient(135deg,#aa5cc3,#00a4dc)`, no rim, ink `#fff3e4` at
 /// `font-weight:800; font-size:19px`.
-pub const CHROME_AVATAR_TOP: [f32; 4] = rgb8(0xaa, 0x5c, 0xc3);
-pub const CHROME_AVATAR_BOT: [f32; 4] = rgb8(0x00, 0xa4, 0xdc);
+pub const CHROME_AVATAR_TOP: [f32; 4] = PLUM_800;
+pub const CHROME_AVATAR_BOT: [f32; 4] = PLUM_800;
 pub const CHROME_AVATAR_RIM: [f32; 4] = [1.0, 1.0, 1.0, 0.0];
 // ---- "Mis medios": the library destination cards -----------------------------------------------
 //
@@ -492,10 +528,12 @@ pub const CHROME_AVATAR_RIM: [f32; 4] = [1.0, 1.0, 1.0, 0.0];
 // not a tint.
 pub const LIBRARY_MOVIE_TOP: [f32; 4] = rgb8(0x2a, 0x16, 0x40);
 pub const LIBRARY_MOVIE_BOT: [f32; 4] = rgb8(0x7a, 0x4f, 0xb0);
-pub const LIBRARY_SHOW_TOP: [f32; 4] = rgb8(0x0f, 0x2a, 0x3a);
-pub const LIBRARY_SHOW_BOT: [f32; 4] = rgb8(0x2f, 0x8f, 0xb5);
-pub const LIBRARY_VIDEO_TOP: [f32; 4] = rgb8(0x3a, 0x1a, 0x0c);
-pub const LIBRARY_VIDEO_BOT: [f32; 4] = rgb8(0xe0, 0x7b, 0x3a);
+// 2026-12-14: one hue family for every kind (no teal, no orange), told apart by a hue step
+// inside the violet range rather than by competing accents.
+pub const LIBRARY_SHOW_TOP: [f32; 4] = rgb8(0x1c, 0x18, 0x38);
+pub const LIBRARY_SHOW_BOT: [f32; 4] = rgb8(0x4f, 0x47, 0x8f);
+pub const LIBRARY_VIDEO_TOP: [f32; 4] = rgb8(0x2e, 0x16, 0x30);
+pub const LIBRARY_VIDEO_BOT: [f32; 4] = rgb8(0x86, 0x4c, 0x96);
 /// The card's centred label — `text-shadow` in the reference, so it is white at full strength and
 /// the shadow is what `p.rrect`'s gradient already provides behind it.
 pub const LIBRARY_LABEL: [f32; 4] = rgb8(0xff, 0xff, 0xff);
@@ -1101,7 +1139,7 @@ pub const CHIP_FILL: [f32; 4] = with_a(WHITE, 0.10);
 
 
 /// The focused card's edge, drawn as a ring on the same tone.
-pub const TABLE_CARD_RING: [f32; 4] = with_a(CHROME_LIT, 0.85);
+pub const TABLE_CARD_RING: [f32; 4] = FOCUS_RIM;
 /// A glass container's **perimeter line** — the design system's `--glass-rim`, one notch under the
 /// tiles' own [`CARD_SHEEN`] (.22) because a sheet's edge is quieter than a card's.
 ///
@@ -1364,6 +1402,12 @@ pub const PILL_KEYLINE_BG: [f32; 4] = scrim_black(0.55);
 /// Filled metadata chip (the About column's CC/SDH/AD accessibility badges). A COOL tint rather than
 /// plain white at a weight, so a chip reads as a plate rather than as a gap in the panel.
 pub const BADGE_FILL: [f32; 4] = with_a(COOL_150, 0.20);
+/// **The one tag style** (2026-12-14): every technical tag in a meta line (PG, 1080p, 4K, HDR10,
+/// CC) is a hairline OUTLINE in this weight with primary ink. The hero mixed filled and outlined
+/// tags in one row, which made the row read as two kinds of thing.
+pub const BADGE_RIM: [f32; 4] = with_a(WHITE, 0.35);
+/// The tag outline's stroke width.
+pub const BADGE_RIM_W: f32 = 1.5;
 /// No-op texture tint (structural: draw an RGBA texture unmodified).
 pub const TINT_WHITE: [f32; 4] = WHITE;
 

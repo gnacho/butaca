@@ -188,7 +188,7 @@ pub(super) fn draw(
             if chip.elem.is_some_and(|elem| focus == Some(elem)) {
                 // A chip is a LINK: the cursor's own face is the reference's `outline: 3px`, drawn
                 // as a ring so the label under it does not move.
-                p.rring(r, CHIP_RAD, 3.0, theme::CHROME_LIT);
+                p.rring(r, CHIP_RAD, 3.0, theme::CARD_FOCUS_RING);
             }
             crate::ui::label::Label::new(chip.label.as_ptr(), theme::size::CAPTION, theme::TEXT_PRIMARY)
                 .h(crate::ui::label::HAlign::Center)

@@ -4,12 +4,11 @@ use super::*;
 #[allow(unused_imports)]
 use super::test_support::*;
 
-/// A keyed control carries the HERO's colour without borrowing its darkness. Blue artwork and
-/// amber artwork must therefore produce different hues at the SAME authored face lightness,
-/// while the body stays the same hue one lightness step below the lit top. This is the part of
-/// `components/core/control-focus.card.html` the old static `ACCENT` face could not express.
+/// **Focus is one fixed lavender plate on every keyed page** (2026-12-14): blue artwork and amber
+/// artwork produce the SAME focused face, a lit top one step over its body. The page key still
+/// tints the IDLE face, which is what keeps a row at rest belonging to its artwork.
 #[test]
-fn an_ambient_key_tints_both_levels_of_the_focused_face() {
+fn the_focused_face_is_the_lavender_plate_on_any_key() {
     let blue = ControlPalette::ambient([
         0x0a as f32 / 255.0,
         0x63 as f32 / 255.0,
@@ -20,21 +19,11 @@ fn an_ambient_key_tints_both_levels_of_the_focused_face() {
         0x72 as f32 / 255.0,
         0x1c as f32 / 255.0,
     ]);
-    let (blue_top, blue_body) = blue.focus_face();
-    let (amber_top, amber_body) = amber.focus_face();
-
-    let bt = srgb_to_oklab(blue_top);
-    let bb = srgb_to_oklab(blue_body);
-    let at = srgb_to_oklab(amber_top);
-    let ab = srgb_to_oklab(amber_body);
-    assert!((bt[0] - theme::CONTROL_FOCUS_FACE_L).abs() < 0.002);
-    assert!((at[0] - theme::CONTROL_FOCUS_FACE_L).abs() < 0.002);
-    assert!((bt[0] - bb[0] - theme::CONTROL_FOCUS_BODY_STEP).abs() < 0.003);
-    assert!((at[0] - ab[0] - theme::CONTROL_FOCUS_BODY_STEP).abs() < 0.003);
-    assert!(
-        bt[2] < 0.0 && at[2] > 0.0,
-        "blue and amber keys must remain opposite hues"
-    );
+    assert_eq!(blue.focus_face(), (theme::FOCUS_PLATE_TOP, theme::FOCUS_PLATE));
+    assert_eq!(amber.focus_face(), blue.focus_face());
+    let (top, body) = blue.focus_face();
+    assert!(srgb_to_oklab(top)[0] > srgb_to_oklab(body)[0], "a lit top over a shaded body");
+    assert_ne!(blue.idle, amber.idle, "the page key still tints the resting face");
 }
 
 /// Video is the explicit exception: its pixels live on another plane, so even a supplied key
@@ -46,13 +35,10 @@ fn an_unkeyed_control_never_samples_the_ambient_palette() {
     let idle = ControlStyle::Accent.face(false, ControlGround::Unkeyed, palette);
     assert_eq!(
         (focus.top, focus.body, focus.ink),
-        (theme::ACCENT, theme::ACCENT, theme::ACCENT_INK)
+        (theme::FOCUS_PLATE, theme::FOCUS_PLATE, theme::TEXT_PRIMARY)
     );
-    // The idle face over video is the chrome tone at a film's weight (the owner's "todos los
-    // botones #7373CB" reaches the transport), not the old 10% white.
-    assert_eq!((idle.top, idle.body), (idle.top, idle.top));
-    assert_eq!(idle.top[0], theme::CHROME_LIT[0]);
-    assert_eq!(idle.top[2], theme::CHROME_LIT[2]);
+    // The idle face over video is the light film again (2026-12-14), not the violet tint.
+    assert_eq!((idle.top, idle.body), (theme::CONTROL_IDLE_FILL_UNKEYED, theme::CONTROL_IDLE_FILL_UNKEYED));
     assert!(idle.top[3] > 0.0 && idle.top[3] < 1.0, "a film, not a solid");
 }
 
@@ -336,11 +322,8 @@ fn the_unkeyed_ground_drops_the_ambient_contract_whole() {
     let keyed_idle = ControlStyle::Accent.face(false, ControlGround::Keyed, palette);
     let video_idle = ControlStyle::Accent.face(false, ControlGround::Unkeyed, palette);
     assert_eq!(keyed_idle.top, palette.idle);
-    // Over video the idle face is the chrome tone at a film's weight, not the old 10% white: the
-    // owner's "todos los botones #7373CB" reaches the transport too.
-    assert_ne!(video_idle.top, theme::CONTROL_IDLE_FILL_UNKEYED);
-    assert_eq!(video_idle.top[0], theme::CHROME_LIT[0]);
-    assert_eq!(video_idle.top[2], theme::CHROME_LIT[2]);
+    // Over video the idle face is the light film, never a sampled key.
+    assert_eq!(video_idle.top, theme::CONTROL_IDLE_FILL_UNKEYED);
     assert_ne!(keyed_idle.top, video_idle.top);
     assert_eq!(keyed_idle.ink, video_idle.ink, "one `--control-idle-ink`");
 
@@ -353,17 +336,15 @@ fn the_unkeyed_ground_drops_the_ambient_contract_whole() {
     );
     assert_eq!(
         (video_focus.top, video_focus.body),
-        (theme::ACCENT, theme::ACCENT)
+        (theme::FOCUS_PLATE, theme::FOCUS_PLATE)
     );
-    // **Both grounds keep the same CONTRACT — an ink that READS on the plate — and the tokens
-    // follow from it.** The ambient face is `CONTROL_FOCUS_FACE_L` 0.972, i.e. nearly white, so
-    // its ink is the near-black; the unkeyed face is the warm accent plate and takes the warm
-    // near-white. Asserting the contrast rather than the token is what catches the case the tokens
-    // hid: the failure read-out's *Cambiar calidad* pill was white on white.
+    // **Both grounds keep the same CONTRACT — an ink that READS on the plate.** The lavender plate
+    // is dark on both grounds, so both take the primary near-white; asserting the contrast rather
+    // than the token is what catches a plate/ink pair that stops reading.
     assert!(contrast(keyed_focus.top, keyed_focus.ink) >= 4.5,
         "the keyed focus ink must read on its plate: {:?}", keyed_focus.ink);
-    assert_eq!(keyed_focus.ink, theme::INK_ON_LIGHT_PLATE);
-    assert_eq!(video_focus.ink, theme::ACCENT_INK);
+    assert_eq!(keyed_focus.ink, theme::TEXT_PRIMARY);
+    assert_eq!(video_focus.ink, theme::TEXT_PRIMARY);
     // The chrome's own lit face is the violet, which is the case white was chosen for.
     let lit = ControlStyle::Accent.face(true, ControlGround::Keyed, ControlPalette::lit());
     assert_eq!(lit.ink, theme::TEXT_PRIMARY, "the violet face keeps the owner's white");
@@ -439,8 +420,8 @@ fn an_idle_control_over_video_keeps_a_visible_edge_below_focus() {
     );
     assert_eq!(
         control_rim_spec(true, ControlGround::Keyed),
-        constant,
-        "focused on a page"
+        (theme::FOCUS_RIM, 0.0, theme::FOCUS_RIM_W),
+        "focused on a page: the lavender plate's own rim"
     );
     assert_eq!(control_rim_spec(false, ControlGround::Keyed), constant);
 }
@@ -597,5 +578,5 @@ fn a_selected_player_tab_keeps_a_quiet_face_until_it_owns_focus() {
     assert_eq!(selected, (Some(theme::TAB_PLATE_SELECTED), theme::TEXT_PRIMARY, 1.0));
     assert_ne!(selected.0, Some(crate::ui::ACCENT));
     let focused = pill().focused(true).face();
-    assert_eq!(focused, (Some(crate::ui::ACCENT), crate::ui::ACCENT_INK, 1.0));
+    assert_eq!(focused, (Some(theme::FOCUS_PLATE), theme::TEXT_PRIMARY, 1.0));
 }
