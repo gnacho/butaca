@@ -449,7 +449,7 @@ impl DetailScreen {
     pub(crate) fn new(entry: EntryId, sid: ServerId, rk: String, hubs: crate::catalog::HubsView<'_>) -> Self {
         let selected = hubs.find(sid, &rk).cloned();
         let mut ground = AmbientWash::flat(theme::surface_app());
-        if let Some(m) = selected.as_ref().filter(|m| m.has_blur && crate::route::backdrop_blur()) {
+        if let Some(m) = selected.as_ref().filter(|m| m.has_blur && crate::route::blurred_backdrop()) {
             ground.jump(AmbientWash::keyed(m.blur, [AmbientWash::GROUND_W; 4]));
         }
         Self {
@@ -3692,7 +3692,7 @@ impl DetailScreen {
                 tab_focus,
                 dt,
             );
-            let target = if d.has_blur && crate::route::backdrop_blur() {
+            let target = if d.has_blur && crate::route::blurred_backdrop() {
                 AmbientWash::blue_keyed(d.blur, [AmbientWash::GROUND_W; 4])
             } else {
                 AmbientWash::blue([AmbientWash::GROUND_W; 4])

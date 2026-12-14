@@ -1217,7 +1217,7 @@ impl RootPage {
             4..=9 => PreferenceCmd::Accent { index: APP_ACCENTS[(i - 4).min(5)], reply },
             10..=12 => PreferenceCmd::TextScale { step: (i - 10) as u8, reply },
             13..=15 => PreferenceCmd::CardLabels { mode: (i - 13) as u8, reply },
-            16 => PreferenceCmd::BackdropBlur { on: !crate::route::backdrop_blur(), reply },
+            16 => PreferenceCmd::BackdropBlur { on: !crate::route::blurred_backdrop(), reply },
             17 => PreferenceCmd::TrailerAutoplay { on: !crate::route::trailer_autoplay(), reply },
             18 => PreferenceCmd::ShowClock { on: !crate::route::show_clock(), reply },
             _ => return,
@@ -1258,6 +1258,7 @@ impl RootPage {
         // way `TableScreen`'s own header paints it: an empty table would instead draw the table's
         // "no tracks" empty state.
         crate::ui::widgets::draw_back_control(p, crate::ui::widgets::back_control_focused(f));
+        crate::ui::widgets::back_control_stop(f, self.entry, crate::screens::registry::HEADER_CRUMB);
         layout.draw_narrative_sized(
             p,
             None,
@@ -1389,9 +1390,9 @@ impl RootPage {
         let p = f.painter;
         let toggles = [
             (
-                crate::i18n::msg::settings_appearance_backdrop_blur(),
-                crate::i18n::msg::settings_appearance_backdrop_blur_detail(),
-                crate::route::backdrop_blur(),
+                crate::i18n::msg::settings_appearance_blur(),
+                crate::i18n::msg::settings_appearance_blur_detail(),
+                crate::route::blurred_backdrop(),
             ),
             (
                 crate::i18n::msg::settings_appearance_trailer(),
@@ -2018,6 +2019,11 @@ impl Screen<InnerHost> for RootPage {
     }
     fn crumb(&self, _cx: &Cx<'_, InnerHost>) -> Option<Cow<'_, str>> {
         None
+    }
+    /// The page draws its own Back disc (the table's header does on the row view), so the
+    /// dispatcher composes it into the focus model the same way every disc-drawing page does.
+    fn back_control(&self, _cx: &Cx<'_, InnerHost>) -> Option<Rect> {
+        (self.state.picker.is_none()).then(crate::ui::widgets::back_control_frame)
     }
     /// **UP from the rows is the shared bar, and DOWN comes back.** The same pair Home declares
     /// for its own strip: the bar is drawn above this page, so it is where UP goes, and a viewer

@@ -275,10 +275,10 @@
  "settings.appearance.card_labels.title_year": "Título y año",
  "settings.appearance.card_labels.title_only": "Solo título",
  "settings.appearance.card_labels.hidden": "Ocultas",
- "settings.appearance.backdrop_blur": "Fondo difuminado",
- "settings.appearance.backdrop_blur.detail": "Usa la imagen de fondo del elemento enfocado",
  "settings.appearance.trailer": "Tráiler automático",
  "settings.appearance.trailer.detail": "Reproduce el tráiler en Detalle tras 3 s",
  "settings.appearance.clock": "Reloj en pantalla",
- "settings.appearance.clock.detail": "Muestra la hora arriba a la derecha"
+ "settings.appearance.clock.detail": "Muestra la hora arriba a la derecha",
+ "settings.appearance.blur": "Fondo difuminado",
+ "settings.appearance.blur.detail": "Usa la imagen de fondo del elemento enfocado"
 }

@@ -256,7 +256,7 @@ impl Backdrop {
         if self.outgoing_tex.0 != 0 {
             self.outgoing_art.step(1.0, AmbientWash::K, dt);
         }
-        if let Some(item) = grid_item.filter(|m| m.has_blur && crate::route::backdrop_blur()) {
+        if let Some(item) = grid_item.filter(|m| m.has_blur && crate::route::blurred_backdrop()) {
             self.grid_target = AmbientWash::blue_keyed(item.blur, PageGround::CARD_W);
         }
         self.wash.step(
@@ -2697,7 +2697,7 @@ fn row_reveal_band(top: f32, h: f32) -> (f32, f32) {
 
 fn wash_corners(hero: Option<&CatalogMovie>, grid: [[f32; 4]; 4], snap: f32) -> [[f32; 4]; 4] {
     let hero = hero
-        .filter(|m| m.has_blur && crate::route::backdrop_blur())
+        .filter(|m| m.has_blur && crate::route::blurred_backdrop())
         .map(|m| AmbientWash::blue_keyed(m.blur, HERO_WASH_W))
         .unwrap_or_else(|| AmbientWash::blue(HERO_WASH_W));
     let t = snap.clamp(0.0, 1.0);

@@ -4755,7 +4755,7 @@ pub(crate) fn set_card_labels(mode: u8) -> bool {
     saved
 }
 
-pub(crate) fn backdrop_blur() -> bool {
+pub(crate) fn blurred_backdrop() -> bool {
     BACKDROP_BLUR.load(Ordering::Relaxed) != 0
 }
 

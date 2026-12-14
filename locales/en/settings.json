@@ -1107,14 +1107,6 @@
   "value": "Hidden",
   "description": "Card label option."
  },
- "settings.appearance.backdrop_blur": {
-  "value": "Blurred backdrop",
-  "description": "Switch label."
- },
- "settings.appearance.backdrop_blur.detail": {
-  "value": "Uses the focused item's artwork as the background",
-  "description": "Switch description."
- },
  "settings.appearance.trailer": {
   "value": "Trailer autoplay",
   "description": "Switch label."
@@ -1129,6 +1121,14 @@
  },
  "settings.appearance.clock.detail": {
   "value": "Shows the time at the top right",
+  "description": "Switch description."
+ },
+ "settings.appearance.blur": {
+  "value": "Blurred backdrop",
+  "description": "Switch label."
+ },
+ "settings.appearance.blur.detail": {
+  "value": "Uses the focused item's artwork as the background",
   "description": "Switch description."
  }
 }
