@@ -1323,6 +1323,8 @@ impl TableView {
                 ink
             } else if row.dim {
                 dimc
+            } else if row.destructive {
+                theme::DANGER_TEXT
             } else {
                 white
             };

@@ -1082,6 +1082,10 @@ pub const TILE_MARK_SHADOW: [f32; 4] = with_a(BLACK, 0.60);
 /// Error/destructive signal ink — the wrong-PIN dot flash. Desaturated toward the palette's
 /// warm neutrals so it reads as a state, not an alarm.
 pub const DANGER: [f32; 4] = RED_400;
+/// **A destructive ROW's label** (Desconectar, Cerrar sesión — 2026-12-14): the danger hue lifted
+/// to an ink that clears 4.5:1 on the panel, so the one row that ends something reads as such
+/// before it is focused, without a red plate.
+pub const DANGER_TEXT: [f32; 4] = rgb8(0xf0, 0x7a, 0x72);
 /// How much [`DANGER`] a destructive control's IDLE plate carries — the design's 16%.
 ///
 /// Named rather than written into [`CONTROL_DANGER_IDLE_FILL`] because it is the one number that

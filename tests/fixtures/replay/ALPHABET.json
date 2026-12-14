@@ -497,6 +497,7 @@
   "Box behind the text.",
   "Change server",
   "+ Change server",
+  "Switch server or profile",
   "The screens show the active server. Each one keeps its own sign-in.",
   "ACTIVE",
   "Add server",
