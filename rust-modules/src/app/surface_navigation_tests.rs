@@ -474,7 +474,13 @@ fn back_leaves_the_quick_connect_form_after_its_poll_died() {
     open_settings(&mut d);
     let mut walk = SettingsWalk { d: &mut d, rig: &mut rig, t: 1 };
     walk.settle();
-    walk.press(Key::Down); // the root's one column of cards: Select server, then Quick connect
+    // From the root's first row LEFT reaches the rail; five DOWN reach the Servidor stop; RIGHT
+    // enters it and seats *Añadir servidor*, whose OK asks the loop for the Quick Connect form.
+    walk.press(Key::Left);
+    for _ in 0..5 {
+        walk.press(Key::Down);
+    }
+    walk.press(Key::Right);
     walk.press(Key::Ok);
     assert_eq!(
         walk.rig.take_reqs(),

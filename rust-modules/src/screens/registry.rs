@@ -2437,7 +2437,12 @@ pub(crate) const SCREEN_SHAPES: &[&str] = &[
 /// *Añadir a playlist* row opens. A schema transition, not a rebaseline: the picker's header and
 /// the item it is adding are state a recording taken before it could not name. Re-record the
 /// replay fixtures.
-const SCREEN_SHAPES_PIN: u64 = 17567812160709797289;
+///
+/// **Bumped 2026-12-15** for the Settings page following the mockup: its logical state grows
+/// `section` (the rail's selected section — one section is on screen at a time) and `app_scroll`
+/// (the Apariencia panel's scroll), so the page's recorded shape moved. Re-record the replay
+/// fixtures.
+const SCREEN_SHAPES_PIN: u64 = 528928597083014796;
 
 #[cfg(test)]
 mod arg_tests {

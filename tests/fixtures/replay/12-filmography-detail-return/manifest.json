@@ -1,7 +1,7 @@
 {
  "anchor": true,
  "blobs": false,
- "build": "0.11.0-dev",
+ "build": "0.12.0-dev",
  "clock": {
   "start": 0
  },
@@ -47,7 +47,7 @@
     "apply_pending": false,
     "authority": {
      "DevJf": {
-      "origin": "http://127.0.0.1:43167",
+      "origin": "http://127.0.0.1:36325",
       "token": "s00000002",
       "user_id": "s00000003",
       "user_name": "s00000004"
@@ -102,6 +102,7 @@
     "persisted": {
      "account_token": "",
      "auto_sign_in": false,
+     "backdrop_blur": false,
      "client_id": "s00000001",
      "direct_play_mode": "auto",
      "home_pins": [],
@@ -121,7 +122,9 @@
       "tier": null,
       "token": ""
      },
+     "show_clock": false,
      "sources": [],
+     "subtitle_scale": 0,
      "subtitle_tone": "white",
      "trailer_autoplay": false,
      "user": {
@@ -164,11 +167,11 @@
    ],
    "version": 1
   },
-  "hash": 2146457248097486621,
+  "hash": 10729366788030197725,
   "probe": "controlled=home version=1"
  },
  "schema": 3,
- "state_fp": 11278721810121708147,
+ "state_fp": 13135518034671178006,
  "triggers": [
   "butaca-app-init",
   "butaca-rec",

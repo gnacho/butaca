@@ -957,12 +957,12 @@ fn settingspicker_arm(app: &mut App, fr: &mut Frame) {
         app.scenarios.settingspicker_tried = true;
         return;
     };
-    let steps: u8 = match target.trim() {
-        // Three *Cuenta* rows, then quality.
-        "quality" => 3,
-        // …three account rows, five playback knobs (quality, direct play, audio sync, next episode
-        // and the card-timing row), skip markers, the Home-screen switch, then subtitle size.
-        "subtitle-size" => 10,
+    // The Settings page opens on Cuenta with the cursor on its first row. LEFT reaches the rail
+    // (the Cuenta stop), DOWN walks to the section, RIGHT enters it and seats its first control:
+    // Playback's first row is *Calidad predeterminada* and Subtitles' first is *Tamaño del texto*.
+    let steps: &[Key] = match target.trim() {
+        "quality" => &[Key::Left, Key::Down, Key::Down, Key::Down, Key::Right],
+        "subtitle-size" => &[Key::Left, Key::Down, Key::Down, Key::Down, Key::Down, Key::Right],
         _other => {
             #[cfg(feature = "devtriggers")]
             crate::log(&format!("BADTRIGGER settingspicker target {_other:?} unknown"));
@@ -983,13 +983,14 @@ fn settingspicker_arm(app: &mut App, fr: &mut Frame) {
     if fr.now.wrapping_sub(app.scenarios.settingspicker_last_ms) < 500 {
         return;
     }
-    if app.scenarios.settingspicker_step < steps {
+    if (app.scenarios.settingspicker_step as usize) < steps.len() {
         if fr.now.wrapping_sub(app.scenarios.settingspicker_last_ms) < 140 {
             return;
         }
+        let key = steps[app.scenarios.settingspicker_step as usize];
         app.scenarios.settingspicker_step += 1;
         app.scenarios.settingspicker_last_ms = fr.now.max(1);
-        for ev in crate::app::bridge::script_key(Key::Down, Tick { ms: fr.now, dt_us: 0 }) {
+        for ev in crate::app::bridge::script_key(key, Tick { ms: fr.now, dt_us: 0 }) {
             app.inputs.push(ev);
         }
     } else if !app.scenarios.settingspicker_tried
