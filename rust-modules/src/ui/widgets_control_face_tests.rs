@@ -33,10 +33,13 @@ fn an_unkeyed_control_never_samples_the_ambient_palette() {
     let palette = ControlPalette::ambient([0.04, 0.39, 0.71]);
     let focus = ControlStyle::Accent.face(true, ControlGround::Unkeyed, palette);
     let idle = ControlStyle::Accent.face(false, ControlGround::Unkeyed, palette);
+    // **The reference's `.ob`** (2026-12-14, the mockup wins on focus): a white 16% face over
+    // video, ringed in white 60% by the disc's own draw.
     assert_eq!(
-        (focus.top, focus.body, focus.ink),
-        (theme::FOCUS_PLATE, theme::FOCUS_PLATE, theme::TEXT_PRIMARY)
+        (focus.top, focus.body),
+        (theme::PLAYER_DISC_FOCUS_FILL, theme::PLAYER_DISC_FOCUS_FILL)
     );
+    assert_eq!(focus.ink, theme::TEXT_PRIMARY);
     // The idle face over video is the light film again (2026-12-14), not the violet tint.
     assert_eq!((idle.top, idle.body), (theme::CONTROL_IDLE_FILL_UNKEYED, theme::CONTROL_IDLE_FILL_UNKEYED));
     assert!(idle.top[3] > 0.0 && idle.top[3] < 1.0, "a film, not a solid");
@@ -329,26 +332,27 @@ fn the_unkeyed_ground_drops_the_ambient_contract_whole() {
 
     let keyed_focus = ControlStyle::Accent.face(true, ControlGround::Keyed, palette);
     let video_focus = ControlStyle::Accent.face(true, ControlGround::Unkeyed, palette);
-    assert_eq!((keyed_focus.top, keyed_focus.body), palette.focus_face());
-    assert_ne!(
-        keyed_focus.top, keyed_focus.body,
-        "a keyed focus has a lit top and shaded body"
+    // **The reference's `.btn`**: a focused control on a page is WHITE, whatever its artwork
+    // keyed its idle face with, and over video it is the `.ob` film.
+    assert_eq!(
+        (keyed_focus.top, keyed_focus.body),
+        (theme::CONTROL_FOCUS_OUTLINE, theme::CONTROL_FOCUS_OUTLINE)
     );
     assert_eq!(
         (video_focus.top, video_focus.body),
-        (theme::FOCUS_PLATE, theme::FOCUS_PLATE)
+        (theme::PLAYER_DISC_FOCUS_FILL, theme::PLAYER_DISC_FOCUS_FILL)
     );
     // **Both grounds keep the same CONTRACT — an ink that READS on the plate.** The lavender plate
     // is dark on both grounds, so both take the primary near-white; asserting the contrast rather
     // than the token is what catches a plate/ink pair that stops reading.
     assert!(contrast(keyed_focus.top, keyed_focus.ink) >= 4.5,
         "the keyed focus ink must read on its plate: {:?}", keyed_focus.ink);
-    assert_eq!(keyed_focus.ink, theme::TEXT_PRIMARY);
+    // A white plate takes the reference's near-black ink; the film over video keeps the near-white.
+    assert_eq!(keyed_focus.ink, theme::INK_ON_LIGHT_PLATE);
     assert_eq!(video_focus.ink, theme::TEXT_PRIMARY);
-    // The chrome's own lit face is the violet, which is the case white was chosen for.
     let lit = ControlStyle::Accent.face(true, ControlGround::Keyed, ControlPalette::lit());
-    assert_eq!(lit.ink, theme::TEXT_PRIMARY, "the violet face keeps the owner's white");
-    assert!(contrast(lit.top, lit.ink) >= 3.0, "the violet face keeps a readable ink");
+    assert_eq!(lit.ink, theme::INK_ON_LIGHT_PLATE, "one focus face, one ink");
+    assert!(contrast(lit.top, lit.ink) >= 3.0, "the focused face keeps a readable ink");
 }
 
 /// **Why the unkeyed idle face is a light FILM and not a darker plate** — the polarity argument,
@@ -413,6 +417,7 @@ fn an_idle_control_over_video_keeps_a_visible_edge_below_focus() {
     );
 
     assert_eq!(focus, theme::CONTROL_RIM_FOCUS_UNKEYED);
+    let _ = (focus_top, focus_w);
     let constant = (
         theme::CARD_SHEEN,
         theme::GLASS_RIM_LIGHT[3] - theme::CARD_SHEEN[3],
@@ -420,8 +425,8 @@ fn an_idle_control_over_video_keeps_a_visible_edge_below_focus() {
     );
     assert_eq!(
         control_rim_spec(true, ControlGround::Keyed),
-        (theme::FOCUS_RIM, 0.0, theme::FOCUS_RIM_W),
-        "focused on a page: the lavender plate's own rim"
+        (theme::CONTROL_FOCUS_OUTLINE, 0.0, theme::CONTROL_FOCUS_W),
+        "focused on a page: the reference's white outline"
     );
     assert_eq!(control_rim_spec(false, ControlGround::Keyed), constant);
 }

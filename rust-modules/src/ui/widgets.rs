@@ -2887,7 +2887,12 @@ impl View for CircleButton {
     fn draw(&self, _e: &Env, p: Painter) {
         let base = self.frame;
         let r = base.scaled(self.scale);
-        let face = self.style.face(self.focused, self.ground, self.palette);
+        // **A disc's FACE only changes over video.** The reference's `.cb` (a disc on a page)
+        // marks focus with an outline and nothing else — its background is the resting one — while
+        // `.ob` (a transport disc over video) does take a white 16% film. Asking for the focused
+        // face on a page would paint the `.btn` plate on a control the reference never fills.
+        let plate_focused = self.focused && self.ground == ControlGround::Unkeyed;
+        let face = self.style.face(plate_focused, self.ground, self.palette);
         let ink = face.ink;
         // The DISC is the frame's HEIGHT, not its width: an unfurled control is a capsule, and
         // taking the radius and the glyph box off `w` would swell both as it opened. At rest the
@@ -2906,9 +2911,23 @@ impl View for CircleButton {
             plate.h * 0.5,
             face.top,
             face.body,
-            self.focused,
+            plate_focused,
             self.ground,
         );
+        // **The mockup's own focus mark for a disc.** On a page it is `.cb` — `outline: 3px solid
+        // #fff; outline-offset: 3px`, the face unchanged — and over video it is `.ob`, whose
+        // white 16% face (the `face` above already carries it) is ringed in white 60%. The owner's
+        // 2026-12-14 call: where the reference states a focus treatment, the reference wins.
+        if self.focused {
+            let (col, w, off) = if self.ground == ControlGround::Unkeyed {
+                (theme::PLAYER_DISC_FOCUS_RING, theme::DISC_FOCUS_W, 0.0)
+            } else {
+                (theme::CONTROL_FOCUS_OUTLINE, theme::DISC_FOCUS_W, theme::DISC_FOCUS_OFFSET)
+            };
+            let out = off + w * 0.5;
+            let ring = plate.inset(-out);
+            p.rring(ring, ring.h * 0.5, w, col);
+        }
         if let Some(icon) = self.icon {
             // vector glyph at the shared DISC_ICON_RATIO box, centred on the DISC: one ratio for
             // every round control in the app, and no state in which it moves.
@@ -7659,9 +7678,10 @@ fn control_cast(p: Painter, r: Rect, rad: f32) {
 /// choice without a GL context (nothing on the host draws a pixel).
 fn control_rim_spec(focused: bool, ground: ControlGround) -> ([f32; 4], f32, f32) {
     if focused && ground == ControlGround::Keyed {
-        // The lavender plate is dark, so its edge is what finds it from the couch: a soft
-        // lavender line rather than the shared white sheen, with no extra crown on top.
-        return (theme::FOCUS_RIM, 0.0, theme::FOCUS_RIM_W);
+        // **The reference's focus edge is WHITE** (`.cb`/`.pill`/`.h` all state `#fff`), at the
+        // control-outline weight; the lavender rim it replaced was this morning's pass, which the
+        // owner's 2026-12-14 call puts behind the mockup.
+        return (theme::CONTROL_FOCUS_OUTLINE, 0.0, theme::CONTROL_FOCUS_W);
     }
     if ground == ControlGround::Unkeyed {
         if focused {
@@ -7700,8 +7720,9 @@ impl ControlStyle {
             spent,
         };
         match self {
+            // `.ob` over video: a white 16% face, ringed in white 60% by the disc's own draw.
             ControlStyle::Accent if ground == ControlGround::Unkeyed && focused => {
-                flat(theme::FOCUS_PLATE, theme::TEXT_PRIMARY, theme::CONTROL_SPENT_FILL)
+                flat(theme::PLAYER_DISC_FOCUS_FILL, theme::TEXT_PRIMARY, theme::CONTROL_SPENT_FILL)
             }
             ControlStyle::Accent if ground == ControlGround::Unkeyed => flat(
                 // The idle face over video is the light film the unkeyed tokens describe; the
@@ -7710,29 +7731,36 @@ impl ControlStyle {
                 theme::CONTROL_IDLE_INK,
                 theme::CONTROL_SPENT_FILL,
             ),
+            // **`.btn` on a page: white, with the reference's near-black ink.** The ambient palette
+            // still keys the IDLE face, so a control at rest belongs to its artwork; focus is the
+            // one fixed colour the reference states (`background:#fff; color:#101010`).
             ControlStyle::Accent if focused => ControlFace {
-                top: palette.focus_top,
-                body: palette.focus_body,
+                top: theme::CONTROL_FOCUS_OUTLINE,
+                body: theme::CONTROL_FOCUS_OUTLINE,
                 // **The ink follows the PLATE, not the palette's name.** White was chosen for the
                 // chrome's violet plate (#7373CB) because the accent's near-black measured ~2:1 on
                 // it. But the ambient palettes resolve to a LIGHT plate (the failure read-out's
                 // *Cambiar calidad* was white on near-white on the simulator), so the same rule is
                 // what made that button unreadable. Whichever of the two the plate has more
                 // contrast with wins.
-                ink: ink_on_plate(palette.focus_top),
+                ink: ink_on_plate(theme::CONTROL_FOCUS_OUTLINE),
                 spent: palette.spent,
             },
             ControlStyle::Accent => flat(palette.idle, theme::CONTROL_IDLE_INK, palette.spent),
             ControlStyle::Custom { fill, ink } => flat(fill, ink, theme::CONTROL_SPENT_FILL),
-            ControlStyle::Keyline if focused && ground == ControlGround::Keyed => ControlFace {
-                top: palette.focus_top,
-                body: palette.focus_body,
-                ink: theme::ACCENT_INK,
-                spent: palette.spent,
-            },
-            ControlStyle::Keyline if focused => {
-                flat(theme::FOCUS_PLATE, theme::TEXT_PRIMARY, theme::CONTROL_SPENT_FILL)
-            }
+            // **`.pill`: the border goes white and nothing else moves.** The pill's own fill is
+            // its resting one, which is why both grounds answer the idle face here; the white
+            // edge is drawn by `control_rim` from `focused`.
+            ControlStyle::Keyline if focused && ground == ControlGround::Keyed => flat(
+                theme::PILL_KEYLINE_BG,
+                theme::TEXT_HEADING,
+                theme::CONTROL_SPENT_FILL,
+            ),
+            ControlStyle::Keyline if focused => flat(
+                theme::PILL_KEYLINE_BG,
+                theme::TEXT_HEADING,
+                theme::CONTROL_SPENT_FILL,
+            ),
             ControlStyle::Keyline => flat(
                 theme::PILL_KEYLINE_BG,
                 theme::TEXT_HEADING,

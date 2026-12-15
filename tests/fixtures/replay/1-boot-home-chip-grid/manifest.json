@@ -1,7 +1,7 @@
 {
  "anchor": true,
  "blobs": false,
- "build": "0.11.0-dev",
+ "build": "0.12.0-dev",
  "clock": {
   "start": 0
  },
@@ -39,7 +39,7 @@
     "apply_pending": false,
     "authority": {
      "DevJf": {
-      "origin": "http://127.0.0.1:35377",
+      "origin": "http://127.0.0.1:45819",
       "token": "s00000002",
       "user_id": "s00000003",
       "user_name": "s00000004"
@@ -94,6 +94,7 @@
     "persisted": {
      "account_token": "",
      "auto_sign_in": false,
+     "backdrop_blur": false,
      "client_id": "s00000001",
      "direct_play_mode": "auto",
      "home_pins": [],
@@ -113,7 +114,9 @@
       "tier": null,
       "token": ""
      },
+     "show_clock": false,
      "sources": [],
+     "subtitle_scale": 0,
      "subtitle_tone": "white",
      "trailer_autoplay": false,
      "user": {
@@ -150,7 +153,7 @@
    ],
    "version": 1
   },
-  "hash": 10798036951172931460,
+  "hash": 1139534751037166888,
   "probe": "controlled=home version=1"
  },
  "schema": 3,
