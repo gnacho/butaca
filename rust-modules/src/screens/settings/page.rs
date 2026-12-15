@@ -397,6 +397,13 @@ impl RootPage {
         Rect::new(c.x, 246.0, c.w, 1080.0 - 246.0 - 40.0)
     }
 
+    /// One section row's box: full content width, 110 high (a 1px hairline, 18 top, the 26/20
+    /// label pair, 18 bottom), the mockup's row metrics.
+    pub(super) fn row_rect(i: usize) -> Rect {
+        let c = Self::layout().content;
+        Rect::new(c.x, 246.0 + 110.0 * i as f32, c.w, 110.0)
+    }
+
     /// The main column's visible box — what its scrolling content clips to.
     fn main_view() -> Rect {
         let c = Self::layout().content;
@@ -558,7 +565,9 @@ impl RootPage {
     fn draw_run(p: Painter, text: &str, rect: Rect, sz: std::os::raw::c_int, ink: [f32; 4], bold: bool) {
         let Ok(cs) = std::ffi::CString::new(text) else { return };
         let mut label = crate::ui::label::Label::new(cs.as_ptr(), sz, ink).v(crate::ui::label::VAlign::CapTop);
-        if bold { label = label.bold(); }
+        // The mockup's headings are Poppins 600 (not the 700 the ladder calls bold): the medium
+        // face is that exact cut, both weights of it.
+        if bold { label = label.face(crate::text::FontRole::InterfaceMedium); }
         label.draw(p, rect);
     }
 
@@ -642,10 +651,11 @@ impl RootPage {
     /// The mockup's selector hangs from the row that opened it instead of replacing the page.
     fn picker_frame(&self) -> Rect {
         let table = Self::rows_frame();
-        let anchor = self
-            .table
-            .row_frame(table, self.parent_row)
-            .unwrap_or(Rect::new(table.x, table.y, table.w, 1.0));
+        let anchor = if self.parent_row >= 0 && self.parent_row < self.table.n_rows() {
+            Self::row_rect(self.parent_row as usize)
+        } else {
+            Rect::new(table.x, table.y, table.w, 1.0)
+        };
         crate::ui::widgets::anchored_menu(
             anchor,
             520.0,
@@ -829,19 +839,6 @@ impl RootPage {
                 );
             }
         }
-    }
-
-    /// Draw one level through `p` and hand back the focus stops it registered.
-    fn draw_level(
-        &self,
-        f: &DrawFrame<'_, '_, InnerHost>,
-        level: Option<Field>,
-        p: Painter,
-    ) -> Vec<crate::ui::screen::Stop<u32>> {
-        let mut inner = DrawFrame::with_navigation(f.cx, p, f.navigation());
-        let mut v = self.view_at(level);
-        crate::ui::screen::Part::<InnerHost>::draw(&mut v, &mut inner, Rect::FULL);
-        inner.into_stops()
     }
 
     fn focus(&self, fx: &mut Effects<'_, InnerHost>, group: GroupId) {
@@ -1971,18 +1968,18 @@ impl Focusable<InnerHost> for RootPage {
         if self.alert.groups(out, cx.measure) {
             return;
         }
-        // Apariencia is a panel of its own leaves, not a table: it comes first so an entry seats
-        // its first control. Every other section's rows come from the table, with the rail
-        // pushed AFTER it (the picker keeps owning the page's only group while one is open).
-        if self.state.picker.is_none() && self.active_section(None) == Some(Group::Appearance) {
-            out.push(self.appearance_group());
-            out.push(self.rail_group());
+        // A picker owns the page's only group while it is open.
+        if self.state.picker.is_some() {
+            Focusable::<InnerHost>::groups(&self.view(), cx, out);
             return;
         }
-        Focusable::<InnerHost>::groups(&self.view(), cx, out);
-        if self.state.picker.is_none() {
-            out.push(self.rail_group());
+        // Apariencia is a panel of its own leaves; other sections are the mockup's row column.
+        if self.active_section(None) == Some(Group::Appearance) {
+            out.push(self.appearance_group());
+        } else {
+            out.push(self.rows_group());
         }
+        out.push(self.rail_group());
     }
     fn group_of(&self, key: &u32, cx: &Cx<'_, InnerHost>) -> Option<GroupId> {
         if app_index(*key).is_some() {
@@ -1991,10 +1988,13 @@ impl Focusable<InnerHost> for RootPage {
         if rail_index(*key).is_some() {
             return Some(RAIL);
         }
-        match self.alert.group_of(*key) {
-            Some(answer) => answer,
-            None => Focusable::<InnerHost>::group_of(&self.view(), key, cx),
+        if let Some(answer) = self.alert.group_of(*key) {
+            return answer;
         }
+        if self.state.picker.is_some() {
+            return Focusable::<InnerHost>::group_of(&self.view(), key, cx);
+        }
+        (*key < self.table.n_rows().max(0) as u32).then_some(GroupId(0))
     }
     fn neighbour(&self, key: FocusKey<u32>, dir: Dir, cx: &Cx<'_, InnerHost>) -> Step<u32> {
         if let Some(i) = app_index(key.elem) {
@@ -2014,9 +2014,24 @@ impl Focusable<InnerHost> for RootPage {
                 _ => Step::Edge,
             };
         }
-        match self.alert.neighbour(key, dir) {
-            Some(step) => step,
-            None => Focusable::<InnerHost>::neighbour(&self.view(), key, dir, cx),
+        if let Some(step) = self.alert.neighbour(key, dir) {
+            return step;
+        }
+        if self.state.picker.is_some() {
+            return Focusable::<InnerHost>::neighbour(&self.view(), key, dir, cx);
+        }
+        // The section's rows: one column, UP/DOWN step a row and stop at the ends.
+        let n = self.table.n_rows().max(0) as i32;
+        let delta = match dir {
+            Dir::Up => -1,
+            Dir::Down => 1,
+            _ => return Step::Edge,
+        };
+        let next = key.elem as i32 + delta;
+        if next >= 0 && next < n {
+            Step::Move(FocusKey { entry: key.entry, elem: next as u32 })
+        } else {
+            Step::Edge
         }
     }
     fn place(&self, key: &u32, cx: &Cx<'_, InnerHost>, at: At) -> Option<Placed> {
@@ -2039,10 +2054,18 @@ impl Focusable<InnerHost> for RootPage {
                 index: Some(stop as u32),
             });
         }
-        match self.alert.place(*key, cx.measure) {
-            Some(placed) => placed,
-            None => Focusable::<InnerHost>::place(&self.view(), key, cx, at),
+        if let Some(placed) = self.alert.place(*key, cx.measure) {
+            return placed;
         }
+        if self.state.picker.is_some() {
+            return Focusable::<InnerHost>::place(&self.view(), key, cx, at);
+        }
+        let i = *key as usize;
+        if i < self.table.n_rows().max(0) as usize {
+            let rect = Self::row_rect(i);
+            return Some(Placed { rect, rest_rect: rect, clip: Self::rows_frame(), index: Some(*key) });
+        }
+        None
     }
     fn reconcile(&self, want: FocusKey<u32>, cx: &Cx<'_, InnerHost>) -> FocusKey<u32> {
         if let Some(i) = app_index(want.elem) {
@@ -2066,7 +2089,11 @@ impl Focusable<InnerHost> for RootPage {
                 elem: self.active().sel.max(0) as u32,
             };
         }
-        Focusable::<InnerHost>::reconcile(&self.view(), want, cx)
+        if self.state.picker.is_some() {
+            return Focusable::<InnerHost>::reconcile(&self.view(), want, cx);
+        }
+        let n = self.table.n_rows().max(1) as u32;
+        FocusKey { entry: want.entry, elem: want.elem.min(n - 1) }
     }
     fn seat(&self, g: GroupId, from: Placed, cx: &Cx<'_, InnerHost>) -> FocusKey<u32> {
         if g == APPEARANCE {
@@ -2082,10 +2109,113 @@ impl Focusable<InnerHost> for RootPage {
                 elem: rail_elem(stop),
             };
         }
-        match self.alert.seat(g, self.entry) {
-            Some(key) => key,
-            None => Focusable::<InnerHost>::seat(&self.view(), g, from, cx),
+        if let Some(key) = self.alert.seat(g, self.entry) {
+            return key;
         }
+        if self.state.picker.is_some() {
+            return Focusable::<InnerHost>::seat(&self.view(), g, from, cx);
+        }
+        // The row nearest the thing that handed focus over (a row count of 0 answers 0).
+        let n = self.table.n_rows().max(0) as usize;
+        let row = ((from.rect.cy() - 246.0) / 110.0).floor().clamp(0.0, (n.max(1) - 1) as f32);
+        FocusKey { entry: self.entry, elem: row as u32 }
+    }
+}
+
+impl RootPage {
+    /// The section's rows as one column group: the mockup's rows, the page's own group id.
+    fn rows_group(&self) -> GroupSpec {
+        let frame = Self::rows_frame();
+        let n = self.table.n_rows().max(0) as usize;
+        GroupSpec {
+            id: GroupId(0),
+            kind: GroupKind::Column,
+            seat: Seat::First,
+            reachable: AxisMask::BOTH,
+            // LEFT is BACK unless the page's link claims it for the rail; RIGHT is the page's own
+            // (a chevron row opens).
+            edge: [EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Nav(NavOpKind::Back), EdgeRule::Screen],
+            extent: Rect::new(frame.x, 246.0, frame.w, n as f32 * 110.0),
+            len: n,
+            elem: ElemKind::Bare,
+        }
+    }
+
+    /// **The section's rows in the mockup's own row language**: full width, separated by white-10%
+    /// hairlines, 18px padding, 26px label over a 20px detail, the value / chevron or the 84x46
+    /// switch at the right, and the reference's `.h` hover/focus outline. Returns the stops.
+    fn draw_rows(&self, f: &mut DrawFrame<'_, '_, InnerHost>) -> Vec<Stop<u32>> {
+        let p = f.painter;
+        let line = theme::with_a(theme::CHROME_TEXT, 0.1);
+        let dim = theme::with_a(theme::CHROME_TEXT, 0.65);
+        let rows: Vec<&crate::ui::table::Row> =
+            self.table.sections.iter().flat_map(|s| s.rows.iter()).collect();
+        let view = Self::rows_frame();
+        // The clip is the main column, not the row box: the `.h` focus outline is drawn 2+3 px
+        // OUTSIDE the row, so it must not be cut at the content margin.
+        let _clip = f.clip(p, Rect::new(460.0, crate::ui::widgets::TOP_BAR_H, 1460.0, 1080.0 - crate::ui::widgets::TOP_BAR_H));
+        let mut stops = Vec::new();
+        for (i, row) in rows.iter().enumerate() {
+            let rect = Self::row_rect(i);
+            p.rect(Rect::new(rect.x, rect.y, rect.w, 1.0), 0.0, line, line, 0.0);
+            let focused = self.state.picker.is_none()
+                && f.cx.focus.current == Some(FocusKey { entry: self.entry, elem: i as u32 });
+            if focused {
+                Self::focus_outline(p, rect);
+            }
+            let ink = if row.dim {
+                dim
+            } else if row.destructive {
+                theme::ACCENTS[5]
+            } else {
+                theme::TEXT_PRIMARY
+            };
+            Self::draw_run(p, &row.label, Rect::new(rect.x, rect.y + 29.0, rect.w - 260.0, 26.0), 26, ink, false);
+            if !row.detail.is_empty() {
+                Self::draw_run(p, &row.detail, Rect::new(rect.x, rect.y + 69.0, rect.w - 260.0, 20.0), 20, dim, false);
+            }
+            if let Some(on) = row.toggle {
+                // The mockup's switch, the same 84x46 as Apariencia's.
+                let sw = Rect::new(rect.x + rect.w - 84.0, rect.y + 32.5, 84.0, 46.0);
+                let track_col = if on { theme::accent() } else { theme::with_a(theme::CHROME_TEXT, 0.2) };
+                p.rect(sw, 23.0, track_col, track_col, 0.0);
+                let kx = sw.x + if on { 43.0 } else { 5.0 };
+                p.rect(Rect::new(kx, sw.y + 5.0, 36.0, 36.0), 18.0, theme::CHROME_TEXT, theme::CHROME_TEXT, 0.0);
+            } else {
+                let mid = rect.y + 19.0 + 73.0 * 0.5;
+                let mut x = rect.x + rect.w;
+                if let Some(icon) = row.ticon {
+                    let isz = 24.0;
+                    x -= isz;
+                    crate::ui::icons::draw(p, icon, Rect::new(x, mid - isz * 0.5, isz, isz), theme::CHROME_TEXT);
+                    x -= 16.0;
+                }
+                if row.status {
+                    let d = 10.0;
+                    x -= d;
+                    p.rect(Rect::new(x, mid - d * 0.5, d, d), 0.0, theme::STATUS_DOT, theme::STATUS_DOT, 0.0);
+                    x -= 10.0;
+                }
+                if let Some(value) = &row.value {
+                    let vink = if row.dim || row.value_dim { dim } else { theme::CHROME_TEXT };
+                    if let Ok(cs) = std::ffi::CString::new(value.as_str()) {
+                        crate::ui::label::Label::new(cs.as_ptr(), 24, vink)
+                            .h(crate::ui::label::HAlign::Right)
+                            .v(crate::ui::label::VAlign::Middle)
+                            .draw(p, Rect::new(rect.x, rect.y + 19.0, x - rect.x, 73.0));
+                    }
+                }
+            }
+            stops.push(Stop {
+                key: FocusKey { entry: self.entry, elem: i as u32 },
+                rect,
+                rest_rect: rect,
+                clip: view,
+                hover: Hover::Focus,
+                activate: Activate::Direct,
+            });
+        }
+        stops
     }
 }
 
@@ -2151,7 +2281,7 @@ impl Screen<InnerHost> for RootPage {
             );
         }
         // The root stays on screen under every picker, as the mockup does.
-        let root_stops = self.draw_level(f, None, f.painter);
+        let root_stops = self.draw_rows(f);
         let level = self.state.picker.or(self.leaving);
         if let Some(field) = level {
             let open = self.state.picker == Some(field);
@@ -2824,10 +2954,7 @@ mod tests {
         let quality = row_of(&page, crate::i18n::msg::settings_playback_quality());
         with_fx(|fx| page.activate(quality as usize, fx));
         assert_eq!(page.state.picker, Some(Field::Quality));
-        let anchor = page
-            .table
-            .row_frame(RootPage::rows_frame(), page.parent_row)
-            .expect("the opening row has a rect");
+        let anchor = RootPage::row_rect(page.parent_row as usize);
         let frame = page.picker_frame();
         assert_eq!(frame.w, 520.0, "the mockup's compact selector width");
         // The panel hangs off the row that opened it: under it when there is room, above it at the

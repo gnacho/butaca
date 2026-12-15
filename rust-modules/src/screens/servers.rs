@@ -11,18 +11,47 @@ use std::borrow::Cow;
 use crate::jellyfin::boot::ServerEntry;
 use crate::ui::frame::Budget;
 use crate::ui::machine::{
-    Canon, Cx, Effects, EntryId, Fx, GroupId, Handled, Key, LogicalState, Machine,
+    Canon, Cx, Effects, EntryId, FocusKey, Fx, GroupId, Handled, Key, LogicalState, Machine,
+    NavOpKind,
 };
-use crate::ui::route_screen::RouteLayout;
 use crate::ui::screen::{
-    DrawFrame, FocusSource, HitSource, Part, RenderStrategy, Screen, ScreenEvent,
+    Activate, At, AxisMask, Dir, DrawFrame, EdgeRule, ElemKind, FocusSource, Focusable,
+    GroupKind, GroupSpec, HitSource, Hover, Placed, RenderStrategy, Screen, ScreenEvent, Seat,
+    Step, Stop,
 };
 use crate::ui::table::{Row, Section, TableView};
-use crate::ui::table_screen::{Header, TableScreen};
-use crate::ui::{theme, Rect};
+use crate::ui::{theme, Painter, Rect};
 
-use super::family::{table_focus, InnerHost};
+use super::family::InnerHost;
 use super::registry::{AppFx, LoopReq};
+
+/// The mockup's page metrics: rows under the 40px title, 72 in from each edge, 110 high.
+const ROW_TOP: f32 = 246.0;
+const ROW_H: f32 = 110.0;
+const MARGIN: f32 = 72.0;
+
+fn row_rect(i: usize) -> Rect {
+    Rect::new(MARGIN, ROW_TOP + ROW_H * i as f32, 1920.0 - 2.0 * MARGIN, ROW_H)
+}
+
+/// One text at a rect, cap-top; 600 for the headings, as the mockup sets them.
+fn draw_run(p: Painter, text: &str, rect: Rect, sz: std::os::raw::c_int, ink: [f32; 4], bold: bool) {
+    let Ok(cs) = std::ffi::CString::new(text) else { return };
+    let mut label = crate::ui::label::Label::new(cs.as_ptr(), sz, ink)
+        .v(crate::ui::label::VAlign::CapTop);
+    if bold { label = label.face(crate::text::FontRole::InterfaceMedium); }
+    label.draw(p, rect);
+}
+
+fn focus_outline(p: Painter, rect: Rect) {
+    const RING: f32 = theme::CONTROL_FOCUS_W;
+    let col = theme::CONTROL_FOCUS_OUTLINE;
+    let f = rect.inset(-(theme::CONTROL_FOCUS_OFFSET + RING));
+    p.rect(Rect::new(f.x, f.y, f.w, RING), 0.0, col, col, 0.0);
+    p.rect(Rect::new(f.x, f.y + f.h - RING, f.w, RING), 0.0, col, col, 0.0);
+    p.rect(Rect::new(f.x, f.y + RING, RING, f.h - 2.0 * RING), 0.0, col, col, 0.0);
+    p.rect(Rect::new(f.x + f.w - RING, f.y + RING, RING, f.h - 2.0 * RING), 0.0, col, col, 0.0);
+}
 
 pub(crate) struct ServersPage {
     entry: EntryId,
@@ -105,22 +134,6 @@ impl ServersPage {
         vec![servers_section, add_section, quick_section]
     }
 
-    fn view(&self) -> TableScreen<'_> {
-        TableScreen::new(
-            Header::new(
-                RouteLayout::screen(),
-                Some(crate::i18n::msg::settings_title()),
-                crate::i18n::msg::settings_servers_switch(),
-                crate::i18n::msg::settings_servers_switch_copy(),
-            )
-            .with_back_disc(),
-            &self.table,
-            GroupId(0),
-            self.entry,
-        )
-        .with_home()
-    }
-
     fn activate(&mut self, row: i32, fx: &mut Effects<'_, InnerHost>) {
         if row >= 0 && (row as usize) < self.count {
             fx.push(Fx::App(AppFx::Loop(LoopReq::JfSwitchServer(row as usize))));
@@ -131,6 +144,10 @@ impl ServersPage {
             // *Conexión rápida*, last: the code-based add, over this page.
             fx.push(Fx::App(AppFx::Loop(LoopReq::JfQuickConnect)));
         }
+    }
+
+    fn n_rows(&self) -> i32 {
+        self.table.n_rows().max(0)
     }
 }
 
@@ -143,14 +160,10 @@ impl Machine<InnerHost> for ServersPage {
         fx: &mut Effects<'_, InnerHost>,
     ) -> Handled {
         match ev {
-            ScreenEvent::Tick(t) => {
-                self.table
-                    .update(t.dt(), RouteLayout::screen().sectioned_table().h);
-                Handled::Yes
-            }
             ScreenEvent::FocusMoved { to, .. } => {
-                table_focus(&mut self.table, to.elem);
-                self.state.sel = self.table.sel;
+                if (to.elem as i32) < self.n_rows() {
+                    self.state.sel = to.elem as i32;
+                }
                 Handled::Yes
             }
             ScreenEvent::Activate(e) => {
@@ -179,7 +192,58 @@ impl Machine<InnerHost> for ServersPage {
     }
 }
 
-crate::focusable_via_view!(ServersPage, InnerHost, view);
+impl Focusable<InnerHost> for ServersPage {
+    fn groups(&self, _cx: &Cx<'_, InnerHost>, out: &mut Vec<GroupSpec>) {
+        let n = self.n_rows() as usize;
+        out.push(GroupSpec {
+            id: GroupId(0),
+            kind: GroupKind::Column,
+            seat: Seat::First,
+            reachable: AxisMask::BOTH,
+            edge: [EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Nav(NavOpKind::Back), EdgeRule::Screen],
+            extent: Rect::new(MARGIN, ROW_TOP, 1920.0 - 2.0 * MARGIN, n as f32 * ROW_H),
+            len: n,
+            elem: ElemKind::Bare,
+        });
+    }
+    fn group_of(&self, key: &u32, _cx: &Cx<'_, InnerHost>) -> Option<GroupId> {
+        (*key < self.n_rows() as u32).then_some(GroupId(0))
+    }
+    fn neighbour(&self, key: FocusKey<u32>, dir: Dir, _cx: &Cx<'_, InnerHost>) -> Step<u32> {
+        let delta = match dir {
+            Dir::Up => -1,
+            Dir::Down => 1,
+            _ => return Step::Edge,
+        };
+        let next = key.elem as i32 + delta;
+        if next >= 0 && next < self.n_rows() {
+            Step::Move(FocusKey { entry: key.entry, elem: next as u32 })
+        } else {
+            Step::Edge
+        }
+    }
+    fn place(&self, key: &u32, _cx: &Cx<'_, InnerHost>, _at: At) -> Option<Placed> {
+        let i = *key as i32;
+        if i < 0 || i >= self.n_rows() {
+            return None;
+        }
+        let rect = row_rect(i as usize);
+        Some(Placed { rect, rest_rect: rect, clip: Rect::new(460.0, crate::ui::widgets::TOP_BAR_H, 1460.0, 1080.0 - crate::ui::widgets::TOP_BAR_H), index: Some(*key) })
+    }
+    fn reconcile(&self, want: FocusKey<u32>, _cx: &Cx<'_, InnerHost>) -> FocusKey<u32> {
+        if want.elem >= crate::screens::registry::BAND {
+            return want;
+        }
+        let n = self.n_rows().max(1) as u32;
+        FocusKey { entry: want.entry, elem: want.elem.min(n - 1) }
+    }
+    fn seat(&self, g: GroupId, from: Placed, _cx: &Cx<'_, InnerHost>) -> FocusKey<u32> {
+        let _ = g;
+        let n = self.n_rows().max(0) as usize;
+        let row = ((from.rect.cy() - ROW_TOP) / ROW_H).floor().clamp(0.0, (n.max(1) - 1) as f32);
+        FocusKey { entry: self.entry, elem: row as u32 }
+    }
+}
 
 impl Screen<InnerHost> for ServersPage {
     fn name(&self) -> &'static str {
@@ -191,13 +255,61 @@ impl Screen<InnerHost> for ServersPage {
     fn crumb(&self, _cx: &Cx<'_, InnerHost>) -> Option<Cow<'_, str>> {
         Some(Cow::Borrowed(crate::i18n::msg::settings_title()))
     }
-    fn back_control(&self, cx: &Cx<'_, InnerHost>) -> Option<crate::ui::Rect> {
-        self.view().crumb_rect(cx.measure)
+    fn back_control(&self, _cx: &Cx<'_, InnerHost>) -> Option<Rect> {
+        Some(crate::ui::widgets::back_control_frame())
     }
     fn prepare(&mut self, _b: &mut Budget, _cx: &Cx<'_, InnerHost>) {}
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, InnerHost>) {
-        let mut v = self.view();
-        Part::<InnerHost>::draw(&mut v, f, Rect::FULL);
+        let p = f.painter;
+        crate::ui::widgets::draw_back_control(p, crate::ui::widgets::back_control_focused(f));
+        crate::ui::widgets::back_control_stop(f, self.entry, crate::screens::registry::HEADER_CRUMB);
+        draw_run(
+            p,
+            crate::i18n::msg::settings_servers_switch(),
+            Rect::new(MARGIN, 167.0, 1920.0 - 2.0 * MARGIN, 48.0),
+            40,
+            theme::TEXT_PRIMARY,
+            true,
+        );
+        let line = theme::with_a(theme::CHROME_TEXT, 0.1);
+        let dim = theme::with_a(theme::CHROME_TEXT, 0.65);
+        let rows: Vec<&Row> = self.table.sections.iter().flat_map(|s| s.rows.iter()).collect();
+        let _clip = f.clip(p, Rect::new(0.0, crate::ui::widgets::TOP_BAR_H, 1920.0, 1080.0 - crate::ui::widgets::TOP_BAR_H));
+        for (i, row) in rows.iter().enumerate() {
+            let rect = row_rect(i);
+            p.rect(Rect::new(rect.x, rect.y, rect.w, 1.0), 0.0, line, line, 0.0);
+            let focused = f.cx.focus.current == Some(FocusKey { entry: self.entry, elem: i as u32 });
+            if focused {
+                focus_outline(p, rect);
+            }
+            draw_run(p, &row.label, Rect::new(rect.x, rect.y + 29.0, rect.w - 120.0, 26.0), 26, theme::TEXT_PRIMARY, false);
+            if !row.detail.is_empty() {
+                draw_run(p, &row.detail, Rect::new(rect.x, rect.y + 69.0, rect.w - 120.0, 20.0), 20, dim, false);
+            }
+            let mid = rect.y + 19.0 + 73.0 * 0.5;
+            let mut x = rect.x + rect.w;
+            if let Some(icon) = row.ticon {
+                let isz = 24.0;
+                x -= isz;
+                crate::ui::icons::draw(p, icon, Rect::new(x, mid - isz * 0.5, isz, isz), theme::CHROME_TEXT);
+            }
+            if row.checked {
+                let isz = 26.0;
+                x -= isz;
+                crate::ui::icons::draw(p, crate::ui::icons::Icon::Check, Rect::new(x, mid - isz * 0.5, isz, isz), theme::accent());
+            }
+            f.stop(
+                p,
+                Stop {
+                    key: FocusKey { entry: self.entry, elem: i as u32 },
+                    rect,
+                    rest_rect: rect,
+                    clip: Rect::new(0.0, crate::ui::widgets::TOP_BAR_H, 1920.0, 1080.0 - crate::ui::widgets::TOP_BAR_H),
+                    hover: Hover::Focus,
+                    activate: Activate::Direct,
+                },
+            );
+        }
     }
     fn render(&self) -> RenderStrategy {
         RenderStrategy::Page
