@@ -9,14 +9,17 @@ use crate::stores::browse::{DirectoryView, SecKind};
 use crate::collection::LibView;
 
 /// **Which vocabulary the shared bar speaks** (2026-12-14, the Jellyfin-TV-style bar). On Home,
-/// Search, Favorites, Detail and Settings it is the GLOBAL row of destinations. Inside a library —
-/// the Library page itself or one of its view listings — it becomes that library's own row:
-/// a Back mark, a Home mark, the kind's tabs ([`LibView::tabs`]) and the Search mark.
+/// Search, Favorites and Detail it is the GLOBAL row of destinations. Inside a library — the
+/// Library page itself or one of its view listings — it becomes that library's own row: a Back
+/// mark, the kind's tabs ([`LibView::tabs`]) and the Search mark. While Settings is up the global
+/// row drops its Home pill (owner, 2026-12-15): Back is the way out there, and a Home control
+/// beside it did the same thing twice.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) enum ChromeMode {
     #[default]
     Global,
     Library(SecKind),
+    Settings,
 }
 
 /// The Back mark of a library row, owned by the strip's control namespace.
@@ -116,16 +119,13 @@ impl ChromeSnapshot {
             self.built_mode = Some(self.mode);
         }
         if let (ChromeMode::Library(kind), true) = (self.mode, self.labels.is_empty()) {
-            // **A library's own row**: Back and Home as bare marks at the leading edge, the kind's
-            // tabs as words, Search as a bare mark at the end. Marks carry no word here because
-            // the words are the tabs; a mark with an empty label draws as a square
-            // (`widgets::tab_widths`).
+            // **A library's own row**: Back as a bare mark at the leading edge, the kind's tabs as
+            // words, Search as a bare mark at the end. No Home mark: it did the same thing Back
+            // does (owner, 2026-12-15). Marks carry no word here because the words are the tabs;
+            // a mark with an empty label draws as a square (`widgets::tab_widths`).
             self.labels.push(String::new());
             self.icons.push(Some(crate::ui::icons::Icon::ChevronLeft));
             self.keys.push(BACK_KEY);
-            self.labels.push(String::new());
-            self.icons.push(Some(crate::ui::icons::Icon::Home));
-            self.keys.push(STRIP_BASE);
             for view in LibView::tabs(kind) {
                 self.labels.push(view.label(kind));
                 self.icons.push(None);
@@ -140,12 +140,16 @@ impl ChromeSnapshot {
         if self.labels.is_empty() {
             // The supplied mockup names every destination in the strip. Keep the stable keys and
             // measured labels while leaving the mark channel empty.
-            self.labels.push(crate::i18n::msg::browse_chrome_home().into());
-            // **The second comp marks three destinations and names two.** Inicio, Favoritos and
-            // Buscar are icon items there (house, heart, magnifier); the two library kinds keep
-            // their words.
-            self.icons.push(Some(crate::ui::icons::Icon::Home));
-            self.keys.push(STRIP_BASE);
+            // **No Home pill while Settings is up**: Back is the way out and Home did the same
+            // (owner, 2026-12-15).
+            if self.mode != ChromeMode::Settings {
+                self.labels.push(crate::i18n::msg::browse_chrome_home().into());
+                // **The second comp marks three destinations and names two.** Inicio, Favoritos
+                // and Buscar are icon items there (house, heart, magnifier); the two library
+                // kinds keep their words.
+                self.icons.push(Some(crate::ui::icons::Icon::Home));
+                self.keys.push(STRIP_BASE);
+            }
             for i in 0..directory.tab_count() {
                 let Some(kind) = directory.tab_kind(i) else { continue };
                 self.labels.push(match kind {
@@ -349,11 +353,11 @@ mod tests {
             "the profile chip is the member the click test reads, at its own frame");
     }
 
-    /// **Inside a library the bar speaks that library's own row** (2026-12-14): Back and Home as
-    /// bare marks, the kind's Jellyfin-TV tabs, Search as a bare mark — and back to the global row
-    /// the moment the mode returns to Global.
+    /// **Inside a library the bar speaks that library's own row** (2026-12-14): Back as a bare
+    /// mark, the kind's Jellyfin-TV tabs, Search as a bare mark — and back to the global row the
+    /// moment the mode returns to Global. No Home mark: Back does the same (2026-12-15).
     #[test]
-    fn a_library_mode_publishes_back_home_its_tabs_and_search() {
+    fn a_library_mode_publishes_back_its_tabs_and_search() {
         let directory = directory(&[SecKind::Movie, SecKind::Show]);
         let mut snapshot = ChromeSnapshot {
             profile_generation: Some(crate::server::session::current_gen()), ..Default::default()
@@ -362,20 +366,34 @@ mod tests {
         snapshot.refresh(&crate::ui::fixture::FixtureMeasure, directory.view());
         assert_eq!(snapshot.mode(), ChromeMode::Library(SecKind::Show));
         let views: Vec<u32> = LibView::tabs(SecKind::Show).iter().map(|v| view_key(*v)).collect();
-        let mut want = vec![BACK_KEY, STRIP_BASE];
+        let mut want = vec![BACK_KEY];
         want.extend(views);
         want.push(STRIP_BASE + 3);
         assert_eq!(snapshot.keys, want);
         assert_eq!(snapshot.labels[0], "", "Back is a bare mark");
-        assert_eq!(snapshot.labels[2], "TV Shows", "the first tab is the library's own kind");
-        assert_eq!(snapshot.labels.len(), 2 + 7 + 1, "Series has seven Jellyfin-TV tabs");
-        assert_eq!(snapshot.view_selection(LibView::Upcoming), 4);
+        assert_eq!(snapshot.labels[1], "TV Shows", "the first tab is the library's own kind");
+        assert_eq!(snapshot.labels.len(), 1 + 7 + 1, "Series has seven Jellyfin-TV tabs");
+        assert_eq!(snapshot.view_selection(LibView::Upcoming), 3);
         assert_eq!(LibView::from_strip_key(view_key(LibView::Studios)), Some(LibView::Studios));
         assert_eq!(LibView::from_strip_key(BACK_KEY), None, "Back is not a view");
 
         snapshot.set_mode(ChromeMode::Global);
         snapshot.refresh(&crate::ui::fixture::FixtureMeasure, directory.view());
         assert_eq!(snapshot.keys, vec![STRIP_BASE, STRIP_BASE + 1, STRIP_BASE + 2, STRIP_BASE + 6, STRIP_BASE + 3]);
+    }
+
+    /// **While Settings is up the bar has no Home pill** (2026-12-15): Back is the way out there.
+    /// The other destinations keep their stable keys, so a press still lands where it did.
+    #[test]
+    fn a_settings_mode_publishes_the_destinations_without_home() {
+        let directory = directory(&[SecKind::Movie, SecKind::Show]);
+        let mut snapshot = ChromeSnapshot {
+            profile_generation: Some(crate::server::session::current_gen()), ..Default::default()
+        };
+        snapshot.set_mode(ChromeMode::Settings);
+        snapshot.refresh(&crate::ui::fixture::FixtureMeasure, directory.view());
+        assert_eq!(snapshot.keys, vec![STRIP_BASE + 1, STRIP_BASE + 2, STRIP_BASE + 6, STRIP_BASE + 3]);
+        assert_eq!(snapshot.labels, ["Movies", "TV Shows", "Favorites", "Search"]);
     }
 
     #[test]

@@ -727,9 +727,18 @@ impl Bridge {
         let library_kind = (*route == AppArg::Library)
             .then(|| self.directory.view().current().map(|i| self.directory.view().sections()[i].kind))
             .flatten();
-        self.chrome.set_mode(match (library_kind, view_page) {
-            (Some(kind), _) | (None, Some((kind, _))) => crate::app::chrome::ChromeMode::Library(kind),
-            _ => crate::app::chrome::ChromeMode::Global,
+        // **The Settings surface over the page** is what turns the bar's Home pill off: the
+        // surface does not replace the page, so `top_arg()` still names the page underneath
+        // (owner, 2026-12-15).
+        let settings = settings_up(d) || matches!(route, AppArg::Settings(_));
+        self.chrome.set_mode(if settings {
+            // **No Home pill on Settings**: Back is the way out there (owner, 2026-12-15).
+            crate::app::chrome::ChromeMode::Settings
+        } else {
+            match (library_kind, view_page) {
+                (Some(kind), _) | (None, Some((kind, _))) => crate::app::chrome::ChromeMode::Library(kind),
+                _ => crate::app::chrome::ChromeMode::Global,
+            }
         });
         // Detail also wears the bar (mockup fidelity phase 1): the same strip, with no pill
         // selected — it is not a tab destination, so `strip_fallback` stays `None`.
@@ -741,7 +750,6 @@ impl Bridge {
         // (`d.nav.tabs.strip.clear()` below) and the bar was drawn but unclickable: the owner's
         // "the top menu inside Settings does not navigate" (2026-12-06). No `strip_fallback` —
         // Settings is not a tab destination, exactly like Detail.
-        let settings = matches!(route, AppArg::Settings(_));
         if matches!(route, AppArg::Home | AppArg::Library) || search || favorites || view_page.is_some()
             || detail || settings {
             if !detail && !settings {
@@ -841,15 +849,17 @@ impl Bridge {
     /// `pill_of_arg`'s snapshot for the very route `top_arg` names, and every arm it takes
     /// (`Home`, `Library`, `Search`, the favourites collection) is one `pill_of_arg` answers.
     fn selection_now(&self, d: &Dispatcher<AppHost>) -> i32 {
+        // **Settings marks no pill**: its bar has no Home entry and Settings is not a destination;
+        // 0 would light the first library tab (owner, 2026-12-15).
+        if settings_up(d) { return -1; }
         self.navigation_presentation()
             .view_tab
             .map(|t| t as i32)
             .unwrap_or_else(|| {
                 // A library page and its own views answer in the LIBRARY row's order, not in the
                 // global pills' (`pill_of_arg`): on the library page the global Section pill's
-                // index lands on Home (the row's own tab is after Back and Home), and on a view
-                // it answered 0 (the Back mark). The row's order is the kind's tab list after
-                // those two marks.
+                // index lands on Home, which the row no longer carries, and on a view it answered
+                // 0 (the Back mark). The row's order is the kind's tab list after Back.
                 let row = match d.top_arg() {
                     Some(AppArg::Library) => self.directory.view().current()
                         .map(|i| (self.directory.view().sections()[i].kind, crate::collection::LibView::Main)),
@@ -858,7 +868,7 @@ impl Bridge {
                 if let Some((kind, view)) = row {
                     let slot = crate::collection::LibView::tabs(kind).iter()
                         .position(|v| *v == view).unwrap_or(0);
-                    return 2 + slot as i32;
+                    return 1 + slot as i32;
                 }
                 d.top_arg()
                     .and_then(|arg| pill_of_arg(arg, self.directory.view()))

@@ -42,8 +42,8 @@ fn library_strip_profile_navigation_and_armed_pill_use_the_actual_engine_identit
             .collect::<Vec<_>>(),
         {
             // Inside a library the bar is that library's own row (2026-12-14): the profile chip,
-            // Back, Home, the kind's Jellyfin-TV tabs, Search.
-            let mut row = vec![base + 4, crate::app::chrome::BACK_KEY, base];
+            // Back, the kind's Jellyfin-TV tabs, Search. No Home mark (2026-12-15).
+            let mut row = vec![base + 4, crate::app::chrome::BACK_KEY];
             row.extend(crate::collection::LibView::tabs(crate::browse::SecKind::Movie)
                 .iter().map(|view| crate::app::chrome::view_key(*view)));
             row.push(base + 3);
@@ -61,13 +61,14 @@ fn library_strip_profile_navigation_and_armed_pill_use_the_actual_engine_identit
             ),
         );
     };
-    seat(&mut d, base);
+    let first_tab = crate::app::chrome::view_key(crate::collection::LibView::Main);
+    seat(&mut d, first_tab);
     frame(&mut d, &mut rig, AppArg::Library, tick(80), vec![]);
     frame(&mut d, &mut rig, AppArg::Library, tick(81), script_key(Key::Left, tick(81)));
     assert_eq!(
         d.focus(),
         Some(FocusKey { entry, elem: crate::app::chrome::BACK_KEY }),
-        "Back leads the library row, left of Home"
+        "Back leads the library row, left of the tabs"
     );
     for i in 82..86 {
         frame(
@@ -99,7 +100,7 @@ fn library_strip_profile_navigation_and_armed_pill_use_the_actual_engine_identit
         from_home.is_some_and(|key| key.elem < base),
         "DOWN genuinely left the strip"
     );
-    seat(&mut d, base);
+    seat(&mut d, first_tab);
     frame(&mut d, &mut rig, AppArg::Library, tick(88), vec![]);
     frame(
         &mut d,
@@ -128,7 +129,7 @@ fn library_strip_profile_navigation_and_armed_pill_use_the_actual_engine_identit
             .strip
             .iter()
             .position(|member| member.elem == search.elem),
-        Some(3 + crate::collection::LibView::tabs(crate::browse::SecKind::Movie).len()),
+        Some(2 + crate::collection::LibView::tabs(crate::browse::SecKind::Movie).len()),
         "Search's displayed slot is not its stable control identity"
     );
     rig.take_library_reqs();
@@ -256,7 +257,7 @@ fn a_library_view_opens_with_its_own_tab_marked_and_focused() {
         frame(&mut d, &mut rig, AppArg::Library, tick(i), vec![]);
         step_chrome(&mut d, &mut rig, &mut glass);
     }
-    assert!(rig.strip.selection_pill() == 2, "premise: the library row rests on its kind's tab");
+    assert!(rig.strip.selection_pill() == 1, "premise: the library row rests on its kind's tab");
 
     let kind = crate::browse::SecKind::Movie;
     let view = crate::collection::LibView::Genres;
@@ -272,7 +273,7 @@ fn a_library_view_opens_with_its_own_tab_marked_and_focused() {
             if id.library_view() == Some((kind, view)))),
         "premise: the view page is on top"
     );
-    let want = 2 + crate::collection::LibView::tabs(kind).iter()
+    let want = 1 + crate::collection::LibView::tabs(kind).iter()
         .position(|v| *v == view).expect("the kind wears the view");
     assert_eq!(rig.strip.selection_pill(), want as i32, "the underline rests on Géneros, not on Back");
     assert_eq!(rig.strip.focus_pill(), want as i32, "the cursor seats on Géneros, not on Películas");

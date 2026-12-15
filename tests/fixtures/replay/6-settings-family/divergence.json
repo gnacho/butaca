@@ -1,9 +1,9 @@
 {
-  "expected": "0xfeca062afc8c7d6c",
-  "first_frame": 43,
+  "expected": "0x2c937c4830f12c4a",
+  "first_frame": 45,
   "from_state_fp": 11278721810121708147,
-  "got": "0x359cc1ef922d26fa",
+  "got": "0x84d3b122e6e7e34b",
   "preceding_event_kinds": [],
-  "reason": "the Settings rail now follows the mockup (Cuenta, Apariencia, Pantalla de inicio, Reproduccion, Subtitulos) and the Apariencia section draws its own panel, so the section order and the rail's stops moved",
+  "reason": "d48a76c90 feat(ui): drop the Home control from the library and Settings bars - the Settings bar drops its Home pill, so the strip members and its selection change from frame 45",
   "to_state_fp": 11278721810121708147
 }
