@@ -1,5 +1,5 @@
 //! A registered Library menu surface. Navigation owns its lifetime, phase, and input scope.
-use crate::browse::{LibraryType, GenreEntry, SecKind, SortEntry, SrcGroup, SrcRow};
+use crate::browse::{GenreEntry, SortEntry, SrcGroup, SrcRow};
 use crate::screens::registry::{AppFx, AppMsg, LibraryLike, LibraryMenuArg, LibraryMenuKind};
 use crate::stores::browse::{BrowseCmd, LibraryWork, QueryEdit, SectionAddress};
 use crate::stores::{StoreCmd, StoreId};
@@ -34,8 +34,6 @@ enum Action {
     Detail { sid: crate::registry::ServerId, rk: String },
     /// A no-op read-out row (the empty-suggestions message); OK just dismisses.
     None,
-    /// The Playlists row: a destination, not a listing type or a source.
-    Playlists,
 }
 
 struct MenuRow {
@@ -241,39 +239,6 @@ fn sort_draft(sorts: &[SortEntry], sort_index: usize, sort_desc: bool) -> MenuDr
     }
 }
 
-/// The kind of the library `listing` lists — the section the directory names at the listing's own
-/// address, so the TYPE menu offers what THAT library can list.
-fn listing_kind(
-    listing: crate::stores::browse::ListingView<'_>,
-    directory: crate::stores::browse::DirectoryView<'_>,
-) -> SecKind {
-    listing.id().and_then(|id| directory.sections().iter()
-        .find(|section| section.sid == Some(id.sid) && section.key == id.section))
-        .map_or(SecKind::Movie, |section| section.kind)
-}
-
-/// The TYPE menu: every [`LibraryType`] the section's kind offers, the current one checked, and a
-/// trailing Playlists row that opens the playlists page (a destination, not a type).
-fn type_draft(section_kind: SecKind, current: LibraryType) -> MenuDraft {
-    let mut section = Section::new(crate::i18n::msg::browse_library_filter_by());
-    let mut rows = Vec::new();
-    let mut selected = 0;
-    for (index, &kind) in LibraryType::offered(section_kind).iter().enumerate() {
-        section = section.row(Row::new(kind.title(section_kind)).checked(kind == current));
-        rows.push((format!("type:{}", kind.code()), Action::Edit(QueryEdit::LibraryType(kind)), index as i32));
-        if kind == current { selected = index as i32; }
-    }
-    let playlists_index = rows.len() as i32;
-    section = section.row(Row::new(crate::i18n::msg::browse_library_playlists()));
-    rows.push(("playlists".into(), Action::Playlists, playlists_index));
-    let mut stamp = Stamp::default();
-    stamp.tag(13);
-    stamp.tag(match section_kind { SecKind::Movie => 0, SecKind::Show => 1, SecKind::Video => 2 });
-    stamp.u32(current.code());
-    stamp.tag(14); // the trailing Playlists row is present on every type menu
-    MenuDraft { stamp: stamp.finish(), sections: vec![section], rows, selected }
-}
-
 fn genre_draft(genres: &[GenreEntry], current: &[std::sync::Arc<GenreEntry>]) -> MenuDraft {
     let mut section = Section::new(crate::i18n::msg::browse_library_genre()).row(Row::new(crate::i18n::msg::browse_library_all_genres()).checked(current.is_empty()));
     let mut rows = vec![("genre:all".into(), Action::Edit(QueryEdit::Genre(None)), 0)];
@@ -422,7 +387,6 @@ impl LibraryMenu {
         let mut sections = Vec::new();
         let selected = 0i32;
         let title = match self.kind {
-            LibraryMenuKind::Type => crate::i18n::msg::browse_library_filter_by(),
             LibraryMenuKind::Sort => crate::i18n::msg::browse_library_sort_by(),
             LibraryMenuKind::Genre => crate::i18n::msg::browse_library_genre(),
             LibraryMenuKind::Sources => crate::i18n::msg::browse_library_libraries(),
@@ -430,7 +394,6 @@ impl LibraryMenu {
         };
         let mut section = Section::new(title);
         match self.kind {
-            LibraryMenuKind::Type => return type_draft(listing_kind(listing, directory), listing.library_type()),
             LibraryMenuKind::Sort => {
                 return sort_draft(listing.sorts(), listing.sort_index(), listing.sort_desc());
             }
@@ -507,13 +470,6 @@ impl LibraryMenu {
                 fx.push(Fx::Nav(NavOp::Dismiss(self.entry)));
             }
             Action::None => fx.push(Fx::Nav(NavOp::Dismiss(self.entry))),
-            Action::Playlists => {
-                fx.push(Fx::Deliver(
-                    MachineId::Instance(self.arg.host),
-                    Delivery::Screen(ScreenEvent::App(AppMsg::PlaylistsSelect)),
-                ));
-                fx.push(Fx::Nav(NavOp::Dismiss(self.entry)));
-            }
         }
     }
 }
@@ -912,40 +868,6 @@ mod tests {
     }
 
     #[test]
-    fn tv_type_menu_checks_and_commits_each_granularity() {
-        let types = [LibraryType::Primary, LibraryType::Seasons, LibraryType::Episodes, LibraryType::Collections];
-        for (selected, current) in types.into_iter().enumerate() {
-            let draft = type_draft(SecKind::Show, current);
-            assert_eq!(draft.selected, selected as i32);
-            assert_eq!(draft.sections[0].rows.iter().map(|row| row.label.as_str()).collect::<Vec<_>>(),
-                ["TV Shows", "Seasons", "Episodes", "Collections", "Playlists"]);
-            for (index, row) in draft.sections[0].rows.iter().enumerate() {
-                assert_eq!(row.checked, index == selected);
-            }
-            assert!(matches!(draft.rows[selected].1, Action::Edit(QueryEdit::LibraryType(kind)) if kind == current));
-            // The trailing row is a destination, never a listing type.
-            assert!(matches!(draft.rows.last().unwrap().1, Action::Playlists));
-        }
-        assert_ne!(type_draft(SecKind::Show, LibraryType::Primary).stamp,
-            type_draft(SecKind::Show, LibraryType::Episodes).stamp);
-    }
-
-    #[test]
-    fn movie_type_menu_offers_movies_collections_and_playlists() {
-        for (selected, current) in [LibraryType::Primary, LibraryType::Collections].into_iter().enumerate() {
-            let draft = type_draft(SecKind::Movie, current);
-            assert_eq!(draft.selected, selected as i32);
-            assert_eq!(draft.sections[0].rows.iter().map(|row| row.label.as_str()).collect::<Vec<_>>(),
-                ["Movies", "Collections", "Playlists"]);
-            assert!(matches!(draft.rows[selected].1, Action::Edit(QueryEdit::LibraryType(kind)) if kind == current));
-            assert!(matches!(draft.rows.last().unwrap().1, Action::Playlists));
-        }
-        // The same checked row names a different menu in the other kind of library.
-        assert_ne!(type_draft(SecKind::Movie, LibraryType::Collections).stamp,
-            type_draft(SecKind::Show, LibraryType::Collections).stamp);
-    }
-
-    #[test]
     fn filter_refresh_updates_genre_value_and_unwatched_action() {
         // The Géneros popover is the genre radio now: its rows replace the set, and "All Genres"
         // clears it. Verified in `genre_draft`'s test below.
@@ -1189,24 +1111,4 @@ mod tests {
 
     include!("menu_contract_tests.rs");
 
-    /// **Every TYPE row fits the popover, in every shipped language** — movie and TV sections
-    /// alike, Collections included, with the section header. Measured with the device's
-    /// whole-pixel advances at the popover's fixed width.
-    #[test]
-    fn every_type_row_fits_the_popover_in_every_language() {
-        use crate::fontcov::advances::{ShippedMeasure, HEADROOM};
-        use crate::i18n::{language_on_this_thread_for_test, Preference};
-        let mut out = Vec::new();
-        for language in [Preference::En, Preference::Es, Preference::Be] {
-            let _guard = language_on_this_thread_for_test(language);
-            for kind in [SecKind::Movie, SecKind::Show] {
-                let draft = type_draft(kind, LibraryType::Collections);
-                let mut table = TableView::new();
-                table.set_sections(draft.sections, draft.selected, false);
-                out.extend(table.elided_rows(650.0, &ShippedMeasure, HEADROOM)
-                    .into_iter().map(|e| format!("{} {kind:?}: {e}", language.tag())));
-            }
-        }
-        assert!(out.is_empty(), "TYPE rows the popover would end in an ellipsis:\n  {}", out.join("\n  "));
-    }
 }

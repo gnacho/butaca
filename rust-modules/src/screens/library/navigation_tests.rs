@@ -379,7 +379,7 @@ fn source_controls_and_document_groups_match_bare_shelves_full_and_failed_conten
         }
         expected.extend(page.shelves.iter().map(|shelf| shelf.group));
         assert_eq!(page.shelves.len(), shelves);
-        // An empty answer keeps the heading row (its TYPE chip leaves the empty listing); only a
+        // An empty answer keeps the heading row (its controls leave the empty listing); only a
         // failure or the absence of any library drops it.
         let head = items > 0 || (libraries > 0 && !failed);
         if head {
@@ -450,7 +450,7 @@ fn source_controls_and_document_groups_match_bare_shelves_full_and_failed_conten
             );
             let key = engine.current(OWNER).unwrap();
             assert!(
-                [TYPE, SORT, GENRES].contains(&key.elem),
+                [SORT, GENRES].contains(&key.elem),
                 "Source is never a toolbar stop"
             );
             assert_eq!(
@@ -463,10 +463,8 @@ fn source_controls_and_document_groups_match_bare_shelves_full_and_failed_conten
             );
             fixture.direction(&mut page, &mut engine, Dir::Left);
             fixture.direction(&mut page, &mut engine, Dir::Left);
-            assert_eq!(engine.current(OWNER).unwrap().elem, TYPE);
+            assert_eq!(engine.current(OWNER).unwrap().elem, SORT);
             fixture.direction(&mut page, &mut engine, Dir::Left);
-            assert_eq!(engine.current(OWNER).unwrap().elem, TYPE);
-            fixture.direction(&mut page, &mut engine, Dir::Right);
             assert_eq!(engine.current(OWNER).unwrap().elem, SORT);
             fixture.direction(&mut page, &mut engine, Dir::Right);
             assert_eq!(engine.current(OWNER).unwrap().elem, GENRES);
@@ -562,12 +560,11 @@ fn a_shelf_landing_after_the_head_seat_moves_that_seat_onto_the_first_shelf() {
 fn a_shelf_landing_never_moves_a_seat_the_user_chose() {
     let _guard = crate::testlock::serial();
     let (mut fixture, mut page, mut engine) = opened_before_its_shelves(SecKind::Movie, Opened::Pointer);
-    // The head's first stop is the reference's TAB BAND, so one Right walks the band's own row —
-    // the chips are one DOWN below it.
+    // One Right walks the head's own row off the tab the page opened on.
     fixture.direction(&mut page, &mut engine, Dir::Right);
-    assert_eq!(engine.current(OWNER), Some(page.key(SORT)));
+    let landed = engine.current(OWNER).unwrap();
     land_shelves(&mut fixture, &mut page, &mut engine);
-    assert_eq!(engine.current(OWNER), Some(page.key(SORT)),
+    assert_eq!(engine.current(OWNER), Some(landed),
         "the user's own move outranks the page's seat");
 }
 
@@ -578,10 +575,10 @@ fn a_shelf_landing_never_moves_a_seat_the_user_chose() {
 fn a_shelf_landing_never_moves_a_seat_the_user_activated() {
     let _guard = crate::testlock::serial();
     let (mut fixture, mut page, mut engine) = opened_before_its_shelves(SecKind::Movie, Opened::Keyboard);
-    assert_eq!(engine.current(OWNER), Some(page.key(TYPE)));
-    fixture.step(&mut page, &mut engine, ScreenEvent::Activate(TYPE));
+    assert_eq!(engine.current(OWNER), Some(page.key(SORT)));
+    fixture.step(&mut page, &mut engine, ScreenEvent::Activate(SORT));
     land_shelves(&mut fixture, &mut page, &mut engine);
-    assert_eq!(engine.current(OWNER), Some(page.key(TYPE)), "an activated seat is the user's");
+    assert_eq!(engine.current(OWNER), Some(page.key(SORT)), "an activated seat is the user's");
 }
 
 /// …and the press is claimed where it STARTS, not where it commits: OK-down on the seat arms a
@@ -596,10 +593,10 @@ fn a_shelf_landing_never_moves_a_seat_the_user_began_to_press() {
         kind: InputKind::Key { key, sym: 0, wcode: 0, edge, at_edge: false },
     });
     let (mut fixture, mut page, mut engine) = opened_before_its_shelves(SecKind::Movie, Opened::Keyboard);
-    assert_eq!(engine.current(OWNER), Some(page.key(TYPE)));
+    assert_eq!(engine.current(OWNER), Some(page.key(SORT)));
     fixture.step(&mut page, &mut engine, press(Key::Ok, Edge::Down));
     land_shelves(&mut fixture, &mut page, &mut engine);
-    assert_eq!(engine.current(OWNER), Some(page.key(TYPE)), "a press begun on the seat keeps it");
+    assert_eq!(engine.current(OWNER), Some(page.key(SORT)), "a press begun on the seat keeps it");
 }
 
 /// A pointer resting on the seat is the reader's too (a Magic Remote hovers without clicking), and
@@ -608,14 +605,14 @@ fn a_shelf_landing_never_moves_a_seat_the_user_began_to_press() {
 fn a_shelf_landing_never_moves_a_seat_the_pointer_is_on() {
     let _guard = crate::testlock::serial();
     let (mut fixture, mut page, mut engine) = opened_before_its_shelves(SecKind::Movie, Opened::Pointer);
-    assert_eq!(engine.current(OWNER), Some(page.key(TYPE)));
+    assert_eq!(engine.current(OWNER), Some(page.key(SORT)));
     fixture.step(&mut page, &mut engine, ScreenEvent::Input(crate::ui::machine::InputEvent {
         at: Tick::default(),
         source: crate::ui::machine::Source::Sdl,
-        kind: InputKind::Pointer { x: 0.0, y: 0.0, hit: Some(TYPE) },
+        kind: InputKind::Pointer { x: 0.0, y: 0.0, hit: Some(SORT) },
     }));
     land_shelves(&mut fixture, &mut page, &mut engine);
-    assert_eq!(engine.current(OWNER), Some(page.key(TYPE)), "a hovered seat is the user's");
+    assert_eq!(engine.current(OWNER), Some(page.key(SORT)), "a hovered seat is the user's");
 }
 
 /// **A restored seat is the reader's, even at the head.** Movies → Shows → Movies after leaving
@@ -640,10 +637,10 @@ fn a_shelf_landing_never_moves_a_restored_seat_at_the_head() {
     fixture.step(&mut page, &mut engine, ScreenEvent::Mount);
     frames(&fixture, &mut page, &mut engine, 3);
     assert!(page.libraries.is_empty(), "one library per kind draws no selector");
-    assert_eq!(engine.current(OWNER), Some(page.key(TYPE)));
-    // One Right walks the TAB BAND (the head's first row since the reference's tabs).
-    fixture.direction(&mut page, &mut engine, Dir::Right);
     assert_eq!(engine.current(OWNER), Some(page.key(SORT)));
+    // One Right walks the head's own row (Ordenar -> Géneros).
+    fixture.direction(&mut page, &mut engine, Dir::Right);
+    assert_ne!(engine.current(OWNER), Some(page.key(SORT)));
     for (kind, section) in [(SecKind::Show, 1), (SecKind::Movie, 0)] {
         fixture.step(&mut page, &mut engine, ScreenEvent::App(AppMsg::Library(LibraryCmd::Enter(kind))));
         frames(&fixture, &mut page, &mut engine, 2);
@@ -691,7 +688,7 @@ fn a_page_placed_seat_remembered_by_the_engine_is_not_a_restore() {
     };
     fixture.step(&mut page, &mut engine, ScreenEvent::Mount);
     frames(&fixture, &mut page, &mut engine, 3);
-    assert_eq!(engine.current(OWNER), Some(page.key(TYPE)), "Movies: grid first, so the page seats the band's first tab");
+    assert_eq!(engine.current(OWNER), Some(page.key(SORT)), "Movies: grid first, so the page seats the band's first tab");
     land(&mut fixture, &mut page, &mut engine, 0);
     frames(&fixture, &mut page, &mut engine, 3);
     assert_eq!(engine.current(OWNER), Some(page.key(page.shelves[0].elems[0])), "Movies: the seat follows the shelves");

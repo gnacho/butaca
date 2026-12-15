@@ -18,15 +18,15 @@ impl Chip {
 }
 
 impl LibraryScreen {
-    /// Every library lists more than one type ([`crate::browse::LibraryType::offered`]), so TYPE
-    /// always leads; the Géneros button and the Favoritos toggle go while the listed type takes
-    /// filters (collections take none), the view-mode chip rides last, and the paging chevrons
-    /// close the row.
+    /// The list type is NOT a chip: the section tab and the heading already name the library, and
+    /// a "Tipo · Películas" pill beside them repeated it (owner, 2026-12-15). The Géneros button
+    /// and the Favoritos toggle go while the listed type takes filters (collections take none),
+    /// the view-mode chip rides last, and the paging chevrons close the row.
     pub(super) fn toolbar_elems(&self) -> &'static [u32] {
         if self.listed.filters() {
-            &[TYPE, SORT, GENRES, FAVORITES, SUGGESTIONS, VIEW_MODE, PAGING_PREV, PAGING_NEXT]
+            &[SORT, GENRES, FAVORITES, SUGGESTIONS, VIEW_MODE, PAGING_PREV, PAGING_NEXT]
         } else {
-            &[TYPE, SORT, SUGGESTIONS, VIEW_MODE, PAGING_PREV, PAGING_NEXT]
+            &[SORT, SUGGESTIONS, VIEW_MODE, PAGING_PREV, PAGING_NEXT]
         }
     }
 
@@ -128,13 +128,7 @@ impl LibraryScreen {
     pub(super) fn toolbar_chip<H: LibraryLike>(&self, elem: u32, cx: &Cx<'_, H>) -> Chip {
         let listing = H::listing(cx);
         let queued = self.pending.grid().filter(|(target, _)| target.matches(listing)).map(|(_, action)| action);
-        let (name, value) = if elem == TYPE {
-            let kind = match queued {
-                Some(GridAction::LibraryType(kind)) => *kind,
-                _ => listing.library_type(),
-            };
-            (crate::i18n::msg::browse_library_type_c(), kind.title(self.kind).to_owned())
-        } else if elem == SORT {
+        let (name, value) = if elem == SORT {
             let sort = match queued {
                 Some(GridAction::Sort { key, .. }) => listing.sorts().iter().find(|sort| &sort.key == key),
                 _ => listing.sorts().get(listing.sort_index()),
