@@ -1,6 +1,6 @@
 {
   "id": "com.butaca",
-  "version": "0.11.8",
+  "version": "0.11.9",
   "vendor": "gnacho",
   "type": "native",
   "main": "butaca",
