@@ -232,21 +232,6 @@ impl LibraryType {
         }
     }
 
-    pub(crate) fn title(self, kind: SecKind) -> &'static str {
-        self.title_in(kind, crate::i18n::current())
-    }
-
-    fn title_in(self, kind: SecKind, locale: &crate::i18n::LocaleContext) -> &'static str {
-        match (self, kind) {
-            (Self::Primary, SecKind::Movie) => crate::i18n::msg::browse_kind_movies_in(locale),
-            (Self::Primary, SecKind::Show) => crate::i18n::msg::browse_kind_tv_shows_in(locale),
-            (Self::Primary, SecKind::Video) => crate::i18n::msg::browse_kind_other_videos_in(locale),
-            (Self::Seasons, _) => crate::i18n::msg::browse_kind_seasons_in(locale),
-            (Self::Episodes, _) => crate::i18n::msg::browse_kind_episodes_in(locale),
-            (Self::Collections, _) => crate::i18n::msg::browse_kind_collections_in(locale),
-        }
-    }
-
     /// The empty read-out for this type in the library titled `library` ("No collections in
     /// Films"): one whole catalog phrase per type, because the noun's case and the phrase's word
     /// order differ by language.
@@ -3007,27 +2992,6 @@ mod library_type_tests;
 #[path = "browse_sort_memory_tests.rs"]
 mod sort_memory_tests;
 
-#[cfg(test)]
-mod localized_type_tests {
-    use super::{LibraryType, SecKind};
-
-    #[test]
-    fn library_type_titles_translate_per_locale() {
-        use crate::i18n::{LocaleContext, Preference};
-        for (preference, expected) in [
-            (Preference::En, ["Movies", "Collections", "TV Shows", "Seasons", "Episodes", "Collections"]),
-            (Preference::Es, ["Películas", "Colecciones", "Series", "Temporadas", "Episodios", "Colecciones"]),
-            (Preference::Be, ["Фільмы", "Калекцыі", "Серыялы", "Сезоны", "Серыі", "Калекцыі"]),
-        ] {
-            let locale = LocaleContext::resolve(preference, None, None, None, None);
-            let rows = LibraryType::offered(SecKind::Movie).iter().map(|&t| (t, SecKind::Movie))
-                .chain(LibraryType::offered(SecKind::Show).iter().map(|&t| (t, SecKind::Show)));
-            for ((kind, section), title) in rows.zip(expected) {
-                assert_eq!(kind.title_in(section, &locale), title);
-            }
-        }
-    }
-}
 #[cfg(test)]
 #[path = "browse_roster_jellyfin_tests.rs"]
 mod roster_jellyfin_tests;

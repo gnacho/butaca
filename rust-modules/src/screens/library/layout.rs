@@ -55,7 +55,6 @@ impl ViewMode {
 pub(super) const MAX_LIBRARY_PILLS: usize = 8;
 pub(super) const MAX_SHELVES: usize = 12;
 pub(super) use crate::ui::poster_grid::{GridBand, MAX_GRID_BANDS};
-pub(super) const MAX_LETTERS: usize = 64;
 pub(super) const CONTENT_TOP: f32 = crate::ui::consts::GRID_TOP_Y;
 pub(super) const LIBRARY_ROW_H: f32 = crate::ui::widgets::StatusOverlay::CTRL_H + crate::ui::consts::CARD_DY + crate::ui::consts::TITLE_DY;
 /// The control row's own height (the chips' 52).
@@ -67,8 +66,17 @@ pub(super) const GRID_HEAD_H: f32 = CHIP_BAND_Y
     + CHIP_H
     + crate::ui::consts::CARD_DY;
 pub(super) const RAIL_TRACK_W: f32 = crate::ui::poster_grid::RAIL_TRACK_W;
-pub(super) const RAIL_PITCH: f32 = 34.0;
+/// The rail's slot height. 27 letters (#, A-Z) at this pitch are 810 px, which fits the band the
+/// rail is given on a 1080 screen with no scroll and no fade (owner, 2026-12-15: the whole A-Z has
+/// to fit vertically).
+pub(super) const RAIL_PITCH: f32 = 30.0;
 pub(super) const RAIL_CAP_PAD: f32 = 10.0;
+/// The letters the rail always shows, in order — the reference's rail without its Ñ (the server
+/// folds Ñ and N into one run, so a separate Ñ would be a second N).
+pub(super) const RAIL_ALPHABET: [&str; 27] = [
+    "#", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+    "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
+];
 /// The alphabet rail's band - the SHARED one ([`crate::ui::poster_grid::RAIL_BAND`]), because the
 /// grid's columns and Home's shelves have to sit on one lattice. Re-exported rather than
 /// re-declared, so the rail's own width cannot drift from the band it is given.
@@ -338,12 +346,11 @@ impl Layout {
 /// as every other column has between it and its neighbour. The track's right edge lands on the safe
 /// frame, which is the one place in that band a 44px strip fits whole.
 pub(super) fn rail_geom(n: usize) -> (f32, f32, f32, f32) {
-    // **The rail starts where the WALL starts, not inside the control row.** It used to be pinned
-    // at a literal 240, which is inside the toolbar band: with the row grown to eight controls
-    // (#504) the rail drew over the `next` chevron at the tail. `CONTENT_TOP + GRID_HEAD_H` is the
-    // first row's own top, so the letters hang beside the wall and never over the controls above
-    // it.
-    const TOP: f32 = CONTENT_TOP + GRID_HEAD_H;
+    // **The rail hangs from the top of the content band**, beside the heading and the toolbar, so
+    // the whole alphabet fits vertically (owner, 2026-12-15). The control row no longer reaches
+    // the rail's strip: the TYPE chip that pushed the chevrons under the rail (#504) is gone, and
+    // the row now ends well left of `GRID_RIGHT`.
+    const TOP: f32 = CONTENT_TOP;
     let visible = ((SCR_H - MARGIN_Y - TOP - RAIL_CAP_PAD) / RAIL_PITCH).floor().max(1.0);
     let height = visible.min(n as f32) * RAIL_PITCH;
     let cx = GRID_RIGHT + RAIL_AIR + RAIL_TRACK_W * 0.5;
