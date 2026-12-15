@@ -514,6 +514,7 @@ pub(crate) fn parse_master(source: &Resource, text: &str) -> Result<MasterPlayli
     let mut version = None;
     let mut independent_segments = false;
     let mut pending_bandwidth = None;
+    let mut pending_image_uri = false;
     let mut variant = None;
 
     for (line_no, line) in lines.into_iter().skip(1) {
@@ -534,6 +535,15 @@ pub(crate) fn parse_master(source: &Resource, text: &str) -> Result<MasterPlayli
                     "variant URI must immediately follow EXT-X-STREAM-INF",
                 );
             }
+            // **Jellyfin's trickplay image playlists.** When the item has trickplay data the
+            // server appends `#EXT-X-IMAGE-STREAM-INF` lines, each followed by the URI of its
+            // image playlist, to the master (issue #537). They describe thumbnails, not a
+            // variant: the tag and its URI are skipped, and the variant beside them still plays.
+            if line.starts_with("#EXT-X-IMAGE-STREAM-INF") {
+                pending_image_uri = true;
+                continue;
+            }
+            pending_image_uri = false;
             if let Some(value) = line.strip_prefix("#EXT-X-STREAM-INF:") {
                 if variant.is_some() {
                     return Err(Error::MultipleVariants);
@@ -564,6 +574,10 @@ pub(crate) fn parse_master(source: &Resource, text: &str) -> Result<MasterPlayli
             continue;
         }
 
+        if pending_image_uri {
+            pending_image_uri = false;
+            continue;
+        }
         let bandwidth = pending_bandwidth.take().ok_or(Error::Malformed {
             line: line_no,
             reason: "URI has no EXT-X-STREAM-INF",
@@ -1128,6 +1142,30 @@ mod tests {
             "/video/:/transcode/universal/session/example/base/index.m3u8"
         );
         assert_eq!(parsed.variant.resource.origin, start.origin);
+    }
+
+    #[test]
+    fn jellyfin_trickplay_image_streams_are_skipped_and_the_variant_still_parses() {
+        let start = source("/videos/abc/master.m3u8?DeviceId=dev&api_key=secret");
+        let parsed = parse_master(
+            &start,
+            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720,CODECS=\"avc1.640028,mp4a.40.2\"\nmain.m3u8?DeviceId=dev&PlaySessionId=1\n#EXT-X-IMAGE-STREAM-INF:BANDWIDTH=52000,RESOLUTION=320x180,CODECS=\"jpeg\",VIDEO-RANGE=SDR\ntrickplay/0.m3u8?DeviceId=dev\n#EXT-X-IMAGE-STREAM-INF:BANDWIDTH=104000,RESOLUTION=640x360,CODECS=\"jpeg\"\ntrickplay/1.m3u8\n",
+        )
+        .unwrap();
+        assert_eq!(parsed.version, Some(3));
+        assert_eq!(parsed.variant.bandwidth, 2_000_000);
+        assert_eq!(
+            parsed.variant.resource.path,
+            "/videos/abc/main.m3u8?DeviceId=dev&PlaySessionId=1"
+        );
+
+        // A trailing image tag whose URI never came does not fail the playlist.
+        let without_uri = parse_master(
+            &start,
+            "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nmain.m3u8\n#EXT-X-IMAGE-STREAM-INF:BANDWIDTH=52000\n",
+        )
+        .unwrap();
+        assert_eq!(without_uri.variant.resource.path, "/videos/abc/main.m3u8");
     }
 
     #[test]
