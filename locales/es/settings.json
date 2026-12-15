@@ -283,5 +283,6 @@
  "settings.appearance.clock.detail": "Muestra la hora arriba a la derecha",
  "settings.appearance.blur": "Fondo difuminado",
  "settings.appearance.blur.detail": "Usa la imagen de fondo del elemento enfocado",
- "settings.about.version": "Versión"
+ "settings.about.version": "Versión",
+ "settings.about.app": "Butaca"
 }

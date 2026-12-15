@@ -1142,5 +1142,9 @@
  "settings.about.version": {
   "value": "Version",
   "description": "About section: the app version."
+ },
+ "settings.about.app": {
+  "value": "Butaca",
+  "description": "About section: the application's name."
  }
 }

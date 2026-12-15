@@ -1116,7 +1116,7 @@ impl RootPage {
         // **Acerca de**: the build that is running, as a read-out row.
         triples.push((
             Row::new(crate::i18n::msg::settings_about_version())
-                .detail("Butaca")
+                .detail(crate::i18n::msg::settings_about_app())
                 .value(crate::server::identity::VERSION),
             Action::Info,
             String::new(),

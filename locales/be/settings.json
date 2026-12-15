@@ -285,5 +285,6 @@
  "settings.appearance.clock.detail": "Паказвае час у верхнім правым куце",
  "settings.appearance.blur": "Размыты фон",
  "settings.appearance.blur.detail": "Выкарыстоўвае выяву фону выбранага элемента",
- "settings.about.version": "Версія"
+ "settings.about.version": "Версія",
+ "settings.about.app": "Butaca"
 }
