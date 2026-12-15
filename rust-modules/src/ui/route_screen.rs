@@ -795,31 +795,28 @@ impl RouteLayout {
 
     /// **The Settings rail's column width** — the reference's own `flex: 0 0 460px`.
     pub(crate) const SETTINGS_RAIL_W: f32 = 460.0;
-    /// Where the rail's first stop starts. Below the page's sub-line rather than level with the
-    /// content column: the sub-line is the widest thing this column carries, and a stop that began
-    /// under it would draw over its third line in the longer locales.
-    pub(crate) const SETTINGS_RAIL_TOP: f32 = 260.0;
+    /// Where the rail's first stop starts: the mockup's `nav` at 32 below the bar, its 48px
+    /// `h1` with 24 under it → 245.
+    pub(crate) const SETTINGS_RAIL_TOP: f32 = 245.0;
     /// One stop's plate height, and the step from one stop's top to the next: the reference's
-    /// 72px button with 8px of air.
+    /// 72px button with 6px of air.
     pub(crate) const SETTINGS_RAIL_H: f32 = 72.0;
-    pub(crate) const SETTINGS_RAIL_PITCH: f32 = 80.0;
+    pub(crate) const SETTINGS_RAIL_PITCH: f32 = 78.0;
 
-    /// The rail's panel box: full height down the left edge, so the page reads as the reference's
-    /// `nav` + `main` split rather than as a list with a gap beside it.
+    /// The rail's panel box: the mockup's `nav`, full height below the shared bar, 460 wide.
     pub(crate) fn settings_rail() -> Rect {
-        Rect::new(0.0, 0.0, Self::SETTINGS_RAIL_W, 1080.0)
+        let top = crate::ui::widgets::TOP_BAR_H;
+        Rect::new(0.0, top, Self::SETTINGS_RAIL_W, 1080.0 - top)
     }
 
-    /// One rail stop's plate: the reference's 72px row with 8px between stops, starting where the
-    /// page's content starts.
-    ///
-    /// The plate's LEFT edge is [`crate::ui::consts::MARGIN_ART_X`] (a plate, like a card's, is
-    /// frame rather than text) and its LABEL is drawn at [`crate::ui::consts::MARGIN_X`], which is
-    /// what keeps a read run out of the overscan zone. 40px of air remains between the plate and
-    /// the rail's edge, so the panel never looks like it is clipping its own buttons.
+    /// One rail stop's plate: the mockup's full-width 72px button, edge to edge, one pitch apart.
     pub(crate) fn settings_rail_stop(i: usize) -> Rect {
-        const X: f32 = crate::ui::consts::MARGIN_ART_X;
-        Rect::new(X, Self::SETTINGS_RAIL_TOP + Self::SETTINGS_RAIL_PITCH * i as f32, Self::SETTINGS_RAIL_W - X - 40.0, Self::SETTINGS_RAIL_H)
+        Rect::new(
+            0.0,
+            Self::SETTINGS_RAIL_TOP + Self::SETTINGS_RAIL_PITCH * i as f32,
+            Self::SETTINGS_RAIL_W,
+            Self::SETTINGS_RAIL_H,
+        )
     }
 
     /// **The Settings page's box, measured off the redesign mockup's DOM** (1920x1080): margins of
@@ -830,49 +827,23 @@ impl RouteLayout {
     /// comp whose own gutter is 56, and the bar it sits under was already moved there. The trade is
     /// recorded in `plans/butaca-mockup-fidelity/plan.md` beside the bar's fixed material.
     pub(crate) fn settings() -> Self {
-        const MARGIN: f32 = 56.0;
-        const W: f32 = 1920.0 - 2.0 * MARGIN;
-        /// **The section rail's own column**, from the reference's 460px `nav`.
-        ///
-        /// The rail is the page's table of contents, so the rows it jumps to live beside it and not
-        /// under it: [`Self::settings`] moves `content` one [`crate::ui::consts::MARGIN_X`] past the
-        /// rail's right edge. That margin, not the reference's 72, is what a text run keeps from the
-        /// 5% overscan exclusion (LG checklist item 2), and it is the same number the rail's own
-        /// labels sit on — so the column's edge, the first label and the rows all line up on one
-        /// vertical rule instead of three.
+        /// The mockup's `main`: below the bar, padding 40 top, 72 sides.
+        const PAD_X: f32 = 72.0;
         const RAIL_W: f32 = RouteLayout::SETTINGS_RAIL_W;
-        const CONTENT_X: f32 = RAIL_W + crate::ui::consts::MARGIN_X;
-        const CONTENT_W: f32 = 1920.0 - crate::ui::consts::MARGIN_X - CONTENT_X;
-        /// The mockup's `.page-title` BOX is at 120; its caps start 12 lower, and the label draws
-        /// cap-top at the rect it is handed, so the narrative rect carries the ink's own y.
-        const TITLE_INK_Y: f32 = 132.0;
-        /// The mockup's `.page-title` box: 44px of display type plus its 8px foot.
-        const TITLE_H: f32 = 62.0;
-        /// `.page-sub`: two 24px lines under the title.
-        const SUB_H: f32 = 48.0;
-        const GRID_Y: f32 = 230.0;
-        const FOOT: f32 = 80.0;
+        let content = Rect::new(
+            RAIL_W + PAD_X,
+            crate::ui::widgets::TOP_BAR_H + 40.0,
+            1920.0 - PAD_X - (RAIL_W + PAD_X),
+            1080.0 - (crate::ui::widgets::TOP_BAR_H + 40.0),
+        );
         Self {
-            // **The title belongs to the rail** (the reference's `nav` holds its `h1`), so the
-            // narrative is the rail's own text column: it starts on the same 96px rule the stop
-            // labels keep and it ends before the panel, which is what stops the page's sub-line
-            // from running across the rows beside it.
-            narrative: Rect::new(
-                crate::ui::consts::MARGIN_X,
-                TITLE_INK_Y,
-                RAIL_W - crate::ui::consts::MARGIN_X - 24.0,
-                TITLE_H,
-            ),
-            content: Rect::new(CONTENT_X, GRID_Y, CONTENT_W, 1080.0 - FOOT - GRID_Y),
-            // This page draws no action row; the band is where the ladder puts it so a future
-            // status overlay still lands inside the page's own box.
-            action: Rect::new(MARGIN, 1080.0 - FOOT - ACTION_H, W, ACTION_H),
-            copy_gap: 10.0,
-            // `.page-sub`'s ink sits at 186 on the comp; the copy block draws its first line's cap
-            // top at the rect it is handed, so the rect carries the ink's y.
-            copy_y: 186.0,
-            // 186 + three 18px lines ends at 240, before the rail's first stop at 260.
-            copy_lines: 3,
+            // The rail's `h1` "Ajustes": 72 in from the edge, cap-top at 160 on the reference.
+            narrative: Rect::new(72.0, 163.0, RAIL_W - 72.0 - 24.0, 48.0),
+            content,
+            action: Rect::new(PAD_X, 1080.0 - 80.0 - ACTION_H, 1920.0 - 2.0 * PAD_X, ACTION_H),
+            copy_gap: 0.0,
+            copy_y: 0.0,
+            copy_lines: 0,
         }
     }
 
