@@ -1,0 +1,9 @@
+{
+  "expected": "0x1fd41df7a2155533",
+  "first_frame": 629,
+  "from_state_fp": 11278721810121708147,
+  "got": "0x1628a40350c36052",
+  "preceding_event_kinds": [],
+  "reason": "58371c600 feat(ui): focus and menus follow the mockup - card focus outline changes the present stream from frame 629 (cards pop 1.03 with accent outline)",
+  "to_state_fp": 11278721810121708147
+}

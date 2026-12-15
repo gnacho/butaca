@@ -1350,7 +1350,11 @@ impl TableView {
             if let Some(li) = lead {
                 let cs = 26.0f32;
                 let cr = Rect::new(content_x + (CHECK_W - cs) * 0.5, cyc - cs * 0.5, cs, cs);
-                crate::ui::icons::draw(p, li, cr, base);
+                // **The ACTIVE row's check is the accent** — the reference's own menu draws its
+                // tick with `stroke="{{accent}}"`, which is what tells "this is the one playing"
+                // apart from a leading accessory icon (those keep the row's ink).
+                let ink = if row.checked { theme::accent() } else { base };
+                crate::ui::icons::draw(p, li, cr, ink);
             }
             // trailing accessory (SVG)
             let mut trailing = 0.0f32;

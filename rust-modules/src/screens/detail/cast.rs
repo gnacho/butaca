@@ -273,9 +273,12 @@ mod tests {
         assert!(pop_drop(0.9) >= 0.0);
     }
 
+    /// **The pop is the mockup's `.fc` scale** (2026-12-14): the reference pops a focused card by
+    /// 3%, and the ring in the accent is what names it — before that outline existed the pop was
+    /// the only signal and had to be large enough to read on its own.
     #[test]
     fn the_cast_pop_is_clearly_visible_and_never_touches_a_neighbour() {
-        assert!(RowStyle::CAST.focus_scale > 1.10);
+        assert_eq!(RowStyle::CAST.focus_scale, crate::ui::theme::CARD_FOCUS_SCALE);
         assert!(RowStyle::CAST.w * RowStyle::CAST.focus_scale < SLOT);
         assert!(SLOT - RowStyle::CAST.w * RowStyle::CAST.focus_scale > 10.0);
     }
@@ -284,7 +287,7 @@ mod tests {
     fn cast_pop_drop_tracks_the_live_scale_and_never_goes_negative() {
         assert_eq!(pop_drop(1.0), 0.0);
         assert_eq!(pop_drop(0.95), 0.0);
-        assert!(pop_drop(1.05) < pop_drop(RowStyle::CAST.focus_scale));
+        assert!(pop_drop(1.01) < pop_drop(RowStyle::CAST.focus_scale));
     }
 
     /// Cast is the one detail shelf whose band may NOT collapse, so its block reserves the label

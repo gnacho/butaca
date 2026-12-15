@@ -316,6 +316,16 @@ fn draw_cell(
     } else {
         card
     };
+    if still_focused {
+        // **The reference's `.ep` row**: a 4px outline in the accent, 2px outside the still.
+        let out = crate::ui::theme::ROW_FOCUS_OFFSET + crate::ui::theme::ROW_FOCUS_W * 0.5;
+        p.rring(
+            drawn.inset(-out),
+            12.0 + out,
+            crate::ui::theme::ROW_FOCUS_W,
+            crate::ui::theme::card_focus_ring(),
+        );
+    }
     let st = state(ep);
     widgets::art_scrim(
         p,
