@@ -4,8 +4,8 @@
   "description": "Settings, account, onboarding or privacy UI: settings.title"
  },
  "settings.rail.account": {
-  "value": "Account & server",
-  "description": "Settings section rail: the server account this television is signed in with."
+  "value": "Account",
+  "description": "Settings section rail: the account (profiles) this television is signed in with."
  },
  "settings.rail.home": {
   "value": "Home screen",
@@ -1130,5 +1130,17 @@
  "settings.appearance.blur.detail": {
   "value": "Uses the focused item's artwork as the background",
   "description": "Switch description."
+ },
+ "settings.rail.server": {
+  "value": "Server",
+  "description": "Settings section rail: the server this television is signed in with."
+ },
+ "settings.rail.about": {
+  "value": "About",
+  "description": "Settings section rail: application version."
+ },
+ "settings.about.version": {
+  "value": "Version",
+  "description": "About section: the app version."
  }
 }

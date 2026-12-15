@@ -1,6 +1,8 @@
 {
  "settings.title": "Налады",
- "settings.rail.account": "Уліковы запіс і сервер",
+ "settings.rail.account": "Уліковы запіс",
+ "settings.rail.server": "Сервер",
+ "settings.rail.about": "Пра праграму",
  "settings.rail.home": "Галоўны экран",
  "settings.rail.playback": "Прайграванне",
  "settings.rail.subtitles": "Субцітры",
@@ -282,5 +284,6 @@
  "settings.appearance.clock": "Гадзіннік на экране",
  "settings.appearance.clock.detail": "Паказвае час у верхнім правым куце",
  "settings.appearance.blur": "Размыты фон",
- "settings.appearance.blur.detail": "Выкарыстоўвае выяву фону выбранага элемента"
+ "settings.appearance.blur.detail": "Выкарыстоўвае выяву фону выбранага элемента",
+ "settings.about.version": "Версія"
 }

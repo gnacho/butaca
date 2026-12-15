@@ -134,7 +134,7 @@ const MOCKUP_COPY_SZ: std::os::raw::c_int = 16;
 /// now carries the server and interface rows as well, and which page the surface's stack has at
 /// its root is a different fact about the tree than it was — so the shape moves and the replay
 /// fixtures are re-recorded rather than silently re-graded against a page that changed meaning.
-pub(crate) const SHAPE: &str = "SettingsHomeV1{picker:u8,selection:u32,busy:bool,status:str,quality:u8,direct_play:u8,confirm:bool,affirm:bool,alert_scroll:u32,values:[str]}";
+pub(crate) const SHAPE: &str = "SettingsHomeV1{section:u8,app_scroll:u32,picker:u8,selection:u32,busy:bool,status:str,quality:u8,direct_play:u8,confirm:bool,affirm:bool,alert_scroll:u32,alert_kind:u8,values:[str]}";
 
 /// One knob with its own picker. The variant index rides the page's logical state (`picker as
 /// u8`), so a field is APPENDED and never reordered.
@@ -212,9 +212,17 @@ enum Action {
     AddServer,
     /// Close this server's session.
     SignOut,
+    /// A read-out row: it shows a fact and OK does nothing.
+    Info,
 }
 
 struct State {
+    /// The section the rail has selected (an index into `Group::ALL`), the only one the main
+    /// column shows — the mockup's `sec`.
+    section: u8,
+    /// How far the Apariencia panel is scrolled, in pixels: the mockup's `main` is a scrolling
+    /// column and its switches sit below the fold on a 1080 screen.
+    app_scroll: u32,
     picker: Option<Field>,
     /// The selected row of the level focus is on: the field list, or the open picker.
     selected: i32,
@@ -241,7 +249,9 @@ enum AlertKind {
 
 impl LogicalState for State {
     fn write(&self, c: &mut Canon) {
-        c.u8(self.picker.map_or(0, |p| p as u8 + 1))
+        c.u8(self.section)
+            .u32(self.app_scroll)
+            .u8(self.picker.map_or(0, |p| p as u8 + 1))
             .u32(self.selected.max(0) as u32)
             .bool(self.busy)
             .str(&self.status)
@@ -328,6 +338,8 @@ impl RootPage {
             leaving: None,
             actions: Vec::new(),
             state: State {
+                section: Group::Account.index() as u8,
+                app_scroll: 0,
                 picker: None,
                 selected: 0,
                 busy: false,
@@ -362,6 +374,33 @@ impl RootPage {
     /// paint and the tick's frame height all read it, so they cannot drift apart.
     pub(super) fn layout() -> RouteLayout {
         RouteLayout::settings()
+    }
+
+    /// The rail's selected section index (the mockup's `sec`), for the family's tests.
+    #[cfg(test)]
+    pub(super) fn section(&self) -> usize {
+        self.state.section as usize
+    }
+
+    /// Switch the main column to `group`'s section and rebuild its rows, for the family's tests.
+    #[cfg(test)]
+    pub(super) fn show_section(&mut self, group: Group) {
+        self.state.section = group.index() as u8;
+        self.state.selected = 0;
+        self.parent_row = 0;
+        self.rebuild(0);
+    }
+
+    /// The main column's row area: under the 40px section title, down to the 40px foot.
+    pub(super) fn rows_frame() -> Rect {
+        let c = Self::layout().content;
+        Rect::new(c.x, 246.0, c.w, 1080.0 - 246.0 - 40.0)
+    }
+
+    /// The main column's visible box — what its scrolling content clips to.
+    fn main_view() -> Rect {
+        let c = Self::layout().content;
+        Rect::new(c.x, c.y, c.w, 1080.0 - c.y)
     }
 
     /// The table focus and activation act on: the open picker's, else the page's own.
@@ -406,16 +445,8 @@ impl RootPage {
     /// The section on screen — what the rail lights and which panel is drawn: the rail stop under
     /// the cursor while the cursor is on the rail, Apariencia while focus is inside its controls,
     /// and otherwise the section the table's own selection sits in.
-    fn active_section(&self, focus: Option<FocusKey<u32>>) -> Option<Group> {
-        if let Some(key) = focus {
-            if let Some(stop) = rail_index(key.elem) {
-                return Group::ALL.get(stop).copied();
-            }
-            if app_index(key.elem).is_some() {
-                return Some(Group::Appearance);
-            }
-        }
-        self.row_groups.get(self.table.sel.max(0) as usize).copied()
+    fn active_section(&self, _focus: Option<FocusKey<u32>>) -> Option<Group> {
+        Group::ALL.get(self.state.section as usize).copied()
     }
 
     /// The Apariencia section's focus group: its nineteen leaves, which this page places and
@@ -433,50 +464,52 @@ impl RootPage {
         }
     }
 
-    /// **Apariencia's geometry**, measured from the mockup's own DOM: the section title, the four
-    /// theme cards in a row, the six accent discs, the two segmented controls and the three
-    /// switches. Pure, so the draw, the pointer hit-test and the arrows share one arrangement.
+    /// **Apariencia's geometry**, measured off the mockup's render at 1920x1080: the 40px section
+    /// title, the four theme cards (311 square, 24 apart), the six 72px accent discs, the two
+    /// segmented rows and the three switches, with its own content bottom for the scroll.
+    /// Pure, so the draw, the pointer hit-test and the arrows share one arrangement.
     fn appearance_layout(c: Rect) -> AppearanceLayout {
-        const CARD_GAP: f32 = 20.0;
-        const CARD_H: f32 = 178.0;
-        const DISC: f32 = 64.0;
-        const DISC_GAP: f32 = 20.0;
-        const SEG_H: f32 = 56.0;
+        const CARD_GAP: f32 = 24.0;
+        const CARD_W: f32 = 311.0;
+        const CARD_H: f32 = 311.0;
+        const DISC: f32 = 72.0;
+        const DISC_GAP: f32 = 22.0;
+        const SEG_GAP: f32 = 34.0;
+        const SEG_H: f32 = 101.0;
         const TRACK_W: f32 = 418.0;
-        const TRACK_H: f32 = 48.0;
+        const TRACK_H: f32 = 64.0;
         const OPT_W: f32 = 130.0;
-        const TOGGLE_H: f32 = 62.0;
+        const OPT_H: f32 = 52.0;
+        const TOGGLE_H: f32 = 110.0;
         const SW_W: f32 = 84.0;
         const SW_H: f32 = 46.0;
         let mut l = AppearanceLayout::default();
-        l.title = Rect::new(c.x, c.y, c.w, 40.0);
-        let mut y = c.y + 44.0 + 14.0;
-        l.theme_label = Rect::new(c.x, y, c.w, 28.0);
-        y += 30.0;
-        let card_w = (c.w - 3.0 * CARD_GAP) / 4.0;
+        l.title = Rect::new(c.x, c.y + 15.0, c.w, 48.0);
+        l.theme_label = Rect::new(c.x, c.y + 102.0, c.w, 24.0);
+        let cards_y = c.y + 145.0;
         for k in 0..4 {
-            let card = Rect::new(c.x + k as f32 * (card_w + CARD_GAP), y, card_w, CARD_H);
+            let card = Rect::new(c.x + k as f32 * (CARD_W + CARD_GAP), cards_y, CARD_W, CARD_H);
             l.cards[k] = card;
             l.rects[k] = card;
-            l.swatches[k] = Rect::new(card.x + 12.0, card.y + 12.0, card.w - 24.0, 98.0);
-            l.theme_names[k] = Rect::new(card.x + 14.0, card.y + 118.0, card.w - 28.0, 28.0);
-            l.theme_descs[k] = Rect::new(card.x + 14.0, card.y + 146.0, card.w - 28.0, 24.0);
+            // 3px border + 16px padding inside the border-box card.
+            l.swatches[k] = Rect::new(card.x + 19.0, card.y + 19.0, CARD_W - 38.0, 150.0);
+            l.theme_names[k] = Rect::new(card.x + 19.0, c.y + 338.0, CARD_W - 38.0, 24.0);
+            l.theme_descs[k] = Rect::new(card.x + 19.0, c.y + 384.0, CARD_W - 38.0, 60.0);
         }
-        y += CARD_H + 14.0;
-        l.accent_label = Rect::new(c.x, y, c.w, 28.0);
-        y += 32.0;
+        l.accent_label = Rect::new(c.x, c.y + 498.0, c.w, 24.0);
+        let disc_y = c.y + 541.0;
         for k in 0..6 {
-            l.rects[4 + k] = Rect::new(c.x + k as f32 * (DISC + DISC_GAP), y, DISC, DISC);
+            l.rects[4 + k] = Rect::new(c.x + k as f32 * (DISC + DISC_GAP), disc_y, DISC, DISC);
         }
         l.accent_name = Rect::new(
-            c.x + 6.0 * (DISC + DISC_GAP) + 8.0,
-            y,
-            (c.w - 6.0 * (DISC + DISC_GAP) - 8.0).max(0.0),
+            c.x + 6.0 * (DISC + DISC_GAP) + 12.0,
+            disc_y,
+            (c.w - 6.0 * (DISC + DISC_GAP) - 12.0).max(0.0),
             DISC,
         );
-        y += DISC + 20.0;
+        let seg_y = c.y + 647.0;
         for s in 0..2 {
-            let row = Rect::new(c.x, y, c.w, SEG_H);
+            let row = Rect::new(c.x, seg_y + s as f32 * (SEG_H + SEG_GAP), c.w, SEG_H);
             l.seg_rows[s] = row;
             let track = Rect::new(c.x + c.w - TRACK_W, row.y + (SEG_H - TRACK_H) * 0.5, TRACK_W, TRACK_H);
             l.seg_tracks[s] = track;
@@ -485,20 +518,27 @@ impl RootPage {
                     track.x + 6.0 + o as f32 * (OPT_W + 8.0),
                     track.y + 6.0,
                     OPT_W,
-                    TRACK_H - 12.0,
+                    OPT_H,
                 );
             }
-            y += SEG_H;
         }
+        let toggle_y = c.y + 917.0;
         for s in 0..3 {
-            let row = Rect::new(c.x, y, c.w, TOGGLE_H);
+            let row = Rect::new(c.x, toggle_y + s as f32 * (TOGGLE_H + SEG_GAP), c.w, TOGGLE_H);
             l.toggle_rows[s] = row;
-            l.toggle_descs[s] = Rect::new(c.x, y + 30.0, c.w - SW_W - 24.0, 24.0);
-            l.toggle_sw[s] = Rect::new(c.x + c.w - SW_W, y + (TOGGLE_H - SW_H) * 0.5, SW_W, SW_H);
+            l.toggle_descs[s] = Rect::new(c.x, row.y + 69.0, c.w - SW_W - 24.0, 24.0);
+            l.toggle_sw[s] = Rect::new(c.x + c.w - SW_W, row.y + 32.0, SW_W, SW_H);
             l.rects[16 + s] = row;
-            y += TOGGLE_H;
         }
         l
+    }
+
+    /// How far the Apariencia panel can scroll: its content bottom (the last switch row's foot
+    /// plus the main column's 40px padding) against the 1080 screen — the mockup's `main` is a
+    /// scrolling column and its switches sit below the fold.
+    fn appearance_max_scroll() -> f32 {
+        let c = Self::layout().content;
+        (c.y + 917.0 + 2.0 * 144.0 + 110.0 + 40.0 - 1080.0).max(0.0)
     }
 
     /// The block the appearance panel draws between the section title and its first control: a
@@ -522,54 +562,67 @@ impl RootPage {
         label.draw(p, rect);
     }
 
-    /// The swatch a theme card previews: the mockup's mini page (sidebar, header block with the
-    /// accent outline, three cards) on the theme's own panel colour.
-    fn draw_theme_swatch(p: Painter, card_rect: Rect, k: usize) {
-        let sw = card_rect;
+    /// The swatch a theme card previews, the mockup's mini page: the sidebar, the hero block
+    /// outlined in the accent and the three cards under it, inset 14 in a 150-high box.
+    fn draw_theme_swatch(p: Painter, sw: Rect, k: usize) {
         let (top, bot) = theme::theme_swatch(k);
         p.rect(sw, 12.0, top, bot, 0.0);
-        let sidebar = Rect::new(sw.x + 10.0, sw.y + 10.0, 18.0, sw.h - 20.0);
         let wash = theme::with_a(theme::CHROME_TEXT, 0.12);
-        p.rect(sidebar, 4.0, wash, wash, 0.0);
-        let bx = sidebar.x + sidebar.w + 8.0;
-        let bw = (sw.x + sw.w - 10.0 - bx).max(0.0);
+        let sidebar = Rect::new(sw.x + 14.0, sw.y + 14.0, 26.0, sw.h - 28.0);
+        p.rect(sidebar, 6.0, wash, wash, 0.0);
+        let bx = sidebar.x + sidebar.w + 10.0;
+        let bw = (sw.x + sw.w - 14.0 - bx).max(0.0);
+        let head = Rect::new(bx, sw.y + 14.0, bw, 50.0);
         let block = theme::with_a(theme::CHROME_TEXT, 0.08);
-        let rim = theme::accent();
-        let head = Rect::new(bx, sw.y + 10.0, bw, 34.0);
-        p.rect(head.inset(-2.0), 6.0, rim, rim, 0.0);
-        p.rect(head, 4.0, block, block, 0.0);
+        p.rect(head, 8.0, block, block, 0.0);
+        p.rring(head, 8.0, 2.0, theme::accent());
+        let card = theme::with_a(theme::CHROME_TEXT, 0.14);
         let cw = (bw - 16.0) / 3.0;
         for i in 0..3 {
-            let r = Rect::new(bx + i as f32 * (cw + 8.0), head.y + head.h + 8.0, cw, 34.0);
-            p.rect(r, 4.0, wash, wash, 0.0);
+            let r = Rect::new(bx + i as f32 * (cw + 8.0), head.y + head.h + 10.0, cw, 50.0);
+            p.rect(r, 6.0, card, card, 0.0);
         }
     }
 
+    /// Switch the main column to `stop`'s section (the mockup's `sec`), keeping the cursor where
+    /// the press was: the panel changes and the rail stays lit on the chosen stop.
+    fn select_section(&mut self, stop: usize, fx: &mut Effects<'_, InnerHost>) {
+        let stop = stop.min(Group::ALL.len() - 1);
+        if self.state.section as usize == stop { return; }
+        self.state.section = stop as u8;
+        self.state.selected = 0;
+        self.parent_row = 0;
+        if Group::ALL[stop] == Group::Appearance { self.state.app_scroll = 0; }
+        self.rebuild(0);
+        fx.invalidate(crate::ui::present::Provenance::Input);
+    }
 
-    /// **Walk to a section**: focus its first row, which is what makes the rail a table of
-    /// contents rather than a second menu. A section with no rows leaves the cursor on the rail.
-    fn jump_to_section(&self, stop: usize, fx: &mut Effects<'_, InnerHost>) {
-        if Group::ALL.get(stop).copied() == Some(Group::Appearance) {
-            self.reseat(
-                FocusTarget::Elem(FocusKey { entry: self.entry, elem: app_elem(0) }),
-                fx,
-            );
-            return;
-        }
-        let Some(row) = self
-            .row_groups
-            .iter()
-            .position(|group| group.index() == stop)
-        else {
-            return;
+    /// Switch to `stop`'s section and seat the cursor on its first control — the first Apariencia
+    /// leaf, else the section's first row.
+    fn enter_section(&mut self, stop: usize, fx: &mut Effects<'_, InnerHost>) {
+        self.select_section(stop, fx);
+        let group = Group::ALL[stop.min(Group::ALL.len() - 1)];
+        let elem = match group {
+            Group::Appearance => Some(app_elem(0)),
+            _ if self.table.n_rows() > 0 => Some(0),
+            _ => None,
         };
-        self.reseat(
-            FocusTarget::Elem(FocusKey {
-                entry: self.entry,
-                elem: row as u32,
-            }),
-            fx,
-        );
+        if let Some(elem) = elem {
+            self.reseat(FocusTarget::Elem(FocusKey { entry: self.entry, elem }), fx);
+        }
+    }
+
+    /// Keep the focused Apariencia leaf inside the main column: the panel scrolls like the
+    /// mockup's own `main` so the switches are reachable.
+    fn reveal_appearance(&mut self, i: usize) {
+        let layout = Self::layout();
+        let a = Self::appearance_layout(layout.content);
+        let rect = a.rects[i.min(APP_LEN - 1)];
+        let top = layout.content.y;
+        let mut next = self.state.app_scroll as f32;
+        if rect.y - next < top { next = rect.y - top; }
+        if rect.y + rect.h - next > 1080.0 { next = rect.y + rect.h - 1080.0; }
+        self.state.app_scroll = next.clamp(0.0, Self::appearance_max_scroll()).round() as u32;
     }
 
     /// Hand focus to an element of this page — the engine owns the cursor, so a page that wants to
@@ -588,7 +641,7 @@ impl RootPage {
 
     /// The mockup's selector hangs from the row that opened it instead of replacing the page.
     fn picker_frame(&self) -> Rect {
-        let table = Self::layout().content;
+        let table = Self::rows_frame();
         let anchor = self
             .table
             .row_frame(table, self.parent_row)
@@ -677,18 +730,25 @@ impl RootPage {
     /// One level of the page: the row list (`None`) or a picker, each with its own title. The
     /// crumb is a drawn Back disc on both, so which word it would carry never shows.
     fn view_at(&self, level: Option<Field>) -> TableScreen<'_> {
-        let (title, table) = match level {
-            Some(field) => (field.title(), &self.picker_table),
-            None => (crate::i18n::msg::settings_title(), &self.table),
-        };
         let layout = Self::layout();
+        let Some(field) = level else {
+            // The root's rows only: the page draws the rail and the section's `h2` itself, as
+            // the mockup does.
+            return TableScreen::new(
+                Header::new(layout, None, "", ""),
+                &self.table,
+                GroupId(0),
+                self.entry,
+            )
+            .with_frame(Self::rows_frame());
+        };
         TableScreen::new(
-            Header::new(layout, None, title, self.header_copy(level))
+            Header::new(layout, None, field.title(), self.header_copy(level))
             .with_title_size(MOCKUP_TITLE_SZ)
             .with_copy_size(MOCKUP_COPY_SZ)
             .with_title_display()
             .with_back_disc(),
-            table,
+            &self.picker_table,
             GroupId(0),
             self.entry,
         )
@@ -704,11 +764,20 @@ impl RootPage {
     /// one a press would act on.
     fn draw_rail(&self, f: &mut DrawFrame<'_, '_, InnerHost>) {
         const LABEL_SZ: i32 = 26;
-        const RING: f32 = theme::CONTROL_FOCUS_W;
         let p = f.painter;
         let panel = RouteLayout::settings_rail();
-        p.rect(panel, 0.0, theme::panel_top(), theme::panel_bot(), 0.0);
-        let lit = self.active_section(f.cx.focus.current);
+        let ground = theme::settings_panel();
+        p.rect(panel, 0.0, ground, ground, 0.0);
+        // The mockup's `h1`: 48/600, 72 in from the edge, cap-top at 160.
+        let layout = Self::layout();
+        Self::draw_run(
+            p,
+            crate::i18n::msg::settings_title(),
+            layout.narrative,
+            48,
+            theme::TEXT_PRIMARY,
+            true,
+        );
         // The cursor is only ever on a stop when the root level is what a press acts on: under a
         // picker, `active()` is the picker's table and the stops are drawn but not reachable.
         let cursor = if self.state.picker.is_none() {
@@ -716,40 +785,15 @@ impl RootPage {
         } else {
             None
         };
-        let label_x = crate::ui::consts::MARGIN_X;
+        let label_x = 72.0;
         for (stop, group) in Group::ALL.into_iter().enumerate() {
             let plate = RouteLayout::settings_rail_stop(stop);
-            let is_lit = lit == Some(group);
+            let is_lit = self.state.section as usize == stop;
             if is_lit {
-                p.rect(plate, 18.0, theme::accent(), theme::accent(), 0.0);
+                p.rect(plate, 0.0, theme::accent(), theme::accent(), 0.0);
             }
             if cursor == Some(stop) {
-                // Four strips rather than a filled rect behind the plate: the panel is one
-                // gradient over the whole frame, so a "hole" refilled per plate would not match it.
-                let col = theme::CONTROL_FOCUS_OUTLINE;
-                let frame = plate.inset(-(theme::CONTROL_FOCUS_OFFSET + RING));
-                p.rect(Rect::new(frame.x, frame.y, frame.w, RING), 0.0, col, col, 0.0);
-                p.rect(
-                    Rect::new(frame.x, frame.y + frame.h - RING, frame.w, RING),
-                    0.0,
-                    col,
-                    col,
-                    0.0,
-                );
-                p.rect(
-                    Rect::new(frame.x, frame.y + RING, RING, frame.h - 2.0 * RING),
-                    0.0,
-                    col,
-                    col,
-                    0.0,
-                );
-                p.rect(
-                    Rect::new(frame.x + frame.w - RING, frame.y + RING, RING, frame.h - 2.0 * RING),
-                    0.0,
-                    col,
-                    col,
-                    0.0,
-                );
+                Self::focus_outline(p, plate);
             }
             let ink = if is_lit {
                 theme::ink_on_accent()
@@ -759,19 +803,19 @@ impl RootPage {
             let label = Rect::new(
                 label_x,
                 plate.y,
-                plate.x + plate.w - label_x - 12.0,
+                plate.w - label_x - 12.0,
                 plate.h,
             );
             if let Ok(text) = std::ffi::CString::new(group.label()) {
-                crate::ui::label::Label::new(text.as_ptr(), LABEL_SZ, ink).draw(p, label);
+                crate::ui::label::Label::new(text.as_ptr(), LABEL_SZ, ink)
+                    .v(crate::ui::label::VAlign::Middle)
+                    .draw(p, label);
             }
             if self.state.picker.is_none() {
                 let key = FocusKey {
                     entry: self.entry,
                     elem: rail_elem(stop),
                 };
-                // The pointer parks focus on the plate it is over, the same face the arrows give
-                // it: one treatment, not two.
                 f.stop(
                     p,
                     Stop {
@@ -1069,6 +1113,15 @@ impl RootPage {
         triples.push(self.field_row(Field::SubtitlePosition));
         triples.push(self.field_row(Field::SubtitleBackground));
 
+        // **Acerca de**: the build that is running, as a read-out row.
+        triples.push((
+            Row::new(crate::i18n::msg::settings_about_version())
+                .detail("Butaca")
+                .value(crate::server::identity::VERSION),
+            Action::Info,
+            String::new(),
+        ));
+
         let mut buckets: [Vec<(Row, Action, String)>; Group::ALL.len()] = Default::default();
         for triple in triples {
             buckets[group_of(&triple.1).index()].push(triple);
@@ -1081,19 +1134,17 @@ impl RootPage {
             self.row_groups
                 .extend(std::iter::repeat(Group::ALL[i]).take(rows.len()));
         }
-        // **The flat index a press reads has to be in PAINT order**, and the paint order is the
-        // section order — so the sections are built, and the action/value vectors filled, in the
-        // same walk over `Group::ALL`.
-        let mut sections = Vec::with_capacity(Group::ALL.len());
+        // **One section on screen at a time** (the mockup's `sec`): only the selected section's
+        // rows are put in the table, under no header — the page draws the section's name as its
+        // `h2`. Apariencia has no rows at all: its panel is drawn by `draw_appearance`.
+        let section_index = (self.state.section as usize).min(Group::ALL.len() - 1);
+        self.state.section = section_index as u8;
+        let mut sections = Vec::new();
         let mut list_values = Vec::new();
         let mut list_actions = Vec::new();
-        for (group, rows) in Group::ALL.into_iter().zip(buckets) {
-            // Apariencia has no table rows: its panel is drawn by `draw_appearance`. A section
-            // with nothing behind it would otherwise paint a lone header above the next one.
-            if rows.is_empty() {
-                continue;
-            }
-            let mut section = Section::new(group.label());
+        let rows = buckets[section_index].drain(..).collect::<Vec<_>>();
+        if !rows.is_empty() {
+            let mut section = Section::new("");
             for (row, action, value) in rows {
                 section = section.row(row);
                 list_values.push(value);
@@ -1191,8 +1242,13 @@ impl RootPage {
         }
     }
 
-    /// One Apariencia leaf: the white focus outline when the cursor is on it, and the stop.
+    /// One Apariencia leaf: the white focus outline when the cursor is on it, and the stop —
+    /// only while its rect is inside the main column's visible box.
     fn appearance_stop(&self, f: &mut DrawFrame<'_, '_, InnerHost>, i: usize, rect: Rect) {
+        let view = Self::main_view();
+        if rect.y + rect.h <= view.y || rect.y >= view.y + view.h {
+            return;
+        }
         let key = FocusKey { entry: self.entry, elem: app_elem(i) };
         if f.cx.focus.current == Some(key) {
             Self::focus_outline(f.painter, rect);
@@ -1201,7 +1257,7 @@ impl RootPage {
             key,
             rect,
             rest_rect: rect,
-            clip: Self::layout().content,
+            clip: view,
             hover: Hover::Focus,
             activate: Activate::Press,
         });
@@ -1249,37 +1305,33 @@ impl RootPage {
         )
     }
 
-    /// **The Apariencia panel** (the mockup's one modelled section): title, four theme cards, six
-    /// accent discs, two segmented controls and three switches, all drawn over the page header.
+    /// **The Apariencia panel**, laid out to the mockup's own pixels: the 40px section title,
+    /// Tema (four 311-square cards with their 150-high previews), Color de acento (six 72px
+    /// discs, a 5px white ring on the selected one and its name beside them), two segmented rows
+    /// and three switches, separated by hairlines and scrolling like the mockup's `main`.
     fn draw_appearance(&self, f: &mut DrawFrame<'_, '_, InnerHost>) {
-        let p = f.painter;
         let layout = Self::layout();
-        let c = layout.content;
-        // The page header every section wears (title "Ajustes" and the sub-line), painted the
-        // way `TableScreen`'s own header paints it: an empty table would instead draw the table's
-        // "no tracks" empty state.
-        crate::ui::widgets::draw_back_control(p, crate::ui::widgets::back_control_focused(f));
-        crate::ui::widgets::back_control_stop(f, self.entry, crate::screens::registry::HEADER_CRUMB);
-        layout.draw_narrative_sized(
+        let scroll = self.state.app_scroll as f32;
+        let view = Self::main_view();
+        let p = f.painter;
+        let _clip = f.clip(p, view);
+        let a = Self::appearance_layout(layout.content);
+        let at = |r: Rect| Rect::new(r.x, r.y - scroll, r.w, r.h);
+        let dim = theme::with_a(theme::CHROME_TEXT, 0.7);
+        Self::draw_run(
             p,
-            None,
-            crate::i18n::msg::settings_title(),
-            MOCKUP_TITLE_SZ,
-            crate::text::FontRole::Display,
-            &self.root_copy,
-            MOCKUP_COPY_SZ,
-            f.measure,
-            false,
+            self.active_section(None).map_or("", |g| g.label()),
+            at(a.title),
+            40,
+            theme::TEXT_PRIMARY,
+            true,
         );
-
-        let a = Self::appearance_layout(c);
-        Self::draw_run(p, crate::i18n::msg::settings_appearance_title(), a.title, 40, theme::TEXT_PRIMARY, true);
         Self::draw_run(
             p,
             crate::i18n::msg::settings_appearance_theme(),
-            a.theme_label,
+            at(a.theme_label),
             24,
-            theme::TEXT_SECONDARY,
+            dim,
             false,
         );
         let themes = [
@@ -1303,42 +1355,49 @@ impl RootPage {
         let sel_theme = theme::theme_index() as usize;
         let card_fill = theme::with_a(theme::CHROME_TEXT, 0.05);
         for k in 0..4 {
-            let card = a.cards[k];
+            let card = at(a.cards[k]);
             if k == sel_theme {
                 p.rect(card, 18.0, theme::accent(), theme::accent(), 0.0);
                 p.rect(card.inset(3.0), 15.0, card_fill, card_fill, 0.0);
             } else {
                 p.rect(card, 18.0, card_fill, card_fill, 0.0);
             }
-            Self::draw_theme_swatch(p, a.swatches[k], k);
-            Self::draw_run(p, themes[k].0, a.theme_names[k], 22, theme::TEXT_PRIMARY, true);
-            Self::draw_run(p, themes[k].1, a.theme_descs[k], 17, theme::TEXT_SECONDARY, false);
+            Self::draw_theme_swatch(p, at(a.swatches[k]), k);
+            Self::draw_run(p, themes[k].0, at(a.theme_names[k]), 24, theme::TEXT_PRIMARY, true);
+            // The reference's second line wraps inside the card (20/30, two lines at most).
+            crate::ui::text_view::TextView::new(themes[k].1, 20, dim)
+                .with_measure(f.measure)
+                .leading(30.0)
+                .max_lines(2)
+                .draw(p, at(a.theme_descs[k]));
             self.appearance_stop(f, k, card);
         }
-        let p = f.painter;
         Self::draw_run(
             p,
             crate::i18n::msg::settings_appearance_accent(),
-            a.accent_label,
+            at(a.accent_label),
             24,
-            theme::TEXT_SECONDARY,
+            dim,
             false,
         );
         let sel_acc = theme::accent_index() as usize;
         for k in 0..6 {
             let idx = APP_ACCENTS[k] as usize;
-            let r = a.rects[4 + k];
+            let r = at(a.rects[4 + k]);
+            let col = theme::ACCENTS[idx];
             if idx == sel_acc {
-                p.rect(r.inset(-5.0), 37.0, theme::CHROME_TEXT, theme::CHROME_TEXT, 0.0);
+                // The reference's `.h` ring: 5px of white inside the 72px disc.
+                p.rect(r, 36.0, theme::CHROME_TEXT, theme::CHROME_TEXT, 0.0);
+                p.rect(r.inset(5.0), 31.0, col, col, 0.0);
+            } else {
+                p.rect(r, 36.0, col, col, 0.0);
             }
-            p.rect(r, 32.0, theme::ACCENTS[idx], theme::ACCENTS[idx], 0.0);
             self.appearance_stop(f, 4 + k, r);
         }
-        let p = f.painter;
         if let Ok(cs) = std::ffi::CString::new(Self::accent_name(sel_acc)) {
             crate::ui::label::Label::new(cs.as_ptr(), 24, theme::TEXT_PRIMARY)
                 .v(crate::ui::label::VAlign::Middle)
-                .draw(p, a.accent_name);
+                .draw(p, at(a.accent_name));
         }
         let seg_labels = [
             crate::i18n::msg::settings_appearance_text_size(),
@@ -1363,24 +1422,24 @@ impl RootPage {
         let line = theme::with_a(theme::CHROME_TEXT, 0.1);
         let track = theme::with_a(theme::CHROME_TEXT, 0.06);
         for s in 0..2 {
-            let row = a.seg_rows[s];
+            let row = at(a.seg_rows[s]);
             p.rect(Rect::new(row.x, row.y, row.w, 1.0), 0.0, line, line, 0.0);
             if let Ok(cs) = std::ffi::CString::new(seg_labels[s]) {
                 crate::ui::label::Label::new(cs.as_ptr(), 26, theme::CHROME_TEXT)
                     .v(crate::ui::label::VAlign::Middle)
-                    .draw(p, Rect::new(row.x, row.y, row.w - 440.0, row.h));
+                    .draw(p, Rect::new(row.x, row.y + 19.0, row.w - 440.0, 64.0));
             }
-            let tr = a.seg_tracks[s];
+            let tr = at(a.seg_tracks[s]);
             p.rect(tr, 16.0, track, track, 0.0);
             for o in 0..3 {
-                let r = a.rects[10 + s * 3 + o];
+                let r = at(a.rects[10 + s * 3 + o]);
                 let on = seg_sel[s] == o;
                 if on {
-                    p.rect(r, 10.0, theme::accent(), theme::accent(), 0.0);
+                    p.rect(r, 12.0, theme::accent(), theme::accent(), 0.0);
                 }
                 let ink = if on { theme::ink_on_accent() } else { theme::CHROME_TEXT };
                 if let Ok(cs) = std::ffi::CString::new(seg_opts[s][o]) {
-                    crate::ui::label::Label::new(cs.as_ptr(), 20, ink)
+                    crate::ui::label::Label::new(cs.as_ptr(), 22, ink)
                         .h(crate::ui::label::HAlign::Center)
                         .v(crate::ui::label::VAlign::Middle)
                         .draw(p, r);
@@ -1388,7 +1447,6 @@ impl RootPage {
                 self.appearance_stop(f, 10 + s * 3 + o, r);
             }
         }
-        let p = f.painter;
         let toggles = [
             (
                 crate::i18n::msg::settings_appearance_blur(),
@@ -1406,12 +1464,20 @@ impl RootPage {
                 crate::route::show_clock(),
             ),
         ];
+        let soft = theme::with_a(theme::CHROME_TEXT, 0.65);
         for s in 0..3 {
-            let row = a.toggle_rows[s];
+            let row = at(a.toggle_rows[s]);
             p.rect(Rect::new(row.x, row.y, row.w, 1.0), 0.0, line, line, 0.0);
-            Self::draw_run(p, toggles[s].0, Rect::new(row.x, row.y + 6.0, row.w - 108.0, 28.0), 26, theme::CHROME_TEXT, false);
-            Self::draw_run(p, toggles[s].1, a.toggle_descs[s], 20, theme::TEXT_SECONDARY, false);
-            let sw = a.toggle_sw[s];
+            Self::draw_run(
+                p,
+                toggles[s].0,
+                Rect::new(row.x, row.y + 29.0, row.w - 108.0, 26.0),
+                26,
+                theme::CHROME_TEXT,
+                false,
+            );
+            Self::draw_run(p, toggles[s].1, at(a.toggle_descs[s]), 20, soft, false);
+            let sw = at(a.toggle_sw[s]);
             let on = toggles[s].2;
             let track_col = if on { theme::accent() } else { theme::with_a(theme::CHROME_TEXT, 0.2) };
             p.rect(sw, 23.0, track_col, track_col, 0.0);
@@ -1441,6 +1507,8 @@ impl RootPage {
             return;
         };
         match action {
+            // A read-out row: OK presses nothing.
+            Action::Info => {}
             Action::Open(field) => {
                 self.parent_row = row as i32;
                 self.state.picker = Some(field);
@@ -1565,44 +1633,44 @@ impl Field {
     }
 }
 
-/// **The page's sections, in the order the rail lists them.**
-///
-/// The reference's rail draws seven; this page has four, because a section is a place with rows
-/// behind it. The reference's `Apariencia` arrives with the theme and accent rows (step 4 of the
-/// redesign), and its `Servidor`/`Acerca de` have no rows here at all — the account this
-/// television uses IS the server, and the About panel lives in the account menu. A dead stop a
-/// viewer can press and land on nothing would be worse than an honest shorter rail.
+/// **The page's sections, in the order the rail lists them** — the mockup's seven: Cuenta,
+/// Apariencia, Pantalla de inicio, Reproducción, Subtítulos, Servidor, Acerca de. One section is
+/// on screen at a time, its name as the main column's `h2`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Group {
+pub(crate) enum Group {
     Account,
     Appearance,
     Home,
     Playback,
     Subtitles,
+    Server,
+    About,
 }
 
 impl Group {
-    /// Every section, in rail order — the ONE list the rail, the sections and the flat row-index
-    /// walk all read, so a section cannot exist in one of them and not the others. The order is
-    /// the mockup's rail: Cuenta, Apariencia, Pantalla de inicio, Reproducción, Subtítulos (of its
-    /// seven, Servidor is Cuenta in this app and Acerca de lives in the account menu, so neither
-    /// is a dead stop here).
-    const ALL: [Group; 5] = [
+    /// Every section, in rail order — the ONE list the rail, the section switch and the flat
+    /// row-index walk all read.
+    pub(crate) const ALL: [Group; 7] = [
         Group::Account,
         Group::Appearance,
         Group::Home,
         Group::Playback,
         Group::Subtitles,
+        Group::Server,
+        Group::About,
     ];
 
-    /// The rail stop's label, which is also the table's section header: one string, two places.
-    fn label(self) -> &'static str {
+    /// The rail stop's label, which is also the main column's section title: one string, two
+    /// places.
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Group::Account => crate::i18n::msg::settings_rail_account(),
             Group::Appearance => crate::i18n::msg::settings_rail_appearance(),
             Group::Home => crate::i18n::msg::settings_rail_home(),
             Group::Playback => crate::i18n::msg::settings_rail_playback(),
             Group::Subtitles => crate::i18n::msg::settings_rail_subtitles(),
+            Group::Server => crate::i18n::msg::settings_rail_server(),
+            Group::About => crate::i18n::msg::settings_rail_about(),
         }
     }
 
@@ -1610,7 +1678,7 @@ impl Group {
     /// variant's declaration order: the bucket a row is filed under and the order the sections
     /// are drawn in must come from the same list, or a section is drawn with its neighbour's rows
     /// (which is exactly what the first cut of this rail did).
-    fn index(self) -> usize {
+    pub(crate) fn index(self) -> usize {
         Self::ALL
             .iter()
             .position(|group| *group == self)
@@ -1623,7 +1691,9 @@ impl Group {
 /// does not name, which is the drift #322 introduced when the sections were split by hand.
 fn group_of(action: &Action) -> Group {
     match action {
-        Action::Servers | Action::AddServer | Action::SignOut => Group::Account,
+        Action::Servers | Action::SignOut => Group::Account,
+        Action::AddServer => Group::Server,
+        Action::Info => Group::About,
         // The reference's *Pantalla de inicio*: this switch decides what the Home screen leads
         // with, so it belongs beside Home and not among the transport knobs.
         Action::ToggleRecentlyAdded => Group::Home,
@@ -1753,7 +1823,7 @@ impl Machine<InnerHost> for RootPage {
                     }
                     fx.invalidate(crate::ui::present::Provenance::Landing(MachineId::Session));
                 }
-                let h = Self::layout().content.h;
+                let h = Self::rows_frame().h;
                 self.table.update(t.dt(), h);
                 self.picker_table.update(t.dt(), self.picker_frame().h);
                 let open = self.state.picker.is_some();
@@ -1766,6 +1836,9 @@ impl Machine<InnerHost> for RootPage {
             ScreenEvent::FocusMoved { to, .. } => {
                 table_focus(self.active_mut(), to.elem);
                 self.state.selected = self.active().sel;
+                if let Some(i) = app_index(to.elem) {
+                    self.reveal_appearance(i);
+                }
                 Handled::Yes
             }
             ScreenEvent::Activate(elem) => {
@@ -1774,7 +1847,7 @@ impl Machine<InnerHost> for RootPage {
                     return Handled::Yes;
                 }
                 match rail_index(*elem) {
-                    Some(stop) => self.jump_to_section(stop, fx),
+                    Some(stop) => self.select_section(stop, fx),
                     None => self.activate(*elem as usize, fx),
                 }
                 Handled::Yes
@@ -1787,7 +1860,7 @@ impl Machine<InnerHost> for RootPage {
             {
                 let Some(key) = cx.focus.current else { return Handled::No };
                 if let Some(stop) = rail_index(key.elem) {
-                    self.jump_to_section(stop, fx);
+                    self.select_section(stop, fx);
                     return Handled::Yes;
                 }
                 if let Some(i) = app_index(key.elem) {
@@ -1814,7 +1887,7 @@ impl Machine<InnerHost> for RootPage {
                     .is_some_and(|key| rail_index(key.elem).is_some()) =>
             {
                 if let Some(stop) = cx.focus.current.and_then(|key| rail_index(key.elem)) {
-                    self.jump_to_section(stop, fx);
+                    self.enter_section(stop, fx);
                 }
                 Handled::Yes
             }
@@ -1829,14 +1902,15 @@ impl Machine<InnerHost> for RootPage {
                     },
                 ..
             }) if self.state.picker.is_none() && !self.alert.is_open() => {
-                // Only a ROW comes back to the rail. LEFT on a stop (or on the band) is not this
-                // page's press, so it leaves by the engine's own rule — BACK, as it always was.
+                // Only a ROW or an Apariencia leaf comes back to the rail. LEFT on a stop (or on
+                // the band) is not this page's press, so it leaves by the engine's own rule —
+                // BACK, as it always was.
                 let section = cx.focus.current.and_then(|key| {
                     if app_index(key.elem).is_some() {
                         return Some(Group::Appearance);
                     }
                     (key.elem < crate::screens::registry::BAND)
-                        .then(|| self.row_groups.get(key.elem as usize).copied())
+                        .then(|| self.active_section(None))
                         .flatten()
                 });
                 match section {
@@ -1897,13 +1971,17 @@ impl Focusable<InnerHost> for RootPage {
         if self.alert.groups(out, cx.measure) {
             return;
         }
+        // Apariencia is a panel of its own leaves, not a table: it comes first so an entry seats
+        // its first control. Every other section's rows come from the table, with the rail
+        // pushed AFTER it (the picker keeps owning the page's only group while one is open).
+        if self.state.picker.is_none() && self.active_section(None) == Some(Group::Appearance) {
+            out.push(self.appearance_group());
+            out.push(self.rail_group());
+            return;
+        }
         Focusable::<InnerHost>::groups(&self.view(), cx, out);
-        // The rail is pushed AFTER the table: the first group is what an entry seats, and the
-        // page must keep opening on its first row (and the picker keeps owning the page's only
-        // group while one is open).
         if self.state.picker.is_none() {
             out.push(self.rail_group());
-            out.push(self.appearance_group());
         }
     }
     fn group_of(&self, key: &u32, cx: &Cx<'_, InnerHost>) -> Option<GroupId> {
@@ -1943,11 +2021,12 @@ impl Focusable<InnerHost> for RootPage {
     }
     fn place(&self, key: &u32, cx: &Cx<'_, InnerHost>, at: At) -> Option<Placed> {
         if let Some(i) = app_index(*key) {
-            let rect = Self::appearance_layout(Self::layout().content).rects[i];
+            let raw = Self::appearance_layout(Self::layout().content).rects[i];
+            let rect = Rect::new(raw.x, raw.y - self.state.app_scroll as f32, raw.w, raw.h);
             return Some(Placed {
                 rect,
                 rest_rect: rect,
-                clip: Self::layout().content,
+                clip: Self::main_view(),
                 index: Some(i as u32),
             });
         }
@@ -1994,11 +2073,10 @@ impl Focusable<InnerHost> for RootPage {
             return FocusKey { entry: self.entry, elem: app_elem(0) };
         }
         if g == RAIL {
-            // The stop nearest the thing that handed focus over: the rail is a column of 72px
-            // plates 80 apart, so the answer is `from`'s centre projected onto that pitch.
-            let offset = from.rect.cy() - RouteLayout::SETTINGS_RAIL_TOP;
-            let stop = (offset / RouteLayout::SETTINGS_RAIL_PITCH).round().max(0.0) as usize;
-            let stop = stop.min(Group::ALL.len() - 1);
+            // Entering the rail from the panel lands on the section that is up: the rail is this
+            // page's left column and the content beside it is always that stop's section.
+            let stop = self.active_section(None).map_or(0, |group| group.index());
+            let _ = from;
             return FocusKey {
                 entry: self.entry,
                 elem: rail_elem(stop),
@@ -2021,11 +2099,6 @@ impl Screen<InnerHost> for RootPage {
     fn crumb(&self, _cx: &Cx<'_, InnerHost>) -> Option<Cow<'_, str>> {
         None
     }
-    /// The page draws its own Back disc (the table's header does on the row view), so the
-    /// dispatcher composes it into the focus model the same way every disc-drawing page does.
-    fn back_control(&self, _cx: &Cx<'_, InnerHost>) -> Option<Rect> {
-        (self.state.picker.is_none()).then(crate::ui::widgets::back_control_frame)
-    }
     /// **UP from the rows is the shared bar, and DOWN comes back.** The same pair Home declares
     /// for its own strip: the bar is drawn above this page, so it is where UP goes, and a viewer
     /// with only a remote can reach the destinations and the avatar from here. Not while a picker
@@ -2035,32 +2108,47 @@ impl Screen<InnerHost> for RootPage {
             return;
         }
         const ROWS: GroupId = GroupId(0);
-        out.push(Link { from: ROWS, dir: Dir::Up, to: crate::ui::containers::tabs::STRIP });
-        out.push(Link { from: crate::ui::containers::tabs::STRIP, dir: Dir::Down, to: ROWS });
+        // The content group is Apariencia's own leaves or the section's rows, whichever is up.
+        let content = if self.active_section(None) == Some(Group::Appearance) {
+            APPEARANCE
+        } else {
+            ROWS
+        };
+        out.push(Link { from: content, dir: Dir::Up, to: crate::ui::containers::tabs::STRIP });
+        out.push(Link { from: crate::ui::containers::tabs::STRIP, dir: Dir::Down, to: content });
         // The rail is the page's leftmost column, so UP from its top stop reaches the bar by the
         // same rule the rows use.
         out.push(Link { from: RAIL, dir: Dir::Up, to: crate::ui::containers::tabs::STRIP });
         // **LEFT out of a row or an Apariencia leaf reaches the rail.** The table's own left
         // edge is `Nav(Back)`, so without this link the engine turns LEFT into a BACK and the
-        // rail is unreachable with the remote; a declared link is consulted before the edge
-        // rule, and the rail's nearest seat lands on the section the cursor came from.
-        out.push(Link { from: ROWS, dir: Dir::Left, to: RAIL });
-        out.push(Link { from: APPEARANCE, dir: Dir::Left, to: RAIL });
-        out.push(Link { from: APPEARANCE, dir: Dir::Up, to: crate::ui::containers::tabs::STRIP });
+        // rail is unreachable with the remote.
+        out.push(Link { from: content, dir: Dir::Left, to: RAIL });
     }
     fn prepare(&mut self, _b: &mut Budget, _cx: &Cx<'_, InnerHost>) {}
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, InnerHost>) {
-        // The rail first, so the page's own head and rows paint over its panel's edge rather than
-        // under it.
+        // The rail first, so the main column paints beside its panel.
         self.draw_rail(f);
         // Apariencia draws its own panel (theme cards, accent discs, segmented controls, switches);
-        // every other section keeps the table beneath it.
+        // every other section shows its 40px title and its rows under it.
         if self.state.picker.is_none()
-            && self.active_section(f.cx.focus.current) == Some(Group::Appearance)
+            && self.active_section(None) == Some(Group::Appearance)
         {
             self.draw_appearance(f);
             self.alert.draw(f, self.entry);
             return;
+        }
+        {
+            // The mockup's `h2`: 40/600, at the top of the main column.
+            let layout = Self::layout();
+            let title = self.active_section(None).map_or("", |g| g.label());
+            Self::draw_run(
+                f.painter,
+                title,
+                Rect::new(layout.content.x, 164.0, layout.content.w, 48.0),
+                40,
+                theme::TEXT_PRIMARY,
+                true,
+            );
         }
         // The root stays on screen under every picker, as the mockup does.
         let root_stops = self.draw_level(f, None, f.painter);
@@ -2144,12 +2232,21 @@ mod tests {
             .unwrap_or_else(|| panic!("no row labelled {label}")) as i32
     }
 
+    /// Switch the page to `group`'s section, as a press on its rail stop does.
+    fn on_section(page: &mut RootPage, group: Group) {
+        page.state.section = group.index() as u8;
+        page.state.selected = 0;
+        page.parent_row = 0;
+        page.rebuild(0);
+    }
+
     #[test]
     fn force_requires_acknowledgement_and_cancel_never_saves() {
         let _serial = crate::testlock::serial();
         let _session = crate::server::session::TempSession::new("force-confirm-cancel");
         crate::route::restore_direct_play_mode(DirectPlayMode::Auto);
         let mut page = RootPage::new(EntryId(0));
+        on_section(&mut page, Group::Playback);
         let direct = row_of(&page, crate::i18n::msg::settings_playback_direct_play()) as usize;
         with_fx(|fx| page.activate(direct, fx));
         assert_eq!(page.state.picker, Some(Field::DirectPlay));
@@ -2184,6 +2281,7 @@ mod tests {
         let previous = crate::route::direct_play_mode();
         crate::route::restore_direct_play_mode(DirectPlayMode::Auto);
         let mut page = RootPage::new(EntryId(0));
+        on_section(&mut page, Group::Playback);
         let direct = row_of(&page, crate::i18n::msg::settings_playback_direct_play()) as usize;
         with_fx(|fx| page.activate(direct, fx));
         with_fx(|fx| page.activate(1, fx));
@@ -2223,6 +2321,7 @@ mod tests {
         let _serial = crate::testlock::serial();
         let _session = crate::server::session::TempSession::new("picker-push-spring");
         let mut page = RootPage::new(EntryId(0));
+        on_section(&mut page, Group::Playback);
         let quality = row_of(&page, crate::i18n::msg::settings_playback_quality());
         assert!(page.submenu.resting(false), "no picker: the list is at rest");
         with_fx(|fx| page.activate(quality as usize, fx));
@@ -2265,6 +2364,7 @@ mod tests {
     fn picker_back_restores_parent_row_without_saving() {
         let _serial = crate::testlock::serial();
         let mut page = RootPage::new(EntryId(0));
+        on_section(&mut page, Group::Playback);
         let quality = row_of(&page, crate::i18n::msg::settings_playback_quality());
         with_fx(|fx| page.activate(quality as usize, fx));
         with_fx(|fx| page.close_picker(fx));
@@ -2282,6 +2382,7 @@ mod tests {
         let _session = crate::server::session::TempSession::new("prefs-recently-added");
         crate::route::restore_show_recently_added(false);
         let mut page = RootPage::new(EntryId(0));
+        on_section(&mut page, Group::Home);
         let last = page
             .actions
             .iter()
@@ -2351,38 +2452,47 @@ mod tests {
     fn every_row_presses_the_action_it_names() {
         let _serial = crate::testlock::serial();
         let _session = crate::server::session::TempSession::new("prefs-row-action-pairing");
-        let page = RootPage::new(EntryId(0));
-        let rows: Vec<&Row> = page.table.sections.iter().flat_map(|s| s.rows.iter()).collect();
-        assert_eq!(rows.len(), page.actions.len(), "one action per drawn row");
-        for (i, row) in rows.iter().enumerate() {
-            match &page.actions[i] {
-                Action::Open(field) => {
-                    assert_eq!(row.label, field.title(), "row {i} presses another field");
-                    let shown = page.value_label(*field);
-                    assert_eq!(
-                        row.value.as_deref(),
-                        Some(shown.as_str()),
-                        "row {i} shows a value that is not the field's own"
-                    );
-                    assert_eq!(row.detail, field.detail(), "row {i} shows another field's line");
-                    // **A value row opens in place**: the mockup's caret, not the leading chevron,
-                    // because OK opens its picker while RIGHT must not navigate into one.
-                    assert!(
-                        row.ticon == Some(crate::ui::icons::Icon::ChevronDown),
-                        "row {i} does not say it opens its own value"
-                    );
+        let mut page = RootPage::new(EntryId(0));
+        for group in Group::ALL {
+            on_section(&mut page, group);
+            let rows: Vec<&Row> = page.table.sections.iter().flat_map(|s| s.rows.iter()).collect();
+            assert_eq!(rows.len(), page.actions.len(), "one action per drawn row in {group:?}");
+            if group == Group::Appearance {
+                assert!(rows.is_empty(), "Apariencia draws its own panel, not table rows");
+                continue;
+            }
+            for (i, row) in rows.iter().enumerate() {
+                match &page.actions[i] {
+                    Action::Open(field) => {
+                        assert_eq!(row.label, field.title(), "row {i} presses another field");
+                        let shown = page.value_label(*field);
+                        assert_eq!(
+                            row.value.as_deref(),
+                            Some(shown.as_str()),
+                            "row {i} shows a value that is not the field's own"
+                        );
+                        assert_eq!(row.detail, field.detail(), "row {i} shows another field's line");
+                        assert!(
+                            row.ticon == Some(crate::ui::icons::Icon::ChevronDown),
+                            "row {i} does not say it opens its own value"
+                        );
+                    }
+                    Action::ToggleRecentlyAdded => assert_eq!(
+                        row.label,
+                        crate::i18n::msg::settings_library_recently_added(),
+                        "row {i} is not the switch its action toggles"
+                    ),
+                    Action::Servers => assert_eq!(row.label, crate::i18n::msg::settings_servers_switch()),
+                    Action::AddServer => assert_eq!(row.label, crate::i18n::msg::settings_servers_add()),
+                    Action::SignOut => {
+                        assert_eq!(row.label, crate::i18n::msg::settings_servers_disconnect())
+                    }
+                    Action::Info => {
+                        assert_eq!(row.label, crate::i18n::msg::settings_about_version());
+                        assert_eq!(row.value.as_deref(), Some(crate::server::identity::VERSION));
+                    }
+                    Action::Pick(_) => panic!("row {i}: the row list holds no picker option"),
                 }
-                Action::ToggleRecentlyAdded => assert_eq!(
-                    row.label,
-                    crate::i18n::msg::settings_library_recently_added(),
-                    "row {i} is not the switch its action toggles"
-                ),
-                Action::Servers => assert_eq!(row.label, crate::i18n::msg::settings_servers_switch()),
-                Action::AddServer => assert_eq!(row.label, crate::i18n::msg::settings_servers_add()),
-                Action::SignOut => {
-                    assert_eq!(row.label, crate::i18n::msg::settings_servers_disconnect())
-                }
-                Action::Pick(_) => panic!("row {i}: the row list holds no picker option"),
             }
         }
     }
@@ -2396,6 +2506,7 @@ mod tests {
         let _session = crate::server::session::TempSession::new("prefs-row-action-press");
         crate::route::restore_show_recently_added(false);
         let mut page = RootPage::new(EntryId(0));
+        on_section(&mut page, Group::Subtitles);
         let size = row_of(&page, crate::i18n::msg::settings_playback_subtitle_size());
         with_fx(|fx| page.activate(size as usize, fx));
         assert_eq!(
@@ -2409,6 +2520,7 @@ mod tests {
         );
         with_fx(|fx| page.close_picker(fx));
 
+        on_section(&mut page, Group::Home);
         let recent = row_of(&page, crate::i18n::msg::settings_library_recently_added());
         with_fx(|fx| page.activate(recent as usize, fx));
         assert!(page.pending_recent.is_some(), "OK on the switch arms the switch's write");
@@ -2431,75 +2543,67 @@ mod tests {
         crate::route::restore_show_recently_added(false);
     }
 
-    /// **The page's four sections, in the rail's order, and every row on the page.** The section
-    /// list is what the rail indexes and what the flat row index walks, so the guard is that the
-    /// three agree — and that a translated group label still leaves a section with its own word.
-    ///
-    /// **The order is Cuenta, Reproducción, Pantalla de inicio, Subtítulos and NOT the reference's**
-    /// (which puts Home before Playback): moving that switch out of the playback block is what
-    /// carved the section, and its new position has to keep the page's flat row index where the
-    /// recorded anchor has it. Re-ordering it is a re-recording, not an edit — see the plan's
-    /// Blocked section, where step 4's new rows need the same one.
+    /// **The rail's seven sections, in the mockup's order, one section on the page at a time.**
     #[test]
-    fn the_page_is_its_four_sections_in_the_rails_order() {
+    fn the_page_is_its_seven_sections_in_the_rails_order() {
         let _serial = crate::testlock::serial();
         let _session = crate::server::session::TempSession::new("settings-groups");
-        let page = RootPage::new(EntryId(0));
-        let headers: Vec<&str> = page.table.sections.iter().map(|s| s.header.as_str()).collect();
+        let labels: Vec<&str> = Group::ALL.iter().map(|g| g.label()).collect();
         assert_eq!(
-            headers,
+            labels,
             vec![
                 crate::i18n::msg::settings_rail_account(),
+                crate::i18n::msg::settings_rail_appearance(),
                 crate::i18n::msg::settings_rail_home(),
                 crate::i18n::msg::settings_rail_playback(),
                 crate::i18n::msg::settings_rail_subtitles(),
+                crate::i18n::msg::settings_rail_server(),
+                crate::i18n::msg::settings_rail_about(),
             ],
-            "each section with its own word, in the order the rail lists them (Apariencia              draws its own panel, not a table section)"
+            "the mockup's rail, in its order"
         );
+        let mut page = RootPage::new(EntryId(0));
+        let counts = [
+            (Group::Account, 2usize, "server switch, disconnect"),
+            (Group::Appearance, 0, "drawn by its own panel"),
+            (Group::Home, 1, "the Home screen's own switch"),
+            (Group::Playback, 0, "at least five knobs"),
+            (Group::Subtitles, 3, "the three subtitle rows"),
+            (Group::Server, 1, "add another server"),
+            (Group::About, 1, "the version read-out"),
+        ];
+        for (group, want, what) in counts {
+            on_section(&mut page, group);
+            let rows: usize = page.table.sections.iter().map(|s| s.rows.len()).sum();
+            if group == Group::Playback {
+                assert!(rows >= 5, "the playback knobs");
+            } else {
+                assert_eq!(rows, want, "{group:?}: {what}");
+            }
+            assert_eq!(page.actions.len(), rows, "one action per drawn row");
+            assert!(page.table.sections.iter().all(|s| s.header.is_empty()),
+                "the section name is the page's h2, never a table header");
+        }
         assert_eq!(page.table.cols(), 1, "one column of cards beside the rail");
-        assert_eq!(
-            page.actions.len(),
-            page.table.sections.iter().map(|s| s.rows.len()).sum::<usize>(),
-            "one action per drawn row, so a press still lands on the row it names"
-        );
-        assert_eq!(page.table.sections[0].rows.len(), 3, "server, add, disconnect");
-        assert_eq!(
-            page.table.sections[1].rows.len(),
-            1,
-            "the Home screen's own switch"
-        );
-        assert!(page.table.sections[2].rows.len() >= 5, "the playback knobs");
-        assert_eq!(page.table.sections[3].rows.len(), 3, "the three subtitle rows");
-        // The rail's highlight is a projection of the rows, so it has one entry per drawn row.
-        assert_eq!(page.row_groups.len(), page.actions.len());
     }
 
-    /// **The rail is a table of contents, not a second menu.** One stop per section, in the same
-    /// order the sections are drawn, each with a plate a pointer can hit and the engine can seat;
-    /// the rows stay the page's only group of records, and it is pushed FIRST so an entry still
-    /// lands on the first row.
+    /// **The rail: one full-width stop per section, and the content is the selected section's
+    /// group** — Apariencia's own leaves or the section's rows.
     #[test]
     fn the_rail_is_one_stop_per_section_after_the_rows() {
         let _serial = crate::testlock::serial();
         let _session = crate::server::session::TempSession::new("settings-rail-groups");
-        let page = RootPage::new(EntryId(0));
+        let mut page = RootPage::new(EntryId(0));
         let mut groups = Vec::new();
         Focusable::<InnerHost>::groups(&page, &context(0), &mut groups);
-        assert_eq!(groups.len(), 3, "the rows, the rail and Apariencia's controls");
+        assert_eq!(groups.len(), 2, "the rows and the rail");
         assert_eq!(groups[0].id, GroupId(0), "the rows keep the page's own group");
         assert_eq!(groups[1].id, RAIL);
-        assert_eq!(groups[2].id, APPEARANCE);
-        assert_eq!(groups[2].len, APP_LEN, "four themes, six accents, two trios, three switches");
         assert_eq!(groups[1].len, Group::ALL.len(), "one stop per section");
         let first = RouteLayout::settings_rail_stop(0);
         let last = RouteLayout::settings_rail_stop(Group::ALL.len() - 1);
         assert_eq!(
-            (
-                groups[1].extent.x,
-                groups[1].extent.y,
-                groups[1].extent.w,
-                groups[1].extent.h
-            ),
+            (groups[1].extent.x, groups[1].extent.y, groups[1].extent.w, groups[1].extent.h),
             (0.0, first.y, RouteLayout::SETTINGS_RAIL_W, last.y + last.h - first.y),
             "the rail's extent is the column its stops occupy"
         );
@@ -2519,12 +2623,24 @@ mod tests {
                 (plate.x, plate.y, plate.w, plate.h),
                 "stop {stop} sits where the painter draws it"
             );
+            assert_eq!((plate.x, plate.w), (0.0, RouteLayout::SETTINGS_RAIL_W),
+                "the stop is full width, as the mockup's nav button is");
+            // Entering the rail lands on the section that is up.
             assert_eq!(
                 Focusable::<InnerHost>::seat(&page, RAIL, placed, &at).elem,
-                rail_elem(stop)
+                rail_elem(page.state.section as usize)
             );
         }
+        // Apariencia's own group replaces the rows while it is the section on screen.
+        on_section(&mut page, Group::Appearance);
+        let mut groups = Vec::new();
+        Focusable::<InnerHost>::groups(&page, &context(0), &mut groups);
+        assert_eq!(groups.len(), 2, "Apariencia's controls and the rail");
+        assert_eq!(groups[0].id, APPEARANCE);
+        assert_eq!(groups[0].len, APP_LEN, "four themes, six accents, two trios, three switches");
+        assert_eq!(groups[1].id, RAIL);
         // A ROW still answers the rows' group, and no row's element is a stop.
+        on_section(&mut page, Group::Account);
         assert_eq!(
             Focusable::<InnerHost>::group_of(&page, &0, &context(0)),
             Some(GroupId(0))
@@ -2587,11 +2703,11 @@ mod tests {
         );
     }
 
-    /// **OK on a rail stop walks to that section's first row**, and so does RIGHT — the two ways a
-    /// remote owner of the same intent. The rail is the section list, so the cursor has to arrive
-    /// where the section STARTS rather than at the plate's own height.
+    /// **OK on a rail stop selects that section; RIGHT enters it.** The panel changes on the
+    /// press and the rail stays lit on the chosen stop; RIGHT seats the cursor on the section's
+    /// first control — the first Apariencia leaf, else the section's first row.
     #[test]
-    fn ok_on_a_rail_stop_seats_that_sections_first_row() {
+    fn ok_on_a_rail_stop_selects_its_section_and_right_enters_it() {
         let _serial = crate::testlock::serial();
         let _session = crate::server::session::TempSession::new("settings-rail-jump");
         let mut page = RootPage::new(EntryId(0));
@@ -2605,46 +2721,54 @@ mod tests {
         };
         for stop in 0..Group::ALL.len() {
             let want = match Group::ALL[stop] {
-                Group::Appearance => app_elem(0) as usize,
-                _ => page
-                    .row_groups
-                    .iter()
-                    .position(|group| group.index() == stop)
-                    .expect("every other section on this page has rows"),
+                Group::Appearance => app_elem(0),
+                _ => 0,
             };
-            for press in [Key::Ok, Key::Right] {
-                let mut out = Vec::new();
-                let mut present = Present::new();
-                let mut fx =
-                    Effects::new(&mut out, MachineId::Instance(InstanceId(0)), &mut present);
-                let ev = match press {
-                    Key::Ok => ScreenEvent::Activate(rail_elem(stop)),
-                    _ => ScreenEvent::Input(InputEvent {
-                        at: crate::ui::machine::Tick::default(),
-                        source: crate::ui::machine::Source::Sdl,
-                        kind: InputKind::Key {
-                            key: Key::Right,
-                            sym: 0,
-                            wcode: 0,
-                            edge: Edge::Down,
-                            at_edge: true,
-                        },
-                    }),
-                };
-                assert_eq!(
-                    Machine::step(&mut page, &ev, &context(rail_elem(stop)), &mut fx),
-                    Handled::Yes,
-                    "{press:?} on stop {stop} is the page's press"
-                );
-                assert!(
-                    matches!(seat_of(&out), Some(FocusTarget::Elem(k)) if k.elem == want as u32),
-                    "{press:?} on stop {stop} seats row {want}"
-                );
-            }
+            let mut out = Vec::new();
+            let mut present = Present::new();
+            let mut fx =
+                Effects::new(&mut out, MachineId::Instance(InstanceId(0)), &mut present);
+            assert_eq!(
+                Machine::step(
+                    &mut page,
+                    &ScreenEvent::Activate(rail_elem(stop)),
+                    &context(rail_elem(stop)),
+                    &mut fx
+                ),
+                Handled::Yes,
+                "OK on stop {stop} is the page's press"
+            );
+            assert_eq!(page.state.section as usize, stop, "OK selects stop {stop}'s section");
+            assert!(seat_of(&out).is_none(), "OK keeps the cursor on the rail");
+
+            let mut out = Vec::new();
+            let mut present = Present::new();
+            let mut fx =
+                Effects::new(&mut out, MachineId::Instance(InstanceId(0)), &mut present);
+            let right = ScreenEvent::Input(InputEvent {
+                at: crate::ui::machine::Tick::default(),
+                source: crate::ui::machine::Source::Sdl,
+                kind: InputKind::Key {
+                    key: Key::Right,
+                    sym: 0,
+                    wcode: 0,
+                    edge: Edge::Down,
+                    at_edge: true,
+                },
+            });
+            assert_eq!(
+                Machine::step(&mut page, &right, &context(rail_elem(stop)), &mut fx),
+                Handled::Yes,
+                "RIGHT on stop {stop} is the page's press"
+            );
+            assert!(
+                matches!(seat_of(&out), Some(FocusTarget::Elem(k)) if k.elem == want),
+                "RIGHT on stop {stop} seats its first control"
+            );
         }
     }
 
-    /// **LEFT out of a row comes back to its own section's stop**, which is what a visible rail
+    /// **LEFT out of a row comes back to the section's stop**, which is what a visible rail
     /// promises; LEFT on the rail itself is untouched, so the page still leaves by the same key
     /// it always did.
     #[test]
@@ -2652,11 +2776,7 @@ mod tests {
         let _serial = crate::testlock::serial();
         let _session = crate::server::session::TempSession::new("settings-rail-left");
         let mut page = RootPage::new(EntryId(0));
-        let subtitles = page
-            .row_groups
-            .iter()
-            .position(|group| *group == Group::Subtitles)
-            .expect("the subtitle section has rows");
+        on_section(&mut page, Group::Subtitles);
         let mut out = Vec::new();
         let mut present = Present::new();
         let mut fx = Effects::new(&mut out, MachineId::Instance(InstanceId(0)), &mut present);
@@ -2672,7 +2792,7 @@ mod tests {
             },
         });
         assert_eq!(
-            Machine::step(&mut page, &ev, &context(subtitles as u32), &mut fx),
+            Machine::step(&mut page, &ev, &context(0), &mut fx),
             Handled::Yes
         );
         let seat = out.iter().find_map(|st| match &st.fx {
@@ -2700,12 +2820,13 @@ mod tests {
         let _serial = crate::testlock::serial();
         let _session = crate::server::session::TempSession::new("settings-anchored-picker");
         let mut page = RootPage::new(EntryId(0));
+        on_section(&mut page, Group::Playback);
         let quality = row_of(&page, crate::i18n::msg::settings_playback_quality());
         with_fx(|fx| page.activate(quality as usize, fx));
         assert_eq!(page.state.picker, Some(Field::Quality));
         let anchor = page
             .table
-            .row_frame(RootPage::layout().content, page.parent_row)
+            .row_frame(RootPage::rows_frame(), page.parent_row)
             .expect("the opening row has a rect");
         let frame = page.picker_frame();
         assert_eq!(frame.w, 520.0, "the mockup's compact selector width");
@@ -2733,15 +2854,15 @@ mod tests {
         assert!(copy.contains("Synthetic owner"), "the active profile is the subject");
         assert!(copy.contains(crate::server::identity::VERSION),
             "the running build version is real");
+        // The mockup's page has no sub-line and no header block: the rail carries the 48/600
+        // "Ajustes" title and the main column its 40/600 section h2, so the table's own header
+        // draws neither title nor copy.
         let view = page.view_at(None);
-        assert_eq!(
-            view.header.title_size, MOCKUP_TITLE_SZ,
-            "the mockup sets this page's title at 44, not at the ladder's DISPLAY 48: the comp is \
-             the contract for this one page"
-        );
-        assert_eq!(view.header.copy, page.root_copy,
-            "the root draws its captured real subtitle rather than the old generic paragraph");
-        assert!(view.header.copy.contains(crate::server::identity::VERSION));
+        assert_eq!(view.header.title, "");
+        assert_eq!(view.header.copy, "");
+        assert_eq!((view.table.frame.x, view.table.frame.y, view.table.frame.w, view.table.frame.h),
+            (RootPage::rows_frame().x, RootPage::rows_frame().y, RootPage::rows_frame().w, RootPage::rows_frame().h));
+        assert_eq!(RootPage::rows_frame().y, 246.0, "under the 40px section title");
     }
 
     /// **Apariencia draws the mockup's controls and every press persists its own preference.**

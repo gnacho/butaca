@@ -41,18 +41,36 @@ fn mounting_the_surface_names_its_root_page() {
 /// "no están los ajustes como el mockup"; the Interface group went when the language became the
 /// television's and the licence and About documents stayed in the repository.
 #[test]
-fn the_root_is_the_mockups_one_page_of_four_sections() {
+fn the_root_is_the_mockups_seven_sections_one_at_a_time() {
     let _g = crate::testlock::serial();
     let _sess = scratch_session("jellyfin-root-rows");
-    let root = RootPage::new(EntryId(0));
-    let headers: Vec<&str> = root.table.sections.iter().map(|s| s.header.as_str()).collect();
-    assert_eq!(headers.len(), 4, "cuenta, pantalla de inicio, reproducción, subtítulos (Apariencia draws its own panel)");
-    assert_eq!(root.table.sections[0].rows.len(), 3, "server, add another, disconnect");
-    assert_eq!(root.table.sections[1].rows.len(), 1, "show recently added");
-    assert!(root.table.sections[2].rows.len() >= 5,
-        "quality, direct play, audio sync, next episode, skip");
-    assert_eq!(root.table.sections[3].rows.len(), 3, "the three subtitle rows");
-    assert_eq!(root.table.cols(), 1, "one column of cards beside the rail");
+    let mut root = RootPage::new(EntryId(0));
+    assert_eq!(root.section(), Group::Account.index(),
+        "the page opens on the first rail stop");
+    let rows = |root: &RootPage| -> usize {
+        root.table.sections.iter().map(|s| s.rows.len()).sum()
+    };
+    assert_eq!(rows(&root), 2, "server switch, disconnect");
+    assert!(root.table.sections.iter().all(|s| s.header.is_empty()),
+        "the section name is the page's own h2");
+    let want = [
+        (Group::Account, 2usize),
+        (Group::Appearance, 0),
+        (Group::Home, 1),      // show recently added
+        (Group::Playback, 6),  // quality, direct play, audio sync, next episode, window, skip
+        (Group::Subtitles, 3),
+        (Group::Server, 1),    // add another server
+        (Group::About, 1),     // the version read-out
+    ];
+    for (group, n) in want {
+        root.show_section(group);
+        if group == Group::Playback {
+            assert!(rows(&root) >= 5, "quality, direct play, audio sync, next episode, skip");
+        } else {
+            assert_eq!(rows(&root), n, "{group:?}");
+        }
+        assert_eq!(root.table.cols(), 1, "one column of cards beside the rail");
+    }
 }
 
 #[test]
@@ -141,6 +159,7 @@ fn quick_connect_requests_the_jellyfin_flow_without_pushing_a_settings_page() {
     let _g = crate::testlock::serial();
     let _sess = scratch_session("root-quick-connect");
     let mut root = RootPage::new(EntryId(0));
+    root.show_section(Group::Server);
     let mut out = Vec::new();
     let mut present = Present::new();
     let mut fx = Effects::new(&mut out, MachineId::Instance(InstanceId(0)), &mut present);

@@ -1,6 +1,8 @@
 {
  "settings.title": "Ajustes",
- "settings.rail.account": "Cuenta y servidor",
+ "settings.rail.account": "Cuenta",
+ "settings.rail.server": "Servidor",
+ "settings.rail.about": "Acerca de",
  "settings.rail.home": "Pantalla de inicio",
  "settings.rail.playback": "Reproducción",
  "settings.rail.subtitles": "Subtítulos",
@@ -280,5 +282,6 @@
  "settings.appearance.clock": "Reloj en pantalla",
  "settings.appearance.clock.detail": "Muestra la hora arriba a la derecha",
  "settings.appearance.blur": "Fondo difuminado",
- "settings.appearance.blur.detail": "Usa la imagen de fondo del elemento enfocado"
+ "settings.appearance.blur.detail": "Usa la imagen de fondo del elemento enfocado",
+ "settings.about.version": "Versión"
 }

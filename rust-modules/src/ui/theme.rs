@@ -440,6 +440,18 @@ fn themed_tint(amount: f32) -> [f32; 4] {
     mix(rgb8(0x0c, 0x0c, 0x0c), accent(), amount)
 }
 
+/// **The Settings rail's panel**, the mockup's `panel` per theme: `#181818` for Jellyfin oscuro,
+/// `#0a0a0a` for pure black, 16% of the accent over `#0c0c0c` for Tintado and `#1e1812` for
+/// Ambiente. Flat and opaque, as the reference's `nav` is.
+pub fn settings_panel() -> [f32; 4] {
+    match theme_index() {
+        1 => rgb8(0x0a, 0x0a, 0x0a),
+        2 => themed_tint(0.16),
+        3 => rgb8(0x1e, 0x18, 0x12),
+        _ => rgb8(0x18, 0x18, 0x18),
+    }
+}
+
 /// The panel sheet for the current theme: today's near-opaque warm panel, or the same 98.5% over
 /// the theme's own ground (the mockup's per-theme panel colour).
 pub fn panel_top() -> [f32; 4] {
@@ -737,7 +749,7 @@ pub const CONTROL_CAST_FOCUS: [(f32, f32, f32); 2] = [(5.0, 32.0, 0.34), (1.0, 6
 // ── Surfaces / backgrounds ───────────────────────────────────────────────────
 /// Flat shelf/app base — the mockup's ember-black **#130B07 (19,11,7)**. It is deliberately
 /// near-black, so artwork carries the light and the warm ambient wash colours the page around it.
-pub const SURFACE_APP: [f32; 4] = WARM_1000;
+pub const SURFACE_APP: [f32; 4] = rgb8(0x10, 0x10, 0x10);
 /// Opaque sheet drawn over the hardware video plane when a detail page scrolls the hero away.
 /// Same stop as [`SURFACE_APP`] so the rising page and the cover are one surface. Different role:
 /// this hides the plane. It is not atmosphere, so [`scrim`] is the wrong token.
