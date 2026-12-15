@@ -262,8 +262,6 @@ pub(crate) enum LibraryReq {
     BackToHome { kind: crate::stores::browse::SecKind },
     /// A detail page's genre chip: open the Library filtered by that genre.
     OpenGenre(String),
-    /// **The menu's Playlists row**: open the playlists page (a destination, not a listing type).
-    Playlists,
     /// **A tab of a library's own bar** (2026-12-14): `Main` is the Library page, every other
     /// view is its listing over the shared paged grid.
     View { kind: crate::stores::browse::SecKind, view: crate::collection::LibView },
@@ -293,7 +291,7 @@ pub(crate) enum PlaylistsReq {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum LibraryMenuKind { Sort, Genre, Sources, Type, Suggestions }
+pub(crate) enum LibraryMenuKind { Sort, Genre, Sources, Suggestions }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LibraryMenuArg {
     pub host: crate::ui::machine::InstanceId,
@@ -308,8 +306,8 @@ impl crate::ui::machine::LogicalState for LibraryMenuArg {
         c.u32(self.host.0).u32(self.target.epoch).u32(u32::from(self.target.sid.raw()))
             .u64(self.target.section as u64).u32(match self.kind {
                 LibraryMenuKind::Sort => 0, LibraryMenuKind::Genre => 1,
-                LibraryMenuKind::Sources => 2, LibraryMenuKind::Type => 3,
-                LibraryMenuKind::Suggestions => 4,
+                LibraryMenuKind::Sources => 2,
+                LibraryMenuKind::Suggestions => 3,
             });
         for value in self.anchor { c.u32(value); }
     }
@@ -1188,10 +1186,6 @@ pub(crate) enum AppMsg {
     Library(LibraryCmd),
     LibraryEdit { target: crate::stores::browse::SectionAddress, edit: crate::stores::browse::QueryEdit },
     LibrarySelect(crate::stores::browse::SectionAddress),
-    /// **The Library's Playlists row committed**: open the playlists page. The menu names the
-    /// destination and the page navigates, `LibrarySelect`'s shape (`AppMsg` + the page's own
-    /// `LibraryReq`), so "what a press means" stays in one place.
-    PlaylistsSelect,
     DetailRestore {
         spot: crate::metadata::Spot,
         episode: Option<String>,

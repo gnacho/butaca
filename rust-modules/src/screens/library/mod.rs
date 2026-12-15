@@ -85,7 +85,6 @@ const MORE: u32 = 4;
 const PLAINTEXT_GROUP: GroupId = GroupId(0x4c49_4213);
 const PLAINTEXT_CANCEL: u32 = 5;
 const PLAINTEXT_CONNECT: u32 = 6;
-const TYPE: u32 = 7;
 const STRIP: GroupId = crate::ui::containers::tabs::STRIP;
 
 pub(crate) const SHAPE: [&str; 8] = [
@@ -294,7 +293,7 @@ impl LibraryScreen {
 
     fn key(&self, elem: u32) -> FocusKey<u32> { FocusKey { entry: self.entry, elem } }
 
-    /// What the committed listing lists — the TYPE menu's value as the page last synced it.
+    /// What the committed listing lists as the page last synced it.
     pub(crate) fn listed(&self) -> crate::browse::LibraryType { self.listed }
 
     /// The heading row's group for the section on the page.
@@ -521,7 +520,7 @@ impl LibraryScreen {
             f32::from(focus.is_some_and(|key| row.elems.contains(&key.elem))))).collect();
         let rows = self.pair.detail.elems.len().div_ceil(self.layout.cols());
         // A grid transaction's commit empties the store (`browse::requery`) while the grid is
-        // dark and its answer is in flight. The shelves, heading and TYPE chip around it are
+        // dark and its answer is in flight. The shelves and heading around it are
         // NOT dark: sizing the document from the empty interim would shrink `max_scroll` and
         // slide the whole page to the clamp and back when the answer lands. Until the answer
         // says otherwise, the dark grid keeps reserving the extent it had.
@@ -529,7 +528,7 @@ impl LibraryScreen {
             self.layout.rows
         } else { rows };
         let grid_head = rows > 0 || self.grid_fade.is_swapping()
-            // An empty answer keeps the heading row: its TYPE chip is how the reader leaves an
+            // An empty answer keeps the heading row: its controls are how the reader leaves an
             // empty listing (no collections, no episodes) for one that has something in it.
             || (self.section.is_some() && self.wanted_kind.is_none() && self.readout == Readout::Empty);
         let episodes = self.layout.is_episodes();
@@ -695,7 +694,7 @@ impl LibraryScreen {
             }
         }
         let region = match elem {
-            Some(TYPE | SORT | GENRES | VIEW_MODE) => "toolbar", Some(RETRY) => "status",
+            Some(SORT | GENRES | VIEW_MODE) => "toolbar", Some(RETRY) => "status",
             Some(elem) if region_of_elem(elem) == Some(KeyRegion::Rail) => "rail",
             Some(elem) if elem >= crate::ui::dispatch::STRIP_BASE => "strip",
             Some(_) => "library", None => "none",
@@ -746,13 +745,12 @@ impl LibraryScreen {
             let direction = if elem == PAGING_PREV { -1 } else { 1 };
             return self.command(LibraryCmd::Page(direction), cx, fx);
         }
-        if [TYPE, SORT, GENRES, SUGGESTIONS, MORE].contains(&elem) {
+        if [SORT, GENRES, SUGGESTIONS, MORE].contains(&elem) {
             if let (Some(target), Some(placed)) = (self.requested_address(cx), <Self as Focusable<H>>::place(self, &elem, cx, At::SpringTarget)) {
                 let r = placed.rest_rect;
                 fx.push(Fx::App(AppFx::Library(LibraryReq::Menu {
                     kind: if elem == MORE { crate::screens::registry::LibraryMenuKind::Sources }
                         else if elem == SORT { crate::screens::registry::LibraryMenuKind::Sort }
-                        else if elem == TYPE { crate::screens::registry::LibraryMenuKind::Type }
                         else if elem == SUGGESTIONS { crate::screens::registry::LibraryMenuKind::Suggestions }
                         else { crate::screens::registry::LibraryMenuKind::Genre },
                     anchor: [r.x.to_bits(), r.y.to_bits(), r.w.to_bits(), r.h.to_bits()], target,
@@ -910,7 +908,7 @@ impl LibraryScreen {
                 self.reseat(FocusTarget::Elem(self.key(elem)), fx);
             }
             LibraryCmd::ItemMenu => return cx.focus.current.map_or(Handled::No, |key| self.activate(key.elem, true, cx, fx)),
-            // The TYPE menu's own edit, delivered the way its row delivers it.
+            // A listing type edit, delivered the way a menu row delivers it.
             LibraryCmd::SetType(kind) => {
                 let Some(target) = GridTarget::from_view(H::listing(cx)) else { return Handled::No };
                 let address = SectionAddress { epoch: target.epoch, sid: target.sid, section: target.section };
@@ -921,7 +919,6 @@ impl LibraryScreen {
             }
             LibraryCmd::OpenMenu(kind) => {
                 let elem = match kind {
-                    crate::screens::registry::LibraryMenuKind::Type => TYPE,
                     crate::screens::registry::LibraryMenuKind::Sort => SORT,
                     crate::screens::registry::LibraryMenuKind::Genre => GENRES,
                     _ => return Handled::No,
@@ -1037,12 +1034,6 @@ impl<H: LibraryLike> Machine<H> for LibraryScreen {
                         self.page_fade.reload();
                     }
                 }
-            }
-            // The menu's Playlists row: the menu named the destination, the page navigates through
-            // the loop's own request (a page never pushes an `AppArg` itself).
-            ScreenEvent::App(AppMsg::PlaylistsSelect) => {
-                fx.push(Fx::App(AppFx::Library(LibraryReq::Playlists)));
-                return Handled::Yes;
             }
             ScreenEvent::FocusMoved { from, to, by } => {
                 let grid_focus = Some(*to).filter(|key| key.entry == self.entry)

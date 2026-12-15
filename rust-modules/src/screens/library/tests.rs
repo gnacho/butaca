@@ -406,25 +406,28 @@ fn rail_eligibility_and_last_producer_hold_over_a_long_shelf() {
 }
 
 #[test]
-fn owned_rail_keeps_the_fixed_legacy_origin_and_short_window() {
+fn owned_rail_hangs_under_the_tab_band_with_the_whole_alphabet_and_no_scroll() {
     let _guard = crate::testlock::serial();
-    for n in [9, 30] {
-        let mut fixture = Fixture::new();
-        let sid = crate::registry::ServerId::from_raw(0);
-        fixture.listing = crate::browse::view::ListingSnapshot::fixture(sid,
-            (0..36).map(|i| Some(crate::catalog::CatalogMovie { sid, rk: format!("{i}"), ..Default::default() })).collect(),
-            (0..n).map(|i| (format!("{i}"), 1)).collect());
-        let page = fixture.screen();
-        let mut groups = Vec::new();
-        page.pair.master.groups(&fixture.cx(Some(page.key(page.pair.detail.elems[0]))), &mut groups);
-        let rail = groups.first().expect("the fixture has a real rail").extent;
-        // The rail hangs beside the WALL: its band starts at the first grid row's top, so it
-        // cannot draw over the control row above it (which grew to eight controls, #504).
-        assert_eq!(rail.y, layout::CONTENT_TOP + layout::GRID_HEAD_H,
-            "the rail is not attached to the scrolling first grid row");
-        if n == 9 { assert_eq!(rail.h, 9.0 * layout::RAIL_PITCH); }
-        else { assert!(rail.h < n as f32 * layout::RAIL_PITCH, "long alphabets scroll at the same pitch"); }
-    }
+    let mut fixture = Fixture::new();
+    let sid = crate::registry::ServerId::from_raw(0);
+    fixture.listing = crate::browse::view::ListingSnapshot::fixture(sid,
+        (0..36).map(|i| Some(crate::catalog::CatalogMovie { sid, rk: format!("{i}"), ..Default::default() })).collect(),
+        (0..3).map(|i| (format!("{}", (b'A' + i) as char), 12)).collect());
+    let page = fixture.screen();
+    let mut groups = Vec::new();
+    page.pair.master.groups(&fixture.cx(Some(page.key(page.pair.detail.elems[0]))), &mut groups);
+    let rail = groups.first().expect("the fixture has a real rail").extent;
+    // The rail hangs from the top of the content band so the whole alphabet fits vertically
+    // (owner, 2026-12-15); the TYPE chip that pushed the controls into its strip is gone.
+    assert_eq!(rail.y, layout::CONTENT_TOP,
+        "the rail is not attached to the scrolling first grid row");
+    assert_eq!(page.pair.master.elems.len(), layout::RAIL_ALPHABET.len(),
+        "the rail carries the whole alphabet, whatever the server reported");
+    assert_eq!(rail.h, layout::RAIL_ALPHABET.len() as f32 * layout::RAIL_PITCH);
+    assert!(rail.h + 2.0 * layout::RAIL_CAP_PAD
+            <= crate::ui::consts::SCR_H - crate::ui::consts::MARGIN_Y - layout::CONTENT_TOP,
+        "the whole alphabet must fit one 1080 screen with no scroll");
+    assert_eq!(layout::rail_geom(layout::RAIL_ALPHABET.len()).3, 0.0, "nothing to scroll");
 }
 
 #[test]
@@ -729,7 +732,7 @@ fn failed_and_empty_readouts_offer_only_their_real_owned_controls() {
     let _guard = crate::testlock::serial();
     let mut fixture = Fixture::new();
     let original = fixture.listing.clone();
-    // An empty answer keeps the heading row (its TYPE chip is how the reader leaves the empty
+    // An empty answer keeps the heading row (its controls are how the reader leaves the empty
     // listing), so `head` is not `grid`.
     for (fetch, total, expected, grid, head, retry) in [
         (SecFetch::Failed, 36, Readout::Grid, true, true, false),
@@ -744,7 +747,7 @@ fn failed_and_empty_readouts_offer_only_their_real_owned_controls() {
         let mut groups = Vec::new();
         page.groups(&cx, &mut groups);
         assert_eq!(groups.iter().any(|g| g.id == page.pair.groups_config().detail), grid);
-        for control in [TYPE, SORT, GENRES] {
+        for control in [SORT, GENRES] {
             assert_eq!(page.place(&control, &cx, At::SpringTarget).is_some(), head);
         }
         assert_eq!(page.place(&RETRY, &cx, At::SpringTarget).is_some(), retry);
