@@ -1,9 +1,0 @@
-{
-  "expected": "0x2c937c4830f12c4a",
-  "first_frame": 45,
-  "from_state_fp": 11278721810121708147,
-  "got": "0x84d3b122e6e7e34b",
-  "preceding_event_kinds": [],
-  "reason": "d48a76c90 feat(ui): drop the Home control from the library and Settings bars - the Settings bar drops its Home pill, so the strip members and its selection change from frame 45",
-  "to_state_fp": 11278721810121708147
-}
