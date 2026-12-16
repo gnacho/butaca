@@ -165,6 +165,9 @@ pub(crate) struct LibraryCard {
     tab: HomeTab,
     /// The library's own name from the server, which is what the card and its caption say.
     title: String,
+    /// The library's own cover path (`view_image_path`, the Jellyfin-generated library image the
+    /// official client shows), empty when the server has none and the card keeps its gradient.
+    thumb: String,
 }
 
 impl Located {
@@ -537,7 +540,11 @@ impl HomeScreen {
                 if cards.iter().any(|card| card.tab == tab) {
                     continue;
                 }
-                cards.push(LibraryCard { tab, title: section.row.title.clone() });
+                let thumb = (section.sid == Some(crate::jellyfin::SERVER_ID))
+                    .then(|| crate::jellyfin::browse::view_image_path(section.key))
+                    .flatten()
+                    .unwrap_or_default();
+                cards.push(LibraryCard { tab, title: section.row.title.clone(), thumb });
                 if cards.len() == crate::ui::landing_hero::LIBRARY_MAX {
                     break;
                 }
@@ -1366,7 +1373,24 @@ impl HomeScreen {
         for (index, card) in self.libraries.iter().enumerate() {
             let r = crate::ui::landing_hero::library_card(index);
             let (top, bottom) = library_face(card.tab);
-            p.rect(r, LIBRARY_RAD, top, bottom, 0.0);
+            let mut drew_art = false;
+            if !card.thumb.is_empty() {
+                let (tex, tw, th) =
+                    crate::ui::widgets::resolve_tex_wh_on(crate::jellyfin::SERVER_ID, &card.thumb, 960, 540, 0);
+                if tex != 0 {
+                    // The library's own cover, cropped to fill the card exactly as a poster's art
+                    // is; the same rounded face as the gradient tile it replaces, under a dim
+                    // wash so the library's name centred on it stays legible.
+                    let uv = r.cover_uv(tw, th, crate::ui::Crop::Centre);
+                    p.tex_uv(tex, uv, r, LIBRARY_RAD, theme::with_a(theme::TINT_WHITE, 1.0));
+                    let dim = theme::with_a(theme::CHROME_GROUND, 0.42);
+                    p.rect(r, LIBRARY_RAD, dim, dim, 0.0);
+                    drew_art = true;
+                }
+            }
+            if !drew_art {
+                p.rect(r, LIBRARY_RAD, top, bottom, 0.0);
+            }
             if let Ok(text) = std::ffi::CString::new(card.title.as_str()) {
                 // The label sits in the middle of the card at the reference's 40/600 …
                 Label::new(text.as_ptr(), theme::size::TITLE, theme::LIBRARY_LABEL)

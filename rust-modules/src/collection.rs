@@ -90,14 +90,22 @@ impl LibView {
     /// **The tabs a library of this kind wears, in bar order** — Jellyfin's own TV layout:
     /// Películas · Sugerencias · Favoritos · Colecciones · Géneros for films, and Series ·
     /// Sugerencias · Próximamente · Favoritos · Géneros · Redes · Episodios for shows.
-    pub(crate) fn tabs(kind: crate::browse::SecKind) -> &'static [LibView] {
+    /// **The Colecciones tab is a preference** (owner, #545: "poder activar colecciones en
+    /// Ajustes"): on by default, and dropping it leaves the rest of the row in its order.
+    pub(crate) fn tabs(kind: crate::browse::SecKind) -> Vec<LibView> {
         use crate::browse::SecKind;
         match kind {
-            SecKind::Movie => &[LibView::Main, LibView::Suggestions, LibView::Favorites,
-                LibView::Collections, LibView::Genres],
-            SecKind::Show => &[LibView::Main, LibView::Suggestions, LibView::Upcoming,
+            SecKind::Movie => {
+                let mut tabs = vec![LibView::Main, LibView::Suggestions, LibView::Favorites];
+                if crate::route::collections() {
+                    tabs.push(LibView::Collections);
+                }
+                tabs.push(LibView::Genres);
+                tabs
+            }
+            SecKind::Show => vec![LibView::Main, LibView::Suggestions, LibView::Upcoming,
                 LibView::Favorites, LibView::Genres, LibView::Episodes],
-            SecKind::Video => &[LibView::Main, LibView::Favorites],
+            SecKind::Video => vec![LibView::Main, LibView::Favorites],
         }
     }
 
@@ -786,9 +794,19 @@ mod library_view_tests {
 
     #[test]
     fn movies_and_shows_wear_the_jellyfin_tv_tabs() {
+        let _serial = crate::testlock::serial();
+        crate::route::restore_collections(true);
         assert_eq!(LibView::tabs(SecKind::Movie), &[LibView::Main, LibView::Suggestions,
             LibView::Favorites, LibView::Collections, LibView::Genres]);
         assert_eq!(LibView::tabs(SecKind::Show), &[LibView::Main, LibView::Suggestions,
             LibView::Upcoming, LibView::Favorites, LibView::Genres, LibView::Episodes]);
+        // Turning Colecciones off drops only that tab from the Movies row; the rest keep order
+        // and the Shows row (which never carried it) is untouched (#545).
+        crate::route::restore_collections(false);
+        assert_eq!(LibView::tabs(SecKind::Movie), &[LibView::Main, LibView::Suggestions,
+            LibView::Favorites, LibView::Genres]);
+        assert_eq!(LibView::tabs(SecKind::Show), &[LibView::Main, LibView::Suggestions,
+            LibView::Upcoming, LibView::Favorites, LibView::Genres, LibView::Episodes]);
+        crate::route::restore_collections(true);
     }
 }

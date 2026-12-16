@@ -1369,6 +1369,10 @@ pub(crate) const ALERT: u32 = 0x4000_0100;
 pub(crate) const HEADER_CRUMB: u32 = 0x4000_0200;
 /// See [`HEADER_CRUMB`].
 pub(crate) const HEADER_HOME: u32 = 0x4000_0201;
+/// The header marks a page without the shared bar draws at its top right (Detail's Search and
+/// Settings discs, #545): the same header band as [`HEADER_CRUMB`] and [`HEADER_HOME`].
+pub(crate) const HEADER_SEARCH: u32 = 0x4000_0202;
+pub(crate) const HEADER_SETTINGS: u32 = 0x4000_0203;
 
 const _: () = assert!(
     HEADER_CRUMB == crate::ui::table_screen::CRUMB_ELEM

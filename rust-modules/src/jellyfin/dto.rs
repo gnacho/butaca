@@ -68,6 +68,11 @@ pub(crate) struct ViewDto {
     /// the browse layer must therefore tolerate rather than assume.
     #[serde(rename = "CollectionType")]
     pub(crate) collection_type: Option<String>,
+    /// The library's own image tags. Jellyfin generates a cover for every library (a collage of
+    /// its items) and the library cards in Home show that image (owner, #545: "imagen destacada
+    /// con el criterio del cliente oficial").
+    #[serde(rename = "ImageTags", default)]
+    pub(crate) image_tags: std::collections::BTreeMap<String, String>,
 }
 
 /// `GET /System/Info/Public` — the server naming ITSELF, for the Sources list's group header

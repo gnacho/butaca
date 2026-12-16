@@ -16,6 +16,39 @@ pub(crate) const BACK_DISC: Rect = Rect::new(
     widgets::BACK_DISC_D,
 );
 
+/// The air between the header discs (Home beside Back, Search beside Settings) and between the
+/// Settings disc and the barless clock.
+pub(crate) const HEADER_DISC_GAP: f32 = 16.0;
+/// The barless clock's own box at the top right (`app::bridge::draw_chrome`, `Chrome::Clock`):
+/// `SCR_W - MARGIN_X - 96` wide 96 — the right edge of the header row.
+pub(crate) const HEADER_CLOCK_X: f32 = super::consts::SCR_W - MARGIN_X - 96.0;
+pub(crate) const HEADER_CLOCK_GAP: f32 = 24.0;
+
+/// **The header's Home disc, right beside the Back disc** (owner, #545: "añadir icono de inicio
+/// al lado"). Same 64px circle and same `MARGIN_Y` line as [`BACK_DISC`].
+pub(crate) const HOME_DISC: Rect = Rect::new(
+    BACK_DISC.x + BACK_DISC.w + HEADER_DISC_GAP,
+    BACK_DISC.y,
+    widgets::BACK_DISC_D,
+    widgets::BACK_DISC_D,
+);
+
+/// The Settings disc, right-aligned ahead of the clock (`HEADER_CLOCK_X - 24 - 64`).
+pub(crate) const SETTINGS_DISC: Rect = Rect::new(
+    HEADER_CLOCK_X - HEADER_CLOCK_GAP - widgets::BACK_DISC_D,
+    BACK_DISC.y,
+    widgets::BACK_DISC_D,
+    widgets::BACK_DISC_D,
+);
+
+/// The Search disc, one gap left of Settings.
+pub(crate) const SEARCH_DISC: Rect = Rect::new(
+    SETTINGS_DISC.x - HEADER_DISC_GAP - widgets::BACK_DISC_D,
+    BACK_DISC.y,
+    widgets::BACK_DISC_D,
+    widgets::BACK_DISC_D,
+);
+
 /// The hero's poster column: **440x660**, the reference's own size (`flex: 0 0 440px; height:
 /// 660px; border-radius: 18px`). It was 540x810 with the whole page bottom-aligned to it; the
 /// reference makes the poster one element of the page rather than the page itself, which is what

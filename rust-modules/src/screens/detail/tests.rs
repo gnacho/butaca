@@ -1928,6 +1928,116 @@ fn the_visible_back_control_registers_and_navigates() {
 /// active (`promoted=true`) even though `hero_active` is irrelevant there, AND when the viewer is
 /// simply sitting still (`hero_active=true`, `promoted=false`) — and must NOT fire on abandonment
 /// (`hero_active=false`, `promoted=false`) or when there was no picture to lose.
+/// **The scroll ends with the document** (owner, #545): focusing the last episode cannot push
+/// the scroll past the settled foot (the page would scroll into empty ground with the last row
+/// parked at the top). The target clamps to `end - SCR_H`, so the last row stays in view with the
+/// trailing gap under it.
+#[test]
+fn the_scroll_stops_at_the_document_foot_on_the_last_episode() {
+    let sid = ServerId::UNSET;
+    let _guard = install(detail(sid, "show"));
+    let mut screen = bare(&_guard, sid, "show");
+    screen.sync_keys(test_store().view());
+    let meta = test_store().view();
+    let measure = crate::ui::fixture::FixtureMeasure;
+    let detail = screen.detail(meta).expect("fixture detail").clone();
+    let end = screen.ensure_layout(&detail, &measure).end;
+    let max = (end - crate::ui::consts::SCR_H).max(0.0);
+    assert!(max > 0.0, "premise: the fixture show scrolls");
+    let last = episodes::elem(detail.episodes.len() - 1, episodes::Row::Still)
+        .and_then(|local| screen.engine_key(local))
+        .expect("the last episode has an engine key");
+    screen.reveal_focus(
+        Some(FocusKey { entry: screen.entry, elem: last }),
+        &measure,
+        meta,
+    );
+    assert_eq!(screen.scroll_target, max, "the target stops at the document foot, not past it");
+    let first = episodes::elem(0, episodes::Row::Still)
+        .and_then(|local| screen.engine_key(local))
+        .expect("the first episode has an engine key");
+    screen.reveal_focus(
+        Some(FocusKey { entry: screen.entry, elem: first }),
+        &measure,
+        meta,
+    );
+    assert!(screen.scroll_target <= max, "no focus target passes the foot");
+    clear();
+}
+
+/// **The page's own header discs** (owner, #545): Home beside Back, and Search and Settings ahead
+/// of the clock. Each one is a pointer stop at its own box in ordinary mode, and a full trailer,
+/// which takes the page's chrome off screen, publishes none of them.
+#[test]
+fn the_header_discs_are_pointer_stops_at_their_boxes() {
+    let sid = ServerId::UNSET;
+    let _guard = install(detail(sid, "show"));
+    let mut screen = bare(&_guard, sid, "show");
+    let context = cx(&crate::ui::fixture::FixtureMeasure, None);
+    let mut frame = crate::ui::screen::DrawFrame::new(&context, crate::ui::Painter::root());
+    screen.record_stops(&mut frame);
+    for (ctl, disc) in [
+        (HeaderCtl::Home, crate::ui::detail_layout::HOME_DISC),
+        (HeaderCtl::Search, crate::ui::detail_layout::SEARCH_DISC),
+        (HeaderCtl::Settings, crate::ui::detail_layout::SETTINGS_DISC),
+    ] {
+        let elem = ctl.elem();
+        let stop = frame
+            .stops()
+            .iter()
+            .find(|s| s.key.elem == elem)
+            .unwrap_or_else(|| panic!("{ctl:?} is a pointer stop"));
+        assert_eq!(
+            (stop.rect.x, stop.rect.y, stop.rect.w, stop.rect.h),
+            (disc.x, disc.y, disc.w, disc.h),
+            "{ctl:?} stop box"
+        );
+    }
+    // The row reads left to right: Back, Home, then Search, Settings, and the clock beyond.
+    let dl = crate::ui::detail_layout::BACK_DISC;
+    assert!(crate::ui::detail_layout::HOME_DISC.x >= dl.x + dl.w, "Home sits beside Back");
+    assert!(
+        crate::ui::detail_layout::SETTINGS_DISC.x + crate::ui::detail_layout::SETTINGS_DISC.w
+            <= crate::ui::detail_layout::HEADER_CLOCK_X,
+        "Settings leaves the barless clock its box"
+    );
+    screen.preview_promoted = true;
+    crate::player::preview::force_playing_for_test();
+    assert!(screen.full_trailer(), "premise: full-trailer mode");
+    let mut frame = crate::ui::screen::DrawFrame::new(&context, crate::ui::Painter::root());
+    screen.record_stops(&mut frame);
+    assert!(
+        frame.stops().iter().all(|s| HeaderCtl::of_elem(s.key.elem).is_none()),
+        "a full trailer keeps no header discs"
+    );
+    clear();
+}
+
+/// Activating each header disc asks the loop for its destination: Home, Search, Settings. The
+/// page may not name an `AppArg`, so the press is a `LoopReq` exactly as the shared bar's are.
+#[test]
+fn the_header_discs_emit_home_search_and_settings() {
+    use crate::screens::registry::{HomeTab, LoopReq};
+    let sid = ServerId::UNSET;
+    let _guard = install(detail(sid, "show"));
+    let mut screen = bare(&_guard, sid, "show");
+    for (ctl, want) in [
+        (HeaderCtl::Home, LoopReq::GoHome),
+        (HeaderCtl::Search, LoopReq::ChromeTab(HomeTab::Search)),
+        (HeaderCtl::Settings, LoopReq::AccountSettings),
+    ] {
+        let (handled, effects) = step(&mut screen, &ScreenEvent::Activate(ctl.elem()), None);
+        assert_eq!(handled, Handled::Yes, "{ctl:?} is the page's press");
+        assert!(
+            effects
+                .iter()
+                .any(|s| matches!(&s.fx, Fx::App(AppFx::Loop(req)) if *req == want)),
+            "{ctl:?} asks the loop for {want:?}"
+        );
+    }
+    clear();
+}
+
 #[test]
 fn preview_completed_naturally_covers_both_full_trailer_and_sitting_still() {
     // (had_picture, has_picture, promoted, hero_active) -> expected
@@ -3286,8 +3396,22 @@ fn the_detail_page_has_no_bar_and_its_own_back_disc() {
     let mut links = Vec::new();
     crate::ui::screen::Screen::<TestHost>::links(&screen, &mut links);
     assert!(
-        links.iter().all(|l| l.from != hero::HERO_GROUP || l.dir != crate::ui::screen::Dir::Up),
-        "UP from the hero does not lead to a bar this page does not draw",
+        links.iter().all(|l| l.from != hero::HERO_GROUP
+            || l.dir != crate::ui::screen::Dir::Up
+            || l.to == HEADER_GROUP),
+        "UP from the hero reaches the page's own header discs, never a bar this page does not draw",
+    );
+    assert!(
+        links.iter().any(|l| l.from == hero::HERO_GROUP
+            && l.dir == crate::ui::screen::Dir::Up
+            && l.to == HEADER_GROUP),
+        "UP from the hero lands on the header discs",
+    );
+    assert!(
+        links.iter().any(|l| l.from == HEADER_GROUP
+            && l.dir == crate::ui::screen::Dir::Down
+            && l.to == hero::HERO_GROUP),
+        "DOWN from the header discs comes back to the hero",
     );
     assert!(
         !crate::ui::screen::Screen::<TestHost>::strip_reachable(&screen),
