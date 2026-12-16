@@ -144,15 +144,13 @@ impl ChromeSnapshot {
         if self.labels.is_empty() {
             // The supplied mockup names every destination in the strip. Keep the stable keys and
             // measured labels while leaving the mark channel empty.
-            // **No Home pill while Settings is up**: Back is the way out and Home did the same
-            // (owner, 2026-12-15).
-            if self.mode != ChromeMode::Settings {
-                // **Inicio, Favoritos y Buscar son iconos** (owner, 2026-12-16): the two library
-                // kinds keep their words, the other three destinations are bare marks.
-                self.labels.push(String::new());
-                self.icons.push(Some(crate::ui::icons::Icon::Home));
-                self.keys.push(STRIP_BASE);
-            }
+            // **Inicio, Favoritos y Buscar son iconos** (owner, 2026-12-16): the two library
+            // kinds keep their words, the other destinations are bare marks. Settings keeps the
+            // Home icon too (owner, 2026-12-16: "recuperar icono inicio para ajustes también");
+            // like the mockup's `active="ajustes"`, no pill is lit there — the gear is.
+            self.labels.push(String::new());
+            self.icons.push(Some(crate::ui::icons::Icon::Home));
+            self.keys.push(STRIP_BASE);
             for i in 0..directory.tab_count() {
                 let Some(kind) = directory.tab_kind(i) else { continue };
                 self.labels.push(match kind {
@@ -397,15 +395,17 @@ mod tests {
     /// **While Settings is up the bar has no Home pill** (2026-12-15): Back is the way out there.
     /// The other destinations keep their stable keys, so a press still lands where it did.
     #[test]
-    fn a_settings_mode_publishes_the_destinations_without_home() {
+    fn a_settings_mode_publishes_the_destinations_with_home_and_no_lit_pill() {
         let directory = directory(&[SecKind::Movie, SecKind::Show]);
         let mut snapshot = ChromeSnapshot {
             profile_generation: Some(crate::server::session::current_gen()), ..Default::default()
         };
         snapshot.set_mode(ChromeMode::Settings);
         snapshot.refresh(&crate::ui::fixture::FixtureMeasure, directory.view());
-        assert_eq!(snapshot.keys, vec![STRIP_BASE + 1, STRIP_BASE + 2, STRIP_BASE + 6]);
-        assert_eq!(snapshot.labels, ["Movies", "TV Shows", ""]);
+        assert_eq!(snapshot.keys, vec![STRIP_BASE, STRIP_BASE + 1, STRIP_BASE + 2, STRIP_BASE + 6]);
+        assert_eq!(snapshot.labels, ["", "Movies", "TV Shows", ""]);
+        assert_eq!(snapshot.icons[0], Some(crate::ui::icons::Icon::Home),
+            "the Home icon is back on the Settings bar");
     }
 
     #[test]

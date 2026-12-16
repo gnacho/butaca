@@ -1309,10 +1309,10 @@ fn the_settings_surface_publishes_the_bars_pills() {
     open_settings(&mut d);
     for i in 10..20u32 { frame(&mut d, &mut rig, AppArg::Home, tick(i), vec![]); }
     assert_eq!(overlay_word(&d), Some("settings"), "premise: the surface is open");
-    assert_eq!(d.nav.tabs.strip.len(), from_home - 1,
-        "the surface drops the Home pill: Back is the way out there (2026-12-15)");
-    assert!(d.nav.tabs.strip.iter().all(|m| m.elem != crate::ui::dispatch::STRIP_BASE),
-        "no Home member is published while Settings is up");
+    assert_eq!(d.nav.tabs.strip.len(), from_home,
+        "the surface keeps the Home pill beside the rest of the bar");
+    assert!(d.nav.tabs.strip.iter().any(|m| m.elem == crate::ui::dispatch::STRIP_BASE),
+        "the Home icon is back on the Settings bar (owner, 2026-12-16)");
     let shows = crate::ui::dispatch::STRIP_BASE + 2;
     let member = d.nav.tabs.strip.iter().find(|m| m.elem == shows).copied()
         .expect("the Settings surface publishes the shared bar's pills");
