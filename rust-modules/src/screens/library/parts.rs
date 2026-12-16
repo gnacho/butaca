@@ -481,8 +481,12 @@ impl GridPart {
             draw_list_row(p, item, rect, true, f.measure);
             return;
         }
-        let label = grid_label(item).revealed(card_row::band_reveal(
-            self.layout.row_expansion(index / self.layout.cols())));
+        let shown = self.layout.is_episodes() || self.layout.view_mode.captions();
+        let label = grid_label(item).revealed(if shown {
+            card_row::band_reveal(self.layout.row_expansion(index / self.layout.cols()))
+        } else {
+            0.0
+        });
         let resume = if item.kind == 3 { None } else { item.resume_frac() };
         // ONE scale for the rect and the treatment: the shadow and sheen ramp in with the pop and
         // let go under the press, as a shelf's do (`RowMotion::scale` × `f.press.scale`)
@@ -636,9 +640,11 @@ impl<H: LibraryLike> Part<H> for GridPart {
             // row's, not the cell's. `band_reveal` is 0 for every row without focus, so an unfocused
             // row draws no caption into a band that has not opened.
             card_row::draw_tile(p, grid_art(item), rect, scale, &style, resume);
-            let label = grid_label(item)
-                .revealed(card_row::band_reveal(self.layout.row_expansion(index / self.layout.cols())));
-            card_row::draw_tile_caption(p, rect, scale, &style, &label, f.measure);
+            if self.layout.is_episodes() || self.layout.view_mode.captions() {
+                let label = grid_label(item)
+                    .revealed(card_row::band_reveal(self.layout.row_expansion(index / self.layout.cols())));
+                card_row::draw_tile_caption(p, rect, scale, &style, &label, f.measure);
+            }
             if item.kind == 3 {
                 crate::ui::widgets::still_overlay(p, item, rect, style.tile_radius(rect, scale), false, f.measure);
             }

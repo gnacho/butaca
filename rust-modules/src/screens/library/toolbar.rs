@@ -44,6 +44,7 @@ impl LibraryScreen {
             VIEW_MODE => match self.view_mode {
                 ViewMode::List => Icon::List,
                 ViewMode::Illustration => Icon::Image,
+                ViewMode::Card => Icon::Square,
                 ViewMode::Thumbnail => Icon::LayoutGrid,
             },
             _ => Icon::More,

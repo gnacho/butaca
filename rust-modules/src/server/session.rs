@@ -350,7 +350,7 @@ impl Drop for TempSession {
 }
 
 /// The full persisted session. Empty fields mean "not logged in yet" for that stage.
-#[derive(Serialize, Deserialize, Default, Clone)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct Session {
     /// Stable client identifier - generated once, reused forever. The retired account service
     /// bound the pin and the authorized-device entry to it.
@@ -1676,6 +1676,17 @@ impl SeriesTracks {
 
     fn is_storable(&self) -> bool {
         !self.series.is_empty() && self.series.len() <= Self::MAX_SERIES
+    }
+}
+
+impl Default for Session {
+    /// **The serde defaults ARE the contract** (`default_true`: an absent preference is on), so a
+    /// `Session` built by `Default` must agree with an empty persisted record: a fresh install
+    /// has no session file yet, and `derive(Default)` gave every "absence is on" switch — the
+    /// clock, the blurred backdrop, trailer autoplay, the Colecciones tab — `false` until the
+    /// first save rewrote the file with the true values.
+    fn default() -> Self {
+        serde_json::from_str("{}").unwrap_or_else(|_| panic!("an empty Session record always parses"))
     }
 }
 

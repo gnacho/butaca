@@ -10,6 +10,9 @@ use std::panic::catch_unwind;
 use std::sync::Arc;
 
 pub(crate) const PAGE_SIZE: usize = 60;
+/// The Géneros listing's shelves: how many genres and how many items per genre row are fetched.
+const GENRE_SHELF_GENRES: i64 = 60;
+const GENRE_SHELF_ITEMS: i64 = 20;
 const RETRY_FRAMES: u32 = 120;
 
 /// One collection as a route names it: by `rk` (its server item id) when the link carries one,
@@ -256,6 +259,16 @@ pub(crate) enum CollectionStatus {
     Failed,
 }
 
+/// **One genre's row** on the Géneros page (owner, #545: "un género en letra + fila horizontal de
+/// películas/series de ese género"): the genre's name as the shelf heading and its first items.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub(crate) struct GenreShelf {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) items: Vec<CatalogMovie>,
+    pub(crate) total: usize,
+}
+
 pub(crate) struct Collection {
     /// The identity the page was opened with; `id.rk` is filled in once a tag route resolves.
     pub(crate) id: CollectionRef,
@@ -267,6 +280,8 @@ pub(crate) struct Collection {
     pub(crate) order: Option<CollectionOrder>,
     pub(crate) items: Vec<CatalogMovie>,
     pub(crate) total: usize,
+    /// The Géneros listing's shelves (`Some` once landed): one row per genre, name + items.
+    pub(crate) shelves: Option<Vec<GenreShelf>>,
     pub(crate) status: CollectionStatus,
     pub(crate) more: bool,
     /// Server rows consumed so far, the next page's start offset. NOT
@@ -287,7 +302,7 @@ impl Collection {
         let header_ready = id.is_listing();
         Self { title: id.name.clone(), id, summary: String::new(), thumb: String::new(),
             child_count: 0, order: None, items: Vec::new(), total: 0, status: CollectionStatus::Loading,
-            more: true, offset: 0, want, header_ready }
+            more: true, offset: 0, want, header_ready, shelves: None }
     }
 
     /// Whether the header (title, art, summary) has landed — before it, an empty `thumb` is not
@@ -375,6 +390,15 @@ impl CollectionState {
     fn job(&self) -> Option<Job> {
         let c = self.current.as_ref()?;
         if c.status == CollectionStatus::Unavailable || c.status == CollectionStatus::Empty { return None; }
+        if matches!(c.id.listing(), Some(Listing::View(LibView::Genres, _))) {
+            // The Géneros listing is not a grid of items but one shelf per genre: one job builds
+            // every shelf at once (there are few genres, and each row's first page is small).
+            return if c.shelves.is_none() {
+                Some(Job::GenreShelves { rk: c.id.rk.clone() })
+            } else {
+                None
+            };
+        }
         if c.id.is_listing() {
             // No header to read: a listing IS the first page of the grid.
             return if c.more && c.items.len() < c.want {
@@ -442,6 +466,13 @@ impl CollectionState {
                     else { CollectionStatus::Empty };
                 true
             }
+            Landing::GenreShelves(shelves) => {
+                c.more = false;
+                c.offset = 0;
+                c.status = if shelves.is_empty() { CollectionStatus::Empty } else { CollectionStatus::Ready };
+                c.shelves = Some(shelves);
+                true
+            }
             Landing::Denied | Landing::Missing => {
                 c.status = CollectionStatus::Unavailable;
                 c.more = false;
@@ -457,6 +488,14 @@ impl CollectionState {
 
     #[cfg(test)]
     pub(crate) fn generation(&self) -> u32 { self.generation }
+
+    #[cfg(test)]
+    pub(crate) fn install_shelves_for_test(&mut self, shelves: Vec<GenreShelf>) {
+        let Some(c) = self.current.as_mut() else { return };
+        c.shelves = Some(shelves);
+        c.more = false;
+        c.status = CollectionStatus::Ready;
+    }
 
     #[cfg(test)]
     pub(crate) fn install_for_test(&mut self, items: Vec<CatalogMovie>, status: CollectionStatus) {
@@ -490,6 +529,8 @@ enum Job {
     Children { rk: String, start: usize },
     /// One page of a reserved listing — Favorites, a library view, a genre or a studio.
     Listing { rk: String, start: usize },
+    /// The Géneros listing's shelves: every genre with the first page of its items (#545).
+    GenreShelves { rk: String },
 }
 
 /// A collection row's header fields, as the metadata read returns them.
@@ -509,6 +550,8 @@ enum Landing {
     Header { rk: Option<String>, head: Header },
     /// `got` is the server rows this page consumed; `items` only the listable ones among them.
     Page { start: usize, got: usize, items: Vec<CatalogMovie>, total: usize },
+    /// One row per genre for the Géneros listing.
+    GenreShelves(Vec<GenreShelf>),
     Denied,
     Missing,
     Transport,
@@ -540,6 +583,34 @@ fn run_job_jellyfin(
                     .filter_map(|it| crate::jellyfin::movie_from_dto(it, sid, 0))
                     .collect();
                 Landing::Page { start, got, items, total }
+            }
+            Job::GenreShelves { rk } => {
+                let id = CollectionRef { sid, rk, sec: 0, tag: 0, name: String::new() };
+                let Some(Listing::View(_, kind)) = id.listing() else { return Err(Landing::Missing) };
+                let types = Listing::item_types(kind);
+                let genres = jc
+                    .library_view_page(LibView::Genres, types, 0, GENRE_SHELF_GENRES)
+                    .ok_or(Landing::Transport)?;
+                let mut shelves = Vec::new();
+                for g in &genres.items {
+                    if !matches!(g.kind.as_str(), "Genre" | "MusicGenre") { continue; }
+                    let page = jc
+                        .genre_items(&g.id, types, 0, GENRE_SHELF_ITEMS)
+                        .ok_or(Landing::Transport)?;
+                    let items: Vec<CatalogMovie> = page
+                        .items
+                        .iter()
+                        .filter_map(|it| crate::jellyfin::movie_from_dto(it, sid, 0))
+                        .collect();
+                    if items.is_empty() { continue; }
+                    shelves.push(GenreShelf {
+                        id: g.id.clone(),
+                        name: g.name.clone(),
+                        total: page.total.max(0) as usize,
+                        items,
+                    });
+                }
+                Landing::GenreShelves(shelves)
             }
             Job::Listing { rk, start } => {
                 let id = CollectionRef { sid, rk, sec: 0, tag: 0, name: String::new() };
@@ -655,6 +726,34 @@ mod tests {
 
     fn set_target(rk: &str, name: &str) -> CollectionTarget {
         CollectionTarget { id: CollectionRef::by_rk(ServerId::UNSET, rk, 1, name), want: PAGE_SIZE }
+    }
+
+    /// **The Géneros listing is one job that builds every shelf** (#545): opening the Genres view
+    /// asks for `Job::GenreShelves` instead of a grid page, and the landing fills `shelves` and
+    /// turns the page Ready.
+    #[test]
+    fn the_genres_listing_asks_for_shelves_and_lands_them_ready() {
+        let adapter = Arc::new(CollectionAdapter::default());
+        let mut state = CollectionState::default();
+        let id = CollectionRef::view(ServerId::UNSET, crate::browse::SecKind::Movie, LibView::Genres);
+        assert!(matches!(id.listing(), Some(Listing::View(LibView::Genres, _))));
+        state.run(&adapter, CollectionCmd::Open { target: CollectionTarget { id, want: PAGE_SIZE } });
+        assert!(matches!(state.job(), Some(Job::GenreShelves { .. })),
+            "a Genres listing asks for shelves, not for one page of genre tiles");
+        let generation = state.generation();
+        let shelves = vec![
+            GenreShelf { id: "g1".into(), name: "Acción".into(),
+                items: vec![CatalogMovie { rk: "m1".into(), ..Default::default() }], total: 1 },
+            GenreShelf { id: "g2".into(), name: "Comedia".into(),
+                items: vec![CatalogMovie { rk: "m2".into(), ..Default::default() }], total: 1 },
+        ];
+        adapter.land(generation, Landing::GenreShelves(shelves));
+        assert!(state.take_landing_for_test(&adapter));
+        let c = state.view().current().unwrap();
+        assert_eq!(c.status, CollectionStatus::Ready);
+        assert_eq!(c.shelves.as_ref().map(|s| s.len()), Some(2));
+        assert_eq!(c.shelves.as_ref().unwrap()[0].name, "Acción");
+        assert!(state.job().is_none(), "shelves are fetched once, not paged");
     }
 
     #[test]
