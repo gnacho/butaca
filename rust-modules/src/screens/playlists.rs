@@ -1148,6 +1148,11 @@ impl<H: PlaylistsLike> Machine<H> for PlaylistsScreen {
                 }
                 Handled::Yes
             }
+            ScreenEvent::Activate(elem) if *elem == crate::screens::registry::CHROME_SETTINGS_ELEM => {
+                fx.push(crate::ui::machine::Fx::App(AppFx::Loop(
+                    crate::screens::registry::LoopReq::AccountSettings)));
+                Handled::Yes
+            }
             ScreenEvent::Activate(elem) => { self.activate(*elem, cx, fx) }
             ScreenEvent::PressCommit(_) => {
                 if let Some(key) = cx.focus.current.filter(|key| key.entry == self.entry) {
@@ -1311,6 +1316,15 @@ impl<H: PlaylistsLike> Screen<H> for PlaylistsScreen {
         }
         crate::ui::widgets::draw_back_control(p, crate::ui::widgets::back_control_focused(f));
         crate::ui::widgets::back_control_stop(f, self.entry, crate::screens::registry::HEADER_CRUMB);
+        {
+            let focused = f.focus.current.is_some_and(|k| k.entry == self.entry
+                && k.elem == crate::screens::registry::CHROME_SETTINGS_ELEM);
+            crate::ui::widgets::draw_own_disc(p, focused, crate::ui::icons::Icon::Settings,
+                crate::ui::detail_layout::SETTINGS_DISC);
+            crate::ui::widgets::back_control_stop_at(f, self.entry,
+                crate::screens::registry::CHROME_SETTINGS_ELEM,
+                crate::ui::detail_layout::SETTINGS_DISC);
+        }
         // The entries context menu, drawn over the page.
         if self.menu_pop.visible() {
             self.menu_pop.scrim(theme::underlay::DIM_COMPACT);
