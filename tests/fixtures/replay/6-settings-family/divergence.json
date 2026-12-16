@@ -1,0 +1,9 @@
+{
+  "expected": "0x1ffe3f57fdafe582",
+  "first_frame": 1,
+  "from_state_fp": 13135518034671178006,
+  "got": "0xd2c8653d31ebadec",
+  "preceding_event_kinds": [],
+  "reason": "chrome top bar moved: menu left-aligned after the wordmark, search and settings discs beside the profile chip, no Search pill",
+  "to_state_fp": 13135518034671178006
+}
