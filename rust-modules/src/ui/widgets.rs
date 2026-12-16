@@ -3009,6 +3009,28 @@ where
     f.focus.current.and_then(|k| k.elem.index()) == Some(crate::ui::table_screen::CRUMB_ELEM)
 }
 
+/// **The lavender focus plate a full-width row lights with** when the cursor is on it (Settings,
+/// the servers list): the `FOCUS_PLATE` body under its lit top stop and the `FOCUS_RIM` edge, the
+/// same material the A-Z rail, the login rows and the season strip wear. The mockup's white `.h`
+/// outline around a 1316px row read as a hard white box from the couch (owner, 2026-12-16: "el
+/// hover ese que es un cuadro blanco es horrible"); a plate names the row without boxing it. The
+/// 2px inset keeps the row's own hairline edge visible instead of covering it.
+pub(crate) fn focus_plate(p: Painter, rect: Rect, radius: f32) {
+    let r = rect.inset(2.0);
+    p.rect(r, radius, theme::FOCUS_PLATE_TOP, theme::FOCUS_PLATE, 0.0);
+    p.rring(r, radius, theme::FOCUS_RIM_W, theme::FOCUS_RIM);
+}
+
+/// **The lavender ring a rounded control wears** when the cursor is on it (a theme card, an
+/// accent disc, a segment option): the mockup's `.h` geometry (3px stroke, 2px offset) in the
+/// focus ring's lavender instead of white.
+pub(crate) fn focus_ring(p: Painter, rect: Rect, radius: f32) {
+    const RING: f32 = theme::CONTROL_FOCUS_W;
+    const OFFSET: f32 = theme::CONTROL_FOCUS_OFFSET;
+    let f = rect.inset(-(OFFSET + RING));
+    p.rring(f, radius + OFFSET + RING, RING, theme::CARD_FOCUS_RING);
+}
+
 /// Register the visible Back control as a pointer stop at its drawn frame.
 pub(crate) fn back_control_stop<H: crate::ui::machine::Host>(
     f: &mut crate::ui::screen::DrawFrame<'_, '_, H>,
@@ -4886,6 +4908,9 @@ pub struct TabPill {
     /// [`TabPill::draw_kerned`]. Set by the shared top bar, whose row is laid out from the same
     /// kerned advances the reference uses.
     kerned: bool,
+    /// When set the pill is a MARK: the icon stands centred in it and no label is painted. The
+    /// library toolbar's controls (sort, favorites, view) are icon-only pills.
+    icon: Option<crate::ui::icons::Icon>,
 }
 impl TabPill {
     /// Width from the actual bold glyph advances, shared by paint and hit geometry.
@@ -4907,7 +4932,13 @@ impl TabPill {
             role: crate::text::FontRole::Interface,
             inks: StripInks::DEFAULT,
             kerned: false,
+            icon: None,
         }
+    }
+    /// Draw `icon` centred in place of the label (an icon-only pill).
+    pub fn icon(mut self, icon: crate::ui::icons::Icon) -> Self {
+        self.icon = Some(icon);
+        self
     }
     pub fn focused(mut self, f: bool) -> Self {
         self.focused = f;
@@ -5159,6 +5190,16 @@ impl View for TabPill {
             } else {
                 p.rrect(r, rad, rad, bg);
             }
+        }
+        if let Some(icon) = self.icon {
+            let d = (r.h * 0.5).min(TAB_ICON_D);
+            crate::ui::icons::draw(
+                p,
+                icon,
+                Rect::new(r.x + (r.w - d) * 0.5, r.y + (r.h - d) * 0.5, d, d),
+                ink,
+            );
+            return;
         }
         // The label centres in the pill MINUS the note group, so a tab carrying a note keeps
         // label+note centred as one unit rather than shoving the label off-centre. The note then
@@ -5827,6 +5868,13 @@ const TAB_PILL_PAD: f32 = 26.0;
 /// makes its capsule and this track one band.
 /// 6px of `#mainnav` padding plus its 1px border: the track's outer edge sits 7px from a pill.
 pub(crate) const TAB_TRACK_PAD: f32 = 6.0;
+/// Whether the shared bar draws the rounded TRACK behind its destination pills at all. The owner
+/// dropped it on 2026-12-16 ("quita el recuadro ese del menú, color blanco blanquecino"): the
+/// reference's `rgba(255,255,255,.06)` capsule and its 1px white rim read as a faint white box
+/// around the menu. `TAB_TRACK_PAD` stays 6 so the pills and the profile chip keep their place —
+/// only the material is dropped, not the geometry.
+pub(crate) const DRAW_TAB_TRACK: bool = false;
+
 /// `#mainnav button { border-radius: 10px }` — the second comp's tab plates are rounded squares, and
 /// this is the radius the tracked strip draws them at (the season strip keeps its capsule).
 pub(crate) const TAB_PILL_RAD: f32 = 16.0;
@@ -7043,7 +7091,7 @@ impl StripRender {
         // on every screen wearing the bar, for as long as the app was open.
         // **The second comp has no track**, so nothing is solved, sampled or glass-plated for one:
         // the row's items are its only surface. `TAB_TRACK_PAD` is the flag (`0` = no track).
-        let glass_on = TAB_TRACK_PAD > 0.0 && tab_glass_on(track.w);
+        let glass_on = DRAW_TAB_TRACK && TAB_TRACK_PAD > 0.0 && tab_glass_on(track.w);
         let groundlog = ground_log_armed();
         // …and FASTER while a polarity is being decided: the decision is gated on two independent
         // readings, so the sampler's rate is the decision's rate, and every frame of it is spent
@@ -7168,7 +7216,7 @@ impl StripRender {
                 // The ring is white in both weights: it was a PAIR while the track had two
                 // polarities, an ink line for the light one and a light line for the dark, and the
                 // ink half went with the polarity.
-            } else {
+            } else if DRAW_TAB_TRACK {
                 // …and the same here: the chain refused, so the flat dark material is what draws —
                 // said to the spring, not to the value the spring publishes. See the note below.
                 p.rect_rimmed(
@@ -7194,7 +7242,7 @@ impl StripRender {
             // was a reported bug twice over: the write clobbered a value the spring owned, so the
             // next frame cut it back, and the hysteresis read the same clobbered value and walked
             // the committed polarity across with it. Both are gone with the polarity itself.
-            if TAB_TRACK_PAD > 0.0 {
+            if DRAW_TAB_TRACK && TAB_TRACK_PAD > 0.0 {
                 p.rect_rimmed(
                     track,
                     track.h * 0.5,

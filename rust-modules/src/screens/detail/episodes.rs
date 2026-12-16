@@ -20,13 +20,14 @@ pub(crate) const EPISODES_GROUP: GroupId = GroupId(2);
 
 pub(crate) const MAX_ITEMS: usize =
     ((EPISODES_ELEM_RANGE_END - EPISODES_ELEM_RANGE_START) / 2) as usize;
-/// The still's own size (16:9), shared with the episode shelf so the two surfaces are one object.
-pub(crate) const W: f32 = 420.0;
-pub(crate) const H: f32 = 236.0;
+/// The still's own size (16:9): **40% of the 1920 screen's width** (owner, 2026-12-16), so the
+/// episode list reads as the stills it is about.
+pub(crate) const W: f32 = 768.0;
+pub(crate) const H: f32 = 432.0;
 /// The still↔text gap and the row↔row gap — one pitch, the way the horizontal strip used one.
 pub(crate) const GAP: f32 = 28.0;
-/// A row's full height: the still plus a little air above and below it.
-pub(crate) const ROW_H: f32 = 320.0;
+/// A row's full height: the still plus the same 44px of air above and below it it always had.
+pub(crate) const ROW_H: f32 = 520.0;
 /// The still sits vertically centred in its row by this much air on each side.
 const ROW_PAD: f32 = (ROW_H - H) * 0.5;
 /// The text column's left edge, right of the still.
@@ -306,7 +307,7 @@ fn draw_cell(
         card,
         d.sid,
         &ep.thumb,
-        (640, 360),
+        (768, 432),
         12.0,
         still_focused || scale > 1.001,
         scale,

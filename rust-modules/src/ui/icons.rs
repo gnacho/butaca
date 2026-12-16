@@ -71,6 +71,12 @@ pub enum Icon {
     /// A framed picture: the *Edit images* row of the pre-playback window's menu (#369), and the
     /// mark a grid of the provider's pictures leads with.
     Image,
+    /// Library view modes: the list rows, and the dense thumbnail lattice. `Image` is the
+    /// illustration grid.
+    List,
+    LayoutGrid,
+    /// The library's Sort control: two opposed arrows.
+    ArrowUpDown,
     /// The favorite heart, outline face (not favorited) — the Jellyfin flavor's detail hero.
     Heart,
     /// The heart's filled face (the item IS favorited).
@@ -435,6 +441,9 @@ fn src(id: Icon) -> &'static str {
         Icon::Note => include_str!("../../../assets/icons/note.svg"),
         Icon::Check => include_str!("../../../assets/icons/check.svg"),
         Icon::Image => include_str!("../../../assets/icons/image.svg"),
+        Icon::List => include_str!("../../../assets/icons/list.svg"),
+        Icon::LayoutGrid => include_str!("../../../assets/icons/layout-grid.svg"),
+        Icon::ArrowUpDown => include_str!("../../../assets/icons/arrow-up-down.svg"),
         Icon::Heart => include_str!("../../../assets/icons/heart.svg"),
         Icon::HeartFill => include_str!("../../../assets/icons/heart-fill.svg"),
         Icon::Chevron => include_str!("../../../assets/icons/chevron.svg"),

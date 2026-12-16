@@ -43,14 +43,10 @@ fn draw_run(p: Painter, text: &str, rect: Rect, sz: std::os::raw::c_int, ink: [f
     label.draw(p, rect);
 }
 
-fn focus_outline(p: Painter, rect: Rect) {
-    const RING: f32 = theme::CONTROL_FOCUS_W;
-    let col = theme::CONTROL_FOCUS_OUTLINE;
-    let f = rect.inset(-(theme::CONTROL_FOCUS_OFFSET + RING));
-    p.rect(Rect::new(f.x, f.y, f.w, RING), 0.0, col, col, 0.0);
-    p.rect(Rect::new(f.x, f.y + f.h - RING, f.w, RING), 0.0, col, col, 0.0);
-    p.rect(Rect::new(f.x, f.y + RING, RING, f.h - 2.0 * RING), 0.0, col, col, 0.0);
-    p.rect(Rect::new(f.x + f.w - RING, f.y + RING, RING, f.h - 2.0 * RING), 0.0, col, col, 0.0);
+/// The row focus of the Settings family: the lavender focus plate, never the white outline box
+/// the mockup's `.h` rule left on a full-width row (owner, 2026-12-16).
+fn focus_row(p: Painter, rect: Rect) {
+    crate::ui::widgets::focus_plate(p, rect, 14.0);
 }
 
 pub(crate) struct ServersPage {
@@ -280,7 +276,7 @@ impl Screen<InnerHost> for ServersPage {
             p.rect(Rect::new(rect.x, rect.y, rect.w, 1.0), 0.0, line, line, 0.0);
             let focused = f.cx.focus.current == Some(FocusKey { entry: self.entry, elem: i as u32 });
             if focused {
-                focus_outline(p, rect);
+                focus_row(p, rect);
             }
             draw_run(p, &row.label, Rect::new(rect.x, rect.y + 29.0, rect.w - 120.0, 26.0), 26, theme::TEXT_PRIMARY, false);
             if !row.detail.is_empty() {

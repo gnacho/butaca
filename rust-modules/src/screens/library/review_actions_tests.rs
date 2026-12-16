@@ -420,7 +420,7 @@ fn switch_diagnostic_requests_type_sort_filter_and_rail_actions() {
             &mut present,
         ),
     );
-    for (step, kind) in [(2, LibraryMenuKind::Sort), (7, LibraryMenuKind::Genre)] {
+    for (step, kind) in [(2, LibraryMenuKind::Sort)] {
         output.clear();
         page.command(
             LibraryCmd::SwitchStep(step),

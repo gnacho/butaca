@@ -4,7 +4,6 @@ use crate::ui::card_row;
 use crate::ui::screen::{Activate, Hover, Stop};
 use crate::ui::theme;
 use crate::ui::widgets::Art;
-use crate::ui::value_chip::ValueChip;
 use crate::ui::{Env, View, on_axis};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,39 +216,26 @@ impl LibraryScreen {
         let y = CONTENT_TOP + self.layout.grid_block_top() - self.scroll.pos;
         if !self.layout.grid_head || !document_band_visible(p, y, layout::GRID_HEAD_H, 1.0) { return; }
         let env = Env::inert();
-        // **The reference's count leads the row** (`13 de 16`): what this page has loaded of what
-        // the listing matches. Text, not a control — it is not a focus stop.
+        // **The listing's real total leads the row** in the small print (22px, the mockup's own
+        // count size). Text, not a control — it is not a focus stop. No heading above: the bar's
+        // tab already names the library, so the wall starts at the control row.
         let count = self.count_label(f.cx);
         let count_y = CONTENT_TOP + self.layout.grid_block_top() + layout::CHIP_BAND_Y - self.scroll.pos;
-        crate::ui::label::Label::new(count.as_ptr(), theme::size::CAPTION, theme::TEXT_SECONDARY)
+        crate::ui::label::Label::new(count.as_ptr(), theme::size::MICRO, theme::CONTROL_IDLE_INK)
             .v(crate::ui::label::VAlign::Middle)
             .draw(p, Rect::new(MARGIN_X, count_y,
-                f.cx.measure.width(&count, theme::size::CAPTION, false),
+                f.cx.measure.width(&count, theme::size::MICRO, false),
                 layout::CHIP_H));
         for &elem in self.toolbar_elems() {
             let Some(placed) = <Self as Focusable<H>>::place(self, &elem, f.cx, At::Drawn) else { continue };
             let focused = f.focus.current.is_some_and(|key| key.elem == elem);
-            if matches!(elem, FAVORITES | SUGGESTIONS | PAGING_PREV | PAGING_NEXT | VIEW_MODE) {
-                // A verb pill: `Favoritos` states itself when ON, `Sugerencias` is a button, and
-                // the chevrons page the grid.
-                let label = self.control_label(elem);
-                crate::ui::widgets::TabPill::new(label.as_ptr(), theme::size::CAPTION, placed.rect)
-                    .selected(elem == FAVORITES && self.favorites_on(f.cx))
-                    .focused(focused)
-                    .draw(&env, p);
-            } else {
-                let chip = self.toolbar_chip(elem, f.cx);
-                ValueChip::new(chip.name, &chip.value, chip.note.as_deref(), placed.rect)
-                    .focused(focused).draw(&env, p);
-            }
+            // Sort, Favoritos and View mode are icon-only pills, as in Jellyfin's own TV client.
+            crate::ui::widgets::TabPill::new(c"".as_ptr(), theme::size::CAPTION, placed.rect)
+                .icon(self.control_icon(elem, f.cx))
+                .selected(elem == FAVORITES && self.favorites_on(f.cx))
+                .focused(focused)
+                .draw(&env, p);
         }
-        // **The head names the LIBRARY**, not the word "All": the reference sets the section's own
-        // title at 40px (`Películas`, `Series`, whatever the server calls it), which is the one
-        // fact that tells two sections of the same type apart at a glance.
-        let title = self.section_title(f.cx);
-        let title = title.to_string_lossy();
-        card_row::draw_heading(p, &title, "", MARGIN_X, y, layout::GRID_RIGHT - MARGIN_X,
-            f.measure);
     }
 
     fn record_document_stops<H: LibraryLike>(&self, f: &mut DrawFrame<'_, '_, H>) {

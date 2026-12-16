@@ -1910,11 +1910,13 @@ fn the_visible_back_control_registers_and_navigates() {
     let context = cx(&crate::ui::fixture::FixtureMeasure, None);
     let mut frame = crate::ui::screen::DrawFrame::new(&context, crate::ui::Painter::root());
     screen.record_stops(&mut frame);
-    // The shared top bar is the way back on a normal detail page: it publishes no Back control.
-    assert!(
-        !frame.stops().iter().any(|stop| stop.key.elem == crate::screens::registry::HEADER_CRUMB),
-        "Detail must not draw or register a Back control while the top bar is up"
-    );
+    // The disc the page draws at the top-left is a pointer stop at its own box (owner,
+    // 2026-12-16: the back disc answered no click because only the full trailer published it).
+    let back = frame.stops().iter()
+        .find(|stop| stop.key.elem == crate::screens::registry::HEADER_CRUMB)
+        .expect("the drawn back disc is a pointer stop");
+    let disc = crate::ui::detail_layout::BACK_DISC;
+    assert_eq!((back.rect.x, back.rect.y, back.rect.w, back.rect.h), (disc.x, disc.y, disc.w, disc.h));
     clear();
 }
 

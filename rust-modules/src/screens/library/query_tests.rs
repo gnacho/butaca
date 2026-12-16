@@ -74,7 +74,7 @@ fn accepted_queries_reset_engine_grid_memory_but_keep_the_toolbar_during_loading
             let toolbar = page.key(if matches!(edit, QueryEdit::Sort { .. }) {
                 SORT
             } else {
-                GENRES
+                VIEW_MODE
             });
             engine.set(OWNER, toolbar, Some(page.toolbar_group()), By::Restore);
             page.scroll.jump(page.target_layout.row_reveal(8));

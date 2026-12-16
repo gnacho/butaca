@@ -1344,6 +1344,7 @@ fn draw_clock(p: crate::ui::Painter, frame: crate::ui::Rect, sz: i32, ink: [f32;
     crate::ui::label::Label::new(clock.as_ptr(), sz, ink)
         .face(crate::text::FontRole::Clock)
         .h(crate::ui::label::HAlign::Right)
+        .v(crate::ui::label::VAlign::Middle)
         .draw(p, frame);
 }
 
@@ -1429,7 +1430,7 @@ impl Rig<AppHost> for Bridge {
                 crate::ui::widgets::TOP_BAR_LINE_Y,
                 crate::ui::widgets::CLOCK_W,
                 crate::ui::widgets::CHIP_D,
-            ), 17, crate::ui::theme::CHROME_MUTED);
+            ), 26, crate::ui::theme::CHROME_MUTED);
         }
     }
     /// See [`crate::ui::dispatch::Rig::scrim_chrome_read`] — a scrim lift borrows the SAME
