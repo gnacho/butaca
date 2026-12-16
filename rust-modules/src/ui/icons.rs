@@ -77,6 +77,8 @@ pub enum Icon {
     LayoutGrid,
     /// The library's Sort control: two opposed arrows.
     ArrowUpDown,
+    /// The library's Card view mode: a rounded frame around the card's art and text.
+    Square,
     /// The favorite heart, outline face (not favorited) — the Jellyfin flavor's detail hero.
     Heart,
     /// The heart's filled face (the item IS favorited).
@@ -444,6 +446,7 @@ fn src(id: Icon) -> &'static str {
         Icon::List => include_str!("../../../assets/icons/list.svg"),
         Icon::LayoutGrid => include_str!("../../../assets/icons/layout-grid.svg"),
         Icon::ArrowUpDown => include_str!("../../../assets/icons/arrow-up-down.svg"),
+        Icon::Square => include_str!("../../../assets/icons/square.svg"),
         Icon::Heart => include_str!("../../../assets/icons/heart.svg"),
         Icon::HeartFill => include_str!("../../../assets/icons/heart-fill.svg"),
         Icon::Chevron => include_str!("../../../assets/icons/chevron.svg"),

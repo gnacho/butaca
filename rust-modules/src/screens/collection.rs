@@ -120,6 +120,17 @@ fn meta_line(collection: &Collection) -> CString {
     }
 }
 
+/// The Collection family's status read-out, as a free function so the sibling Géneros shelves
+/// reach it through `screens::registry` (a screen never names another screen directly).
+pub(crate) fn status_overlay<'a>(
+    collection: Option<&'a Collection>,
+    tick: u32,
+    measure: &dyn crate::ui::machine::Measure,
+    favorites: bool,
+) -> StatusOverlay<'a> {
+    CollectionScreen::status_overlay(collection, tick, measure, favorites)
+}
+
 pub(crate) fn member_label(item: &CatalogMovie) -> String {
     if crate::route::card_labels() == 2 {
         return String::new();
@@ -374,7 +385,7 @@ impl CollectionScreen {
     /// failure is the page-placed `Failed` read-out every page shares (`StatusOverlay::page`,
     /// `ui/CLAUDE.md` rule 4) — Home's and the Library's untyped "can't reach" verdict, so their
     /// glyph too — with its glyph shrunk under the live header rather than drawn over it.
-    fn status_overlay<'a>(collection: Option<&'a Collection>, tick: u32,
+    pub(crate) fn status_overlay<'a>(collection: Option<&'a Collection>, tick: u32,
         measure: &dyn crate::ui::machine::Measure, favorites: bool) -> StatusOverlay<'a> {
         match collection.map(|c| c.status).unwrap_or(CollectionStatus::Loading) {
             CollectionStatus::Loading => StatusOverlay::new(Self::status_frame(favorites), crate::i18n::msg::browse_collection_loading_c(), StatusKind::Working).phase(tick),

@@ -683,6 +683,10 @@ impl CardKeys {
 
 /// What a card page (Person, Collection) leaves behind on a push: its [`CardKeys`] and whether an
 /// explicit press had marked the header.
+/// The Collection family's status read-out, reachable by sibling screens only through the
+/// registry: a screen never names another screen directly (`check-deps` sibling gate).
+pub(crate) use super::collection::status_overlay as collection_status_overlay;
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct CardPageMemory {
     pub(crate) cards: CardKeys,
@@ -2031,9 +2035,13 @@ where
                 Box::new(page)
             }
             AppArg::Content(ContentArg::Collection(id)) => {
-                let mut page = crate::screens::collection::CollectionScreen::new(entry, id.clone());
-                if let PageMemory::Collection(memory) = &ret.memory { page.restore(memory); }
-                Box::new(page)
+                if matches!(id.listing(), Some(crate::collection::Listing::View(crate::collection::LibView::Genres, _))) {
+                    Box::new(crate::screens::genre_shelves::GenreShelvesScreen::new(entry, id.clone()))
+                } else {
+                    let mut page = crate::screens::collection::CollectionScreen::new(entry, id.clone());
+                    if let PageMemory::Collection(memory) = &ret.memory { page.restore(memory); }
+                    Box::new(page)
+                }
             }
             // the first-run Favourites screen is OWNED (§14: "retirement 5b Onboard"); the route
             // word stays the loop's while the loop still names the page

@@ -16,14 +16,17 @@ const LIST_ROW_H: f32 = 96.0;
 /// Air between two List rows (the row carries its own text, so no caption band).
 const LIST_ROW_GAP: f32 = 12.0;
 
-/// The three ways the Library draws its poster wall. Illustration (the shared six-column poster
-/// grid) is the default; Thumbnail is the same lattice at ten small covers; List is one full-width
-/// text row per title with a small cover. A listing of Episodes keeps its four-column still grid
-/// whatever this says — view modes describe the poster wall, not the episode stills.
+/// The four ways the Library draws its poster wall (owner, #545: "lista - ilustración - tarjeta -
+/// miniatura, como Jellyfin"). Illustration (the shared six-column poster wall, artwork only) is
+/// the default; Card is the same wall with each card's title/year block under its art; Thumbnail
+/// is the lattice at ten small covers; List is one full-width text row per title with a small
+/// cover. A listing of Episodes keeps its four-column still grid whatever this says — view modes
+/// describe the poster wall, not the episode stills.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ViewMode {
     List,
     Illustration,
+    Card,
     Thumbnail,
 }
 
@@ -33,23 +36,31 @@ impl ViewMode {
             ViewMode::List => 0,
             ViewMode::Illustration => 1,
             ViewMode::Thumbnail => 2,
+            ViewMode::Card => 3,
         }
     }
     pub(super) const fn from_code(code: u8) -> Self {
         match code {
             0 => ViewMode::List,
             2 => ViewMode::Thumbnail,
+            3 => ViewMode::Card,
             _ => ViewMode::Illustration,
         }
     }
     /// The next mode in the cycle, so the toolbar's one control walks List → Illustration →
-    /// Thumbnail → List.
+    /// Card → Thumbnail → List.
     pub(super) const fn next(self) -> Self {
         match self {
             ViewMode::List => ViewMode::Illustration,
-            ViewMode::Illustration => ViewMode::Thumbnail,
+            ViewMode::Illustration => ViewMode::Card,
+            ViewMode::Card => ViewMode::Thumbnail,
             ViewMode::Thumbnail => ViewMode::List,
         }
+    }
+    /// Whether the poster wall draws each card's title/year block under its art. Illustration is
+    /// the artwork alone; Card and Thumbnail name their cards; List has its own row text.
+    pub(super) const fn captions(self) -> bool {
+        matches!(self, ViewMode::Card | ViewMode::Thumbnail)
     }
 }
 pub(super) const MAX_LIBRARY_PILLS: usize = 8;
@@ -184,7 +195,7 @@ impl Layout {
         } else {
             match self.view_mode {
                 ViewMode::List => 1,
-                ViewMode::Illustration => GRID_COLS,
+                ViewMode::Illustration | ViewMode::Card => GRID_COLS,
                 ViewMode::Thumbnail => THUMB_COLS,
             }
         }
@@ -669,17 +680,21 @@ mod tests {
             "a List row carries its own text, so no caption band is reserved under it");
 
         // Episodes keep their four still columns whatever the poster-wall mode says.
-        for mode in [ViewMode::List, ViewMode::Illustration, ViewMode::Thumbnail] {
+        for mode in [ViewMode::List, ViewMode::Illustration, ViewMode::Card, ViewMode::Thumbnail] {
             assert_eq!(illustration.with_episodes(true).with_view_mode(mode).cols(), 4);
         }
+        let card = illustration.with_view_mode(ViewMode::Card);
+        assert_eq!(card.cols(), 6, "a Card wall keeps the illustration's six columns");
+        assert!(card.view_mode.captions() && !illustration.view_mode.captions(), "only a card names its art");
     }
 
     #[test]
-    fn the_view_mode_chip_cycles_through_all_three_modes() {
-        assert_eq!(ViewMode::Illustration.next(), ViewMode::Thumbnail);
+    fn the_view_mode_chip_cycles_through_all_four_modes() {
+        assert_eq!(ViewMode::Illustration.next(), ViewMode::Card);
+        assert_eq!(ViewMode::Card.next(), ViewMode::Thumbnail);
         assert_eq!(ViewMode::Thumbnail.next(), ViewMode::List);
         assert_eq!(ViewMode::List.next(), ViewMode::Illustration);
-        for mode in [ViewMode::List, ViewMode::Illustration, ViewMode::Thumbnail] {
+        for mode in [ViewMode::List, ViewMode::Illustration, ViewMode::Card, ViewMode::Thumbnail] {
             assert_eq!(ViewMode::from_code(mode.code()), mode);
         }
         assert_eq!(ViewMode::from_code(255), ViewMode::Illustration,

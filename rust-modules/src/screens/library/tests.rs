@@ -1093,8 +1093,8 @@ fn the_view_mode_control_cycles_and_is_a_remote_reachable_stop() {
     let mut present = crate::ui::present::Present::new();
     page.activate(VIEW_MODE, false, &fixture.cx(engine.current(OWNER)),
         &mut Effects::new(&mut output, MachineId::Instance(InstanceId(19)), &mut present));
-    assert_eq!(page.view_mode, super::layout::ViewMode::Thumbnail,
-        "OK cycles Illustration -> Thumbnail");
+    assert_eq!(page.view_mode, super::layout::ViewMode::Card,
+        "OK cycles Illustration -> Card");
 }
 
 #[test]
