@@ -183,11 +183,13 @@ pub(super) fn draw(
             .v(crate::ui::label::VAlign::Middle)
             .draw(p, key);
         for chip in &row.chips {
-            let r = Rect::new(chip.rect.x, chip.rect.y - scrolled, chip.rect.w, chip.rect.h);
+            let base = Rect::new(chip.rect.x, chip.rect.y - scrolled, chip.rect.w, chip.rect.h);
+            let focused = chip.elem.is_some_and(|elem| focus == Some(elem));
+            // A chip is a LINK, and the reference draws it as a `.cb`: `outline: 3px solid #fff;
+            // outline-offset: 3px; transform: scale(1.06)` — the small zoom is the hover effect.
+            let r = if focused { base.scaled(theme::DISC_FOCUS_SCALE) } else { base };
             p.rrect(r, CHIP_RAD, CHIP_RAD, theme::CHIP_FILL);
-            if chip.elem.is_some_and(|elem| focus == Some(elem)) {
-                // A chip is a LINK, and the reference draws it as a `.cb`: `outline: 3px solid
-                // #fff; outline-offset: 3px`, as a ring so the label under it does not move.
+            if focused {
                 let out = theme::DISC_FOCUS_OFFSET + theme::DISC_FOCUS_W * 0.5;
                 p.rring(
                     r.inset(-out),

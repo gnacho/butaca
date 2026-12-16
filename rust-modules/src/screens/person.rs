@@ -1603,6 +1603,11 @@ impl<H: ContentLike + PersonLike> Machine<H> for PersonScreen {
                 fx.push(crate::ui::machine::Fx::App(AppFx::Content(ContentReq::Back)));
                 Handled::Yes
             }
+            ScreenEvent::Activate(e) if *e == crate::screens::registry::CHROME_SETTINGS_ELEM => {
+                fx.push(crate::ui::machine::Fx::App(AppFx::Loop(
+                    crate::screens::registry::LoopReq::AccountSettings)));
+                Handled::Yes
+            }
             ScreenEvent::Activate(e) => {
                 match self.person(cx).and_then(|p| self.locate(p, *e)) {
                     Some(Located::Header) => self.activate_header(cx, fx),
@@ -1705,6 +1710,7 @@ impl<H: ContentLike + PersonLike> Screen<H> for PersonScreen {
         let cur = f.focus.current.map(|k| k.elem);
         let env = Env::inert();
         let Some(person) = self.person(f.cx) else {
+            self.draw_settings_disc(f, p);
             crate::ui::widgets::draw_back_control(p, crate::ui::widgets::back_control_focused(f));
             crate::ui::widgets::back_control_stop(f, self.entry, crate::screens::registry::HEADER_CRUMB);
             return;
@@ -1714,6 +1720,7 @@ impl<H: ContentLike + PersonLike> Screen<H> for PersonScreen {
         let live = self.live_flow(person, cur);
         col.draw(&live, &env, p, f.measure);
         self.draw_shelf_state(p, &env, person);
+        self.draw_settings_disc(f, p);
         crate::ui::widgets::draw_back_control(p, crate::ui::widgets::back_control_focused(f));
 
         self.record_stops(f, person, cur);
@@ -1745,6 +1752,18 @@ impl<H: ContentLike + PersonLike> Screen<H> for PersonScreen {
 }
 
 impl PersonScreen {
+    /// **The Settings disc, top-right on every barless page** (owner, 2026-12-16: "botón ajustes
+    /// ... esté donde esté ... siempre a la derecha"). Same frame as Detail's own right-hand disc.
+    fn draw_settings_disc<H: ContentLike + PersonLike>(&self, f: &mut DrawFrame<'_, '_, H>, p: Painter) {
+        let focused = f.focus.current.is_some_and(|k| k.entry == self.entry
+            && k.elem == crate::screens::registry::CHROME_SETTINGS_ELEM);
+        crate::ui::widgets::draw_own_disc(p, focused, crate::ui::icons::Icon::Settings,
+            crate::ui::detail_layout::SETTINGS_DISC);
+        crate::ui::widgets::back_control_stop_at(f, self.entry,
+            crate::screens::registry::CHROME_SETTINGS_ELEM,
+            crate::ui::detail_layout::SETTINGS_DISC);
+    }
+
     /// Register this frame's hit-map stops for the header/entry Bare rows — the shelves' own
     /// stops are the engine's ordinary `Card` hit-testing over [`OffsetShelf::place`], which needs
     /// no separate registration; only the two Bare rows (no drawn tile the strip already stops)

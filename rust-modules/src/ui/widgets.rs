@@ -2485,6 +2485,24 @@ pub(crate) const CHIP_FRAME: Rect = Rect::new(
     CHIP_D,
 );
 
+/// The bar's right-hand action discs — Settings and, to its left, Search (owner, 2026-12-16:
+/// "buscador junto con ajustes"). Same 56px circle and 16px gap as the mockup's right group
+/// (`#topbar` discs 56, gap 16), on the bar's own line, left of the profile chip.
+pub(crate) const TOP_DISC_D: f32 = CHIP_D;
+pub(crate) const TOP_DISC_GAP: f32 = CLOCK_GAP;
+pub(crate) const SETTINGS_DISC_FRAME: Rect = Rect::new(
+    CHIP_FRAME.x - TOP_DISC_GAP - TOP_DISC_D,
+    TOP_BAR_LINE_Y,
+    TOP_DISC_D,
+    TOP_DISC_D,
+);
+pub(crate) const SEARCH_DISC_FRAME: Rect = Rect::new(
+    SETTINGS_DISC_FRAME.x - TOP_DISC_GAP - TOP_DISC_D,
+    TOP_BAR_LINE_Y,
+    TOP_DISC_D,
+    TOP_DISC_D,
+);
+
 /// **The focused capsule's rect — the ONE expression, drawn and priced from the same place.**
 ///
 /// [`profile_chip_with`] draws this and [`CHIP_CAP_MAX_R`] prices it, and until 2026-08-21 they were two
@@ -2977,6 +2995,22 @@ pub(crate) fn draw_back_control_at(p: Painter, focused: bool, frame: Rect) {
 /// without it (Detail's Back, Home, Search and Settings): the lit one is a FILLED #7373CB plate
 /// with a white glyph, the same treatment a focused control wears (the owner's 2026-11-10 pass:
 /// hover and Back share one tone); at rest it is the unkeyed dark disc.
+/// **A right-hand action disc of the shared bar** (Search, Settings): the mockup's 56px circle at
+/// `rgba(255,255,255,0.08)` with a white glyph; the accent plate with the accent ink when it is
+/// focused or names the page that is up (the gear on Ajustes, the magnifier on Buscar).
+pub(crate) fn draw_bar_disc(p: Painter, lit: bool, icon: crate::ui::icons::Icon, frame: Rect) {
+    let fill = if lit { theme::accent() } else { theme::with_a(theme::CHROME_TEXT, 0.08) };
+    let ink = if lit { theme::ink_on_accent() } else { theme::CHROME_TEXT };
+    p.rect(frame, frame.w * 0.5, fill, fill, 0.0);
+    let isz = 26.0f32;
+    crate::ui::icons::draw(
+        p,
+        icon,
+        Rect::new(frame.x + (frame.w - isz) * 0.5, frame.y + (frame.h - isz) * 0.5, isz, isz),
+        ink,
+    );
+}
+
 pub(crate) fn draw_own_disc(p: Painter, focused: bool, icon: crate::ui::icons::Icon, frame: Rect) {
     let lit = focused;
     let button = CircleButton::new(std::ptr::null())
@@ -4462,7 +4496,9 @@ impl TransportButton {
 impl View for TransportButton {
     fn draw(&self, _e: &Env, p: Painter) {
         use crate::ui::icons::Icon;
-        let r = self.frame.scaled(self.scale);
+        let pointed = self.pointed && !self.focused;
+        let s = if pointed { self.scale * theme::DISC_FOCUS_SCALE } else { self.scale };
+        let r = self.frame.scaled(s);
         // The design system builds this disc AS a `CircleButton` at 64px, so it takes the shared
         // control face rather than spelling one of its own: the two used to be the same three
         // tokens written twice, which is how a ground (or a palette) reaches one and not the other.
@@ -4489,11 +4525,7 @@ impl View for TransportButton {
         // violet plate and cast that say "the remote is here". Focus outranks it: a focused disc
         // never draws pointed.
         let pointed = self.pointed && !self.focused;
-        let (top, body) = if pointed {
-            (theme::CONTROL_POINTED_FILL_UNKEYED, theme::CONTROL_POINTED_FILL_UNKEYED)
-        } else {
-            (face.top, face.body)
-        };
+        let (top, body) = (face.top, face.body);
         if self.focused {
             control_cast(p, r, r.w * 0.5);
         }
@@ -5955,7 +5987,7 @@ pub(crate) fn overscan_rects(out: &mut Vec<(&'static str, Rect)>) {
     out.push((
         "top tab track (widest)",
         Rect::new(
-            (crate::ui::consts::SCR_W - tw) * 0.5,
+            TAB_SLOT_LEFT,
             TAB_PILL_Y - TAB_TRACK_PAD,
             tw,
             TAB_PILL_H + 2.0 * TAB_TRACK_PAD,
@@ -5964,12 +5996,14 @@ pub(crate) fn overscan_rects(out: &mut Vec<(&'static str, Rect)>) {
     out.push((
         "top tab pill row",
         Rect::new(
-            (crate::ui::consts::SCR_W - TAB_VIEW_MAX) * 0.5,
+            TAB_SLOT_LEFT + TAB_TRACK_PAD,
             TAB_PILL_Y,
             TAB_VIEW_MAX,
             TAB_PILL_H,
         ),
     ));
+    out.push(("search disc", SEARCH_DISC_FRAME));
+    out.push(("settings disc", SETTINGS_DISC_FRAME));
     out.push(("profile chip", CHIP_FRAME));
     out.push(("profile chip, focused capsule", CHIP_CAP_MAX));
 }
@@ -6929,11 +6963,10 @@ impl TabGeometry<'_> {
 /// The one geometry expression consumed by both paint and the container's keyed members.
 fn tab_geometry(widths: &[f32], scroll: f32) -> TabGeometry<'_> {
     let view_w = tab_view_w(widths);
-    // **The pill group is CENTRED, not anchored** (Litefin, 2026-12-06): the reference lays the
-    // wordmark, the nav and the right-hand discs out as three flex slots with `justify-content:
-    // center` on the middle one, so the group sits on the screen's axis whatever its width is.
-    let track_w = view_w + 2.0 * TAB_TRACK_PAD;
-    let x0 = (crate::ui::consts::SCR_W - track_w) * 0.5 + TAB_TRACK_PAD;
+    // **The pill group is LEFT-aligned after the brand** (owner, 2026-12-16: "falta alinear menu a
+    // la izquierda"): it starts at the reference's own left slot (`TAB_SLOT_LEFT`, the wordmark's
+    // 260 box plus the header's 40 gap) and grows right, scrolling once it reaches `TAB_VIEW_MAX`.
+    let x0 = TAB_SLOT_LEFT + TAB_TRACK_PAD;
     let clip = Rect::new(x0, TAB_PILL_Y, view_w, TAB_PILL_H);
     TabGeometry {
         widths,
@@ -7773,10 +7806,14 @@ impl ControlStyle {
             spent,
         };
         match self {
-            // `.ob` over video: a white 16% face, ringed in white 60% by the disc's own draw.
-            ControlStyle::Accent if ground == ControlGround::Unkeyed && focused => {
-                flat(theme::PLAYER_DISC_FOCUS_FILL, theme::TEXT_PRIMARY, theme::CONTROL_SPENT_FILL)
-            }
+            // Over video focus keeps the idle film and marks itself with the pop and the
+            // white 60% ring — the mockup's hover effect is the small scale, not a white face
+            // (owner, 2026-12-16).
+            ControlStyle::Accent if ground == ControlGround::Unkeyed && focused => flat(
+                theme::CONTROL_IDLE_FILL_UNKEYED,
+                theme::CONTROL_IDLE_INK,
+                theme::CONTROL_SPENT_FILL,
+            ),
             ControlStyle::Accent if ground == ControlGround::Unkeyed => flat(
                 // The idle face over video is the light film the unkeyed tokens describe; the
                 // violet tint it wore made every transport disc read as already selected.
@@ -7784,21 +7821,9 @@ impl ControlStyle {
                 theme::CONTROL_IDLE_INK,
                 theme::CONTROL_SPENT_FILL,
             ),
-            // **`.btn` on a page: white, with the reference's near-black ink.** The ambient palette
-            // still keys the IDLE face, so a control at rest belongs to its artwork; focus is the
-            // one fixed colour the reference states (`background:#fff; color:#101010`).
-            ControlStyle::Accent if focused => ControlFace {
-                top: theme::CONTROL_FOCUS_OUTLINE,
-                body: theme::CONTROL_FOCUS_OUTLINE,
-                // **The ink follows the PLATE, not the palette's name.** White was chosen for the
-                // chrome's violet plate (#7373CB) because the accent's near-black measured ~2:1 on
-                // it. But the ambient palettes resolve to a LIGHT plate (the failure read-out's
-                // *Cambiar calidad* was white on near-white on the simulator), so the same rule is
-                // what made that button unreadable. Whichever of the two the plate has more
-                // contrast with wins.
-                ink: ink_on_plate(theme::CONTROL_FOCUS_OUTLINE),
-                spent: palette.spent,
-            },
+            // **`.btn` focus is a small zoom, not a white repaint** (owner, 2026-12-16: "el hover
+            // de color blanco ... debería ser un pequeño zoom, no un cambio de color tan radical").
+            // The face stays the palette's idle one; the pop and the control edge say "here".
             ControlStyle::Accent => flat(palette.idle, theme::CONTROL_IDLE_INK, palette.spent),
             ControlStyle::Custom { fill, ink } => flat(fill, ink, theme::CONTROL_SPENT_FILL),
             // **`.pill`: the border goes white and nothing else moves.** The pill's own fill is

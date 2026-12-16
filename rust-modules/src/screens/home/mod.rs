@@ -69,6 +69,12 @@ fn library_face(tab: HomeTab) -> ([f32; 4], [f32; 4]) {
         _ => (theme::LIBRARY_MOVIE_TOP, theme::LIBRARY_MOVIE_BOT),
     }
 }
+
+/// The word a library card paints over its face: the library's own name on the gradient
+/// fallback, and NOTHING when the server's cover is up (the cover already spells it).
+fn library_overlay_label(card: &LibraryCard, drew_art: bool) -> Option<&str> {
+    (!drew_art).then_some(card.title.as_str())
+}
 const FIRST_HUB_GROUP: u32 = 0x100;
 const HERO_PLAY_ELEM: u32 = 0;
 const HERO_INFO_ELEM: u32 = 1;
@@ -163,7 +169,7 @@ pub(crate) struct LibraryCard {
     /// The library KIND, which is also the destination: the strip's own vocabulary
     /// (`HomeTab::Movies`/`Shows`/`Videos`), so a card and a pill for one kind cannot disagree.
     tab: HomeTab,
-    /// The library's own name from the server, which is what the card and its caption say.
+    /// The library's own name from the server, which the card prints when it has no cover.
     title: String,
     /// The library's own cover path (`view_image_path`, the Jellyfin-generated library image the
     /// official client shows), empty when the server has none and the card keeps its gradient.
@@ -1200,6 +1206,10 @@ impl HomeScreen {
     }
 
     fn activate<H: HomeLike>(&mut self, elem: u32, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) {
+        if elem == crate::screens::registry::CHROME_SETTINGS_ELEM {
+            fx.push(Fx::App(AppFx::Loop(crate::screens::registry::LoopReq::AccountSettings)));
+            return;
+        }
         if let Some(req) = Self::request_for_strip(elem) {
             fx.push(Fx::App(AppFx::Home(req)));
             return;
@@ -1371,7 +1381,13 @@ impl HomeScreen {
             .bold()
             .draw(p, Rect::new(MARGIN_X, crate::ui::landing_hero::libraries_top(), 0.0, 0.0));
         for (index, card) in self.libraries.iter().enumerate() {
-            let r = crate::ui::landing_hero::library_card(index);
+            let base = crate::ui::landing_hero::library_card(index);
+            // The mockup's `.fc` focus: accent outline at 4px offset AND `transform: scale(1.03)`.
+            let r = if focus == Some(Located::Library(index)) {
+                base.scaled(theme::CARD_FOCUS_SCALE)
+            } else {
+                base
+            };
             let (top, bottom) = library_face(card.tab);
             let mut drew_art = false;
             if !card.thumb.is_empty() {
@@ -1391,18 +1407,19 @@ impl HomeScreen {
             if !drew_art {
                 p.rect(r, LIBRARY_RAD, top, bottom, 0.0);
             }
-            if let Ok(text) = std::ffi::CString::new(card.title.as_str()) {
-                // The label sits in the middle of the card at the reference's 40/600 …
-                Label::new(text.as_ptr(), theme::size::TITLE, theme::LIBRARY_LABEL)
-                    .bold()
-                    .h(crate::ui::label::HAlign::Center)
-                    .v(crate::ui::label::VAlign::Middle)
-                    .draw(p, r);
-                // **Nothing under the card.** There used to be a second copy of the same word
-                // as a caption below it (`… 24/500`), and the row read as a rendering mistake
-                // rather than as a label and its card (#508): the tile already names the library
-                // in its own middle. The band the caption used is still reserved by the layout, so
-                // the shelves below and the hit rects do not move.
+            // **The label only on the gradient fallback.** The server's library cover already
+            // carries the library's own name (owner, 2026-12-16: "películas y series en home
+            // están escritas dos veces, una encima de otra"), so painting our 40/600 word over
+            // the cover printed it twice. An artless library keeps the label in the card's
+            // middle; nothing goes under the card (#508).
+            if let Some(label) = library_overlay_label(card, drew_art) {
+                if let Ok(text) = std::ffi::CString::new(label) {
+                    Label::new(text.as_ptr(), theme::size::TITLE, theme::LIBRARY_LABEL)
+                        .bold()
+                        .h(crate::ui::label::HAlign::Center)
+                        .v(crate::ui::label::VAlign::Middle)
+                        .draw(p, r);
+                }
             }
             // The reference's focus face: a 4px accent outline at 4px offset — drawn at the
             // card's own radius, and OUTSIDE the plate so it reads as a ring around it.
@@ -1492,15 +1509,12 @@ impl HomeScreen {
         .map(ControlPalette::ambient)
         .unwrap_or_default();
         let pop = |i| if live { self.hero_pop.scale_with(i, press_scale) } else { 1.0 };
-        // **The reference's primary button**: a solid accent plate with the comp's own ink, and
-        // the hover state its CSS names — a WHITE plate with the ground's ink — carried by focus,
-        // because this is a television and there is no pointer hovering it.
+        // **The reference's primary button**: a solid accent plate with the comp's own ink. Focus
+        // is the small zoom (the row's pop spring), not a white repaint (owner, 2026-12-16: "el
+        // hover de color blanco ... debería ser un pequeño zoom, no un cambio de color tan
+        // radical").
         let primary = focus == Some(Located::Hero(0));
-        let (fill, ink) = if primary {
-            (theme::CHROME_TEXT, theme::CHROME_GROUND)
-        } else {
-            (theme::accent(), theme::ACCENT_INK)
-        };
+        let (fill, ink) = (theme::accent(), theme::ACCENT_INK);
         Button::new(label.as_ptr(), theme::size::CAPTION, pill)
             .icon(Icon::Play)
             .style(ControlStyle::Custom { fill, ink })
@@ -1508,13 +1522,10 @@ impl HomeScreen {
             .palette(palette)
             .scale(pop(0))
             .draw(env, p);
-        // …and its info disc: a translucent white plate under a 2px white .25 ring.
+        // …and its info disc: a translucent white plate under a 2px white .25 ring — focus keeps
+        // the face and rides the pop and the edge, never a white repaint.
         let info_focused = focus == Some(Located::Hero(1));
-        let (disc_fill, disc_ink) = if info_focused {
-            (theme::CHROME_TEXT, theme::CHROME_GROUND)
-        } else {
-            (theme::with_a(theme::TEXT_PRIMARY, 0.12), theme::TEXT_PRIMARY)
-        };
+        let (disc_fill, disc_ink) = (theme::with_a(theme::TEXT_PRIMARY, 0.12), theme::TEXT_PRIMARY);
         CircleButton::new(c"".as_ptr())
             .icon(Icon::Info)
             .at(info.x, info.y)

@@ -2276,6 +2276,22 @@ fn my_media_names_one_card_per_library_kind() {
 /// **A library card wears the library's own cover when the server has one** (#545): the card
 /// carries the `view_image_path` of its section's UserView (the Jellyfin-generated library image
 /// the official client shows), and an artless library keeps its kind's gradient (empty thumb).
+/// **The cover already spells the library's name** (owner, 2026-12-16: "películas y series en
+/// home están escritas dos veces, una encima de otra"): a card that painted the server's cover
+/// must not paint our 40/600 label over it; an artless card keeps its own label.
+#[test]
+fn a_library_cover_takes_no_overlay_label() {
+    let card = LibraryCard {
+        tab: HomeTab::Movies,
+        title: "Películas".to_owned(),
+        thumb: "lib-cover".to_owned(),
+    };
+    assert_eq!(crate::screens::home::library_overlay_label(&card, true), None,
+        "the cover carries the name; no second copy on top");
+    assert_eq!(crate::screens::home::library_overlay_label(&card, false), Some("Películas"),
+        "the gradient fallback still names its library");
+}
+
 #[test]
 fn my_media_carries_the_library_cover_when_the_server_has_one() {
     use crate::stores::browse::{DirectorySnapshot, SecKind, SectionView, SrcRow};
