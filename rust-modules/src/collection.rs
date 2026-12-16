@@ -93,10 +93,10 @@ impl LibView {
     pub(crate) fn tabs(kind: crate::browse::SecKind) -> &'static [LibView] {
         use crate::browse::SecKind;
         match kind {
-            SecKind::Movie => &[LibView::Main, LibView::Suggestions, LibView::Favorites,
-                LibView::Collections, LibView::Genres],
+            SecKind::Movie => &[LibView::Main, LibView::Favorites, LibView::Collections,
+                LibView::Genres],
             SecKind::Show => &[LibView::Main, LibView::Suggestions, LibView::Upcoming,
-                LibView::Favorites, LibView::Genres, LibView::Studios, LibView::Episodes],
+                LibView::Favorites, LibView::Genres, LibView::Episodes],
             SecKind::Video => &[LibView::Main, LibView::Favorites],
         }
     }
@@ -786,9 +786,9 @@ mod library_view_tests {
 
     #[test]
     fn movies_and_shows_wear_the_jellyfin_tv_tabs() {
-        assert_eq!(LibView::tabs(SecKind::Movie), &[LibView::Main, LibView::Suggestions,
-            LibView::Favorites, LibView::Collections, LibView::Genres]);
+        assert_eq!(LibView::tabs(SecKind::Movie), &[LibView::Main, LibView::Favorites,
+            LibView::Collections, LibView::Genres]);
         assert_eq!(LibView::tabs(SecKind::Show), &[LibView::Main, LibView::Suggestions,
-            LibView::Upcoming, LibView::Favorites, LibView::Genres, LibView::Studios, LibView::Episodes]);
+            LibView::Upcoming, LibView::Favorites, LibView::Genres, LibView::Episodes]);
     }
 }
