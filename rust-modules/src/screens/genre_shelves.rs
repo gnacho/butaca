@@ -8,7 +8,6 @@
 
 use crate::catalog::CatalogMovie;
 use crate::collection::{Collection, CollectionRef, CollectionStatus, CollectionTarget, PAGE_SIZE};
-use crate::screens::collection::CollectionScreen;
 use crate::stores::collection::CollectionCmd;
 use crate::ui::card_row::{self, CardRow, RowStyle};
 use crate::ui::consts::{CARD_DY, GRID_TOP_Y, K_SCROLL, MARGIN_X, MARGIN_Y, SCR_H, SCR_W, TITLE_DY, UNDER_LABEL_AIR};
@@ -18,7 +17,7 @@ use crate::ui::screen::{Activate, At, AxisMask, Dir, DrawFrame, EdgeRule, ElemKi
 use crate::ui::widgets::{Art, PageGround, StatusOverlay};
 use crate::ui::{Env, Rect, Spring};
 
-use super::registry::{AppFx, CollectionLike, ContentArg, ContentLike, ContentReq, LibraryReq, PageMemory};
+use super::registry::{collection_status_overlay as status_overlay, AppFx, CollectionLike, ContentArg, ContentLike, ContentReq, LibraryReq, PageMemory};
 
 /// The engine element of a tile: the flat position across the shelves, above the grid's own
 /// card range (0x1000) and below the chrome keys.
@@ -335,7 +334,7 @@ impl<H: ContentLike + CollectionLike> Focusable<H> for GenreShelvesScreen {
             });
         }
         if collection.status == CollectionStatus::Failed {
-            let rect = CollectionScreen::status_overlay(Some(collection), cx.tick.ms, cx.measure, true)
+            let rect = status_overlay(Some(collection), cx.tick.ms, cx.measure, true)
                 .action_frame_measured(cx.measure)
                 .unwrap_or(Rect::new(0.0, 0.0, SCR_W, SCR_H));
             out.push(GroupSpec {
@@ -377,7 +376,7 @@ impl<H: ContentLike + CollectionLike> Focusable<H> for GenreShelvesScreen {
         let collection = self.collection(cx)?;
         match *key {
             RETRY_ELEM if collection.status == CollectionStatus::Failed => {
-                let rect = CollectionScreen::status_overlay(Some(collection), cx.tick.ms, cx.measure, true)
+                let rect = status_overlay(Some(collection), cx.tick.ms, cx.measure, true)
                     .action_frame_measured(cx.measure)?;
                 Some(Placed { rect, rest_rect: rect, clip: Rect::FULL, index: Some(0) })
             }
@@ -559,7 +558,7 @@ impl<H: ContentLike + CollectionLike> Screen<H> for GenreShelvesScreen {
             if collection.status == CollectionStatus::Ready {
                 self.draw_shelves(f, collection);
             } else {
-                let overlay: StatusOverlay = CollectionScreen::status_overlay(Some(collection), f.cx.tick.ms, f.measure, true)
+                let overlay: StatusOverlay = status_overlay(Some(collection), f.cx.tick.ms, f.measure, true)
                     .focused(f.focus.current.is_some_and(|key| key.entry == self.entry && key.elem == RETRY_ELEM));
                 overlay.draw_measured(&Env::inert(), p, f.measure);
                 if let Some(rect) = overlay.action_frame_measured(f.measure) {
@@ -570,7 +569,7 @@ impl<H: ContentLike + CollectionLike> Screen<H> for GenreShelvesScreen {
                 }
             }
         } else {
-            CollectionScreen::status_overlay(None, f.cx.tick.ms, f.measure, true).draw_measured(&Env::inert(), p, f.measure);
+            status_overlay(None, f.cx.tick.ms, f.measure, true).draw_measured(&Env::inert(), p, f.measure);
         }
     }
     fn render(&self) -> RenderStrategy {

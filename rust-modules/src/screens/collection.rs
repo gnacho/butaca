@@ -120,6 +120,17 @@ fn meta_line(collection: &Collection) -> CString {
     }
 }
 
+/// The Collection family's status read-out, as a free function so the sibling Géneros shelves
+/// reach it through `screens::registry` (a screen never names another screen directly).
+pub(crate) fn status_overlay<'a>(
+    collection: Option<&'a Collection>,
+    tick: u32,
+    measure: &dyn crate::ui::machine::Measure,
+    favorites: bool,
+) -> StatusOverlay<'a> {
+    CollectionScreen::status_overlay(collection, tick, measure, favorites)
+}
+
 pub(crate) fn member_label(item: &CatalogMovie) -> String {
     if crate::route::card_labels() == 2 {
         return String::new();

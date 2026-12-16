@@ -683,6 +683,10 @@ impl CardKeys {
 
 /// What a card page (Person, Collection) leaves behind on a push: its [`CardKeys`] and whether an
 /// explicit press had marked the header.
+/// The Collection family's status read-out, reachable by sibling screens only through the
+/// registry: a screen never names another screen directly (`check-deps` sibling gate).
+pub(crate) use super::collection::status_overlay as collection_status_overlay;
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct CardPageMemory {
     pub(crate) cards: CardKeys,
