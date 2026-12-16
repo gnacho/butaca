@@ -3242,13 +3242,25 @@ impl DetailScreen {
             );
         }
         // The union of the two sites that DRAW it: this page's own disc, and the full-trailer
-        // transport's scrim (`player_hud::draw_scrim`, under `trailer_ctl`).
-        if self.full_trailer() && self.trailer_ctl.visible() {
+        // transport's scrim (`player_hud::draw_scrim`, under `trailer_ctl`). The page's own disc
+        // is a stop in ordinary mode too (owner, 2026-12-16: "el botón de back no funciona"):
+        // the dispatcher's BACK group is only the keyboard half, and without this stop the drawn
+        // disc answered no pointer press at all.
+        if self.full_trailer() {
+            if self.trailer_ctl.visible() {
+                crate::ui::widgets::back_control_stop_at(
+                    f,
+                    self.entry,
+                    crate::screens::registry::HEADER_CRUMB,
+                    crate::ui::widgets::detail_back_frame(),
+                );
+            }
+        } else {
             crate::ui::widgets::back_control_stop_at(
                 f,
                 self.entry,
                 crate::screens::registry::HEADER_CRUMB,
-                crate::ui::widgets::detail_back_frame(),
+                crate::ui::detail_layout::BACK_DISC,
             );
         }
     }
