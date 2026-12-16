@@ -561,29 +561,12 @@ impl RootPage {
         (c.y + 917.0 + 2.0 * 144.0 + 110.0 + 40.0 - 1080.0).max(0.0)
     }
 
-    /// The block the appearance panel draws between the section title and its first control: a
-    /// focus outline made of four strips, the same face the rail's cursor wears.
-    fn focus_outline(p: Painter, rect: Rect) {
-        Self::focus_outline_rounded(p, rect, 0.0);
-    }
-
-    /// [`Self::focus_outline`] on a control with a corner: the reference's `.h` rule
-    /// (`outline: 3px solid #fff; outline-offset: 2px`) follows the face's border-radius, so a
-    /// card, disc or segment wears a rounded ring, not a square around a round face. `radius` is
-    /// the control's own corner radius; the outer edge is `radius + offset + width`, as in CSS.
-    fn focus_outline_rounded(p: Painter, rect: Rect, radius: f32) {
-        const RING: f32 = theme::CONTROL_FOCUS_W;
-        const OFFSET: f32 = theme::CONTROL_FOCUS_OFFSET;
-        let col = theme::CONTROL_FOCUS_OUTLINE;
-        let f = rect.inset(-(OFFSET + RING));
-        if radius >= 0.5 {
-            p.rring(f, radius + OFFSET + RING, RING, col);
-            return;
-        }
-        p.rect(Rect::new(f.x, f.y, f.w, RING), 0.0, col, col, 0.0);
-        p.rect(Rect::new(f.x, f.y + f.h - RING, f.w, RING), 0.0, col, col, 0.0);
-        p.rect(Rect::new(f.x, f.y + RING, RING, f.h - 2.0 * RING), 0.0, col, col, 0.0);
-        p.rect(Rect::new(f.x + f.w - RING, f.y + RING, RING, f.h - 2.0 * RING), 0.0, col, col, 0.0);
+    /// **The Settings family's focus treatment** is the lavender one the rest of the app wears
+    /// (`widgets::focus_plate` on rows and the rail, `widgets::focus_ring` on the round faces).
+    /// The mockup's white `.h` outline read as a hard white box around a full-width row from the
+    /// couch (owner, 2026-12-16), so nothing in this page draws an outline box any more.
+    fn focus_row(p: Painter, rect: Rect) {
+        crate::ui::widgets::focus_plate(p, rect, 14.0);
     }
 
     /// One text at a rect, cap-top; the caller's size and ink.
@@ -828,7 +811,14 @@ impl RootPage {
                 p.rect(plate, 0.0, theme::accent(), theme::accent(), 0.0);
             }
             if cursor == Some(stop) {
-                Self::focus_outline(p, plate);
+                // The rail's cursor: a lavender plate on an unlit stop, and a lavender rim INSIDE
+                // the accent plate when the cursor sits on the section that is already lit (the
+                // white outline left the lit stop as a hard white frame, owner 2026-12-16).
+                if is_lit {
+                    p.rring(plate.inset(2.0), 16.0, theme::FOCUS_RIM_W, theme::CARD_FOCUS_RING);
+                } else {
+                    crate::ui::widgets::focus_plate(p, plate, 16.0);
+                }
             }
             let ink = if is_lit {
                 theme::ink_on_accent()
@@ -1264,8 +1254,9 @@ impl RootPage {
         }
     }
 
-    /// One Apariencia leaf: the white focus outline when the cursor is on it, and the stop —
-    /// only while its rect is inside the main column's visible box.
+    /// One Apariencia leaf: the lavender focus treatment when the cursor is on it (a ring on the
+    /// round faces, the focus plate on the switch rows), and the stop — only while its rect is
+    /// inside the main column's visible box.
     fn appearance_stop(&self, f: &mut DrawFrame<'_, '_, InnerHost>, i: usize, rect: Rect) {
         let view = Self::main_view();
         if rect.y + rect.h <= view.y || rect.y >= view.y + view.h {
@@ -1281,7 +1272,11 @@ impl RootPage {
                 10..=15 => 12.0,
                 _ => 0.0,
             };
-            Self::focus_outline_rounded(f.painter, rect, radius);
+            if radius >= 0.5 {
+                crate::ui::widgets::focus_ring(f.painter, rect, radius);
+            } else {
+                Self::focus_row(f.painter, rect);
+            }
         }
         f.stop(f.painter, Stop {
             key,
@@ -1503,6 +1498,9 @@ impl RootPage {
         for s in 0..3 {
             let row = at(a.toggle_rows[s]);
             p.rect(Rect::new(row.x, row.y, row.w, 1.0), 0.0, line, line, 0.0);
+            // The focus plate goes UNDER the row's own ink: it is the row's ground, the way the
+            // hand-drawn rows in `draw_rows` paint their plate before their label.
+            self.appearance_stop(f, 16 + s, row);
             Self::draw_run(
                 p,
                 toggles[s].0,
@@ -1518,7 +1516,6 @@ impl RootPage {
             p.rect(sw, 23.0, track_col, track_col, 0.0);
             let kx = sw.x + if on { 43.0 } else { 5.0 };
             p.rect(Rect::new(kx, sw.y + 5.0, 36.0, 36.0), 18.0, theme::CHROME_TEXT, theme::CHROME_TEXT, 0.0);
-            self.appearance_stop(f, 16 + s, row);
         }
     }
 
@@ -2199,7 +2196,7 @@ impl RootPage {
             let focused = self.state.picker.is_none()
                 && f.cx.focus.current == Some(FocusKey { entry: self.entry, elem: i as u32 });
             if focused {
-                Self::focus_outline(p, rect);
+                Self::focus_row(p, rect);
             }
             let ink = if row.dim {
                 dim
@@ -3084,9 +3081,9 @@ mod tests {
         }
     }
 
-    /// **The `.h` focus outline follows the face's border-radius** (CSS: an outline follows the
-    /// element's corner radius): a theme card, an accent disc and a segmented option wear a
-    /// rounded ring at 3px + 2px offset, never a square around a round face.
+    /// **The focus ring follows the face's border-radius** and is the lavender ring, not a white
+    /// box: a theme card, an accent disc and a segmented option wear a rounded ring at 3px + 2px
+    /// offset around the face, never a square around a round face (owner, 2026-12-16).
     #[test]
     fn the_focus_outline_follows_each_rounded_control() {
         let _serial = crate::testlock::serial();
@@ -3117,6 +3114,48 @@ mod tests {
                 .count();
             assert_eq!(square, 0, "leaf {i}: no square outline strips");
         }
+    }
+
+    /// **A focused row lights as the lavender plate, never the mockup's white outline box**: the
+    /// owner's 2026-12-16 complaint ("el hover ese que es un cuadro blanco es horrible") retired
+    /// the `.h` outline on the full-width rows of Settings and the servers list. The row's focus is
+    /// one plate fill (tag 1) and one rim (tag 3) on `row.inset(2)`, with no outline strips at the
+    /// old outer frame.
+    #[test]
+    fn a_focused_row_lights_as_a_lavender_plate_not_a_white_box() {
+        let _serial = crate::testlock::serial();
+        let _session = crate::server::session::TempSession::new("row-focus-plate");
+        let mut page = RootPage::new(EntryId(0));
+        on_section(&mut page, Group::Playback);
+        let cx = context(0);
+        let log = crate::ui::draw_census::capture(|| {
+            let mut f = crate::ui::screen::DrawFrame::new(&cx, crate::ui::Painter::recording());
+            crate::gfx::without_frame_clear(|| Screen::<InnerHost>::draw(&mut page, &mut f));
+        });
+        let row = RootPage::row_rect(0);
+        let plate = row.inset(2.0);
+        let same = |r: &Rect, c: Rect| {
+            (r.x - c.x).abs() < 0.01
+                && (r.y - c.y).abs() < 0.01
+                && (r.w - c.w).abs() < 0.01
+                && (r.h - c.h).abs() < 0.01
+        };
+        assert_eq!(
+            log.iter().filter(|(tag, r)| *tag == 1 && same(r, plate)).count(),
+            1,
+            "one lavender plate fill on the row"
+        );
+        assert_eq!(
+            log.iter().filter(|(tag, r)| *tag == 3 && same(r, plate)).count(),
+            1,
+            "one lavender rim on the plate"
+        );
+        let ring = theme::CONTROL_FOCUS_W;
+        let strips = log
+            .iter()
+            .filter(|(tag, r)| *tag == 1 && (r.w - (row.w + 10.0)).abs() < 0.5 && (r.h - ring).abs() < 0.01)
+            .count();
+        assert_eq!(strips, 0, "no white outline strips around the row");
     }
 
     /// **Apariencia draws the mockup's controls and every press persists its own preference.**

@@ -3009,6 +3009,28 @@ where
     f.focus.current.and_then(|k| k.elem.index()) == Some(crate::ui::table_screen::CRUMB_ELEM)
 }
 
+/// **The lavender focus plate a full-width row lights with** when the cursor is on it (Settings,
+/// the servers list): the `FOCUS_PLATE` body under its lit top stop and the `FOCUS_RIM` edge, the
+/// same material the A-Z rail, the login rows and the season strip wear. The mockup's white `.h`
+/// outline around a 1316px row read as a hard white box from the couch (owner, 2026-12-16: "el
+/// hover ese que es un cuadro blanco es horrible"); a plate names the row without boxing it. The
+/// 2px inset keeps the row's own hairline edge visible instead of covering it.
+pub(crate) fn focus_plate(p: Painter, rect: Rect, radius: f32) {
+    let r = rect.inset(2.0);
+    p.rect(r, radius, theme::FOCUS_PLATE_TOP, theme::FOCUS_PLATE, 0.0);
+    p.rring(r, radius, theme::FOCUS_RIM_W, theme::FOCUS_RIM);
+}
+
+/// **The lavender ring a rounded control wears** when the cursor is on it (a theme card, an
+/// accent disc, a segment option): the mockup's `.h` geometry (3px stroke, 2px offset) in the
+/// focus ring's lavender instead of white.
+pub(crate) fn focus_ring(p: Painter, rect: Rect, radius: f32) {
+    const RING: f32 = theme::CONTROL_FOCUS_W;
+    const OFFSET: f32 = theme::CONTROL_FOCUS_OFFSET;
+    let f = rect.inset(-(OFFSET + RING));
+    p.rring(f, radius + OFFSET + RING, RING, theme::CARD_FOCUS_RING);
+}
+
 /// Register the visible Back control as a pointer stop at its drawn frame.
 pub(crate) fn back_control_stop<H: crate::ui::machine::Host>(
     f: &mut crate::ui::screen::DrawFrame<'_, '_, H>,

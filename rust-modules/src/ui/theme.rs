@@ -369,12 +369,15 @@ pub const PLAYER_DISC_FOCUS_RING: [f32; 4] = with_a(WHITE, 0.60);
 pub const MENU_PANEL_RIM: [f32; 4] = with_a(WHITE, 0.12);
 /// The mockup's `.opt` (a row of the player's track/options menu): a white 12% wash, no outline.
 pub const MENU_ROW_FOCUS_FILL: [f32; 4] = with_a(WHITE, 0.12);
-/// The mockup's `.h` (a Settings control) and `.ss` (the season stripe): a 3px white outline at a
-/// 2px offset.
+/// The white a focused keyed control wears (its rim, a `.btn` face), and the geometry of the
+/// lavender focus ring Settings rounds to each face (`widgets::focus_ring`). Settings rows and
+/// the rail no longer draw the mockup's `.h` white outline: owner, 2026-12-16, the white box was
+/// "horrible" and the lavender focus plate replaced it.
 pub const CONTROL_FOCUS_OUTLINE: [f32; 4] = WHITE;
 pub const CONTROL_FOCUS_W: f32 = 3.0;
 pub const CONTROL_FOCUS_OFFSET: f32 = 2.0;
-/// Kept as the chip ring's old name while its one caller moves to the `.cb` rule.
+/// The ring a focused rounded Settings control wears (`widgets::focus_ring`): the lavender ring
+/// of the 2026-12-14 pass. Cards over artwork use the accent instead ([`card_focus_ring`]).
 pub const CARD_FOCUS_RING: [f32; 4] = LAVENDER_300;
 /// **The accent as INK** — selected tab words, active-filter values, `ACTIVO` tags, kickers.
 /// [`ACCENT`] itself is a FILL colour and measures ~4.4:1 as text; this stop clears ~6:1.
