@@ -1071,6 +1071,6 @@ fn owned_search_content_probe_reports_zone_row_col_pill_and_card_as_focus_moves(
     for i in 21..30 { frame(&mut d, &mut rig, AppArg::Search, tick(i), vec![]); }
     let on_strip = content_probe(&d, &rig);
     assert!(on_strip.contains("zone=Strip"), "Up from the field must reach the shared strip: {on_strip}");
-    assert!(on_strip.contains(" row=-1 col=-1 recent=-1 pill=2 card=0 "),
-        "the Search pill (Home, Favorites, Search — no library tabs seeded here) sits at index 2, off this screen's own groups: {on_strip}");
+    assert!(on_strip.contains(" row=-1 col=-1 recent=-1 pill=-1 card=0 "),
+        "the bar's own Search/Settings disc is a strip stop, not a pill, and off this screen's own groups: {on_strip}");
 }

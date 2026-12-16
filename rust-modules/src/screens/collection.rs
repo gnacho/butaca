@@ -227,6 +227,10 @@ impl CollectionScreen {
     }
 
     fn activate_strip<H: ContentLike + CollectionLike>(&self, elem: u32, fx: &mut Effects<'_, H>) -> Handled {
+        if elem == crate::screens::registry::CHROME_SETTINGS_ELEM {
+            fx.push(crate::ui::machine::Fx::App(AppFx::Loop(crate::screens::registry::LoopReq::AccountSettings)));
+            return Handled::Yes;
+        }
         if !self.id.is_listing() { return Handled::No; }
         let library = self.id.library_view();
         let req = match elem.checked_sub(crate::ui::dispatch::STRIP_BASE) {

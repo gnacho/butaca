@@ -1200,6 +1200,10 @@ impl HomeScreen {
     }
 
     fn activate<H: HomeLike>(&mut self, elem: u32, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) {
+        if elem == crate::screens::registry::CHROME_SETTINGS_ELEM {
+            fx.push(Fx::App(AppFx::Loop(crate::screens::registry::LoopReq::AccountSettings)));
+            return;
+        }
         if let Some(req) = Self::request_for_strip(elem) {
             fx.push(Fx::App(AppFx::Home(req)));
             return;

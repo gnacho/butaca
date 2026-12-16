@@ -2485,6 +2485,24 @@ pub(crate) const CHIP_FRAME: Rect = Rect::new(
     CHIP_D,
 );
 
+/// The bar's right-hand action discs — Settings and, to its left, Search (owner, 2026-12-16:
+/// "buscador junto con ajustes"). Same 56px circle and 16px gap as the mockup's right group
+/// (`#topbar` discs 56, gap 16), on the bar's own line, left of the profile chip.
+pub(crate) const TOP_DISC_D: f32 = CHIP_D;
+pub(crate) const TOP_DISC_GAP: f32 = CLOCK_GAP;
+pub(crate) const SETTINGS_DISC_FRAME: Rect = Rect::new(
+    CHIP_FRAME.x - TOP_DISC_GAP - TOP_DISC_D,
+    TOP_BAR_LINE_Y,
+    TOP_DISC_D,
+    TOP_DISC_D,
+);
+pub(crate) const SEARCH_DISC_FRAME: Rect = Rect::new(
+    SETTINGS_DISC_FRAME.x - TOP_DISC_GAP - TOP_DISC_D,
+    TOP_BAR_LINE_Y,
+    TOP_DISC_D,
+    TOP_DISC_D,
+);
+
 /// **The focused capsule's rect — the ONE expression, drawn and priced from the same place.**
 ///
 /// [`profile_chip_with`] draws this and [`CHIP_CAP_MAX_R`] prices it, and until 2026-08-21 they were two
@@ -2977,6 +2995,22 @@ pub(crate) fn draw_back_control_at(p: Painter, focused: bool, frame: Rect) {
 /// without it (Detail's Back, Home, Search and Settings): the lit one is a FILLED #7373CB plate
 /// with a white glyph, the same treatment a focused control wears (the owner's 2026-11-10 pass:
 /// hover and Back share one tone); at rest it is the unkeyed dark disc.
+/// **A right-hand action disc of the shared bar** (Search, Settings): the mockup's 56px circle at
+/// `rgba(255,255,255,0.08)` with a white glyph; the accent plate with the accent ink when it is
+/// focused or names the page that is up (the gear on Ajustes, the magnifier on Buscar).
+pub(crate) fn draw_bar_disc(p: Painter, lit: bool, icon: crate::ui::icons::Icon, frame: Rect) {
+    let fill = if lit { theme::accent() } else { theme::with_a(theme::CHROME_TEXT, 0.08) };
+    let ink = if lit { theme::ink_on_accent() } else { theme::CHROME_TEXT };
+    p.rect(frame, frame.w * 0.5, fill, fill, 0.0);
+    let isz = 26.0f32;
+    crate::ui::icons::draw(
+        p,
+        icon,
+        Rect::new(frame.x + (frame.w - isz) * 0.5, frame.y + (frame.h - isz) * 0.5, isz, isz),
+        ink,
+    );
+}
+
 pub(crate) fn draw_own_disc(p: Painter, focused: bool, icon: crate::ui::icons::Icon, frame: Rect) {
     let lit = focused;
     let button = CircleButton::new(std::ptr::null())
@@ -5955,7 +5989,7 @@ pub(crate) fn overscan_rects(out: &mut Vec<(&'static str, Rect)>) {
     out.push((
         "top tab track (widest)",
         Rect::new(
-            (crate::ui::consts::SCR_W - tw) * 0.5,
+            TAB_SLOT_LEFT,
             TAB_PILL_Y - TAB_TRACK_PAD,
             tw,
             TAB_PILL_H + 2.0 * TAB_TRACK_PAD,
@@ -5964,12 +5998,14 @@ pub(crate) fn overscan_rects(out: &mut Vec<(&'static str, Rect)>) {
     out.push((
         "top tab pill row",
         Rect::new(
-            (crate::ui::consts::SCR_W - TAB_VIEW_MAX) * 0.5,
+            TAB_SLOT_LEFT + TAB_TRACK_PAD,
             TAB_PILL_Y,
             TAB_VIEW_MAX,
             TAB_PILL_H,
         ),
     ));
+    out.push(("search disc", SEARCH_DISC_FRAME));
+    out.push(("settings disc", SETTINGS_DISC_FRAME));
     out.push(("profile chip", CHIP_FRAME));
     out.push(("profile chip, focused capsule", CHIP_CAP_MAX));
 }
@@ -6929,11 +6965,10 @@ impl TabGeometry<'_> {
 /// The one geometry expression consumed by both paint and the container's keyed members.
 fn tab_geometry(widths: &[f32], scroll: f32) -> TabGeometry<'_> {
     let view_w = tab_view_w(widths);
-    // **The pill group is CENTRED, not anchored** (Litefin, 2026-12-06): the reference lays the
-    // wordmark, the nav and the right-hand discs out as three flex slots with `justify-content:
-    // center` on the middle one, so the group sits on the screen's axis whatever its width is.
-    let track_w = view_w + 2.0 * TAB_TRACK_PAD;
-    let x0 = (crate::ui::consts::SCR_W - track_w) * 0.5 + TAB_TRACK_PAD;
+    // **The pill group is LEFT-aligned after the brand** (owner, 2026-12-16: "falta alinear menu a
+    // la izquierda"): it starts at the reference's own left slot (`TAB_SLOT_LEFT`, the wordmark's
+    // 260 box plus the header's 40 gap) and grows right, scrolling once it reaches `TAB_VIEW_MAX`.
+    let x0 = TAB_SLOT_LEFT + TAB_TRACK_PAD;
     let clip = Rect::new(x0, TAB_PILL_Y, view_w, TAB_PILL_H);
     TabGeometry {
         widths,

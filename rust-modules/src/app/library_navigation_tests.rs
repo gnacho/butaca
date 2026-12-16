@@ -47,6 +47,7 @@ fn library_strip_profile_navigation_and_armed_pill_use_the_actual_engine_identit
             row.extend(crate::collection::LibView::tabs(crate::browse::SecKind::Movie)
                 .iter().map(|view| crate::app::chrome::view_key(*view)));
             row.push(base + 3);
+            row.push(crate::screens::registry::CHROME_SETTINGS_ELEM);
             row
         }
     );

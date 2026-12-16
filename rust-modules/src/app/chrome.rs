@@ -138,9 +138,6 @@ impl ChromeSnapshot {
                 self.icons.push(None);
                 self.keys.push(view_key(view));
             }
-            self.labels.push(String::new());
-            self.icons.push(Some(crate::ui::icons::Icon::Search));
-            self.keys.push(STRIP_BASE + 3);
             self.widths = widgets::tab_widths(&self.labels, &self.icons, measure);
             self.tabs_generation = Some(generation);
         }
@@ -173,9 +170,6 @@ impl ChromeSnapshot {
             self.labels.push(String::new());
             self.icons.push(Some(crate::ui::icons::Icon::Heart));
             self.keys.push(STRIP_BASE + 6);
-            self.labels.push(String::new());
-            self.icons.push(Some(crate::ui::icons::Icon::Search));
-            self.keys.push(STRIP_BASE + 3);
             self.widths = widgets::tab_widths(&self.labels, &self.icons, measure);
             self.tabs_generation = Some(generation);
         }
@@ -258,6 +252,18 @@ impl ChromeSnapshot {
         out.clear();
         out.push(StripMember::new(STRIP_BASE + 4, widgets::CHIP_FRAME));
         widgets::tab_members(&self.widths, &self.keys, selected, self.focus(focus), scroll, out);
+        // The bar's two right-hand action discs, after the pills: Search sits closest to the nav,
+        // Settings between it and the profile chip.
+        out.push(StripMember::new(STRIP_BASE + 3, widgets::SEARCH_DISC_FRAME));
+        out.push(StripMember::new(
+            crate::screens::registry::CHROME_SETTINGS_ELEM,
+            widgets::SETTINGS_DISC_FRAME,
+        ));
+    }
+
+    /// Is the Settings surface the page this bar is wearing? (Its gear stays lit.)
+    pub(crate) fn settings_mode(&self) -> bool {
+        self.mode == ChromeMode::Settings
     }
 
     #[cfg(test)]
@@ -333,9 +339,9 @@ mod tests {
             profile_generation: Some(crate::server::session::current_gen()), ..Default::default()
         };
         snapshot.refresh(&crate::ui::fixture::FixtureMeasure, directory.view());
-        assert_eq!(snapshot.keys, vec![STRIP_BASE, STRIP_BASE + 1, STRIP_BASE + 2, STRIP_BASE + 6, STRIP_BASE + 3]);
-        assert_eq!(snapshot.labels, ["", "Movies", "TV Shows", "", ""],
-            "Inicio, Favoritos y Buscar son iconos; las bibliotecas nombran su tipo");
+        assert_eq!(snapshot.keys, vec![STRIP_BASE, STRIP_BASE + 1, STRIP_BASE + 2, STRIP_BASE + 6]);
+        assert_eq!(snapshot.labels, ["", "Movies", "TV Shows", ""],
+            "Inicio y Favoritos son iconos; Buscar es el disco de la derecha, no una píldora");
         let marks: Vec<_> = snapshot.icons.iter().map(|i| i.map(|i| format!("{i:?}"))).collect();
         assert_eq!(
             marks,
@@ -344,15 +350,15 @@ mod tests {
                 None,
                 None,
                 Some("Heart".to_string()),
-                Some("Search".to_string()),
             ],
-            "the second comp marks Inicio, Favoritos and Buscar; the library kinds keep their words"
+            "Inicio y Favoritos son iconos; las bibliotecas nombran su tipo"
         );
         let mut members = Vec::new();
         snapshot.members(0, None, 0.0, &mut members);
         assert_eq!(members.iter().map(|member| member.elem).collect::<Vec<_>>(),
             vec![STRIP_BASE + 4, STRIP_BASE, STRIP_BASE + 1, STRIP_BASE + 2,
-                STRIP_BASE + 6, STRIP_BASE + 3]);
+                STRIP_BASE + 6, STRIP_BASE + 3, crate::screens::registry::CHROME_SETTINGS_ELEM],
+            "the chip, the pills, then the bar's Search and Settings discs");
         let chip = members[0].target;
         assert_eq!((chip.x, chip.y, chip.w, chip.h),
             (widgets::CHIP_FRAME.x, widgets::CHIP_FRAME.y, widgets::CHIP_FRAME.w, widgets::CHIP_FRAME.h),
@@ -374,11 +380,10 @@ mod tests {
         let views: Vec<u32> = LibView::tabs(SecKind::Show).iter().map(|v| view_key(*v)).collect();
         let mut want = vec![BACK_KEY];
         want.extend(views);
-        want.push(STRIP_BASE + 3);
         assert_eq!(snapshot.keys, want);
         assert_eq!(snapshot.labels[0], "", "Back is a bare mark");
         assert_eq!(snapshot.labels[1], "TV Shows", "the first tab is the library's own kind");
-        assert_eq!(snapshot.labels.len(), 1 + 6 + 1, "Series has six Jellyfin-TV tabs without Redes");
+        assert_eq!(snapshot.labels.len(), 1 + 6, "Series has six Jellyfin-TV tabs without Redes; Search is the bar's disc");
         assert_eq!(snapshot.view_selection(LibView::Upcoming), 3);
         assert_eq!(LibView::from_strip_key(view_key(LibView::Episodes)), Some(LibView::Episodes));
         assert!(!LibView::tabs(SecKind::Show).contains(&LibView::Studios), "Redes is gone");
@@ -386,7 +391,7 @@ mod tests {
 
         snapshot.set_mode(ChromeMode::Global);
         snapshot.refresh(&crate::ui::fixture::FixtureMeasure, directory.view());
-        assert_eq!(snapshot.keys, vec![STRIP_BASE, STRIP_BASE + 1, STRIP_BASE + 2, STRIP_BASE + 6, STRIP_BASE + 3]);
+        assert_eq!(snapshot.keys, vec![STRIP_BASE, STRIP_BASE + 1, STRIP_BASE + 2, STRIP_BASE + 6]);
     }
 
     /// **While Settings is up the bar has no Home pill** (2026-12-15): Back is the way out there.
@@ -399,8 +404,8 @@ mod tests {
         };
         snapshot.set_mode(ChromeMode::Settings);
         snapshot.refresh(&crate::ui::fixture::FixtureMeasure, directory.view());
-        assert_eq!(snapshot.keys, vec![STRIP_BASE + 1, STRIP_BASE + 2, STRIP_BASE + 6, STRIP_BASE + 3]);
-        assert_eq!(snapshot.labels, ["Movies", "TV Shows", "", ""]);
+        assert_eq!(snapshot.keys, vec![STRIP_BASE + 1, STRIP_BASE + 2, STRIP_BASE + 6]);
+        assert_eq!(snapshot.labels, ["Movies", "TV Shows", ""]);
     }
 
     #[test]
@@ -410,8 +415,8 @@ mod tests {
             profile_generation: Some(crate::server::session::current_gen()), ..Default::default()
         };
         snapshot.refresh(&crate::ui::fixture::FixtureMeasure, directory.view());
-        assert_eq!(snapshot.keys, vec![STRIP_BASE, STRIP_BASE + 1, STRIP_BASE + 2, STRIP_BASE + 5, STRIP_BASE + 6, STRIP_BASE + 3]);
-        assert_eq!(snapshot.labels, ["", "Movies", "TV Shows", "Other Videos", "", ""]);
+        assert_eq!(snapshot.keys, vec![STRIP_BASE, STRIP_BASE + 1, STRIP_BASE + 2, STRIP_BASE + 5, STRIP_BASE + 6]);
+        assert_eq!(snapshot.labels, ["", "Movies", "TV Shows", "Other Videos", ""]);
         // **The second comp marks three of the six**: Inicio, Favoritos and Buscar are icon items
         // there, the three library kinds keep their words.
         let marks: Vec<_> = snapshot.icons.iter().map(|i| i.map(|i| format!("{i:?}"))).collect();
@@ -423,7 +428,6 @@ mod tests {
                 None,
                 None,
                 Some("Heart".to_string()),
-                Some("Search".to_string()),
             ],
         );
         assert_eq!(pill_at(directory.view(), 3), Pill::Section(SecKind::Video));

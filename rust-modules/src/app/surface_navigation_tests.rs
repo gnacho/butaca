@@ -1106,10 +1106,14 @@ fn search_route_steps_the_shared_strip_so_its_published_rects_do_not_go_stale() 
     rig.capture_chrome(&mut d);
 
     let base = crate::ui::dispatch::STRIP_BASE;
-    let search_member = |d: &Dispatcher<AppHost>| {
-        d.nav.tabs.strip.iter().find(|m| m.elem == base + 3).copied().expect("Search pill published")
+    // Search is the bar's own disc now, not a pill: the pill whose rect the stale scroll moved
+    // is the row's first one.
+    let pill_member = |d: &Dispatcher<AppHost>| {
+        let members = &d.nav.tabs.strip;
+        members.iter().skip(1).find(|m| m.elem < base + 3).copied()
+            .or_else(|| members.last().copied()).expect("a strip pill published")
     };
-    let before = search_member(&d);
+    let before = pill_member(&d);
     let stale_gap = (before.drawn.x - before.target.x).abs();
     assert!(stale_gap > 10.0,
         "the synthetic wide vocabulary must actually leave the scroll away from Search's own target; gap={stale_gap}");
@@ -1121,7 +1125,7 @@ fn search_route_steps_the_shared_strip_so_its_published_rects_do_not_go_stale() 
         rig.update_home_chrome(&mut d, &mut glass, 1.0 / 60.0);
     }
 
-    let after = search_member(&d);
+    let after = pill_member(&d);
     let settled_gap = (after.drawn.x - after.target.x).abs();
     assert!(settled_gap < 1.0,
         "the strip's published rect must travel to its target once Search steps it each frame \

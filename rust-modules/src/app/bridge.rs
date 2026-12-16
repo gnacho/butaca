@@ -783,7 +783,13 @@ impl Bridge {
                 crate::app::chrome::pill_of(self.directory.view(), crate::app::chrome::Pill::Favorites)
                     .unwrap_or(0) as u32
             } else { 0 };
-            let selected = self.navigation_presentation().view_tab.unwrap_or(self.chrome_selection) as i32;
+            // Settings and Search mark no pill: Settings is not a destination and Search is the
+            // bar's own right-hand disc, not a tab (owner, 2026-12-16).
+            let selected = if settings || search {
+                -1
+            } else {
+                self.navigation_presentation().view_tab.unwrap_or(self.chrome_selection) as i32
+            };
             self.chrome.members(selected, Self::bar_focus(d), self.strip.scroll_pos(), &mut d.nav.tabs.strip);
         } else {
             d.nav.tabs.strip.clear();
@@ -852,6 +858,8 @@ impl Bridge {
         // **Settings marks no pill**: its bar has no Home entry and Settings is not a destination;
         // 0 would light the first library tab (owner, 2026-12-15).
         if settings_up(d) { return -1; }
+        // **Search marks no pill**: it is the bar's own magnifier disc now (owner, 2026-12-16).
+        if matches!(d.top_arg(), Some(AppArg::Search)) { return -1; }
         self.navigation_presentation()
             .view_tab
             .map(|t| t as i32)
@@ -1359,7 +1367,7 @@ fn clock_text() -> std::ffi::CString {
 }
 
 impl Rig<AppHost> for Bridge {
-    fn draw_chrome(&mut self, arg: &AppArg, _parts: &CxParts<u32>,
+    fn draw_chrome(&mut self, arg: &AppArg, parts: &CxParts<u32>,
         nav: crate::ui::screen::NavPresentation,
         glass: Option<&mut crate::ui::frame::glass::GlassPlan>) {
         if !Self::draws_chrome_for(arg) { return; }
@@ -1421,6 +1429,22 @@ impl Rig<AppHost> for Bridge {
         let chrome = self.chrome.read(self.strip.chip_expand_pos());
         self.strip.draw(chrome.labels, p, glass.tab_band_mut());
         let bar_face = glass.tab_face();
+        // The bar's two right-hand action discs — Search and Settings (owner, 2026-12-16:
+        // "buscador junto con ajustes"): the accent plate when focused or when they name the
+        // page that is up (Settings on Ajustes, Search on Buscar).
+        let focus_elem = parts.focus.current.map(|key| key.elem);
+        let search_lit = focus_elem == Some(crate::ui::dispatch::STRIP_BASE + 3)
+            || matches!(arg, AppArg::Search);
+        let settings_lit = focus_elem == Some(crate::screens::registry::CHROME_SETTINGS_ELEM)
+            || self.chrome.settings_mode();
+        crate::ui::widgets::draw_bar_disc(
+            p, search_lit, crate::ui::icons::Icon::Search,
+            crate::ui::widgets::SEARCH_DISC_FRAME,
+        );
+        crate::ui::widgets::draw_bar_disc(
+            p, settings_lit, crate::ui::icons::Icon::Settings,
+            crate::ui::widgets::SETTINGS_DISC_FRAME,
+        );
         crate::ui::widgets::profile_chip_with(p, chrome.profile, chrome.chip_expand, bar_face);
         // The mockup's clock: 17px/700 `--muted`, right-aligned on the 72px margin, centred on the
         // bar's line. The chip sits one gap left of it (Settings moved into the profile menu, #503).
@@ -2125,9 +2149,15 @@ fn page_probe(d: &Dispatcher<AppHost>, rig: &Bridge) -> String {
         // group space (`SearchScreen::probe`'s doc), so asking the screen about them would just
         // be asking it about a `FocusKey` it has no group for and getting the same default back.
         let top = rig.chrome.focus(focus);
+        let on_bar_disc = focus.map(|k| k.elem).is_some_and(|elem| {
+            elem == crate::screens::registry::CHROME_SETTINGS_ELEM
+                || elem == crate::ui::dispatch::STRIP_BASE + 3
+        });
         let (zone, row, col, recent, card) = match top {
             crate::ui::widgets::TopFocus::Chip => ("Chip", -1i64, -1i64, -1i64, false),
             crate::ui::widgets::TopFocus::Pill(_) => ("Strip", -1i64, -1i64, -1i64, false),
+            // The bar's own Search/Settings discs are strip stops without a pill index.
+            crate::ui::widgets::TopFocus::Away if on_bar_disc => ("Strip", -1i64, -1i64, -1i64, false),
             crate::ui::widgets::TopFocus::Away => search.probe(focus),
         };
         let pill = match top { crate::ui::widgets::TopFocus::Pill(i) => i as i64, _ => -1 };

@@ -231,6 +231,11 @@ impl SearchScreen {
 
     fn activate<H: SearchLike>(&mut self, elem: u32, held: bool, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> Handled {
         if let Some(tab) = elem.checked_sub(crate::ui::dispatch::STRIP_BASE) {
+            if tab == 8 {
+                self.keyboard(false, true, fx);
+                fx.push(Fx::App(AppFx::Loop(crate::screens::registry::LoopReq::AccountSettings)));
+                return Handled::Yes;
+            }
             let request = match tab {
                 0 => SearchReq::Tab(HomeTab::Home), 1 => SearchReq::Tab(HomeTab::Movies),
                 2 => SearchReq::Tab(HomeTab::Shows), 3 => return Handled::Yes,
