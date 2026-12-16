@@ -5868,6 +5868,13 @@ const TAB_PILL_PAD: f32 = 26.0;
 /// makes its capsule and this track one band.
 /// 6px of `#mainnav` padding plus its 1px border: the track's outer edge sits 7px from a pill.
 pub(crate) const TAB_TRACK_PAD: f32 = 6.0;
+/// Whether the shared bar draws the rounded TRACK behind its destination pills at all. The owner
+/// dropped it on 2026-12-16 ("quita el recuadro ese del menú, color blanco blanquecino"): the
+/// reference's `rgba(255,255,255,.06)` capsule and its 1px white rim read as a faint white box
+/// around the menu. `TAB_TRACK_PAD` stays 6 so the pills and the profile chip keep their place —
+/// only the material is dropped, not the geometry.
+pub(crate) const DRAW_TAB_TRACK: bool = false;
+
 /// `#mainnav button { border-radius: 10px }` — the second comp's tab plates are rounded squares, and
 /// this is the radius the tracked strip draws them at (the season strip keeps its capsule).
 pub(crate) const TAB_PILL_RAD: f32 = 16.0;
@@ -7084,7 +7091,7 @@ impl StripRender {
         // on every screen wearing the bar, for as long as the app was open.
         // **The second comp has no track**, so nothing is solved, sampled or glass-plated for one:
         // the row's items are its only surface. `TAB_TRACK_PAD` is the flag (`0` = no track).
-        let glass_on = TAB_TRACK_PAD > 0.0 && tab_glass_on(track.w);
+        let glass_on = DRAW_TAB_TRACK && TAB_TRACK_PAD > 0.0 && tab_glass_on(track.w);
         let groundlog = ground_log_armed();
         // …and FASTER while a polarity is being decided: the decision is gated on two independent
         // readings, so the sampler's rate is the decision's rate, and every frame of it is spent
@@ -7209,7 +7216,7 @@ impl StripRender {
                 // The ring is white in both weights: it was a PAIR while the track had two
                 // polarities, an ink line for the light one and a light line for the dark, and the
                 // ink half went with the polarity.
-            } else {
+            } else if DRAW_TAB_TRACK {
                 // …and the same here: the chain refused, so the flat dark material is what draws —
                 // said to the spring, not to the value the spring publishes. See the note below.
                 p.rect_rimmed(
@@ -7235,7 +7242,7 @@ impl StripRender {
             // was a reported bug twice over: the write clobbered a value the spring owned, so the
             // next frame cut it back, and the hysteresis read the same clobbered value and walked
             // the committed polarity across with it. Both are gone with the polarity itself.
-            if TAB_TRACK_PAD > 0.0 {
+            if DRAW_TAB_TRACK && TAB_TRACK_PAD > 0.0 {
                 p.rect_rimmed(
                     track,
                     track.h * 0.5,
