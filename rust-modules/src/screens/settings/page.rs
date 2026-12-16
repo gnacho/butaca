@@ -1614,7 +1614,10 @@ impl RootPage {
                 self.rebuild(self.active().sel);
             }
             Action::Servers => fx.push(Fx::Nav(NavOp::Push(SettingsPage::Servers))),
-            Action::AddServer => fx.push(Fx::App(AppFx::Loop(super::super::registry::LoopReq::JfQuickConnect))),
+            // *Añadir servidor* names the address-and-account form: the password sign-in, not
+            // the code flow (that door is the picker's *Conexión rápida*, and the form itself
+            // still offers the code row).
+            Action::AddServer => fx.push(Fx::App(AppFx::Loop(super::super::registry::LoopReq::JfAddServer))),
             // **Desconectar asks first** (2026-12-14): it signs this TV out of the server and
             // lands on the sign-in screen, which is too much to happen on one press.
             Action::SignOut => {
