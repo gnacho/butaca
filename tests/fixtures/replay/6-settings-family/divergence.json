@@ -1,9 +1,9 @@
 {
-  "expected": "0x1ffe3f57fdafe582",
-  "first_frame": 1,
+  "expected": "0x3c9a83c513259350",
+  "first_frame": 36,
   "from_state_fp": 13135518034671178006,
-  "got": "0xd2c8653d31ebadec",
+  "got": "0x0d25443f2f3f9670",
   "preceding_event_kinds": [],
-  "reason": "chrome top bar moved: menu left-aligned after the wordmark, search and settings discs beside the profile chip, no Search pill",
+  "reason": "the Settings bar keeps the Home icon again (owner, 2026-12-16)",
   "to_state_fp": 13135518034671178006
 }
