@@ -10,6 +10,7 @@ use crate::catalog::CatalogMovie;
 use crate::collection::{Collection, CollectionRef, CollectionStatus, CollectionTarget, PAGE_SIZE};
 use crate::stores::collection::CollectionCmd;
 use crate::ui::card_row::{self, CardRow, RowStyle};
+use crate::ui::linked_heading::LinkedHeading;
 use crate::ui::consts::{CARD_DY, GRID_TOP_Y, K_SCROLL, MARGIN_X, MARGIN_Y, SCR_H, SCR_W, TITLE_DY, UNDER_LABEL_AIR};
 use crate::ui::machine::{Canon, Cx, Edge, Effects, EntryId, GroupId, Handled, InputEvent, InputKind, Key, Leave, LogicalState, Machine, Tick};
 use crate::ui::present::Provenance;
@@ -22,7 +23,27 @@ use super::registry::{collection_status_overlay as status_overlay, AppFx, Collec
 /// The engine element of a tile: the flat position across the shelves, above the grid's own
 /// card range (0x1000) and below the chrome keys.
 const ELEM_BASE: u32 = 0x0001_0000;
+/// The engine element of a shelf's heading: the genre's name is a LINK to its complete listing
+/// (owner, 2026-12-16: "al pinchar en la palabra del genero tiene que filtrar por todas las
+/// peliculas de animacion"). Allocated above the cards' range so the two never collide.
+const HEADING_ELEM_BASE: u32 = 0x0002_0000;
 const RETRY_ELEM: u32 = 1;
+
+fn heading_elem(k: usize) -> u32 {
+    HEADING_ELEM_BASE + k as u32
+}
+
+fn heading_of(elem: u32) -> Option<usize> {
+    elem.checked_sub(HEADING_ELEM_BASE).map(|k| k as usize)
+}
+
+/// One shelf's linked heading: the genre name in the heading rung with the member count, a bare
+/// heading at rest and the shared linked control face when focused (person's Filmography pill).
+fn heading(shelf: &crate::collection::GenreShelf) -> LinkedHeading<'_> {
+    LinkedHeading::heading(&shelf.name, "\u{b7}")
+        .bounded(SCR_W - 2.0 * MARGIN_X)
+        .total(shelf.total)
+}
 const STRIP: GroupId = crate::ui::containers::tabs::STRIP;
 
 /// Heading cap top → card top, the shared shelf pitch (`TITLE_DY + CARD_DY`, 60).
@@ -152,6 +173,35 @@ impl GenreShelvesScreen {
         self.shelves(collection).get(k)?.items.get(i)
     }
 
+    /// The focused position: `(shelf, slot)` where slot 0 is the shelf's linked heading and
+    /// slots 1..=n are its cards.
+    fn located(&self, collection: &Collection, elem: u32) -> Option<(usize, usize)> {
+        if let Some(k) = heading_of(elem) {
+            return (k < self.shelves(collection).len()).then_some((k, 0));
+        }
+        self.locate(collection, elem).map(|(k, i)| (k, i + 1))
+    }
+
+    fn elem_in(&self, collection: &Collection, k: usize, slot: usize) -> Option<u32> {
+        if slot == 0 {
+            return (k < self.shelves(collection).len()).then(|| heading_elem(k));
+        }
+        self.elem_at(collection, k, slot - 1)
+    }
+
+    /// The collection link a heading opens: the genre's complete listing (`@genre/<id>/<kind>`),
+    /// the same grid the old genre card opened — every item the server has, not just this row.
+    fn genre_ref(&self, shelf: &crate::collection::GenreShelf) -> Option<CollectionRef> {
+        let crate::collection::Listing::View(_, kind) = self.id.listing()? else { return None };
+        Some(CollectionRef {
+            sid: self.id.sid,
+            rk: format!("@genre/{}/{}", shelf.id, kind.wire()),
+            sec: 0,
+            tag: 0,
+            name: shelf.name.clone(),
+        })
+    }
+
     fn row_cards_y(k: usize, scroll: f32) -> f32 {
         GRID_TOP_Y + k as f32 * shelf_pitch() - scroll
     }
@@ -181,7 +231,7 @@ impl GenreShelvesScreen {
         if self.synced != Some(key) {
             self.sync(collection);
         }
-        let focus = cx.focus.current.filter(|key| key.entry == self.entry).and_then(|key| self.locate(collection, key.elem));
+        let focus = cx.focus.current.filter(|key| key.entry == self.entry).and_then(|key| self.located(collection, key.elem));
         if let Some((k, _)) = focus {
             self.scroll_target = Self::scroll_for(collection, k);
         } else if focus.is_none() {
@@ -191,11 +241,11 @@ impl GenreShelvesScreen {
         let shelves = collection.shelves.as_ref().map(|s| s.as_slice()).unwrap_or(&[]);
         for k in 0..self.rows.len().min(shelves.len()) {
             let n = shelves[k].items.len();
-            let col = focus.and_then(|(fk, fi)| (fk == k).then_some(fi));
+            let col = focus.and_then(|(fk, slot)| (fk == k && slot >= 1).then_some(slot - 1));
             self.rows[k].update(n, col, &STYLE, t.dt());
         }
         self.scroll.step(self.scroll_target, K_SCROLL, t.dt());
-        let focused = focus.and_then(|(k, i)| shelves.get(k)?.items.get(i));
+        let focused = focus.and_then(|(k, slot)| (slot >= 1).then(|| shelves.get(k)?.items.get(slot - 1)).flatten());
         let first = shelves.first().and_then(|s| s.items.first());
         let target = PageGround::page_target(focused.or(first));
         if self.ground_seeded {
@@ -259,19 +309,22 @@ impl GenreShelvesScreen {
         let p = f.painter.alpha(f.page_alpha);
         let shelves = self.shelves(collection);
         let focus = f.focus.current.filter(|key| key.entry == self.entry);
-        let focused = focus.and_then(|key| self.locate(collection, key.elem));
+        let focused = focus.and_then(|key| self.located(collection, key.elem));
         for (k, shelf) in shelves.iter().enumerate() {
             let y_head = GRID_TOP_Y + k as f32 * shelf_pitch() - self.scroll.pos;
             let y_cards = y_head + SHELF_LABEL_H;
             if y_head > SCR_H || y_cards + STYLE.h < 0.0 {
                 continue;
             }
-            card_row::draw_heading(p, &shelf.name, "", MARGIN_X, y_head, SCR_W - 2.0 * MARGIN_X, f.measure);
+            let link = heading(shelf);
+            let measured = link.measure(f.measure);
+            let focus_t = f32::from(focused == Some((k, 0)));
+            link.draw(p, MARGIN_X, y_head, focus_t, &measured, f.measure);
             let row = match self.rows.get(k) {
                 Some(row) => row,
                 None => continue,
             };
-            let cur_col = focused.and_then(|(fk, fi)| (fk == k).then_some(fi as i32)).unwrap_or(-1);
+            let cur_col = focused.and_then(|(fk, slot)| (fk == k && slot >= 1).then_some((slot - 1) as i32)).unwrap_or(-1);
             card_row::strip(
                 p,
                 row,
@@ -287,6 +340,22 @@ impl GenreShelvesScreen {
                 |i| shelf.items.get(i).map(card_row::poster_label).unwrap_or_default(),
                 |_, _, _, _| {},
                 f.measure,
+            );
+        }
+        // The headings' pointer stops, after the tiles so an overlapping heading wins z-order:
+        // each genre's name is a link to its complete listing.
+        for (k, shelf) in shelves.iter().enumerate() {
+            let y_head = GRID_TOP_Y + k as f32 * shelf_pitch() - self.scroll.pos;
+            if y_head > SCR_H || y_head + SHELF_LABEL_H < 0.0 {
+                continue;
+            }
+            let link = heading(shelf);
+            let measured = link.measure(f.measure);
+            let rect = link.face_rect(MARGIN_X, y_head, 0.0, &measured);
+            link.stop(
+                f,
+                rect,
+                crate::ui::machine::FocusKey { entry: self.entry, elem: heading_elem(k) },
             );
         }
         // The pointer stops: every card of the shelves on screen, at its drawn box.
@@ -329,11 +398,12 @@ impl<H: ContentLike + CollectionLike> Focusable<H> for GenreShelvesScreen {
                 edge: [EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Stop, EdgeRule::Stop],
                 extent: Rect::new(
                     MARGIN_X,
-                    GRID_TOP_Y + k as f32 * shelf_pitch() - self.scroll_target + SHELF_LABEL_H,
+                    GRID_TOP_Y + k as f32 * shelf_pitch() - self.scroll_target,
                     SCR_W - 2.0 * MARGIN_X,
-                    STYLE.h,
+                    SHELF_LABEL_H + STYLE.h,
                 ),
-                len: shelf.items.len(),
+                // Slot 0 is the genre's linked heading, slots 1..=n its cards.
+                len: 1 + shelf.items.len(),
                 elem: ElemKind::Card,
             });
         }
@@ -359,25 +429,34 @@ impl<H: ContentLike + CollectionLike> Focusable<H> for GenreShelvesScreen {
         if *key == RETRY_ELEM && collection.status == CollectionStatus::Failed {
             return Some(GroupId(1));
         }
-        self.locate(collection, *key).map(|(k, _)| shelf_group(k))
+        self.located(collection, *key).map(|(k, _)| shelf_group(k))
     }
 
     fn neighbour(&self, key: crate::ui::machine::FocusKey<u32>, dir: Dir, cx: &Cx<'_, H>) -> Step<u32> {
         let Some(collection) = self.collection(cx) else { return Step::Edge };
-        let Some((k, i)) = self.locate(collection, key.elem) else { return Step::Edge };
+        let Some((k, slot)) = self.located(collection, key.elem) else { return Step::Edge };
         let shelves = self.shelves(collection);
-        let len = shelves.get(k).map_or(0, |s| s.items.len());
+        let len = shelves.get(k).map_or(0, |s| 1 + s.items.len());
         match dir {
-            Dir::Left if i > 0 => Step::Move(crate::ui::machine::FocusKey { entry: key.entry, elem: self.elem_at(collection, k, i - 1).unwrap() }),
-            Dir::Right if i + 1 < len => Step::Move(crate::ui::machine::FocusKey { entry: key.entry, elem: self.elem_at(collection, k, i + 1).unwrap() }),
-            Dir::Up if k > 0 => self.vertical(collection, key, k - 1, i),
-            Dir::Down if k + 1 < shelves.len() => self.vertical(collection, key, k + 1, i),
+            Dir::Left if slot > 0 => Step::Move(crate::ui::machine::FocusKey { entry: key.entry, elem: self.elem_in(collection, k, slot - 1).unwrap() }),
+            Dir::Right if slot + 1 < len => Step::Move(crate::ui::machine::FocusKey { entry: key.entry, elem: self.elem_in(collection, k, slot + 1).unwrap() }),
+            Dir::Up if k > 0 => self.vertical(collection, key, k - 1, slot, cx.measure),
+            Dir::Down if k + 1 < shelves.len() => self.vertical(collection, key, k + 1, slot, cx.measure),
             _ => Step::Edge,
         }
     }
 
     fn place(&self, key: &u32, cx: &Cx<'_, H>, at: At) -> Option<Placed> {
         let collection = self.collection(cx)?;
+        if let Some(k) = heading_of(*key) {
+            let shelf = self.shelves(collection).get(k)?;
+            let vertical = if at == At::Drawn { self.scroll.pos } else { self.scroll_target };
+            let y_head = Self::row_cards_y(k, vertical);
+            let link = heading(shelf);
+            let measured = link.measure(cx.measure);
+            let rect = link.face_rect(MARGIN_X, y_head, 0.0, &measured);
+            return Some(Placed { rect, rest_rect: rect, clip: Rect::FULL, index: Some(0) });
+        }
         match *key {
             RETRY_ELEM if collection.status == CollectionStatus::Failed => {
                 let rect = status_overlay(Some(collection), cx.tick.ms, cx.measure, true)
@@ -402,7 +481,7 @@ impl<H: ContentLike + CollectionLike> Focusable<H> for GenreShelvesScreen {
         let Some(collection) = self.collection(cx) else {
             return crate::ui::machine::FocusKey { entry: self.entry, elem: ELEM_BASE };
         };
-        if self.locate(collection, want.elem).is_some() {
+        if self.located(collection, want.elem).is_some() {
             return crate::ui::machine::FocusKey { entry: self.entry, elem: want.elem };
         }
         if want.elem == RETRY_ELEM && collection.status == CollectionStatus::Failed {
@@ -437,23 +516,41 @@ impl<H: ContentLike + CollectionLike> Focusable<H> for GenreShelvesScreen {
 }
 
 impl GenreShelvesScreen {
-    fn vertical(&self, collection: &Collection, key: crate::ui::machine::FocusKey<u32>, to_k: usize, from_i: usize) -> Step<u32> {
-        let Some(collection) = Some(collection) else { return Step::Edge };
+    fn vertical(
+        &self,
+        collection: &Collection,
+        key: crate::ui::machine::FocusKey<u32>,
+        to_k: usize,
+        from_slot: usize,
+        measure: &dyn crate::ui::machine::Measure,
+    ) -> Step<u32> {
         let shelves = self.shelves(collection);
-        let Some(src) = shelves.get(self.locate(collection, key.elem).map_or(0, |(k, _)| k)) else { return Step::Edge };
         let len = shelves.get(to_k).map_or(0, |s| s.items.len());
         if len == 0 {
             return Step::Edge;
         }
-        let src_x = card_row::tile_rect(
-            from_i, MARGIN_X, STYLE.w + STYLE.gap,
-            self.rows.get(self.locate(collection, key.elem).map_or(0, |(k, _)| k)).map_or(0.0, |r| r.scroll_x()),
-            0.0, (STYLE.w, STYLE.h),
-        ).cx();
-        let _ = src;
+        let (from_k, _) = self.located(collection, key.elem).unwrap_or((0, 0));
+        // Where the source tile (or the heading) is SEEN, not the index it carries: the rows
+        // scroll independently.
+        let src_x = if from_slot == 0 {
+            let shelf = match shelves.get(from_k) {
+                Some(shelf) => shelf,
+                None => return Step::Edge,
+            };
+            let link = heading(shelf);
+            let m = link.measure(measure);
+            let r = link.face_rect(MARGIN_X, 0.0, 0.0, &m);
+            r.cx()
+        } else {
+            card_row::tile_rect(
+                from_slot - 1, MARGIN_X, STYLE.w + STYLE.gap,
+                self.rows.get(from_k).map_or(0.0, |r| r.scroll_x()),
+                0.0, (STYLE.w, STYLE.h),
+            ).cx()
+        };
         let i = card_row::column_near_x(
             src_x, MARGIN_X, STYLE.w + STYLE.gap, STYLE.w,
-            self.rows.get(to_k).map_or(0.0, |r| r.scroll_x()), len, from_i,
+            self.rows.get(to_k).map_or(0.0, |r| r.scroll_x()), len, from_slot.saturating_sub(1),
         );
         Step::Move(crate::ui::machine::FocusKey {
             entry: key.entry,
@@ -491,6 +588,21 @@ impl<H: ContentLike + CollectionLike> Machine<H> for GenreShelvesScreen {
             ScreenEvent::PressCommit(_) => {
                 if let Some(key) = cx.focus.current.filter(|key| key.elem >= crate::ui::dispatch::STRIP_BASE) {
                     return self.activate_strip(key.elem, fx);
+                }
+                // A genre's heading opens its complete listing (every item of that genre).
+                if let Some(k) = cx.focus.current.and_then(|key| {
+                    (key.entry == self.entry).then(|| heading_of(key.elem)).flatten()
+                }) {
+                    if let Some(collection) = self.collection(cx) {
+                        if let Some(shelf) = self.shelves(collection).get(k) {
+                            if let Some(id) = self.genre_ref(shelf) {
+                                fx.push(crate::ui::machine::Fx::App(AppFx::Content(
+                                    ContentReq::Push(ContentArg::Collection(id)),
+                                )));
+                            }
+                        }
+                    }
+                    return Handled::Yes;
                 }
                 if let Some(item) = self.focused_item(cx.focus.current, cx) {
                     let arg = if item.rk.starts_with('@') {
@@ -649,17 +761,22 @@ mod tests {
         let mut groups = Vec::new();
         Focusable::<ShelfHost>::groups(&screen, &context, &mut groups);
         assert_eq!(groups.len(), 2, "one row group per genre");
-        assert_eq!(groups[0].len, 7);
-        assert_eq!(groups[1].len, 3);
+        assert_eq!(groups[0].len, 8, "the genre heading plus its seven cards");
+        assert_eq!(groups[1].len, 4, "the genre heading plus its three cards");
         assert_eq!(screen.bases, vec![ELEM_BASE, ELEM_BASE + 7]);
         let collection = store.view().current().unwrap();
         let at = |k: usize, i: usize| screen.elem_at(collection, k, i).unwrap();
-        // RIGHT walks the row; LEFT stops at its start.
+        // RIGHT walks the row; LEFT from the first card reaches the genre heading, and the
+        // heading is the row's left edge.
         let step = Focusable::<ShelfHost>::neighbour(&screen,
             crate::ui::machine::FocusKey { entry: EntryId(9), elem: at(0, 3) }, Dir::Right, &context);
         assert!(matches!(step, Step::Move(k) if k.elem == at(0, 4)));
         let step = Focusable::<ShelfHost>::neighbour(&screen,
             crate::ui::machine::FocusKey { entry: EntryId(9), elem: at(0, 0) }, Dir::Left, &context);
+        assert!(matches!(step, Step::Move(k) if k.elem == heading_elem(0)),
+            "LEFT from the first card reaches the genre's linked heading");
+        let step = Focusable::<ShelfHost>::neighbour(&screen,
+            crate::ui::machine::FocusKey { entry: EntryId(9), elem: heading_elem(0) }, Dir::Left, &context);
         assert!(matches!(step, Step::Edge));
         // DOWN lands on the next genre's row, clamping to its shorter length.
         let step = Focusable::<ShelfHost>::neighbour(&screen,
@@ -668,6 +785,41 @@ mod tests {
         let step = Focusable::<ShelfHost>::neighbour(&screen,
             crate::ui::machine::FocusKey { entry: EntryId(9), elem: at(1, 0) }, Dir::Up, &context);
         assert!(matches!(step, Step::Move(k) if k.elem == at(0, 0) || k.elem == at(0, 1) || k.elem == at(0, 2) || k.elem == at(0, 3) || k.elem == at(0, 4) || k.elem == at(0, 5) || k.elem == at(0, 6)));
+    }
+
+    /// **The genre's name is a link** (owner, 2026-12-16: "al pinchar en la palabra del genero
+    /// tiene que filtrar por todas las peliculas de animacion"): the heading sits at slot 0 of
+    /// its shelf group, is placed at the heading box, and pressing it pushes the genre's complete
+    /// listing (`@genre/<id>/<kind>`), not the shelf's first page.
+    #[test]
+    fn the_genre_heading_is_a_link_to_the_genres_complete_listing() {
+        let (mut store, mut screen) = seeded();
+        let view = store.view();
+        let collection = view.current().unwrap();
+        let context = cx(view, Some(crate::ui::machine::FocusKey { entry: EntryId(9), elem: heading_elem(1) }));
+        let mut groups = Vec::new();
+        Focusable::<ShelfHost>::groups(&screen, &context, &mut groups);
+        assert_eq!(Focusable::<ShelfHost>::group_of(&screen, &heading_elem(1), &context), Some(shelf_group(1)));
+        let placed = Focusable::<ShelfHost>::place(&screen, &heading_elem(1), &context, At::Drawn)
+            .expect("the heading is placed");
+        assert!((placed.rest_rect.x - (MARGIN_X - crate::ui::theme::space::MD)).abs() < 0.01, "the linked heading face is padded one side rung (24) left of the margin");
+        assert!(placed.rest_rect.h > 40.0 && placed.rest_rect.y < GRID_TOP_Y + shelf_pitch());
+        let _ = collection;
+        // Pressing it pushes the genre's listing.
+        let mut out = Vec::new();
+        let mut present = crate::ui::present::Present::new();
+        {
+            let mut fx = Effects::new(&mut out, crate::ui::machine::MachineId::Instance(crate::ui::machine::InstanceId(9)), &mut present);
+            Machine::<ShelfHost>::step(&mut screen, &ScreenEvent::PressCommit(crate::ui::machine::PressId(0)), &context, &mut fx);
+        }
+        let id = out.iter().find_map(|st| match &st.fx {
+            crate::ui::machine::Fx::App(AppFx::Content(ContentReq::Push(ContentArg::Collection(id)))) => Some(id.clone()),
+            _ => None,
+        }).expect("pressing a genre heading opens its listing");
+        assert_eq!(id.rk, "@genre/id-Comedia/movie", "the complete listing of that genre, not the shelf's page");
+        assert_eq!(id.name, "Comedia");
+        assert_eq!(id.sid, crate::registry::ServerId::UNSET);
+        store.run(CollectionCmd::Close);
     }
 
     #[test]
