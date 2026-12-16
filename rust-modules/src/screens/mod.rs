@@ -20,6 +20,7 @@ pub(crate) mod tracks_panel;
 pub(crate) mod track_pick;
 pub(crate) mod images;
 pub(crate) mod collection;
+pub(crate) mod genre_shelves;
 pub(crate) mod playlists;
 pub(crate) mod detail;
 pub(crate) mod person;

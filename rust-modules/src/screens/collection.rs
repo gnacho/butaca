@@ -374,7 +374,7 @@ impl CollectionScreen {
     /// failure is the page-placed `Failed` read-out every page shares (`StatusOverlay::page`,
     /// `ui/CLAUDE.md` rule 4) — Home's and the Library's untyped "can't reach" verdict, so their
     /// glyph too — with its glyph shrunk under the live header rather than drawn over it.
-    fn status_overlay<'a>(collection: Option<&'a Collection>, tick: u32,
+    pub(crate) fn status_overlay<'a>(collection: Option<&'a Collection>, tick: u32,
         measure: &dyn crate::ui::machine::Measure, favorites: bool) -> StatusOverlay<'a> {
         match collection.map(|c| c.status).unwrap_or(CollectionStatus::Loading) {
             CollectionStatus::Loading => StatusOverlay::new(Self::status_frame(favorites), crate::i18n::msg::browse_collection_loading_c(), StatusKind::Working).phase(tick),

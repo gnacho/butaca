@@ -2031,9 +2031,13 @@ where
                 Box::new(page)
             }
             AppArg::Content(ContentArg::Collection(id)) => {
-                let mut page = crate::screens::collection::CollectionScreen::new(entry, id.clone());
-                if let PageMemory::Collection(memory) = &ret.memory { page.restore(memory); }
-                Box::new(page)
+                if matches!(id.listing(), Some(crate::collection::Listing::View(crate::collection::LibView::Genres, _))) {
+                    Box::new(crate::screens::genre_shelves::GenreShelvesScreen::new(entry, id.clone()))
+                } else {
+                    let mut page = crate::screens::collection::CollectionScreen::new(entry, id.clone());
+                    if let PageMemory::Collection(memory) = &ret.memory { page.restore(memory); }
+                    Box::new(page)
+                }
             }
             // the first-run Favourites screen is OWNED (§14: "retirement 5b Onboard"); the route
             // word stays the loop's while the loop still names the page

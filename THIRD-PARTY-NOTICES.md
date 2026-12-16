@@ -179,9 +179,9 @@ The house is Heroicons v1 `optimized/outline/home.svg`, re-expressed as one path
 rasterizer's even-odd rule cannot knock the doorway out of the wall. *Modified*: stroke width
 2 → 2.4, stroke colour set to white.
 
-**Lucide** - the `settings`, `arrow-up-down`, `list` and `layout-grid` icons
+**Lucide** - the `settings`, `arrow-up-down`, `list`, `layout-grid` and `square` icons
 (`assets/icons/settings.svg`, `assets/icons/arrow-up-down.svg`, `assets/icons/list.svg`,
-`assets/icons/layout-grid.svg`)
+`assets/icons/layout-grid.svg`, `assets/icons/square.svg`)
 Copyright (c) 2026 Lucide Icons and Contributors. Licence: **ISC** (`licenses/lucide.txt`).
 The path data comes from Lucide's icons of the same names. *Modified*: stroke colour set to
 white, and each mark's subpaths folded into one path element.

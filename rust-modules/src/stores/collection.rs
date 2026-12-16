@@ -58,6 +58,11 @@ impl CollectionStore {
     #[cfg(test)]
     pub(crate) fn adapter_for_test(&self) -> Arc<CollectionAdapter> { Arc::clone(&self.adapter) }
     #[cfg(test)]
+    pub(crate) fn install_shelves_for_test(&mut self, shelves: Vec<crate::collection::GenreShelf>) {
+        self.state.install_shelves_for_test(shelves);
+        self.bump();
+    }
+    #[cfg(test)]
     pub(crate) fn install_for_test(&mut self, items: Vec<crate::catalog::CatalogMovie>, status: crate::collection::CollectionStatus) {
         self.state.install_for_test(items, status);
         self.bump();
