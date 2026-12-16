@@ -69,6 +69,12 @@ fn library_face(tab: HomeTab) -> ([f32; 4], [f32; 4]) {
         _ => (theme::LIBRARY_MOVIE_TOP, theme::LIBRARY_MOVIE_BOT),
     }
 }
+
+/// The word a library card paints over its face: the library's own name on the gradient
+/// fallback, and NOTHING when the server's cover is up (the cover already spells it).
+fn library_overlay_label(card: &LibraryCard, drew_art: bool) -> Option<&str> {
+    (!drew_art).then_some(card.title.as_str())
+}
 const FIRST_HUB_GROUP: u32 = 0x100;
 const HERO_PLAY_ELEM: u32 = 0;
 const HERO_INFO_ELEM: u32 = 1;
@@ -163,7 +169,7 @@ pub(crate) struct LibraryCard {
     /// The library KIND, which is also the destination: the strip's own vocabulary
     /// (`HomeTab::Movies`/`Shows`/`Videos`), so a card and a pill for one kind cannot disagree.
     tab: HomeTab,
-    /// The library's own name from the server, which is what the card and its caption say.
+    /// The library's own name from the server, which the card prints when it has no cover.
     title: String,
     /// The library's own cover path (`view_image_path`, the Jellyfin-generated library image the
     /// official client shows), empty when the server has none and the card keeps its gradient.
@@ -1395,18 +1401,19 @@ impl HomeScreen {
             if !drew_art {
                 p.rect(r, LIBRARY_RAD, top, bottom, 0.0);
             }
-            if let Ok(text) = std::ffi::CString::new(card.title.as_str()) {
-                // The label sits in the middle of the card at the reference's 40/600 …
-                Label::new(text.as_ptr(), theme::size::TITLE, theme::LIBRARY_LABEL)
-                    .bold()
-                    .h(crate::ui::label::HAlign::Center)
-                    .v(crate::ui::label::VAlign::Middle)
-                    .draw(p, r);
-                // **Nothing under the card.** There used to be a second copy of the same word
-                // as a caption below it (`… 24/500`), and the row read as a rendering mistake
-                // rather than as a label and its card (#508): the tile already names the library
-                // in its own middle. The band the caption used is still reserved by the layout, so
-                // the shelves below and the hit rects do not move.
+            // **The label only on the gradient fallback.** The server's library cover already
+            // carries the library's own name (owner, 2026-12-16: "películas y series en home
+            // están escritas dos veces, una encima de otra"), so painting our 40/600 word over
+            // the cover printed it twice. An artless library keeps the label in the card's
+            // middle; nothing goes under the card (#508).
+            if let Some(label) = library_overlay_label(card, drew_art) {
+                if let Ok(text) = std::ffi::CString::new(label) {
+                    Label::new(text.as_ptr(), theme::size::TITLE, theme::LIBRARY_LABEL)
+                        .bold()
+                        .h(crate::ui::label::HAlign::Center)
+                        .v(crate::ui::label::VAlign::Middle)
+                        .draw(p, r);
+                }
             }
             // The reference's focus face: a 4px accent outline at 4px offset — drawn at the
             // card's own radius, and OUTSIDE the plate so it reads as a ring around it.
