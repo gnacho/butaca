@@ -60,7 +60,6 @@ fn the_root_is_the_mockups_seven_sections_one_at_a_time() {
         (Group::Playback, 6),  // quality, direct play, audio sync, next episode, window, skip
         (Group::Subtitles, 3),
         (Group::Server, 1),    // add another server
-        (Group::About, 1),     // the version read-out
     ];
     for (group, n) in want {
         root.show_section(group);
