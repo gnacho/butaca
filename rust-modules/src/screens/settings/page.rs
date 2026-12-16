@@ -475,6 +475,19 @@ impl RootPage {
     /// title, the four theme cards (311 square, 24 apart), the six 72px accent discs, the two
     /// segmented rows and the three switches, with its own content bottom for the scroll.
     /// Pure, so the draw, the pointer hit-test and the arrows share one arrangement.
+    /// **The section heading box**: 40/600 in the main column, cap-top 15px under its top pad
+    /// (y=167 on a 152 content top, the reference `08-settings.png`: cap top 167, baseline 195).
+    /// ONE helper for Apariencia and the six row sections, so a change to the heading moves
+    /// every section's heading together instead of leaving a 3px hop between them.
+    fn title_rect(c: Rect) -> Rect {
+        Rect::new(c.x, c.y + 15.0, c.w, 48.0)
+    }
+
+    /// [`Self::title_rect`] over the page's own content column, for the section headings.
+    pub(super) fn section_title_rect() -> Rect {
+        Self::title_rect(Self::layout().content)
+    }
+
     fn appearance_layout(c: Rect) -> AppearanceLayout {
         const CARD_GAP: f32 = 24.0;
         const CARD_W: f32 = 311.0;
@@ -491,7 +504,7 @@ impl RootPage {
         const SW_W: f32 = 84.0;
         const SW_H: f32 = 46.0;
         let mut l = AppearanceLayout::default();
-        l.title = Rect::new(c.x, c.y + 15.0, c.w, 48.0);
+        l.title = Self::title_rect(c);
         l.theme_label = Rect::new(c.x, c.y + 102.0, c.w, 24.0);
         let cards_y = c.y + 145.0;
         for k in 0..4 {
@@ -1385,7 +1398,7 @@ impl RootPage {
                 p.rring(card, 18.0, 3.0, theme::accent());
             }
             Self::draw_theme_swatch(p, at(a.swatches[k]), k);
-            Self::draw_run(p, themes[k].0, at(a.theme_names[k]), 24, theme::TEXT_PRIMARY, true);
+            Self::draw_run(p, themes[k].0, at(a.theme_names[k]), 24, theme::CHROME_TEXT, true);
             // The reference's second line wraps inside the card (20/30, two lines at most).
             crate::ui::text_view::TextView::new(themes[k].1, 20, dim)
                 .with_measure(f.measure)
@@ -1417,7 +1430,7 @@ impl RootPage {
             self.appearance_stop(f, 4 + k, r);
         }
         if let Ok(cs) = std::ffi::CString::new(Self::accent_name(sel_acc)) {
-            crate::ui::label::Label::new(cs.as_ptr(), 24, theme::TEXT_PRIMARY)
+            crate::ui::label::Label::new(cs.as_ptr(), 24, theme::CHROME_TEXT)
                 .v(crate::ui::label::VAlign::Middle)
                 .draw(p, at(a.accent_name));
         }
@@ -2193,7 +2206,9 @@ impl RootPage {
             } else if row.destructive {
                 theme::ACCENTS[5]
             } else {
-                theme::TEXT_PRIMARY
+                // Apariencia's 26px labels ink in the mockup's plain white (`CHROME_TEXT`), not the
+                // warm near-white every page title carries.
+                theme::CHROME_TEXT
             };
             Self::draw_run(p, &row.label, Rect::new(rect.x, rect.y + 29.0, rect.w - 260.0, 26.0), 26, ink, false);
             if !row.detail.is_empty() {
@@ -2294,12 +2309,11 @@ impl Screen<InnerHost> for RootPage {
         }
         {
             // The mockup's `h2`: 40/600, at the top of the main column.
-            let layout = Self::layout();
             let title = self.active_section(None).map_or("", |g| g.label());
             Self::draw_run(
                 f.painter,
                 title,
-                Rect::new(layout.content.x, 164.0, layout.content.w, 48.0),
+                Self::section_title_rect(),
                 40,
                 theme::TEXT_PRIMARY,
                 true,
@@ -3015,6 +3029,24 @@ mod tests {
         assert_eq!((view.table.frame.x, view.table.frame.y, view.table.frame.w, view.table.frame.h),
             (RootPage::rows_frame().x, RootPage::rows_frame().y, RootPage::rows_frame().w, RootPage::rows_frame().h));
         assert_eq!(RootPage::rows_frame().y, 246.0, "under the 40px section title");
+    }
+
+    /// **Every section heading stands in the same box as Apariencia's**: the reference's h2 is
+    /// cap-top 167 with a 152 content top. The six hand-rowed sections hard-coded 164 and the
+    /// heading hopped 3px every time the rail moved between them and Apariencia.
+    #[test]
+    fn every_section_heading_shares_the_appearance_title_box() {
+        let _serial = crate::testlock::serial();
+        let _session = crate::server::session::TempSession::new("settings-heading-box");
+        let content = RootPage::layout().content;
+        let a = RootPage::appearance_layout(content);
+        let shared = RootPage::section_title_rect();
+        assert_eq!(
+            (shared.x, shared.y, shared.w, shared.h),
+            (a.title.x, a.title.y, a.title.w, a.title.h),
+            "the six row sections and Apariencia draw their heading in one box"
+        );
+        assert_eq!(shared.y, content.y + 15.0, "the reference's cap top: 167 at a 152 content top");
     }
 
     /// **The selected theme card wears the accent as a BORDER, not as its ground**: the mockup's
