@@ -551,10 +551,22 @@ impl RootPage {
     /// The block the appearance panel draws between the section title and its first control: a
     /// focus outline made of four strips, the same face the rail's cursor wears.
     fn focus_outline(p: Painter, rect: Rect) {
-        // The reference's `.h` rule: `outline: 3px solid #fff; outline-offset: 2px`.
+        Self::focus_outline_rounded(p, rect, 0.0);
+    }
+
+    /// [`Self::focus_outline`] on a control with a corner: the reference's `.h` rule
+    /// (`outline: 3px solid #fff; outline-offset: 2px`) follows the face's border-radius, so a
+    /// card, disc or segment wears a rounded ring, not a square around a round face. `radius` is
+    /// the control's own corner radius; the outer edge is `radius + offset + width`, as in CSS.
+    fn focus_outline_rounded(p: Painter, rect: Rect, radius: f32) {
         const RING: f32 = theme::CONTROL_FOCUS_W;
+        const OFFSET: f32 = theme::CONTROL_FOCUS_OFFSET;
         let col = theme::CONTROL_FOCUS_OUTLINE;
-        let f = rect.inset(-(theme::CONTROL_FOCUS_OFFSET + RING));
+        let f = rect.inset(-(OFFSET + RING));
+        if radius >= 0.5 {
+            p.rring(f, radius + OFFSET + RING, RING, col);
+            return;
+        }
         p.rect(Rect::new(f.x, f.y, f.w, RING), 0.0, col, col, 0.0);
         p.rect(Rect::new(f.x, f.y + f.h - RING, f.w, RING), 0.0, col, col, 0.0);
         p.rect(Rect::new(f.x, f.y + RING, RING, f.h - 2.0 * RING), 0.0, col, col, 0.0);
@@ -1248,7 +1260,15 @@ impl RootPage {
         }
         let key = FocusKey { entry: self.entry, elem: app_elem(i) };
         if f.cx.focus.current == Some(key) {
-            Self::focus_outline(f.painter, rect);
+            // The face each leaf is drawn with: the theme card's 18, the accent disc's 36
+            // (72px circle), the segmented option's 12; a switch row is square.
+            let radius = match i {
+                0..=3 => 18.0,
+                4..=9 => 36.0,
+                10..=15 => 12.0,
+                _ => 0.0,
+            };
+            Self::focus_outline_rounded(f.painter, rect, radius);
         }
         f.stop(f.painter, Stop {
             key,
@@ -1309,9 +1329,16 @@ impl RootPage {
     fn draw_appearance(&self, f: &mut DrawFrame<'_, '_, InnerHost>) {
         let layout = Self::layout();
         let scroll = self.state.app_scroll as f32;
-        let view = Self::main_view();
+        // The clip is the main column, not its content box: the `.h` focus outline is drawn
+        // 2+3 px OUTSIDE the control, so clipping at the content margin cuts the first and last
+        // column's ring (the same rule `draw_rows` follows).
         let p = f.painter;
-        let _clip = f.clip(p, view);
+        let _clip = f.clip(p, Rect::new(
+            RouteLayout::SETTINGS_RAIL_W,
+            crate::ui::widgets::TOP_BAR_H,
+            crate::ui::consts::SCR_W - RouteLayout::SETTINGS_RAIL_W,
+            crate::ui::consts::SCR_H - crate::ui::widgets::TOP_BAR_H,
+        ));
         let a = Self::appearance_layout(layout.content);
         let at = |r: Rect| Rect::new(r.x, r.y - scroll, r.w, r.h);
         let dim = theme::with_a(theme::CHROME_TEXT, 0.7);
@@ -3022,6 +3049,41 @@ mod tests {
                 usize::from(k == sel),
                 "card {k}: the accent is a 3px ring on the selected card only"
             );
+        }
+    }
+
+    /// **The `.h` focus outline follows the face's border-radius** (CSS: an outline follows the
+    /// element's corner radius): a theme card, an accent disc and a segmented option wear a
+    /// rounded ring at 3px + 2px offset, never a square around a round face.
+    #[test]
+    fn the_focus_outline_follows_each_rounded_control() {
+        let _serial = crate::testlock::serial();
+        let _session = crate::server::session::TempSession::new("focus-ring-radius");
+        let mut page = RootPage::new(EntryId(0));
+        on_section(&mut page, Group::Appearance);
+        let a = RootPage::appearance_layout(RootPage::layout().content);
+        let w = crate::ui::theme::CONTROL_FOCUS_W;
+        let off = crate::ui::theme::CONTROL_FOCUS_OFFSET;
+        let same = |r: &Rect, c: Rect| {
+            (r.x - c.x).abs() < 0.01
+                && (r.y - c.y).abs() < 0.01
+                && (r.w - c.w).abs() < 0.01
+                && (r.h - c.h).abs() < 0.01
+        };
+        for (i, rect) in [(0usize, a.cards[0]), (4, a.rects[4]), (10, a.rects[10])] {
+            let cx = context(app_elem(i));
+            let log = crate::ui::draw_census::capture(|| {
+                let mut f = crate::ui::screen::DrawFrame::new(&cx, crate::ui::Painter::recording());
+                crate::gfx::without_frame_clear(|| Screen::<InnerHost>::draw(&mut page, &mut f));
+            });
+            let outer = rect.inset(-(off + w));
+            let rings = log.iter().filter(|(tag, r)| *tag == 3 && same(r, outer)).count();
+            assert_eq!(rings, 1, "leaf {i}: one rounded outline ring at the outer edge");
+            let square = log
+                .iter()
+                .filter(|(tag, r)| *tag == 1 && same(r, Rect::new(outer.x, outer.y, outer.w, w)))
+                .count();
+            assert_eq!(square, 0, "leaf {i}: no square outline strips");
         }
     }
 
