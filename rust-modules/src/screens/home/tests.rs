@@ -2273,6 +2273,43 @@ fn my_media_names_one_card_per_library_kind() {
     assert_eq!(s.libraries[1].tab, HomeTab::Shows);
 }
 
+/// **A library card wears the library's own cover when the server has one** (#545): the card
+/// carries the `view_image_path` of its section's UserView (the Jellyfin-generated library image
+/// the official client shows), and an artless library keeps its kind's gradient (empty thumb).
+#[test]
+fn my_media_carries_the_library_cover_when_the_server_has_one() {
+    use crate::stores::browse::{DirectorySnapshot, SecKind, SectionView, SrcRow};
+    let _guard = crate::testlock::serial();
+    let sid = crate::jellyfin::SERVER_ID;
+    let cover_key = crate::jellyfin::browse::key_for_view("guid-home-cover-library");
+    crate::jellyfin::browse::remember_view_image(
+        cover_key,
+        Some("/Items/lib-1/Images/Primary?tag=abc".into()),
+    );
+    let section = |key: i64, kind: SecKind, title: &str| SectionView {
+        sid: Some(sid),
+        key,
+        kind,
+        row: SrcRow { section: 0, title: title.into(), pinned: true, ..Default::default() },
+    };
+    let dir = DirectorySnapshot::fixture(7, 0, vec![
+        section(cover_key, SecKind::Movie, "Peliculas"),
+        section(999_999, SecKind::Show, "Series"),
+    ]);
+    let mut state = crate::catalog::CatalogState::default();
+    let adapter = std::sync::Arc::new(crate::catalog::CatalogAdapter::default());
+    crate::catalog::seed_for_test(&mut state, &adapter, 4, crate::catalog::HubState::Ready);
+    let hubs = crate::catalog::hubs_snapshot(&state);
+    let mut s = HomeScreen::new(EntryId(7), InstanceId(9));
+    s.sync_catalog(&row_cx(hubs.view(), dir.view()));
+    assert_eq!(s.libraries.len(), 2);
+    assert_eq!(s.libraries[0].thumb, "/Items/lib-1/Images/Primary?tag=abc",
+        "the Movies card carries its library's own cover");
+    assert!(s.libraries[1].thumb.is_empty(),
+        "a library with no image keeps its kind's gradient");
+    crate::jellyfin::browse::remember_view_image(cover_key, None);
+}
+
 #[test]
 fn my_media_cards_open_their_kinds_destination() {
     let _guard = crate::testlock::serial();

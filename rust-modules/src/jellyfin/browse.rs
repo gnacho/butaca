@@ -30,6 +30,39 @@ use std::sync::Mutex;
 /// boundary touch it — discovery lands keys on the main thread, page workers read them back.
 static VIEW_KEYS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// The library's own cover path per synthetic view key (`(view_key, path)`), filled by
+/// [`fetch_sections`] when the server's Views answer carries a `Primary` tag. The Home library
+/// cards read it back through [`view_image_path`] — the same side-table shape as [`VIEW_KEYS`],
+/// because the section row carries no image field.
+static VIEW_IMAGES: Mutex<Vec<(i64, String)>> = Mutex::new(Vec::new());
+
+/// The library cover path for one view key, or `None` when the server has no image for it (the
+/// card then keeps its kind's gradient).
+pub(crate) fn view_image_path(key: i64) -> Option<String> {
+    VIEW_IMAGES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, path)| path.clone())
+}
+
+/// The `Primary` image path a view's DTO carries, if any — the criterion the official client
+/// reads off the same object.
+fn view_primary_path(view: &super::dto::ViewDto) -> Option<String> {
+    view.image_tags
+        .get("Primary")
+        .map(|tag| format!("/Items/{}/Images/Primary?tag={tag}", view.id))
+}
+
+pub(crate) fn remember_view_image(key: i64, path: Option<String>) {
+    let mut images = VIEW_IMAGES.lock().unwrap_or_else(|e| e.into_inner());
+    images.retain(|(k, _)| *k != key);
+    if let Some(path) = path {
+        images.push((key, path));
+    }
+}
+
 /// The integer key for a view GUID, minting one on first sight. MAIN THREAD (discovery landing)
 /// in practice; the lock makes the claim unnecessary to keep.
 pub(crate) fn key_for_view(guid: &str) -> i64 {
@@ -107,7 +140,9 @@ pub(crate) fn fetch_sections(c: &JfClient) -> Option<Vec<(i64, String, SecKind)>
                 Some("tvshows") => SecKind::Show,
                 _ => return None,
             };
-            Some((key_for_view(&v.id), v.name.clone(), kind))
+            let key = key_for_view(&v.id);
+            remember_view_image(key, view_primary_path(v));
+            Some((key, v.name.clone(), kind))
         })
         .collect();
     Some(out)
@@ -294,6 +329,28 @@ mod tests {
                 "SortName" | "PremiereDate" | "DateCreated" | "CommunityRating"
             ));
         }
+    }
+
+    #[test]
+    fn a_view_s_primary_image_tag_becomes_the_library_cover_path() {
+        let view: super::super::dto::ViewDto = serde_json::from_value(serde_json::json!({
+            "Id": "lib-1", "Name": "Películas", "CollectionType": "movies",
+            "ImageTags": {"Primary": "abc123"}
+        }))
+        .unwrap();
+        assert_eq!(view_primary_path(&view).as_deref(),
+            Some("/Items/lib-1/Images/Primary?tag=abc123"),
+            "the official client's criterion: the library's own Primary image");
+        let bare: super::super::dto::ViewDto = serde_json::from_value(serde_json::json!({
+            "Id": "lib-2", "Name": "Series", "CollectionType": "tvshows"
+        }))
+        .unwrap();
+        assert!(view_primary_path(&bare).is_none(), "no tag, no cover: the card keeps its gradient");
+        let key = key_for_view("guid-lib-cover");
+        remember_view_image(key, view_primary_path(&view));
+        assert_eq!(view_image_path(key).as_deref(), Some("/Items/lib-1/Images/Primary?tag=abc123"));
+        remember_view_image(key, None);
+        assert!(view_image_path(key).is_none(), "a later answer without an image clears the old one");
     }
 
     #[test]
