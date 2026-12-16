@@ -1306,6 +1306,7 @@ pub(crate) fn chrome_element_request(elem: u32) -> Option<LoopReq> {
         6 => Some(LoopReq::ChromeTab(HomeTab::Favorites)),
         3 => Some(LoopReq::ChromeTab(HomeTab::Search)),
         4 => Some(LoopReq::ChromeAccount),
+        8 => Some(LoopReq::AccountSettings),
         _ => None,
     }
 }
@@ -1377,6 +1378,11 @@ pub(crate) const HEADER_HOME: u32 = 0x4000_0201;
 /// Settings discs, #545): the same header band as [`HEADER_CRUMB`] and [`HEADER_HOME`].
 pub(crate) const HEADER_SEARCH: u32 = 0x4000_0202;
 pub(crate) const HEADER_SETTINGS: u32 = 0x4000_0203;
+
+/// The shared bar's Settings gear (owner, 2026-12-16: "buscador junto con ajustes"): a strip
+/// control at the same stable-id namespace as its pills, inside the block the library row keeps
+/// free (7 is its Back mark, 16.. its own tabs).
+pub(crate) const CHROME_SETTINGS_ELEM: u32 = crate::ui::dispatch::STRIP_BASE + 8;
 
 const _: () = assert!(
     HEADER_CRUMB == crate::ui::table_screen::CRUMB_ELEM

@@ -8,7 +8,7 @@
 //! contents and nothing else — a stop moves the cursor to its section's first row — so it carries
 //! no state of its own and the section it lights is DERIVED from the table's own selection.
 //!
-//! The sections are this page's real ones, not the reference's seven: see [`Group`]. The field/
+//! The sections are this page's real ones: see [`Group`]. The field/
 //! picker machinery of the retired `screens::preferences` (the confirmed values, the
 //! optimistically-flipped switches, the Force acknowledgement) is this page's own: a picker is
 //! still the page's submenu over the row it edits, sliding on the family's one push spring.
@@ -214,8 +214,6 @@ enum Action {
     AddServer,
     /// Close this server's session.
     SignOut,
-    /// A read-out row: it shows a fact and OK does nothing.
-    Info,
 }
 
 struct State {
@@ -1147,15 +1145,6 @@ impl RootPage {
         triples.push(self.field_row(Field::SubtitlePosition));
         triples.push(self.field_row(Field::SubtitleBackground));
 
-        // **Acerca de**: the build that is running, as a read-out row.
-        triples.push((
-            Row::new(crate::i18n::msg::settings_about_version())
-                .detail(crate::i18n::msg::settings_about_app())
-                .value(crate::server::identity::VERSION),
-            Action::Info,
-            String::new(),
-        ));
-
         let mut buckets: [Vec<(Row, Action, String)>; Group::ALL.len()] = Default::default();
         for triple in triples {
             buckets[group_of(&triple.1).index()].push(triple);
@@ -1561,8 +1550,6 @@ impl RootPage {
             return;
         };
         match action {
-            // A read-out row: OK presses nothing.
-            Action::Info => {}
             Action::Open(field) => {
                 self.parent_row = row as i32;
                 self.state.picker = Some(field);
@@ -1627,7 +1614,10 @@ impl RootPage {
                 self.rebuild(self.active().sel);
             }
             Action::Servers => fx.push(Fx::Nav(NavOp::Push(SettingsPage::Servers))),
-            Action::AddServer => fx.push(Fx::App(AppFx::Loop(super::super::registry::LoopReq::JfQuickConnect))),
+            // *Añadir servidor* names the address-and-account form: the password sign-in, not
+            // the code flow (that door is the picker's *Conexión rápida*, and the form itself
+            // still offers the code row).
+            Action::AddServer => fx.push(Fx::App(AppFx::Loop(super::super::registry::LoopReq::JfAddServer))),
             // **Desconectar asks first** (2026-12-14): it signs this TV out of the server and
             // lands on the sign-in screen, which is too much to happen on one press.
             Action::SignOut => {
@@ -1701,9 +1691,10 @@ impl Field {
     }
 }
 
-/// **The page's sections, in the order the rail lists them** — the mockup's seven: Cuenta,
-/// Apariencia, Pantalla de inicio, Reproducción, Subtítulos, Servidor, Acerca de. One section is
-/// on screen at a time, its name as the main column's `h2`.
+/// **The page's sections, in the order the rail lists them**: Cuenta, Apariencia, Pantalla de
+/// inicio, Reproducción, Subtítulos, Servidor. One section is on screen at a time, its name as
+/// the main column's `h2`. The mockup's *Acerca de* section is gone (owner, 2026-12-16: "quitar
+/// el acerca de").
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Group {
     Account,
@@ -1712,20 +1703,18 @@ pub(crate) enum Group {
     Playback,
     Subtitles,
     Server,
-    About,
 }
 
 impl Group {
     /// Every section, in rail order — the ONE list the rail, the section switch and the flat
     /// row-index walk all read.
-    pub(crate) const ALL: [Group; 7] = [
+    pub(crate) const ALL: [Group; 6] = [
         Group::Account,
         Group::Appearance,
         Group::Home,
         Group::Playback,
         Group::Subtitles,
         Group::Server,
-        Group::About,
     ];
 
     /// The rail stop's label, which is also the main column's section title: one string, two
@@ -1738,7 +1727,6 @@ impl Group {
             Group::Playback => crate::i18n::msg::settings_rail_playback(),
             Group::Subtitles => crate::i18n::msg::settings_rail_subtitles(),
             Group::Server => crate::i18n::msg::settings_rail_server(),
-            Group::About => crate::i18n::msg::settings_rail_about(),
         }
     }
 
@@ -1761,7 +1749,6 @@ fn group_of(action: &Action) -> Group {
     match action {
         Action::Servers | Action::SignOut => Group::Account,
         Action::AddServer => Group::Server,
-        Action::Info => Group::About,
         // The reference's *Pantalla de inicio*: this switch decides what the Home screen leads
         // with, so it belongs beside Home and not among the transport knobs.
         Action::ToggleRecentlyAdded | Action::ToggleCollections => Group::Home,
@@ -2779,10 +2766,6 @@ mod tests {
                     Action::SignOut => {
                         assert_eq!(row.label, crate::i18n::msg::settings_servers_disconnect())
                     }
-                    Action::Info => {
-                        assert_eq!(row.label, crate::i18n::msg::settings_about_version());
-                        assert_eq!(row.value.as_deref(), Some(crate::server::identity::VERSION));
-                    }
                     Action::Pick(_) => panic!("row {i}: the row list holds no picker option"),
                 }
             }
@@ -2835,9 +2818,9 @@ mod tests {
         crate::route::restore_show_recently_added(false);
     }
 
-    /// **The rail's seven sections, in the mockup's order, one section on the page at a time.**
+    /// **The rail's six sections, in the mockup's order, one section on the page at a time.**
     #[test]
-    fn the_page_is_its_seven_sections_in_the_rails_order() {
+    fn the_page_is_its_six_sections_in_the_rails_order() {
         let _serial = crate::testlock::serial();
         let _session = crate::server::session::TempSession::new("settings-groups");
         let labels: Vec<&str> = Group::ALL.iter().map(|g| g.label()).collect();
@@ -2850,7 +2833,6 @@ mod tests {
                 crate::i18n::msg::settings_rail_playback(),
                 crate::i18n::msg::settings_rail_subtitles(),
                 crate::i18n::msg::settings_rail_server(),
-                crate::i18n::msg::settings_rail_about(),
             ],
             "the mockup's rail, in its order"
         );
@@ -2862,7 +2844,6 @@ mod tests {
             (Group::Playback, 0, "at least five knobs"),
             (Group::Subtitles, 3, "the three subtitle rows"),
             (Group::Server, 1, "add another server"),
-            (Group::About, 1, "the version read-out"),
         ];
         for (group, want, what) in counts {
             on_section(&mut page, group);

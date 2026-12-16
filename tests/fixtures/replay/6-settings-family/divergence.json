@@ -1,0 +1,9 @@
+{
+  "expected": "0x3c9a83c513259350",
+  "first_frame": 36,
+  "from_state_fp": 13135518034671178006,
+  "got": "0x0d25443f2f3f9670",
+  "preceding_event_kinds": [],
+  "reason": "the Settings bar keeps the Home icon again (owner, 2026-12-16)",
+  "to_state_fp": 13135518034671178006
+}

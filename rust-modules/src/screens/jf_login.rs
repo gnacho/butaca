@@ -12,14 +12,14 @@ use crate::jellyfin::signin::{self, Fail, Phase};
 use crate::jellyfin::quick_connect as qc;
 use super::family::table_focus;
 use crate::screens::registry::AppLike;
-use crate::ui::machine::{Cx, Effects, EntryId, FocusKey, Fx, GroupId, Handled, Machine, NavOp};
-use crate::ui::route_screen::{RouteGround, RouteLayout};
-use crate::ui::screen::{
-    At, Dir, DrawFrame, Focusable, Placed, Screen, ScreenEvent, Step, Stop,
+use crate::ui::machine::{
+    Cx, Effects, EntryId, FocusKey, Fx, GroupId, Handled, Machine, NavOp, NavOpKind,
 };
-use crate::ui::table_screen::{Header, TableScreen};
+use crate::ui::screen::{
+    At, AxisMask, Dir, DrawFrame, EdgeRule, ElemKind, Focusable, GroupKind, GroupSpec, Placed,
+    Screen, ScreenEvent, Seat, Step, Stop,
+};
 use crate::ui::table::{Row, Section, TableView};
-use crate::ui::text_view::TextView;
 use crate::ui::widgets::Spinner;
 use crate::ui::{theme, Env, Painter, Rect, View};
 
@@ -34,6 +34,28 @@ const ROW_CONNECT: u32 = 3;
 const ROW_QUICK_CONNECT: u32 = 4;
 /// Quick Connect mode: the server field is row 0 and the *Start* action is row 1.
 const ROW_START_QC: u32 = 1;
+
+/// The mockup's page metrics, the same as ServersPage: 72 in from each edge, a 40/600 title at
+/// y=167, rows 110 high from y=272 (the title + explainer band above them).
+const MARGIN: f32 = 72.0;
+const TITLE_Y: f32 = 167.0;
+const SUB_Y: f32 = 212.0;
+const FAIL_Y: f32 = 240.0;
+const ROW_TOP: f32 = 272.0;
+const ROW_H: f32 = 110.0;
+
+fn row_rect(i: usize) -> Rect {
+    Rect::new(MARGIN, ROW_TOP + ROW_H * i as f32, 1920.0 - 2.0 * MARGIN, ROW_H)
+}
+
+/// One text at a rect, cap-top; 600 for headings, as the mockup sets them.
+fn draw_run(p: Painter, text: &str, rect: Rect, sz: std::os::raw::c_int, ink: [f32; 4], bold: bool) {
+    let Ok(cs) = std::ffi::CString::new(text) else { return };
+    let mut label = crate::ui::label::Label::new(cs.as_ptr(), sz, ink)
+        .v(crate::ui::label::VAlign::CapTop);
+    if bold { label = label.face(crate::text::FontRole::InterfaceMedium); }
+    label.draw(p, rect);
+}
 
 fn labels() -> [&'static str; 3] {
     [
@@ -56,7 +78,6 @@ fn in_quick_connect() -> bool {
 // Jellyfin users have no password, and the field must not claim otherwise.
 pub(crate) struct JfLoginScreen {
     entry: EntryId,
-    ground: RouteGround,
     table: TableView,
     fields: [String; 3],
     /// Which field the TV keyboard is editing, if it is up.
@@ -75,10 +96,6 @@ pub(crate) struct JfLoginScreen {
     /// Rebuild the table's rows next tick — text landed, or the phase changed under them.
     dirty: bool,
     spin_ms: f32,
-    /// The butaca wordmark from the app directory, as a GL texture (0 = not tried / not there).
-    logo_tex: u32,
-    logo_tried: bool,
-    logo_px: (u32, u32),
 }
 
 impl JfLoginScreen {
@@ -94,7 +111,6 @@ impl JfLoginScreen {
         };
         let mut screen = Self {
             entry,
-            ground: RouteGround::new(),
             table: TableView::new(),
             fields,
             editing: None,
@@ -103,9 +119,6 @@ impl JfLoginScreen {
             code_pushed: qc::add_mode(),
             dirty: false,
             spin_ms: 0.0,
-            logo_tex: 0,
-            logo_tried: false,
-            logo_px: (0, 0),
         };
         // The rows are built HERE, not on the first Tick: the mount's focus seat reads
         // `groups()` before any Tick has run, and an empty table would leave the new root with
@@ -128,25 +141,10 @@ impl JfLoginScreen {
         }
     }
 
-    fn view(&self) -> TableScreen<'_> {
-        TableScreen::new(
-            Header::new(
-                RouteLayout::screen(),
-                None,
-                crate::i18n::msg::browse_jellyfin_sign_in_title(),
-                crate::i18n::msg::browse_jellyfin_sign_in_explainer(),
-            ),
-            &self.table,
-            GroupId(0),
-            self.entry,
-        )
-    }
-
     /// Mount/reset: fresh ground, keyboard down, and the flow's phase respected — a Working
     /// attempt (sign-out -> sign-in keeps the module warm) keeps its spinner rather than being
     /// lied about.
     fn reset_for_entry(&mut self) {
-        self.ground.reset();
         self.editing = None;
         // Re-read on every entry: the Settings action arms the mode BEFORE pushing this screen,
         // the code row on this screen arms it after, and only the first of the two has somewhere
@@ -344,28 +342,6 @@ impl JfLoginScreen {
         fx.invalidate(crate::ui::present::Provenance::Input);
     }
 
-    /// Load the wordmark once, on the render thread (GL upload). A missing asset degrades to a
-    /// text wordmark — the screen still brands itself, just less prettily.
-    fn prepare_logo(&mut self) {
-        if self.logo_tried {
-            return;
-        }
-        self.logo_tried = true;
-        let path = crate::paths::in_app_dir("butaca-name.png");
-        if let Ok(png) = std::fs::read(&path) {
-            let (mut w, mut h): (std::os::raw::c_int, std::os::raw::c_int) = (0, 0);
-            let px = crate::img::img_decode_rgba(png.as_ptr(), png.len() as _, &mut w, &mut h);
-            if !px.is_null() {
-                self.logo_tex = crate::img::img_upload_rgba(px, w, h);
-                self.logo_px = if self.logo_tex != 0 {
-                    (w.max(0) as u32, h.max(0) as u32)
-                } else {
-                    (0, 0)
-                };
-                crate::img::img_free(px);
-            }
-        }
-    }
 }
 
 /// The password's on-row rendering. Masked ALWAYS, including while editing: the row is drawn
@@ -379,15 +355,6 @@ fn masked(s: &str) -> String {
 /// The password may legitimately be empty (a LAN-only account), so it is not in the rule.
 fn connectable(fields: &[String; 3]) -> bool {
     !fields[F_SERVER].trim().is_empty() && !fields[F_USER].trim().is_empty()
-}
-
-/// The pointer stops must use the same frame the table was actually drawn in. This screen lays
-/// out its table to the measured row height rather than the default `TableScreen` frame.
-fn pointer_rows(table: &TableView, frame: Rect) -> Vec<(u32, Rect)> {
-    (0..table.n_rows())
-        .filter(|&i| table.next_selectable(i, 0) == Some(i))
-        .filter_map(|i| table.row_frame(frame, i).map(|rect| (i as u32, rect)))
-        .collect()
 }
 
 /// Hover moves focus except while the text keyboard is active; clicks still focus and activate.
@@ -565,7 +532,7 @@ impl<H: AppLike> Machine<H> for JfLoginScreen {
                 if self.dirty {
                     self.rebuild();
                 }
-                self.table.update(t.dt(), RouteLayout::screen().sectioned_table().h);
+                self.table.update(t.dt(), ROW_H);
                 Handled::Yes
             }
             ScreenEvent::FocusMoved { to, .. } => {
@@ -638,23 +605,55 @@ impl<H: AppLike> Machine<H> for JfLoginScreen {
 }
 
 impl<H: AppLike> Focusable<H> for JfLoginScreen {
-    fn groups(&self, cx: &Cx<'_, H>, out: &mut Vec<crate::ui::screen::GroupSpec>) {
-        Focusable::<H>::groups(&self.view(), cx, out)
+    fn groups(&self, _cx: &Cx<'_, H>, out: &mut Vec<GroupSpec>) {
+        let n = self.table.n_rows().max(0) as usize;
+        out.push(GroupSpec {
+            id: GroupId(0),
+            kind: GroupKind::Column,
+            seat: Seat::First,
+            reachable: AxisMask::BOTH,
+            edge: [EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Nav(NavOpKind::Back), EdgeRule::Screen],
+            extent: Rect::new(MARGIN, ROW_TOP, 1920.0 - 2.0 * MARGIN, n as f32 * ROW_H),
+            len: n,
+            elem: ElemKind::Bare,
+        });
     }
-    fn group_of(&self, key: &H::Elem, cx: &Cx<'_, H>) -> Option<GroupId> {
-        Focusable::<H>::group_of(&self.view(), key, cx)
+    fn group_of(&self, key: &H::Elem, _cx: &Cx<'_, H>) -> Option<GroupId> {
+        (*key < self.table.n_rows().max(0) as u32).then_some(GroupId(0))
     }
-    fn neighbour(&self, key: FocusKey<H::Elem>, dir: Dir, cx: &Cx<'_, H>) -> Step<H::Elem> {
-        Focusable::<H>::neighbour(&self.view(), key, dir, cx)
+    fn neighbour(&self, key: FocusKey<H::Elem>, dir: Dir, _cx: &Cx<'_, H>) -> Step<H::Elem> {
+        let delta = match dir {
+            Dir::Up => -1,
+            Dir::Down => 1,
+            _ => return Step::Edge,
+        };
+        let n = self.table.n_rows();
+        let next = key.elem as i32 + delta;
+        if next >= 0 && next < n {
+            Step::Move(FocusKey { entry: key.entry, elem: next as u32 })
+        } else {
+            Step::Edge
+        }
     }
-    fn place(&self, key: &H::Elem, cx: &Cx<'_, H>, at: At) -> Option<Placed> {
-        Focusable::<H>::place(&self.view(), key, cx, at)
+    fn place(&self, key: &H::Elem, _cx: &Cx<'_, H>, _at: At) -> Option<Placed> {
+        let i = *key as i32;
+        if i < 0 || i >= self.table.n_rows() {
+            return None;
+        }
+        let rect = row_rect(i as usize);
+        Some(Placed { rect, rest_rect: rect, clip: Rect::FULL, index: Some(*key) })
     }
-    fn reconcile(&self, want: FocusKey<H::Elem>, cx: &Cx<'_, H>) -> FocusKey<H::Elem> {
-        Focusable::<H>::reconcile(&self.view(), want, cx)
+    fn reconcile(&self, want: FocusKey<H::Elem>, _cx: &Cx<'_, H>) -> FocusKey<H::Elem> {
+        if want.elem >= crate::screens::registry::BAND {
+            return want;
+        }
+        let n = self.table.n_rows().max(1) as u32;
+        FocusKey { entry: want.entry, elem: want.elem.min(n - 1) }
     }
-    fn seat(&self, g: GroupId, from: Placed, cx: &Cx<'_, H>) -> FocusKey<H::Elem> {
-        Focusable::<H>::seat(&self.view(), g, from, cx)
+    fn seat(&self, _g: GroupId, from: Placed, _cx: &Cx<'_, H>) -> FocusKey<H::Elem> {
+        let n = self.table.n_rows().max(0) as usize;
+        let row = ((from.rect.cy() - ROW_TOP) / ROW_H).floor().clamp(0.0, (n.max(1) - 1) as f32);
+        FocusKey { entry: self.entry, elem: row as u32 }
     }
 }
 
@@ -674,119 +673,13 @@ impl<H: AppLike> Screen<H> for JfLoginScreen {
         self.has_back_destination()
             .then(crate::ui::widgets::back_control_frame)
     }
-    fn prepare(&mut self, _b: &mut crate::ui::frame::Budget, _cx: &Cx<'_, H>) {
-        self.prepare_logo();
-    }
+    fn prepare(&mut self, _b: &mut crate::ui::frame::Budget, _cx: &Cx<'_, H>) {}
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, H>) {
+        // The page ground is the app's own theme surface (the mockup's #101010), never the old
+        // blue sign-in gradient: this form is part of the Settings family now.
         crate::gfx::frame_clear_theme();
         let p = f.painter;
-        // The sign-in screen is the first thing a new user sees, before Home has any artwork to
-        // lend it - `Painter::root()`, not `p`, for the ground, the same rule the other route
-        // screens follow for their own mounting.
-        self.ground.draw_default(Painter::root());
-        let env = Env::inert();
-        let layout = RouteLayout::screen();
 
-        // The narrative column (wordmark + heading + helper + failure reason in danger ink)
-        // is this screen's own; the table is the shared settings widget.
-        let nar = layout.narrative;
-        let mut y = nar.y;
-        if self.logo_tex != 0 {
-            // Drawn ~300px wide over the narrative column's start, at the asset's OWN aspect:
-            // the wordmark master is replaced as branding changes, and a hardcoded ratio would
-            // stretch the next one. The fallback covers a texture whose dimensions came back
-            // zero, which `prepare_logo` already treats as a failed load.
-            let w = 300.0f32;
-            let h = if self.logo_px.0 > 0 {
-                w * self.logo_px.1 as f32 / self.logo_px.0 as f32
-            } else {
-                w * 293.0 / 981.0
-            };
-            // Identity tint (pure white, full alpha) — the asset carries its own colour.
-            p.tex(self.logo_tex, Rect::new(nar.x, y, w, h), 0.0, theme::CONTROL_IDLE_INK);
-            y += h + theme::space::XL;
-        } else {
-            TextView::new("butaca", theme::size::DISPLAY, theme::TEXT_HEADING)
-                .bold()
-                .draw(p, Rect::new(nar.x, y, nar.w, theme::size::DISPLAY as f32 * 1.3));
-            y += theme::size::DISPLAY as f32 * 1.6;
-        }
-        if in_quick_connect() {
-            // Quick Connect: the code becomes the headline once the worker posts it; before that
-            // the title still reads as the sign-in screen.
-            match qc::code() {
-                Some(code) => {
-                    TextView::new(&code, theme::size::DISPLAY, theme::TEXT_HEADING)
-                        .bold()
-                        .draw(p, Rect::new(nar.x, y, nar.w, theme::size::DISPLAY as f32 * 1.3));
-                    y += theme::size::DISPLAY as f32 * 1.4;
-                }
-                None => {
-                    TextView::new(crate::i18n::msg::browse_jellyfin_sign_in_title(), theme::size::TITLE, theme::TEXT_HEADING)
-                        .bold()
-                        .draw(p, Rect::new(nar.x, y, nar.w, theme::size::TITLE as f32 * 1.4));
-                    y += theme::size::TITLE as f32 * 1.4 + theme::space::SM;
-                }
-            }
-            TextView::new(
-                crate::i18n::msg::browse_jellyfin_quick_connect_explainer(),
-                theme::size::LABEL,
-                theme::TEXT_SECONDARY,
-            )
-            .draw(p, Rect::new(nar.x, y, nar.w, theme::size::LABEL as f32 * 3.2));
-            y += theme::size::LABEL as f32 * 3.2 + theme::space::MD;
-            if let Some(f) = self.qc_fail {
-                TextView::new(qc_fail_text(f), theme::size::LABEL, theme::DANGER)
-                    .draw(p, Rect::new(nar.x, y, nar.w, theme::size::LABEL as f32 * 3.2));
-            }
-        } else {
-            TextView::new(crate::i18n::msg::browse_jellyfin_sign_in_title(), theme::size::TITLE, theme::TEXT_HEADING)
-                .bold()
-                .draw(p, Rect::new(nar.x, y, nar.w, theme::size::TITLE as f32 * 1.4));
-            y += theme::size::TITLE as f32 * 1.4 + theme::space::SM;
-            TextView::new(
-                crate::i18n::msg::browse_jellyfin_sign_in_explainer(),
-                theme::size::LABEL,
-                theme::TEXT_SECONDARY,
-            )
-            .draw(p, Rect::new(nar.x, y, nar.w, theme::size::LABEL as f32 * 3.2));
-            y += theme::size::LABEL as f32 * 3.2 + theme::space::MD;
-            if let Some(fail) = self.fail {
-                TextView::new(fail_text(fail), theme::size::LABEL, theme::DANGER)
-                    .draw(p, Rect::new(nar.x, y, nar.w, theme::size::LABEL as f32 * 3.2));
-            }
-        }
-
-        // The form, vertically centred in the content column, with the working spinner beside it.
-        let h = self.table.measured_height().min(layout.content.h);
-        let frame = Rect::new(
-            layout.content.x,
-            layout.content.cy() - h * 0.5,
-            layout.content.w,
-            h,
-        );
-        self.table
-            .draw_with_selection_fill(p, frame, f.measure, self.selection_fill());
-        // `TableScreen` normally registers each drawn row as a hit stop in its Part::draw. This
-        // screen owns a custom narrative/layout, so it paints the shared table directly and must
-        // publish those same stops itself; without them pointer clicks never reach the fields.
-        for (i, rect) in pointer_rows(&self.table, frame) {
-            f.stop(
-                p,
-                pointer_stop(self.entry, i, rect, frame, self.editing.is_some()),
-            );
-        }
-        let working = if in_quick_connect() {
-            qc::phase() == qc::Phase::Working
-        } else {
-            signin::phase() == Phase::Working
-        };
-        if working {
-            Spinner::new(frame.cx(), frame.y - theme::space::XL, 15.0)
-                .phase(self.spin_ms as u32)
-                .tint(theme::TEXT_SECONDARY)
-                .draw(&env, p);
-        }
         if self.has_back_destination() {
             crate::ui::widgets::draw_back_control(p, crate::ui::widgets::back_control_focused(f));
             crate::ui::widgets::back_control_stop(
@@ -795,25 +688,125 @@ impl<H: AppLike> Screen<H> for JfLoginScreen {
                 crate::screens::registry::HEADER_CRUMB,
             );
         }
+
+        let dim = theme::with_a(theme::CHROME_TEXT, 0.65);
+        // Title: the Quick Connect code becomes the headline once the worker posts it.
+        let quick = in_quick_connect();
+        let code = if quick { qc::code() } else { None };
+        if let Some(code) = code {
+            draw_run(
+                p,
+                &code,
+                Rect::new(MARGIN, TITLE_Y, 1920.0 - 2.0 * MARGIN, 48.0),
+                40,
+                theme::accent(),
+                true,
+            );
+        } else {
+            draw_run(
+                p,
+                crate::i18n::msg::browse_jellyfin_sign_in_title(),
+                Rect::new(MARGIN, TITLE_Y, 1920.0 - 2.0 * MARGIN, 48.0),
+                40,
+                theme::TEXT_PRIMARY,
+                true,
+            );
+        }
+        let explainer = if quick {
+            crate::i18n::msg::browse_jellyfin_quick_connect_explainer()
+        } else {
+            crate::i18n::msg::browse_jellyfin_sign_in_explainer()
+        };
+        draw_run(
+            p,
+            explainer,
+            Rect::new(MARGIN, SUB_Y, 1920.0 - 2.0 * MARGIN, 30.0),
+            20,
+            dim,
+            false,
+        );
+        let fail_line = if quick {
+            self.qc_fail.map(qc_fail_text)
+        } else {
+            self.fail.map(fail_text)
+        };
+        if let Some(line) = fail_line {
+            draw_run(
+                p,
+                line,
+                Rect::new(MARGIN, FAIL_Y, 1920.0 - 2.0 * MARGIN, 30.0),
+                20,
+                theme::DANGER,
+                false,
+            );
+        }
+
+        // The rows: the mockup's hairline + 110px row, label 26 on the left, the value or the
+        // chevron on the right, and the lavender focus plate on the focused one.
+        let line_col = theme::with_a(theme::CHROME_TEXT, 0.1);
+        let rows: Vec<&Row> = self.table.sections.iter().flat_map(|s| s.rows.iter()).collect();
+        let _clip = f.clip(p, Rect::FULL);
+        for (i, row) in rows.iter().enumerate() {
+            let rect = row_rect(i);
+            p.rect(Rect::new(rect.x, rect.y, rect.w, 1.0), 0.0, line_col, line_col, 0.0);
+            let focused = f.cx.focus.current == Some(FocusKey { entry: self.entry, elem: i as u32 });
+            if focused {
+                if self.editing == Some(i) {
+                    let r = rect.inset(2.0);
+                    p.rect(r, 14.0, self.selection_fill(), self.selection_fill(), 0.0);
+                } else {
+                    crate::ui::widgets::focus_plate(p, rect, 14.0);
+                }
+            }
+            let ink = if row.dim { dim } else { theme::CHROME_TEXT };
+            draw_run(p, &row.label, Rect::new(rect.x, rect.y + 29.0, rect.w - 260.0, 26.0), 26, ink, false);
+            if !row.detail.is_empty() {
+                draw_run(p, &row.detail, Rect::new(rect.x, rect.y + 69.0, rect.w - 260.0, 20.0), 20, dim, false);
+            }
+            let mid = rect.y + 19.0 + 73.0 * 0.5;
+            let mut x = rect.x + rect.w;
+            if let Some(icon) = row.ticon {
+                let isz = 24.0;
+                x -= isz;
+                crate::ui::icons::draw(p, icon, Rect::new(x, mid - isz * 0.5, isz, isz), theme::CHROME_TEXT);
+                x -= 16.0;
+            }
+            if let Some(value) = &row.value {
+                let vink = if row.dim || row.value_dim { dim } else { theme::CHROME_TEXT };
+                if let Ok(cs) = std::ffi::CString::new(value.as_str()) {
+                    crate::ui::label::Label::new(cs.as_ptr(), 24, vink)
+                        .h(crate::ui::label::HAlign::Right)
+                        .v(crate::ui::label::VAlign::Middle)
+                        .draw(p, Rect::new(rect.x, rect.y + 19.0, x - rect.x, 73.0));
+                }
+            }
+            f.stop(p, pointer_stop(self.entry, i as u32, rect, Rect::FULL, self.editing.is_some()));
+        }
+        let working = if quick {
+            qc::phase() == qc::Phase::Working
+        } else {
+            signin::phase() == Phase::Working
+        };
+        if working {
+            let env = Env::inert();
+            Spinner::new(1920.0 - MARGIN - 15.0, TITLE_Y + 24.0, 15.0)
+                .phase(self.spin_ms as u32)
+                .tint(theme::TEXT_SECONDARY)
+                .draw(&env, p);
+        }
     }
     fn render(&self) -> crate::ui::screen::RenderStrategy {
         crate::ui::screen::RenderStrategy::Page
     }
-    /// The wordmark bitmap is the one render this screen owns (§8.3 rule (c)) — its own
-    /// `upload_rgba` in `prepare_logo`. Everything else is immediate-mode or a shared cache.
-    fn render_report(&self) -> crate::ui::frame::RenderReport {
-        if self.logo_tex == 0 {
-            return crate::ui::frame::RenderReport::NONE;
-        }
-        crate::ui::frame::RenderReport::one(self.logo_px.0, self.logo_px.1)
-    }
 }
-
-/// The draw-time measure capability out of the frame (§4.3) — the one argument `TableView`'s
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn row_controls(screen: &JfLoginScreen) -> Vec<(u32, Rect)> {
+        (0..screen.table.n_rows()).map(|i| (i as u32, row_rect(i as usize))).collect()
+    }
 
     /// The cross-build artifact gate refuses a binary with a private IP baked in, and these
     /// example strings ARE shipped in it. The example address has to stay a non-routable shape
@@ -864,15 +857,17 @@ mod tests {
         let _serial = crate::testlock::serial();
         let _modes = ResetModes::new();
         let screen = JfLoginScreen::new(EntryId(9));
-        let frame = Rect::new(720.0, 300.0, 520.0, screen.table.measured_height());
-        let rows = pointer_rows(&screen.table, frame);
+        let rows = row_controls(&screen);
         assert_eq!(rows.len(), 5, "three edit fields, Connect and the code row need stops");
+        let r0 = rows[0].1;
+        assert_eq!((r0.x, r0.y, r0.w, r0.h), (MARGIN, ROW_TOP, 1920.0 - 2.0 * MARGIN, ROW_H),
+            "the rows sit at the mockup's 72px margin, 110px high, under the title");
 
         let mut hit = HitMap::new();
         hit.fill(
             rows.iter()
                 .map(|&(i, rect)| {
-                    pointer_stop(EntryId(9), i, rect, frame, screen.editing.is_some())
+                    pointer_stop(EntryId(9), i, rect, Rect::FULL, screen.editing.is_some())
                 })
                 .collect(),
         );
@@ -898,13 +893,12 @@ mod tests {
         use crate::ui::machine::{EntryId, FocusKey};
 
         let screen = JfLoginScreen::new(EntryId(9));
-        let frame = Rect::new(720.0, 300.0, 520.0, screen.table.measured_height());
-        let rows = pointer_rows(&screen.table, frame);
+        let rows = row_controls(&screen);
         let mut hit = HitMap::new();
         hit.fill(
             rows.iter()
                 .map(|&(i, rect)| {
-                    pointer_stop(EntryId(9), i, rect, frame, screen.editing.is_some())
+                    pointer_stop(EntryId(9), i, rect, Rect::FULL, screen.editing.is_some())
                 })
                 .collect(),
         );
@@ -931,13 +925,12 @@ mod tests {
 
         let mut screen = JfLoginScreen::new(EntryId(9));
         screen.editing = Some(F_SERVER);
-        let frame = Rect::new(720.0, 300.0, 520.0, screen.table.measured_height());
-        let rows = pointer_rows(&screen.table, frame);
+        let rows = row_controls(&screen);
         let mut hit = HitMap::new();
         hit.fill(
             rows.iter()
                 .map(|&(i, rect)| {
-                    pointer_stop(EntryId(9), i, rect, frame, screen.editing.is_some())
+                    pointer_stop(EntryId(9), i, rect, Rect::FULL, screen.editing.is_some())
                 })
                 .collect(),
         );

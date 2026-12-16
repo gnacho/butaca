@@ -271,6 +271,18 @@ impl RouteSurface {
         handled
     }
 
+    /// **The gear always lands on the Settings root** (owner, 2026-12-16: "botón ajustes
+    /// siempre debe llevar a opciones del mockup, esté donde esté"). A subpage (Servers, Legal,
+    /// Privacy, pickers) is discarded and the mockup's own section rail comes back.
+    fn reset_to_root<H: DirectoryLike>(&mut self, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) {
+        let at_root = self.inner.entries.len() == 1
+            && matches!(self.inner.entries.first().map(|e| e.arg), Some(SettingsPage::Root));
+        if !at_root {
+            self.request(NavOp::Root(SettingsPage::Root), cx, fx);
+            fx.invalidate(Provenance::Nav);
+        }
+    }
+
     /// Step the TOP page.
     fn step_top<H: DirectoryLike>(
         &mut self,
@@ -697,7 +709,9 @@ impl<H: DirectoryLike> Machine<H> for RouteSurface {
             // pill becomes `LoopReq::ChromeTab`, the chip `LoopReq::ChromeAccount`, the gear opens
             // Settings (which is already open, so it is a no-op via the existing surface path).
             ScreenEvent::Activate(e) if *e >= crate::ui::dispatch::STRIP_BASE => {
-                if let Some(req) = crate::screens::registry::chrome_element_request(*e) {
+                if *e == crate::screens::registry::CHROME_SETTINGS_ELEM {
+                    self.reset_to_root(cx, fx);
+                } else if let Some(req) = crate::screens::registry::chrome_element_request(*e) {
                     fx.push(Fx::App(AppFx::Loop(req)));
                 }
                 Handled::Yes
@@ -716,7 +730,9 @@ impl<H: DirectoryLike> Machine<H> for RouteSurface {
                     .map(|key| key.elem)
                     .filter(|elem| *elem >= crate::ui::dispatch::STRIP_BASE);
                 if let Some(elem) = on_bar {
-                    if let Some(req) = crate::screens::registry::chrome_element_request(elem) {
+                    if elem == crate::screens::registry::CHROME_SETTINGS_ELEM {
+                        self.reset_to_root(cx, fx);
+                    } else if let Some(req) = crate::screens::registry::chrome_element_request(elem) {
                         fx.push(Fx::App(AppFx::Loop(req)));
                     }
                     return Handled::Yes;

@@ -475,7 +475,8 @@ fn back_leaves_the_quick_connect_form_after_its_poll_died() {
     let mut walk = SettingsWalk { d: &mut d, rig: &mut rig, t: 1 };
     walk.settle();
     // From the root's first row LEFT reaches the rail; five DOWN reach the Servidor stop; RIGHT
-    // enters it and seats *Añadir servidor*, whose OK asks the loop for the Quick Connect form.
+    // enters it and seats *Añadir servidor*, whose OK asks the loop for the password form. The
+    // Quick Connect form is reached from the form's own code row (armed here the same way).
     walk.press(Key::Left);
     for _ in 0..5 {
         walk.press(Key::Down);
@@ -484,8 +485,8 @@ fn back_leaves_the_quick_connect_form_after_its_poll_died() {
     walk.press(Key::Ok);
     assert_eq!(
         walk.rig.take_reqs(),
-        vec![LoopReq::JfQuickConnect],
-        "the Quick Connect row asks the loop for the code form"
+        vec![LoopReq::JfAddServer],
+        "the Servidor section's add row asks the loop for the address-and-account form"
     );
     crate::jellyfin::quick_connect::set_add_mode(true);
     nav_push(walk.d, AppArg::Login);
@@ -1106,10 +1107,14 @@ fn search_route_steps_the_shared_strip_so_its_published_rects_do_not_go_stale() 
     rig.capture_chrome(&mut d);
 
     let base = crate::ui::dispatch::STRIP_BASE;
-    let search_member = |d: &Dispatcher<AppHost>| {
-        d.nav.tabs.strip.iter().find(|m| m.elem == base + 3).copied().expect("Search pill published")
+    // Search is the bar's own disc now, not a pill: the pill whose rect the stale scroll moved
+    // is the row's first one.
+    let pill_member = |d: &Dispatcher<AppHost>| {
+        let members = &d.nav.tabs.strip;
+        members.iter().skip(1).find(|m| m.elem < base + 3).copied()
+            .or_else(|| members.last().copied()).expect("a strip pill published")
     };
-    let before = search_member(&d);
+    let before = pill_member(&d);
     let stale_gap = (before.drawn.x - before.target.x).abs();
     assert!(stale_gap > 10.0,
         "the synthetic wide vocabulary must actually leave the scroll away from Search's own target; gap={stale_gap}");
@@ -1121,7 +1126,7 @@ fn search_route_steps_the_shared_strip_so_its_published_rects_do_not_go_stale() 
         rig.update_home_chrome(&mut d, &mut glass, 1.0 / 60.0);
     }
 
-    let after = search_member(&d);
+    let after = pill_member(&d);
     let settled_gap = (after.drawn.x - after.target.x).abs();
     assert!(settled_gap < 1.0,
         "the strip's published rect must travel to its target once Search steps it each frame \
@@ -1304,10 +1309,10 @@ fn the_settings_surface_publishes_the_bars_pills() {
     open_settings(&mut d);
     for i in 10..20u32 { frame(&mut d, &mut rig, AppArg::Home, tick(i), vec![]); }
     assert_eq!(overlay_word(&d), Some("settings"), "premise: the surface is open");
-    assert_eq!(d.nav.tabs.strip.len(), from_home - 1,
-        "the surface drops the Home pill: Back is the way out there (2026-12-15)");
-    assert!(d.nav.tabs.strip.iter().all(|m| m.elem != crate::ui::dispatch::STRIP_BASE),
-        "no Home member is published while Settings is up");
+    assert_eq!(d.nav.tabs.strip.len(), from_home,
+        "the surface keeps the Home pill beside the rest of the bar");
+    assert!(d.nav.tabs.strip.iter().any(|m| m.elem == crate::ui::dispatch::STRIP_BASE),
+        "the Home icon is back on the Settings bar (owner, 2026-12-16)");
     let shows = crate::ui::dispatch::STRIP_BASE + 2;
     let member = d.nav.tabs.strip.iter().find(|m| m.elem == shows).copied()
         .expect("the Settings surface publishes the shared bar's pills");

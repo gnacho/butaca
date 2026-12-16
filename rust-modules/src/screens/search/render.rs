@@ -363,8 +363,10 @@ fn recents<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '_, H>, p
         stop(screen, *elem, ElemKind::Bare, f, p);
     }
     let rect = layout::clear(shown, f.cx.measure);
+    let clear_focused = f.cx.focus.current == Some(screen.key(CLEAR));
     Button::new(crate::i18n::msg::browse_search_clear_c().as_ptr(), theme::size::BODY, rect)
-        .focused(f.cx.focus.current == Some(screen.key(CLEAR)))
+        .focused(clear_focused)
+        .scale(if clear_focused { crate::ui::widgets::CTRL_FOCUS_SCALE } else { 1.0 })
         .draw(&env, p);
     stop(screen, CLEAR, ElemKind::Control, f, p);
 }

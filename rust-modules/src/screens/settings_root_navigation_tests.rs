@@ -60,7 +60,6 @@ fn the_root_is_the_mockups_seven_sections_one_at_a_time() {
         (Group::Playback, 6),  // quality, direct play, audio sync, next episode, window, skip
         (Group::Subtitles, 3),
         (Group::Server, 1),    // add another server
-        (Group::About, 1),     // the version read-out
     ];
     for (group, n) in want {
         root.show_section(group);
@@ -155,7 +154,7 @@ fn a_pop_from_servers_restores_focus_to_the_row_that_opened_it() {
 }
 
 #[test]
-fn quick_connect_requests_the_jellyfin_flow_without_pushing_a_settings_page() {
+fn add_server_requests_the_password_sign_in_without_pushing_a_settings_page() {
     let _g = crate::testlock::serial();
     let _sess = scratch_session("root-quick-connect");
     let mut root = RootPage::new(EntryId(0));
@@ -171,7 +170,7 @@ fn quick_connect_requests_the_jellyfin_flow_without_pushing_a_settings_page() {
             _ => None,
         })
         .collect();
-    assert_eq!(requests, vec![LoopReq::JfQuickConnect]);
+    assert_eq!(requests, vec![LoopReq::JfAddServer]);
     assert!(!out.iter().any(|st| matches!(st.fx, Fx::Nav(_))));
 }
 
