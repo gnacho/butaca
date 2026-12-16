@@ -929,6 +929,7 @@ pub(crate) unsafe fn construct(
     crate::route::restore_card_labels(session.card_labels());
     crate::route::restore_backdrop_blur(session.backdrop_blur());
     crate::route::restore_show_clock(session.show_clock());
+    crate::route::restore_collections(session.collections());
     crate::route::restore_series_tracks(session.series_tracks.as_slice());
     crate::route::restore_library_view_modes(session.library_view_modes.as_slice());
     restore_subtitle_appearance(&session);

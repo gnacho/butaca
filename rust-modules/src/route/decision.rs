@@ -4716,6 +4716,10 @@ static TEXT_SCALE: AtomicU8 = AtomicU8::new(1);
 static CARD_LABELS: AtomicU8 = AtomicU8::new(0);
 static BACKDROP_BLUR: AtomicU8 = AtomicU8::new(1);
 static SHOW_CLOCK: AtomicU8 = AtomicU8::new(1);
+/// **Whether the library shows its Colecciones tab** (owner, #545). Absence is on: the tab the
+/// library has always worn. A process copy beside the other preferences the bar reads while
+/// building its strip.
+static COLLECTIONS: AtomicU8 = AtomicU8::new(1);
 
 pub(crate) fn text_scale() -> u8 {
     TEXT_SCALE.load(Ordering::Relaxed)
@@ -4790,6 +4794,17 @@ pub(crate) fn set_show_clock(on: bool) -> bool {
     if saved { restore_show_clock(on); }
     saved
 }
+
+pub(crate) fn collections() -> bool {
+    COLLECTIONS.load(Ordering::Relaxed) != 0
+}
+
+pub(crate) fn restore_collections(on: bool) {
+    #[cfg(test)]
+    crate::testlock::assert_held("the collections preference (restore_collections)");
+    COLLECTIONS.store(on as u8, Ordering::Relaxed);
+}
+
 
 /// **The install's look, persisted**: the background theme and the accent, applied to the live
 /// tables as soon as the write is durable (the settings mockup's Apariencia section).

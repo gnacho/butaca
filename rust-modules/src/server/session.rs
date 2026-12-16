@@ -602,6 +602,9 @@ pub struct Session {
     /// **Show the wall clock in the bar.** Absence is on.
     #[serde(default = "default_true", deserialize_with = "de_soft_bool_on", skip_serializing_if = "is_true")]
     pub(crate) show_clock: bool,
+    /// **Show the library's Colecciones tab** (owner, #545). Absence is on.
+    #[serde(default = "default_true", deserialize_with = "de_soft_bool_on", skip_serializing_if = "is_true")]
+    pub(crate) collections: bool,
     /// **How bright the client-rendered subtitles are drawn** — white, or a rung of the grey
     /// ladder under it. Install-wide like [`Session::playback_quality`], because it answers a fact
     /// about the PANEL (an HDR picture maps graphics white to a searing level) rather than about
@@ -721,6 +724,8 @@ struct CanonicalSessionPreferences {
     backdrop_blur: bool,
     #[serde(default = "default_true", deserialize_with = "de_soft_bool_on", skip_serializing_if = "is_true")]
     show_clock: bool,
+    #[serde(default = "default_true", deserialize_with = "de_soft_bool_on", skip_serializing_if = "is_true")]
+    collections: bool,
     #[serde(default, deserialize_with = "de_soft_subtitle_tone")]
     subtitle_tone: SubtitleTone,
     #[serde(default, deserialize_with = "de_soft_vec", skip_serializing_if = "Vec::is_empty")]
@@ -767,6 +772,7 @@ impl Default for CanonicalSessionPreferences {
             card_labels: None,
             backdrop_blur: true,
             show_clock: true,
+            collections: true,
             subtitle_tone: SubtitleTone::White,
             plaintext_consent: Vec::new(),
             audio_enhancements: crate::playback::AudioEnhancements::NONE,
@@ -826,6 +832,7 @@ fn split_public(session: &Session) -> Result<crate::storage::state::PublicPayloa
         card_labels: session.card_labels,
         backdrop_blur: session.backdrop_blur,
         show_clock: session.show_clock,
+        collections: session.collections,
         subtitle_tone: session.subtitle_tone,
         plaintext_consent: session.plaintext_consent.clone(),
         audio_enhancements: session.audio_enhancements,
@@ -907,6 +914,7 @@ pub(crate) fn join_canonical(
         card_labels: preferences.card_labels,
         backdrop_blur: preferences.backdrop_blur,
         show_clock: preferences.show_clock,
+        collections: preferences.collections,
         subtitle_tone: preferences.subtitle_tone,
         plaintext_consent: preferences.plaintext_consent,
         audio_enhancements: preferences.audio_enhancements,
@@ -948,6 +956,7 @@ fn public_session(public: &crate::storage::state::PublicPayload) -> Session {
         card_labels: preferences.card_labels,
         backdrop_blur: preferences.backdrop_blur,
         show_clock: preferences.show_clock,
+        collections: preferences.collections,
         subtitle_tone: preferences.subtitle_tone,
         plaintext_consent: preferences.plaintext_consent,
         audio_enhancements: preferences.audio_enhancements,
@@ -2268,6 +2277,16 @@ impl Session {
     pub(crate) fn with_show_clock(&self, on: bool) -> Self {
         let mut next = self.clone();
         next.show_clock = on;
+        next
+    }
+
+    pub(crate) fn collections(&self) -> bool {
+        self.collections
+    }
+
+    pub(crate) fn with_collections(&self, on: bool) -> Self {
+        let mut next = self.clone();
+        next.collections = on;
         next
     }
 
@@ -5140,10 +5159,11 @@ mod up_next_preference_tests {
     /// object after it is set.
     #[test]
     fn the_appearance_switches_default_softly_and_round_trip() {
-        let session: Session = serde_json::from_value(serde_json::json!({"text_scale":"future","card_labels":7,"backdrop_blur":null,"show_clock":null})).unwrap();
+        let session: Session = serde_json::from_value(serde_json::json!({"text_scale":"future","card_labels":7,"backdrop_blur":null,"show_clock":null,"collections":null})).unwrap();
         assert_eq!(session.text_scale(), 1, "an unreadable text size is normal");
         assert_eq!(session.card_labels(), 0, "an out-of-range label mode is title and year");
         assert!(session.backdrop_blur(), "absence is on");
+        assert!(session.collections(), "the Colecciones tab is on when the field is absent");
         assert!(session.show_clock(), "absence is on");
         let encoded = serde_json::to_value(CanonicalSessionPreferences::default()).unwrap();
         for key in ["text_scale", "card_labels"] {
