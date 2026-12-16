@@ -1353,11 +1353,9 @@ impl RootPage {
         let card_fill = theme::with_a(theme::CHROME_TEXT, 0.05);
         for k in 0..4 {
             let card = at(a.cards[k]);
+            p.rect(card, 18.0, card_fill, card_fill, 0.0);
             if k == sel_theme {
-                p.rect(card, 18.0, theme::accent(), theme::accent(), 0.0);
-                p.rect(card.inset(3.0), 15.0, card_fill, card_fill, 0.0);
-            } else {
-                p.rect(card, 18.0, card_fill, card_fill, 0.0);
+                p.rring(card, 18.0, 3.0, theme::accent());
             }
             Self::draw_theme_swatch(p, at(a.swatches[k]), k);
             Self::draw_run(p, themes[k].0, at(a.theme_names[k]), 24, theme::TEXT_PRIMARY, true);
@@ -2990,6 +2988,41 @@ mod tests {
         assert_eq!((view.table.frame.x, view.table.frame.y, view.table.frame.w, view.table.frame.h),
             (RootPage::rows_frame().x, RootPage::rows_frame().y, RootPage::rows_frame().w, RootPage::rows_frame().h));
         assert_eq!(RootPage::rows_frame().y, 246.0, "under the 40px section title");
+    }
+
+    /// **The selected theme card wears the accent as a BORDER, not as its ground**: the mockup's
+    /// card is `background: rgba(255,255,255,0.05); border: 3px solid <accent>`. Flooding the
+    /// plate with the accent and then painting a 5% white inset over it left the card violet. One
+    /// ground fill on the full card and one 3px accent ring on the selected card only.
+    #[test]
+    fn the_selected_theme_card_is_a_translucent_plate_with_an_accent_ring() {
+        let _serial = crate::testlock::serial();
+        let _session = crate::server::session::TempSession::new("theme-card-ring");
+        let mut page = RootPage::new(EntryId(0));
+        on_section(&mut page, Group::Appearance);
+        let cx = context(rail_elem(Group::Appearance.index()));
+        let log = crate::ui::draw_census::capture(|| {
+            let mut f = crate::ui::screen::DrawFrame::new(&cx, crate::ui::Painter::recording());
+            crate::gfx::without_frame_clear(|| Screen::<InnerHost>::draw(&mut page, &mut f));
+        });
+        let cards = RootPage::appearance_layout(RootPage::layout().content).cards;
+        let sel = crate::ui::theme::theme_index() as usize;
+        let same = |r: &Rect, c: Rect| {
+            (r.x - c.x).abs() < 0.01
+                && (r.y - c.y).abs() < 0.01
+                && (r.w - c.w).abs() < 0.01
+                && (r.h - c.h).abs() < 0.01
+        };
+        for (k, card) in cards.iter().enumerate() {
+            let fills = log.iter().filter(|(tag, r)| *tag == 1 && same(r, *card)).count();
+            let rings = log.iter().filter(|(tag, r)| *tag == 3 && same(r, *card)).count();
+            assert_eq!(fills, 1, "card {k}: one ground fill, no accent plate under an inset plate");
+            assert_eq!(
+                rings,
+                usize::from(k == sel),
+                "card {k}: the accent is a 3px ring on the selected card only"
+            );
+        }
     }
 
     /// **Apariencia draws the mockup's controls and every press persists its own preference.**
