@@ -694,7 +694,7 @@ impl LibraryScreen {
             }
         }
         let region = match elem {
-            Some(SORT | GENRES | VIEW_MODE) => "toolbar", Some(RETRY) => "status",
+            Some(SORT | FAVORITES | GENRES | VIEW_MODE) => "toolbar", Some(RETRY) => "status",
             Some(elem) if region_of_elem(elem) == Some(KeyRegion::Rail) => "rail",
             Some(elem) if elem >= crate::ui::dispatch::STRIP_BASE => "strip",
             Some(_) => "library", None => "none",

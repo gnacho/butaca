@@ -96,7 +96,7 @@ impl LibView {
             SecKind::Movie => &[LibView::Main, LibView::Suggestions, LibView::Favorites,
                 LibView::Collections, LibView::Genres],
             SecKind::Show => &[LibView::Main, LibView::Suggestions, LibView::Upcoming,
-                LibView::Favorites, LibView::Genres, LibView::Studios, LibView::Episodes],
+                LibView::Favorites, LibView::Genres, LibView::Episodes],
             SecKind::Video => &[LibView::Main, LibView::Favorites],
         }
     }
@@ -789,6 +789,6 @@ mod library_view_tests {
         assert_eq!(LibView::tabs(SecKind::Movie), &[LibView::Main, LibView::Suggestions,
             LibView::Favorites, LibView::Collections, LibView::Genres]);
         assert_eq!(LibView::tabs(SecKind::Show), &[LibView::Main, LibView::Suggestions,
-            LibView::Upcoming, LibView::Favorites, LibView::Genres, LibView::Studios, LibView::Episodes]);
+            LibView::Upcoming, LibView::Favorites, LibView::Genres, LibView::Episodes]);
     }
 }

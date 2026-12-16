@@ -747,7 +747,7 @@ fn failed_and_empty_readouts_offer_only_their_real_owned_controls() {
         let mut groups = Vec::new();
         page.groups(&cx, &mut groups);
         assert_eq!(groups.iter().any(|g| g.id == page.pair.groups_config().detail), grid);
-        for control in [SORT, GENRES] {
+        for control in [SORT, VIEW_MODE] {
             assert_eq!(page.place(&control, &cx, At::SpringTarget).is_some(), head);
         }
         assert_eq!(page.place(&RETRY, &cx, At::SpringTarget).is_some(), retry);
@@ -780,16 +780,29 @@ fn foreign_section_replacement_upgrades_a_grid_fade_once() {
 }
 
 #[test]
-fn toolbar_stops_use_the_shared_value_chip_measurement() {
+fn toolbar_stops_are_square_icon_pills_after_the_count() {
     let _guard = crate::testlock::serial();
     let fixture = Fixture::new();
     let page = fixture.screen();
     let cx = fixture.cx(None);
+    assert_eq!(page.toolbar_elems(), [SORT, FAVORITES, VIEW_MODE],
+        "sort, favorites and view mode: icon-only, no genres chip, no suggestions, no paging");
     let sort = page.place(&SORT, &cx, At::Drawn).unwrap().rect;
-    let filter = page.place(&GENRES, &cx, At::Drawn).unwrap().rect;
-    assert_eq!(sort.w, crate::ui::value_chip::ValueChip::width(cx.measure, c"Sort", c" · Title", None));
-    assert_eq!(filter.w, crate::ui::value_chip::ValueChip::width(cx.measure, c"Filter", c" · All", None));
-    assert_eq!(filter.x, sort.x + sort.w + 16.0);
+    let fav = page.place(&FAVORITES, &cx, At::Drawn).unwrap().rect;
+    let view = page.place(&VIEW_MODE, &cx, At::Drawn).unwrap().rect;
+    assert_eq!((sort.w, sort.h), (super::toolbar::TOOLBAR_BUTTON_W, super::layout::CHIP_H));
+    assert_eq!((fav.w, view.w), (sort.w, sort.w), "every control is the same square pill");
+    assert_eq!(fav.x, sort.x + sort.w + 16.0);
+    assert_eq!(view.x, fav.x + fav.w + 16.0);
+    let count = page.count_label(&cx);
+    let total = page.listed_total(&cx);
+    assert_eq!(count.to_str().unwrap(), format!("{total}"),
+        "the real total, never an x-de-y pair");
+    assert_eq!(sort.x, MARGIN_X + cx.measure.width(&count, crate::ui::theme::size::MICRO, false)
+        + super::toolbar::COUNT_GAP);
+    assert!(page.place(&GENRES, &cx, At::Drawn).is_none(), "Géneros is a section, not a toolbar control");
+    assert!(page.place(&SUGGESTIONS, &cx, At::Drawn).is_none());
+    assert!(page.place(&PAGING_NEXT, &cx, At::Drawn).is_none());
 }
 
 #[test]

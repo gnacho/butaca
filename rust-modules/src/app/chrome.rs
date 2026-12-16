@@ -143,10 +143,9 @@ impl ChromeSnapshot {
             // **No Home pill while Settings is up**: Back is the way out and Home did the same
             // (owner, 2026-12-15).
             if self.mode != ChromeMode::Settings {
-                self.labels.push(crate::i18n::msg::browse_chrome_home().into());
-                // **The second comp marks three destinations and names two.** Inicio, Favoritos
-                // and Buscar are icon items there (house, heart, magnifier); the two library
-                // kinds keep their words.
+                // **Inicio, Favoritos y Buscar son iconos** (owner, 2026-12-16): the two library
+                // kinds keep their words, the other three destinations are bare marks.
+                self.labels.push(String::new());
                 self.icons.push(Some(crate::ui::icons::Icon::Home));
                 self.keys.push(STRIP_BASE);
             }
@@ -164,10 +163,10 @@ impl ChromeSnapshot {
                     SecKind::Video => 5,
                 });
             }
-            self.labels.push(crate::i18n::msg::browse_kind_favorites().into());
+            self.labels.push(String::new());
             self.icons.push(Some(crate::ui::icons::Icon::Heart));
             self.keys.push(STRIP_BASE + 6);
-            self.labels.push(crate::i18n::msg::browse_chrome_search().into());
+            self.labels.push(String::new());
             self.icons.push(Some(crate::ui::icons::Icon::Search));
             self.keys.push(STRIP_BASE + 3);
             self.widths = widgets::tab_widths(&self.labels, &self.icons, measure);
@@ -328,8 +327,8 @@ mod tests {
         };
         snapshot.refresh(&crate::ui::fixture::FixtureMeasure, directory.view());
         assert_eq!(snapshot.keys, vec![STRIP_BASE, STRIP_BASE + 1, STRIP_BASE + 2, STRIP_BASE + 6, STRIP_BASE + 3]);
-        assert_eq!(snapshot.labels, ["Home", "Movies", "TV Shows", "Favorites", "Search"],
-            "the supplied mockup names every destination");
+        assert_eq!(snapshot.labels, ["", "Movies", "TV Shows", "", ""],
+            "Inicio, Favoritos y Buscar son iconos; las bibliotecas nombran su tipo");
         let marks: Vec<_> = snapshot.icons.iter().map(|i| i.map(|i| format!("{i:?}"))).collect();
         assert_eq!(
             marks,
@@ -372,9 +371,10 @@ mod tests {
         assert_eq!(snapshot.keys, want);
         assert_eq!(snapshot.labels[0], "", "Back is a bare mark");
         assert_eq!(snapshot.labels[1], "TV Shows", "the first tab is the library's own kind");
-        assert_eq!(snapshot.labels.len(), 1 + 7 + 1, "Series has seven Jellyfin-TV tabs");
+        assert_eq!(snapshot.labels.len(), 1 + 6 + 1, "Series has six Jellyfin-TV tabs without Redes");
         assert_eq!(snapshot.view_selection(LibView::Upcoming), 3);
-        assert_eq!(LibView::from_strip_key(view_key(LibView::Studios)), Some(LibView::Studios));
+        assert_eq!(LibView::from_strip_key(view_key(LibView::Episodes)), Some(LibView::Episodes));
+        assert!(!LibView::tabs(SecKind::Show).contains(&LibView::Studios), "Redes is gone");
         assert_eq!(LibView::from_strip_key(BACK_KEY), None, "Back is not a view");
 
         snapshot.set_mode(ChromeMode::Global);
@@ -393,7 +393,7 @@ mod tests {
         snapshot.set_mode(ChromeMode::Settings);
         snapshot.refresh(&crate::ui::fixture::FixtureMeasure, directory.view());
         assert_eq!(snapshot.keys, vec![STRIP_BASE + 1, STRIP_BASE + 2, STRIP_BASE + 6, STRIP_BASE + 3]);
-        assert_eq!(snapshot.labels, ["Movies", "TV Shows", "Favorites", "Search"]);
+        assert_eq!(snapshot.labels, ["Movies", "TV Shows", "", ""]);
     }
 
     #[test]
@@ -404,7 +404,7 @@ mod tests {
         };
         snapshot.refresh(&crate::ui::fixture::FixtureMeasure, directory.view());
         assert_eq!(snapshot.keys, vec![STRIP_BASE, STRIP_BASE + 1, STRIP_BASE + 2, STRIP_BASE + 5, STRIP_BASE + 6, STRIP_BASE + 3]);
-        assert_eq!(snapshot.labels, ["Home", "Movies", "TV Shows", "Other Videos", "Favorites", "Search"]);
+        assert_eq!(snapshot.labels, ["", "Movies", "TV Shows", "Other Videos", "", ""]);
         // **The second comp marks three of the six**: Inicio, Favoritos and Buscar are icon items
         // there, the three library kinds keep their words.
         let marks: Vec<_> = snapshot.icons.iter().map(|i| i.map(|i| format!("{i:?}"))).collect();

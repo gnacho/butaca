@@ -396,7 +396,7 @@ fn source_controls_and_document_groups_match_bare_shelves_full_and_failed_conten
             groups.iter().map(|group| group.id).collect::<Vec<_>>(),
             expected
         );
-        for control in [SORT, GENRES] {
+        for control in [SORT, VIEW_MODE] {
             assert_eq!(
                 page.place(&control, &fixture.cx(&engine), At::SpringTarget)
                     .is_some(),
@@ -450,8 +450,8 @@ fn source_controls_and_document_groups_match_bare_shelves_full_and_failed_conten
             );
             let key = engine.current(OWNER).unwrap();
             assert!(
-                [SORT, GENRES].contains(&key.elem),
-                "Source is never a toolbar stop"
+                [SORT, FAVORITES, VIEW_MODE].contains(&key.elem),
+                "a toolbar control is the seat, never the Source pill"
             );
             assert_eq!(
                 groups
@@ -467,7 +467,7 @@ fn source_controls_and_document_groups_match_bare_shelves_full_and_failed_conten
             fixture.direction(&mut page, &mut engine, Dir::Left);
             assert_eq!(engine.current(OWNER).unwrap().elem, SORT);
             fixture.direction(&mut page, &mut engine, Dir::Right);
-            assert_eq!(engine.current(OWNER).unwrap().elem, GENRES);
+            assert_eq!(engine.current(OWNER).unwrap().elem, FAVORITES);
             fixture.direction(&mut page, &mut engine, Dir::Left);
             assert_eq!(engine.current(OWNER).unwrap().elem, SORT);
         }
@@ -751,18 +751,17 @@ fn down_from_a_heading_chip_lands_on_the_grid_tile_under_it() {
     let grid = page.pair.groups_config().detail;
     let deep = page.pair.detail.elem_at(15).expect("a 24-item grid");
     engine.remember_projected(ENTRY, grid, deep);
-    let seat = page.key(GENRES);
+    let seat = page.key(VIEW_MODE);
     fixture.step(&mut page, &mut engine, ScreenEvent::Enter(Enter::Fresh { focus: FocusTarget::Elem(seat) }));
-    let chip = page.place(&GENRES, &fixture.cx(&engine), At::SpringTarget).unwrap().rect;
+    let chip = page.place(&VIEW_MODE, &fixture.cx(&engine), At::SpringTarget).unwrap().rect;
     let under = (0..page.layout.cols()).map(|col| page.pair.detail.elem_at(col).unwrap())
         .min_by(|a, b| {
             let d = |elem: &u32| (page.place(elem, &fixture.cx(&engine), At::SpringTarget).unwrap().rect.cx() - chip.cx()).abs();
             d(a).total_cmp(&d(b))
         }).unwrap();
-    assert_ne!(under, page.pair.detail.elem_at(0).unwrap(), "the fixture's GENRES chip stands over a later column");
     fixture.direction(&mut page, &mut engine, Dir::Down);
     assert_eq!(engine.current(OWNER), Some(page.key(under)),
-        "DOWN from GENRES lands in the grid's first row under the chip");
+        "DOWN from the view-mode control lands in the grid's first row under the chip");
 }
 
 /// **Field report, 0.7.0: "sometimes on TV Shows I jump right to All."** Movies and Shows are one

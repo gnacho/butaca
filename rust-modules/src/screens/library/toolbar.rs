@@ -1,86 +1,64 @@
-//! One value-chip model supplies both focus geometry and paint runs.
-use std::ffi::{CStr, CString};
+//! The library toolbar's controls: icon-only pills in the head band.
+use std::ffi::CString;
 use super::*;
-use crate::ui::value_chip::ValueChip;
 
 /// Air between the count and the row's first control.
 pub(super) const COUNT_GAP: f32 = 24.0;
+/// Every toolbar control is an icon-only pill, square as the control row is tall.
+pub(super) const TOOLBAR_BUTTON_W: f32 = super::layout::CHIP_H;
 
+#[cfg(test)]
 pub(super) struct Chip {
-    pub name: &'static CStr,
     pub value: CString,
-    pub note: Option<CString>,
-}
-impl Chip {
-    pub fn width(&self, measure: &dyn crate::ui::machine::Measure) -> f32 {
-        ValueChip::width(measure, self.name, &self.value, self.note.as_deref())
-    }
 }
 
 impl LibraryScreen {
-    /// The list type is NOT a chip: the section tab and the heading already name the library, and
-    /// a "Tipo · Películas" pill beside them repeated it (owner, 2026-12-15). The Géneros button
-    /// and the Favoritos toggle go while the listed type takes filters (collections take none),
-    /// the view-mode chip rides last, and the paging chevrons close the row.
+    /// **The library's toolbar, Jellyfin's own controls in the mockup's language**: Sort,
+    /// Favoritos (when the listing takes filters) and View mode, all icon-only. Géneros went
+    /// because it has its own section, Sugerencias is gone, and the paging chevrons went with
+    /// the vertical scroll that already pages the grid (owner, 2026-12-16).
     pub(super) fn toolbar_elems(&self) -> &'static [u32] {
         if self.listed.filters() {
-            &[SORT, GENRES, FAVORITES, SUGGESTIONS, VIEW_MODE, PAGING_PREV, PAGING_NEXT]
+            &[SORT, FAVORITES, VIEW_MODE]
         } else {
-            &[SORT, SUGGESTIONS, VIEW_MODE, PAGING_PREV, PAGING_NEXT]
+            &[SORT, VIEW_MODE]
         }
     }
 
-    /// The count the reference prints ahead of the row: `13 de 16` — what this page has loaded of
-    /// what the listing matches.
+    /// The listing's real total: the library does not page, so the server's total is the count.
+    pub(super) fn listed_total<H: LibraryLike>(&self, cx: &Cx<'_, H>) -> i64 {
+        H::listing(cx).total().max(0)
+    }
+
+    /// The total, in the small print ahead of the row.
     pub(super) fn count_label<H: LibraryLike>(&self, cx: &Cx<'_, H>) -> CString {
-        let listing = H::listing(cx);
-        let total = listing.total().max(0);
-        let mut shown = 0usize;
-        while (shown as i64) < total && listing.item(shown).is_some() {
-            shown += 1;
-        }
-        CString::new(format!("{shown} de {total}")).unwrap_or_default()
+        CString::new(format!("{}", self.listed_total(cx))).unwrap_or_default()
     }
 
-    /// A label for the Favoritos pill, the Sugerencias button and the paging chevrons.
-    pub(super) fn control_label(&self, elem: u32) -> &'static CStr {
+    /// The mark each toolbar control wears.
+    pub(super) fn control_icon<H: LibraryLike>(&self, elem: u32, cx: &Cx<'_, H>) -> crate::ui::icons::Icon {
+        use crate::ui::icons::Icon;
         match elem {
-            FAVORITES => crate::i18n::msg::browse_kind_favorites_c(),
-            SUGGESTIONS => crate::i18n::msg::browse_library_suggestions_c(),
-            PAGING_PREV => crate::i18n::msg::browse_library_page_prev_c(),
-            PAGING_NEXT => crate::i18n::msg::browse_library_page_next_c(),
-            VIEW_MODE => Self::view_mode_label(self.view_mode),
-            _ => unreachable!("only the pills and chevrons reach control_label"),
+            SORT => Icon::ArrowUpDown,
+            FAVORITES => if self.favorites_on(cx) { Icon::HeartFill } else { Icon::Heart },
+            VIEW_MODE => match self.view_mode {
+                ViewMode::List => Icon::List,
+                ViewMode::Illustration => Icon::Image,
+                ViewMode::Thumbnail => Icon::LayoutGrid,
+            },
+            _ => Icon::More,
         }
     }
 
-    /// **The view mode as a pill that names the MODE, not the axis.** As a
-    /// `Modo de vista · Ilustración` chip it took 400px of a row that already holds six other
-    /// controls and the count, and the paging chevrons were pushed off the panel's right edge
-    /// (#504's row, seen on the simulator). One word says the same thing inside a pill the size of
-    /// its neighbours, and the button still cycles Lista → Ilustración → Miniatura.
-    pub(super) fn view_mode_label(mode: crate::screens::library::layout::ViewMode) -> &'static CStr {
-        match mode {
-            crate::screens::library::layout::ViewMode::List => crate::i18n::msg::browse_library_view_mode_list_c(),
-            crate::screens::library::layout::ViewMode::Illustration => crate::i18n::msg::browse_library_view_mode_illustration_c(),
-            crate::screens::library::layout::ViewMode::Thumbnail => crate::i18n::msg::browse_library_view_mode_thumbnail_c(),
-        }
-    }
-
-    /// **Is the Favoritos pill on?** The listing's own filter, so the pill cannot disagree with
+    /// **Is the Favoritos control on?** The listing's own filter, so it cannot disagree with
     /// what is on screen.
     pub(super) fn favorites_on<H: LibraryLike>(&self, cx: &Cx<'_, H>) -> bool {
         H::listing(cx).favorites()
     }
 
-    /// One control's width: a chip measured by its two runs, a verb pill by its label.
-    pub(super) fn control_width<H: LibraryLike>(&self, elem: u32, cx: &Cx<'_, H>) -> f32 {
-        if matches!(elem, FAVORITES | SUGGESTIONS | PAGING_PREV | PAGING_NEXT | VIEW_MODE) {
-            cx.measure.width(self.control_label(elem), crate::ui::theme::size::CAPTION, false)
-                + 2.0 * crate::ui::widgets::STRIP_PAD
-        } else {
-            self.toolbar_chip(elem, cx).width(cx.measure)
-        }
+    /// One control's width: every toolbar control is the same square icon pill.
+    pub(super) fn control_width<H: LibraryLike>(&self, _elem: u32, _cx: &Cx<'_, H>) -> f32 {
+        TOOLBAR_BUTTON_W
     }
 
     pub(super) fn view_section<H: LibraryLike>(&self, cx: &Cx<'_, H>) -> Option<usize> {
@@ -90,19 +68,6 @@ impl LibraryScreen {
                 Some(kind) => directory.preferred(kind), None => directory.current(),
             })
             .filter(|index| *index < directory.sections().len())
-    }
-
-    /// **This library's own name**, as the server spells it — the head's title since the reference
-    /// puts it there. Falls back to the generic word only when the directory has not landed yet,
-    /// which is the one frame where there is no name to print.
-    pub(super) fn section_title<H: LibraryLike>(&self, cx: &Cx<'_, H>) -> CString {
-        let directory = H::directory(cx);
-        let value = self.view_section(cx)
-            .and_then(|section| directory.sections().get(section))
-            .map(|section| section.row.title.clone())
-            .filter(|title| !title.trim().is_empty())
-            .unwrap_or_else(|| crate::i18n::msg::browse_library_all().to_string());
-        CString::new(value).unwrap_or_default()
     }
 
     pub(super) fn library_label<H: LibraryLike>(&self, section: usize, cx: &Cx<'_, H>) -> CString {
@@ -125,36 +90,36 @@ impl LibraryScreen {
             crate::ui::widgets::STRIP_GAP_WIDE, cx.measure)
     }
 
+    /// The Géneros chip's read-out. The chip is no longer drawn (Géneros is a section of its
+    /// own); the tests keep reading the pending/committed genre state through the same words.
+    #[cfg(test)]
     pub(super) fn toolbar_chip<H: LibraryLike>(&self, elem: u32, cx: &Cx<'_, H>) -> Chip {
         let listing = H::listing(cx);
         let queued = self.pending.grid().filter(|(target, _)| target.matches(listing)).map(|(_, action)| action);
-        let (name, value) = if elem == SORT {
+        let value = if elem == SORT {
             let sort = match queued {
                 Some(GridAction::Sort { key, .. }) => listing.sorts().iter().find(|sort| &sort.key == key),
                 _ => listing.sorts().get(listing.sort_index()),
             };
-            (crate::i18n::msg::browse_library_sort_c(), sort.map_or(crate::i18n::msg::browse_library_title(), |sort| sort.title.as_str()).to_owned())
+            sort.map_or(crate::i18n::msg::browse_library_title(), |sort| sort.title.as_str()).to_owned()
         } else {
-            // **The Géneros button** carries how many genres are on, and the names of the ones
-            // that are, because the set can hold several (the popover's radio narrows it to one).
             let genres: Vec<String> = match queued {
                 Some(GridAction::Genre { id }) => id.iter().cloned().collect(),
                 _ => listing.genres_on().iter().map(|genre| genre.title.clone()).collect(),
             };
-            let value = if genres.is_empty() {
+            if genres.is_empty() {
                 crate::i18n::msg::browse_library_all().to_owned()
             } else {
                 genres.join(", ")
-            };
-            (crate::i18n::msg::browse_library_genres_c(), value)
+            }
         };
-        Chip { name, value: CString::new(format!(" · {value}")).unwrap_or_default(), note: None }
+        Chip { value: CString::new(format!(" · {value}")).unwrap_or_default() }
     }
 
     pub(super) fn toolbar_chip_rect<H: LibraryLike>(&self, elem: u32, cx: &Cx<'_, H>, at: At) -> Rect {
-        // The count leads the row (the reference's `13 de 16`), so the chips start after it.
+        // The count leads the row, so the controls start after it.
         let count = self.count_label(cx);
-        let lead = MARGIN_X + cx.measure.width(&count, crate::ui::theme::size::CAPTION, false)
+        let lead = MARGIN_X + cx.measure.width(&count, crate::ui::theme::size::MICRO, false)
             + COUNT_GAP;
         let x = lead + self.toolbar_elems().iter().take_while(|&&key| key != elem)
             .map(|&key| self.control_width(key, cx) + 16.0).sum::<f32>();

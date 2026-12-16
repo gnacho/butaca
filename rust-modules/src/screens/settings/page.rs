@@ -475,6 +475,19 @@ impl RootPage {
     /// title, the four theme cards (311 square, 24 apart), the six 72px accent discs, the two
     /// segmented rows and the three switches, with its own content bottom for the scroll.
     /// Pure, so the draw, the pointer hit-test and the arrows share one arrangement.
+    /// **The section heading box**: 40/600 in the main column, cap-top 15px under its top pad
+    /// (y=167 on a 152 content top, the reference `08-settings.png`: cap top 167, baseline 195).
+    /// ONE helper for Apariencia and the six row sections, so a change to the heading moves
+    /// every section's heading together instead of leaving a 3px hop between them.
+    fn title_rect(c: Rect) -> Rect {
+        Rect::new(c.x, c.y + 15.0, c.w, 48.0)
+    }
+
+    /// [`Self::title_rect`] over the page's own content column, for the section headings.
+    pub(super) fn section_title_rect() -> Rect {
+        Self::title_rect(Self::layout().content)
+    }
+
     fn appearance_layout(c: Rect) -> AppearanceLayout {
         const CARD_GAP: f32 = 24.0;
         const CARD_W: f32 = 311.0;
@@ -491,7 +504,7 @@ impl RootPage {
         const SW_W: f32 = 84.0;
         const SW_H: f32 = 46.0;
         let mut l = AppearanceLayout::default();
-        l.title = Rect::new(c.x, c.y + 15.0, c.w, 48.0);
+        l.title = Self::title_rect(c);
         l.theme_label = Rect::new(c.x, c.y + 102.0, c.w, 24.0);
         let cards_y = c.y + 145.0;
         for k in 0..4 {
@@ -548,17 +561,12 @@ impl RootPage {
         (c.y + 917.0 + 2.0 * 144.0 + 110.0 + 40.0 - 1080.0).max(0.0)
     }
 
-    /// The block the appearance panel draws between the section title and its first control: a
-    /// focus outline made of four strips, the same face the rail's cursor wears.
-    fn focus_outline(p: Painter, rect: Rect) {
-        // The reference's `.h` rule: `outline: 3px solid #fff; outline-offset: 2px`.
-        const RING: f32 = theme::CONTROL_FOCUS_W;
-        let col = theme::CONTROL_FOCUS_OUTLINE;
-        let f = rect.inset(-(theme::CONTROL_FOCUS_OFFSET + RING));
-        p.rect(Rect::new(f.x, f.y, f.w, RING), 0.0, col, col, 0.0);
-        p.rect(Rect::new(f.x, f.y + f.h - RING, f.w, RING), 0.0, col, col, 0.0);
-        p.rect(Rect::new(f.x, f.y + RING, RING, f.h - 2.0 * RING), 0.0, col, col, 0.0);
-        p.rect(Rect::new(f.x + f.w - RING, f.y + RING, RING, f.h - 2.0 * RING), 0.0, col, col, 0.0);
+    /// **The Settings family's focus treatment** is the lavender one the rest of the app wears
+    /// (`widgets::focus_plate` on rows and the rail, `widgets::focus_ring` on the round faces).
+    /// The mockup's white `.h` outline read as a hard white box around a full-width row from the
+    /// couch (owner, 2026-12-16), so nothing in this page draws an outline box any more.
+    fn focus_row(p: Painter, rect: Rect) {
+        crate::ui::widgets::focus_plate(p, rect, 14.0);
     }
 
     /// One text at a rect, cap-top; the caller's size and ink.
@@ -803,7 +811,14 @@ impl RootPage {
                 p.rect(plate, 0.0, theme::accent(), theme::accent(), 0.0);
             }
             if cursor == Some(stop) {
-                Self::focus_outline(p, plate);
+                // The rail's cursor: a lavender plate on an unlit stop, and a lavender rim INSIDE
+                // the accent plate when the cursor sits on the section that is already lit (the
+                // white outline left the lit stop as a hard white frame, owner 2026-12-16).
+                if is_lit {
+                    p.rring(plate.inset(2.0), 16.0, theme::FOCUS_RIM_W, theme::CARD_FOCUS_RING);
+                } else {
+                    crate::ui::widgets::focus_plate(p, plate, 16.0);
+                }
             }
             let ink = if is_lit {
                 theme::ink_on_accent()
@@ -1239,8 +1254,9 @@ impl RootPage {
         }
     }
 
-    /// One Apariencia leaf: the white focus outline when the cursor is on it, and the stop —
-    /// only while its rect is inside the main column's visible box.
+    /// One Apariencia leaf: the lavender focus treatment when the cursor is on it (a ring on the
+    /// round faces, the focus plate on the switch rows), and the stop — only while its rect is
+    /// inside the main column's visible box.
     fn appearance_stop(&self, f: &mut DrawFrame<'_, '_, InnerHost>, i: usize, rect: Rect) {
         let view = Self::main_view();
         if rect.y + rect.h <= view.y || rect.y >= view.y + view.h {
@@ -1248,7 +1264,19 @@ impl RootPage {
         }
         let key = FocusKey { entry: self.entry, elem: app_elem(i) };
         if f.cx.focus.current == Some(key) {
-            Self::focus_outline(f.painter, rect);
+            // The face each leaf is drawn with: the theme card's 18, the accent disc's 36
+            // (72px circle), the segmented option's 12; a switch row is square.
+            let radius = match i {
+                0..=3 => 18.0,
+                4..=9 => 36.0,
+                10..=15 => 12.0,
+                _ => 0.0,
+            };
+            if radius >= 0.5 {
+                crate::ui::widgets::focus_ring(f.painter, rect, radius);
+            } else {
+                Self::focus_row(f.painter, rect);
+            }
         }
         f.stop(f.painter, Stop {
             key,
@@ -1309,9 +1337,16 @@ impl RootPage {
     fn draw_appearance(&self, f: &mut DrawFrame<'_, '_, InnerHost>) {
         let layout = Self::layout();
         let scroll = self.state.app_scroll as f32;
-        let view = Self::main_view();
+        // The clip is the main column, not its content box: the `.h` focus outline is drawn
+        // 2+3 px OUTSIDE the control, so clipping at the content margin cuts the first and last
+        // column's ring (the same rule `draw_rows` follows).
         let p = f.painter;
-        let _clip = f.clip(p, view);
+        let _clip = f.clip(p, Rect::new(
+            RouteLayout::SETTINGS_RAIL_W,
+            crate::ui::widgets::TOP_BAR_H,
+            crate::ui::consts::SCR_W - RouteLayout::SETTINGS_RAIL_W,
+            crate::ui::consts::SCR_H - crate::ui::widgets::TOP_BAR_H,
+        ));
         let a = Self::appearance_layout(layout.content);
         let at = |r: Rect| Rect::new(r.x, r.y - scroll, r.w, r.h);
         let dim = theme::with_a(theme::CHROME_TEXT, 0.7);
@@ -1353,14 +1388,12 @@ impl RootPage {
         let card_fill = theme::with_a(theme::CHROME_TEXT, 0.05);
         for k in 0..4 {
             let card = at(a.cards[k]);
+            p.rect(card, 18.0, card_fill, card_fill, 0.0);
             if k == sel_theme {
-                p.rect(card, 18.0, theme::accent(), theme::accent(), 0.0);
-                p.rect(card.inset(3.0), 15.0, card_fill, card_fill, 0.0);
-            } else {
-                p.rect(card, 18.0, card_fill, card_fill, 0.0);
+                p.rring(card, 18.0, 3.0, theme::accent());
             }
             Self::draw_theme_swatch(p, at(a.swatches[k]), k);
-            Self::draw_run(p, themes[k].0, at(a.theme_names[k]), 24, theme::TEXT_PRIMARY, true);
+            Self::draw_run(p, themes[k].0, at(a.theme_names[k]), 24, theme::CHROME_TEXT, true);
             // The reference's second line wraps inside the card (20/30, two lines at most).
             crate::ui::text_view::TextView::new(themes[k].1, 20, dim)
                 .with_measure(f.measure)
@@ -1392,7 +1425,7 @@ impl RootPage {
             self.appearance_stop(f, 4 + k, r);
         }
         if let Ok(cs) = std::ffi::CString::new(Self::accent_name(sel_acc)) {
-            crate::ui::label::Label::new(cs.as_ptr(), 24, theme::TEXT_PRIMARY)
+            crate::ui::label::Label::new(cs.as_ptr(), 24, theme::CHROME_TEXT)
                 .v(crate::ui::label::VAlign::Middle)
                 .draw(p, at(a.accent_name));
         }
@@ -1465,6 +1498,9 @@ impl RootPage {
         for s in 0..3 {
             let row = at(a.toggle_rows[s]);
             p.rect(Rect::new(row.x, row.y, row.w, 1.0), 0.0, line, line, 0.0);
+            // The focus plate goes UNDER the row's own ink: it is the row's ground, the way the
+            // hand-drawn rows in `draw_rows` paint their plate before their label.
+            self.appearance_stop(f, 16 + s, row);
             Self::draw_run(
                 p,
                 toggles[s].0,
@@ -1480,7 +1516,6 @@ impl RootPage {
             p.rect(sw, 23.0, track_col, track_col, 0.0);
             let kx = sw.x + if on { 43.0 } else { 5.0 };
             p.rect(Rect::new(kx, sw.y + 5.0, 36.0, 36.0), 18.0, theme::CHROME_TEXT, theme::CHROME_TEXT, 0.0);
-            self.appearance_stop(f, 16 + s, row);
         }
     }
 
@@ -2161,14 +2196,16 @@ impl RootPage {
             let focused = self.state.picker.is_none()
                 && f.cx.focus.current == Some(FocusKey { entry: self.entry, elem: i as u32 });
             if focused {
-                Self::focus_outline(p, rect);
+                Self::focus_row(p, rect);
             }
             let ink = if row.dim {
                 dim
             } else if row.destructive {
                 theme::ACCENTS[5]
             } else {
-                theme::TEXT_PRIMARY
+                // Apariencia's 26px labels ink in the mockup's plain white (`CHROME_TEXT`), not the
+                // warm near-white every page title carries.
+                theme::CHROME_TEXT
             };
             Self::draw_run(p, &row.label, Rect::new(rect.x, rect.y + 29.0, rect.w - 260.0, 26.0), 26, ink, false);
             if !row.detail.is_empty() {
@@ -2269,12 +2306,11 @@ impl Screen<InnerHost> for RootPage {
         }
         {
             // The mockup's `h2`: 40/600, at the top of the main column.
-            let layout = Self::layout();
             let title = self.active_section(None).map_or("", |g| g.label());
             Self::draw_run(
                 f.painter,
                 title,
-                Rect::new(layout.content.x, 164.0, layout.content.w, 48.0),
+                Self::section_title_rect(),
                 40,
                 theme::TEXT_PRIMARY,
                 true,
@@ -2990,6 +3026,136 @@ mod tests {
         assert_eq!((view.table.frame.x, view.table.frame.y, view.table.frame.w, view.table.frame.h),
             (RootPage::rows_frame().x, RootPage::rows_frame().y, RootPage::rows_frame().w, RootPage::rows_frame().h));
         assert_eq!(RootPage::rows_frame().y, 246.0, "under the 40px section title");
+    }
+
+    /// **Every section heading stands in the same box as Apariencia's**: the reference's h2 is
+    /// cap-top 167 with a 152 content top. The six hand-rowed sections hard-coded 164 and the
+    /// heading hopped 3px every time the rail moved between them and Apariencia.
+    #[test]
+    fn every_section_heading_shares_the_appearance_title_box() {
+        let _serial = crate::testlock::serial();
+        let _session = crate::server::session::TempSession::new("settings-heading-box");
+        let content = RootPage::layout().content;
+        let a = RootPage::appearance_layout(content);
+        let shared = RootPage::section_title_rect();
+        assert_eq!(
+            (shared.x, shared.y, shared.w, shared.h),
+            (a.title.x, a.title.y, a.title.w, a.title.h),
+            "the six row sections and Apariencia draw their heading in one box"
+        );
+        assert_eq!(shared.y, content.y + 15.0, "the reference's cap top: 167 at a 152 content top");
+    }
+
+    /// **The selected theme card wears the accent as a BORDER, not as its ground**: the mockup's
+    /// card is `background: rgba(255,255,255,0.05); border: 3px solid <accent>`. Flooding the
+    /// plate with the accent and then painting a 5% white inset over it left the card violet. One
+    /// ground fill on the full card and one 3px accent ring on the selected card only.
+    #[test]
+    fn the_selected_theme_card_is_a_translucent_plate_with_an_accent_ring() {
+        let _serial = crate::testlock::serial();
+        let _session = crate::server::session::TempSession::new("theme-card-ring");
+        let mut page = RootPage::new(EntryId(0));
+        on_section(&mut page, Group::Appearance);
+        let cx = context(rail_elem(Group::Appearance.index()));
+        let log = crate::ui::draw_census::capture(|| {
+            let mut f = crate::ui::screen::DrawFrame::new(&cx, crate::ui::Painter::recording());
+            crate::gfx::without_frame_clear(|| Screen::<InnerHost>::draw(&mut page, &mut f));
+        });
+        let cards = RootPage::appearance_layout(RootPage::layout().content).cards;
+        let sel = crate::ui::theme::theme_index() as usize;
+        let same = |r: &Rect, c: Rect| {
+            (r.x - c.x).abs() < 0.01
+                && (r.y - c.y).abs() < 0.01
+                && (r.w - c.w).abs() < 0.01
+                && (r.h - c.h).abs() < 0.01
+        };
+        for (k, card) in cards.iter().enumerate() {
+            let fills = log.iter().filter(|(tag, r)| *tag == 1 && same(r, *card)).count();
+            let rings = log.iter().filter(|(tag, r)| *tag == 3 && same(r, *card)).count();
+            assert_eq!(fills, 1, "card {k}: one ground fill, no accent plate under an inset plate");
+            assert_eq!(
+                rings,
+                usize::from(k == sel),
+                "card {k}: the accent is a 3px ring on the selected card only"
+            );
+        }
+    }
+
+    /// **The focus ring follows the face's border-radius** and is the lavender ring, not a white
+    /// box: a theme card, an accent disc and a segmented option wear a rounded ring at 3px + 2px
+    /// offset around the face, never a square around a round face (owner, 2026-12-16).
+    #[test]
+    fn the_focus_outline_follows_each_rounded_control() {
+        let _serial = crate::testlock::serial();
+        let _session = crate::server::session::TempSession::new("focus-ring-radius");
+        let mut page = RootPage::new(EntryId(0));
+        on_section(&mut page, Group::Appearance);
+        let a = RootPage::appearance_layout(RootPage::layout().content);
+        let w = crate::ui::theme::CONTROL_FOCUS_W;
+        let off = crate::ui::theme::CONTROL_FOCUS_OFFSET;
+        let same = |r: &Rect, c: Rect| {
+            (r.x - c.x).abs() < 0.01
+                && (r.y - c.y).abs() < 0.01
+                && (r.w - c.w).abs() < 0.01
+                && (r.h - c.h).abs() < 0.01
+        };
+        for (i, rect) in [(0usize, a.cards[0]), (4, a.rects[4]), (10, a.rects[10])] {
+            let cx = context(app_elem(i));
+            let log = crate::ui::draw_census::capture(|| {
+                let mut f = crate::ui::screen::DrawFrame::new(&cx, crate::ui::Painter::recording());
+                crate::gfx::without_frame_clear(|| Screen::<InnerHost>::draw(&mut page, &mut f));
+            });
+            let outer = rect.inset(-(off + w));
+            let rings = log.iter().filter(|(tag, r)| *tag == 3 && same(r, outer)).count();
+            assert_eq!(rings, 1, "leaf {i}: one rounded outline ring at the outer edge");
+            let square = log
+                .iter()
+                .filter(|(tag, r)| *tag == 1 && same(r, Rect::new(outer.x, outer.y, outer.w, w)))
+                .count();
+            assert_eq!(square, 0, "leaf {i}: no square outline strips");
+        }
+    }
+
+    /// **A focused row lights as the lavender plate, never the mockup's white outline box**: the
+    /// owner's 2026-12-16 complaint ("el hover ese que es un cuadro blanco es horrible") retired
+    /// the `.h` outline on the full-width rows of Settings and the servers list. The row's focus is
+    /// one plate fill (tag 1) and one rim (tag 3) on `row.inset(2)`, with no outline strips at the
+    /// old outer frame.
+    #[test]
+    fn a_focused_row_lights_as_a_lavender_plate_not_a_white_box() {
+        let _serial = crate::testlock::serial();
+        let _session = crate::server::session::TempSession::new("row-focus-plate");
+        let mut page = RootPage::new(EntryId(0));
+        on_section(&mut page, Group::Playback);
+        let cx = context(0);
+        let log = crate::ui::draw_census::capture(|| {
+            let mut f = crate::ui::screen::DrawFrame::new(&cx, crate::ui::Painter::recording());
+            crate::gfx::without_frame_clear(|| Screen::<InnerHost>::draw(&mut page, &mut f));
+        });
+        let row = RootPage::row_rect(0);
+        let plate = row.inset(2.0);
+        let same = |r: &Rect, c: Rect| {
+            (r.x - c.x).abs() < 0.01
+                && (r.y - c.y).abs() < 0.01
+                && (r.w - c.w).abs() < 0.01
+                && (r.h - c.h).abs() < 0.01
+        };
+        assert_eq!(
+            log.iter().filter(|(tag, r)| *tag == 1 && same(r, plate)).count(),
+            1,
+            "one lavender plate fill on the row"
+        );
+        assert_eq!(
+            log.iter().filter(|(tag, r)| *tag == 3 && same(r, plate)).count(),
+            1,
+            "one lavender rim on the plate"
+        );
+        let ring = theme::CONTROL_FOCUS_W;
+        let strips = log
+            .iter()
+            .filter(|(tag, r)| *tag == 1 && (r.w - (row.w + 10.0)).abs() < 0.5 && (r.h - ring).abs() < 0.01)
+            .count();
+        assert_eq!(strips, 0, "no white outline strips around the row");
     }
 
     /// **Apariencia draws the mockup's controls and every press persists its own preference.**

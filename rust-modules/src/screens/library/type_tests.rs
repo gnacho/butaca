@@ -95,9 +95,10 @@ fn a_collections_listing_hides_the_filter_control() {
     let fixture = collections_fixture(36);
     let page = fixture.screen();
     assert_eq!(page.listed(), LibraryType::Collections);
-    assert_eq!(page.toolbar_elems(), [SORT, SUGGESTIONS, VIEW_MODE, PAGING_PREV, PAGING_NEXT],
+    assert_eq!(page.toolbar_elems(), [SORT, VIEW_MODE],
         "a collections listing takes no filters");
     assert!(<LibraryScreen as Focusable<HostFixture>>::place(&page, &GENRES, &fixture.cx(None), At::Drawn).is_none());
+    assert!(<LibraryScreen as Focusable<HostFixture>>::place(&page, &FAVORITES, &fixture.cx(None), At::Drawn).is_none());
 }
 
 /// An empty Collections answer is the ordinary empty read-out, worded for what was asked for, and
@@ -174,30 +175,22 @@ fn an_empty_answer_under_shelves_stands_below_its_heading() {
     assert!(frame.y >= shelf_bottom, "the read-out ({}) must not overlap the shelf above ({shelf_bottom})", frame.y);
 }
 
-/// The Géneros button carries the active genre set and opens the Genre popover, and it is a
-/// remote-reachable stop. A collections listing (no filters) hides it, like the old Filter chip.
+/// **Géneros is a section of its own now** (owner, 2026-12-16): the toolbar's Géneros chip is
+/// gone, so the control is not a stop and the active genre set still reads through the same state.
 #[test]
-fn the_genres_button_names_the_set_and_opens_the_genre_popover() {
+fn the_genres_chip_is_gone_because_genres_has_its_own_section() {
     let _guard = crate::testlock::serial();
     let mut fixture = Fixture::new();
     fixture.listing = fixture.listing.with_genres(vec![
         crate::browse::GenreEntry { id: "g1".into(), title: "Accion".into() },
     ]).with_genre(Some("g1"));
-    let mut page = fixture.screen();
+    let page = fixture.screen();
     let cx = fixture.cx(None);
-    assert_eq!(page.toolbar_elems(), [SORT, GENRES, FAVORITES, SUGGESTIONS, VIEW_MODE, PAGING_PREV, PAGING_NEXT]);
+    assert_eq!(page.toolbar_elems(), [SORT, FAVORITES, VIEW_MODE]);
+    assert!(<LibraryScreen as Focusable<HostFixture>>::place(&page, &GENRES, &cx, At::Drawn).is_none());
+    assert!(<LibraryScreen as Focusable<HostFixture>>::place(&page, &SUGGESTIONS, &cx, At::Drawn).is_none());
     let chip = page.toolbar_chip(GENRES, &cx);
-    assert_eq!(chip.name, crate::i18n::msg::browse_library_genres_c());
-    assert!(chip.value.to_str().unwrap().contains("Accion"), "the button names the active genre");
-    assert!(<LibraryScreen as Focusable<HostFixture>>::place(&page, &GENRES, &cx, At::Drawn).is_some());
-    let mut output = Vec::new();
-    let mut present = crate::ui::present::Present::new();
-    page.activate(GENRES, false, &cx,
-        &mut Effects::new(&mut output, MachineId::Instance(InstanceId(19)), &mut present));
-    assert!(output.iter().any(|effect| matches!(effect.fx,
-        Fx::App(AppFx::Library(LibraryReq::Menu {
-            kind: crate::screens::registry::LibraryMenuKind::Genre, ..
-        })))));
+    assert!(chip.value.to_str().unwrap().contains("Accion"), "the state still names the active genre");
 }
 
 /// The Favoritos pill is a remote-reachable toggle that filters the listing in place, never
@@ -208,8 +201,9 @@ fn the_favorites_pill_filters_the_listing_in_place() {
     let fixture = Fixture::new();
     let mut page = fixture.screen();
     let cx = fixture.cx(None);
-    assert_eq!(page.toolbar_elems(), [SORT, GENRES, FAVORITES, SUGGESTIONS, VIEW_MODE, PAGING_PREV, PAGING_NEXT]);
+    assert_eq!(page.toolbar_elems(), [SORT, FAVORITES, VIEW_MODE]);
     assert!(!page.favorites_on(&cx));
+    assert_eq!(page.control_icon(FAVORITES, &cx), crate::ui::icons::Icon::Heart);
     assert!(<LibraryScreen as Focusable<HostFixture>>::place(&page, &FAVORITES, &cx, At::Drawn).is_some());
     let mut output = Vec::new();
     let mut present = crate::ui::present::Present::new();
@@ -221,23 +215,14 @@ fn the_favorites_pill_filters_the_listing_in_place() {
         }))))), "the pill asks the store to filter by Favoritos");
 }
 
-/// The paging chevrons are remote-reachable and page the grid the same jump the page keys make.
+/// **The paging chevrons are gone**: the grid pages itself with the vertical scroll, so neither
+/// chevron is a toolbar stop any more (owner, 2026-12-16).
 #[test]
-fn the_paging_chevrons_page_the_grid() {
+fn the_paging_chevrons_are_gone_with_the_vertical_scroll() {
     let _guard = crate::testlock::serial();
     let fixture = Fixture::new();
-    let mut page = fixture.screen();
-    page.initial = false;
+    let page = fixture.screen();
     let cx = fixture.cx(None);
-    assert!(<LibraryScreen as Focusable<HostFixture>>::place(&page, &PAGING_PREV, &cx, At::Drawn).is_some());
-    assert!(<LibraryScreen as Focusable<HostFixture>>::place(&page, &PAGING_NEXT, &cx, At::Drawn).is_some());
-    let mut engine = FocusEngine::new();
-    engine.set(OWNER, page.key(page.pair.detail.elems[0]), Some(page.pair.groups_config().detail), By::Restore);
-    let mut output = Vec::new();
-    let mut present = crate::ui::present::Present::new();
-    assert_eq!(page.activate(PAGING_NEXT, false, &fixture.cx(engine.current(OWNER)),
-        &mut Effects::new(&mut output, MachineId::Instance(InstanceId(19)), &mut present)), Handled::Yes);
-    assert!(output.iter().any(|effect| matches!(&effect.fx,
-        Fx::Deliver(_, Delivery::Screen(ScreenEvent::Enter(Enter::Fresh { focus: FocusTarget::Elem(_) }))))),
-        "NEXT re-seats the grid a page down");
+    assert!(<LibraryScreen as Focusable<HostFixture>>::place(&page, &PAGING_PREV, &cx, At::Drawn).is_none());
+    assert!(<LibraryScreen as Focusable<HostFixture>>::place(&page, &PAGING_NEXT, &cx, At::Drawn).is_none());
 }
