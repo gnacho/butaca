@@ -206,6 +206,8 @@ enum Action {
     Pick(Value),
     /// Flip the Library's Recently Added shelf in place (#297).
     ToggleRecentlyAdded,
+    /// Show or hide the library's Colecciones tab (#545).
+    ToggleCollections,
     /// Walk to the server picker page.
     Servers,
     /// Start the quick-connect add-server flow.
@@ -320,6 +322,8 @@ pub(crate) struct RootPage {
     /// outside [`State`] on purpose: this page's logical state is a recorded shape, and the
     /// setting is an install-wide preference with a process copy of its own.
     pending_recent: Option<(bool, crate::storage_worker::TypedTicket<bool>)>,
+    /// The "Show collections" switch's optimistic value until its write lands (#545).
+    pending_collections: Option<(bool, crate::storage_worker::TypedTicket<bool>)>,
     /// Which section each ROOT row is in, in the same flat order the table draws them. Built by
     /// [`Self::rebuild`] and read by the rail's highlight: a projection of the rows, not a choice
     /// the viewer made, so it stays out of the page's recorded state (which is why the rail can
@@ -357,6 +361,7 @@ impl RootPage {
             root_copy: String::new(),
             pending: None,
             pending_recent: None,
+            pending_collections: None,
             row_groups: Vec::new(),
             alert: DecisionPrompt::new(
                 ALERT_GROUP,
@@ -1119,6 +1124,23 @@ impl RootPage {
             }
             .into(),
         ));
+        let collections = self
+            .pending_collections
+            .as_ref()
+            .map_or_else(crate::route::collections, |(on, _)| *on);
+        triples.push((
+            Row::new(crate::i18n::msg::settings_library_collections())
+                .detail(crate::i18n::msg::settings_library_collections_detail())
+                .toggle(collections)
+                .dim(self.state.busy),
+            Action::ToggleCollections,
+            if collections {
+                crate::i18n::msg::widgets_toggle_on()
+            } else {
+                crate::i18n::msg::widgets_toggle_off()
+            }
+            .into(),
+        ));
 
         // **Subtítulos**: the look of a track the app composes.
         triples.push(self.field_row(Field::SubtitleSize));
@@ -1590,6 +1612,20 @@ impl RootPage {
                 }
                 self.rebuild(self.active().sel);
             }
+            Action::ToggleCollections => {
+                let current = self
+                    .pending_collections
+                    .as_ref()
+                    .map_or_else(crate::route::collections, |(on, _)| *on);
+                let on = !current;
+                if let Ok(ticket) = crate::server::session::queue_update_ticket(move |current| {
+                    (current.collections() != on).then(|| current.with_collections(on))
+                }) {
+                    self.pending_collections = Some((on, ticket));
+                    self.state.busy = true;
+                }
+                self.rebuild(self.active().sel);
+            }
             Action::Servers => fx.push(Fx::Nav(NavOp::Push(SettingsPage::Servers))),
             Action::AddServer => fx.push(Fx::App(AppFx::Loop(super::super::registry::LoopReq::JfQuickConnect))),
             // **Desconectar asks first** (2026-12-14): it signs this TV out of the server and
@@ -1728,7 +1764,7 @@ fn group_of(action: &Action) -> Group {
         Action::Info => Group::About,
         // The reference's *Pantalla de inicio*: this switch decides what the Home screen leads
         // with, so it belongs beside Home and not among the transport knobs.
-        Action::ToggleRecentlyAdded => Group::Home,
+        Action::ToggleRecentlyAdded | Action::ToggleCollections => Group::Home,
         Action::Open(field) if field.is_subtitle() => Group::Subtitles,
         _ => Group::Playback,
     }
@@ -1835,6 +1871,24 @@ impl Machine<InnerHost> for RootPage {
                         crate::route::restore_show_recently_added(snapshot.show_recently_added());
                     }
                     self.pending_recent = None;
+                    self.state.busy = false;
+                    if !saved {
+                        self.state.status = crate::i18n::msg::settings_playback_save_failed().into();
+                    }
+                    landed = true;
+                }
+                let collections_receipt = self.pending_collections.as_ref().and_then(|(_, ticket)| {
+                    match ticket.try_recv() {
+                        Ok(saved) => Some(saved),
+                        Err(mpsc::TryRecvError::Disconnected) => Some(false),
+                        Err(mpsc::TryRecvError::Empty) => None,
+                    }
+                });
+                if let Some(saved) = collections_receipt {
+                    if let Some(snapshot) = crate::server::session::peek_settled() {
+                        crate::route::restore_collections(snapshot.collections());
+                    }
+                    self.pending_collections = None;
                     self.state.busy = false;
                     if !saved {
                         self.state.status = crate::i18n::msg::settings_playback_save_failed().into();
@@ -2609,6 +2663,73 @@ mod tests {
         crate::route::restore_show_recently_added(false);
     }
 
+    /// **The Colecciones switch follows the Recently Added one** (#545): its face reads the
+    /// process copy, its press arms a durable write, and the landing publishes the file's own
+    /// answer into the copy `LibView::tabs` reads while the bar builds its row.
+    #[test]
+    fn the_collections_switch_flips_the_library_tab_in_place() {
+        let _serial = crate::testlock::serial();
+        let _session = crate::server::session::TempSession::new("prefs-collections");
+        crate::route::restore_collections(true);
+        let mut page = RootPage::new(EntryId(0));
+        on_section(&mut page, Group::Home);
+        let at = page
+            .actions
+            .iter()
+            .position(|action| matches!(action, Action::ToggleCollections))
+            .expect("the collections switch is an action") as i32;
+        let row = page
+            .table
+            .sections
+            .iter()
+            .flat_map(|s| s.rows.iter())
+            .find(|r| r.label == crate::i18n::msg::settings_library_collections())
+            .expect("the switch is in the table");
+        assert_eq!(row.toggle, Some(true), "on by default");
+        assert!(row.ticon.is_none(), "a switch opens nothing, so RIGHT is inert on it");
+
+        with_fx(|fx| page.activate(at as usize, fx));
+        assert!(page.pending_collections.is_some(), "the press arms the durable write");
+        assert!(page.state.busy, "the page shows the save in flight");
+        let row = page
+            .table
+            .sections
+            .iter()
+            .flat_map(|s| s.rows.iter())
+            .find(|r| r.label == crate::i18n::msg::settings_library_collections())
+            .expect("the switch is in the table");
+        assert_eq!(row.toggle, Some(false), "optimistic face");
+
+        let tick = Tick {
+            ms: 16,
+            dt_us: 16_000,
+        };
+        for _ in 0..1000 {
+            if page.pending_collections.is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            with_fx(|fx| {
+                page.step(&ScreenEvent::Tick(tick), &context(at as u32), fx);
+            });
+        }
+        assert!(page.pending_collections.is_none(), "the write landed");
+        assert!(!page.state.busy);
+        assert!(
+            !crate::route::collections(),
+            "the file says off and the process copy follows"
+        );
+        let row = page
+            .table
+            .sections
+            .iter()
+            .flat_map(|s| s.rows.iter())
+            .find(|r| r.label == crate::i18n::msg::settings_library_collections())
+            .expect("the switch is in the table");
+        assert_eq!(row.toggle, Some(false));
+        crate::route::restore_collections(true);
+    }
+
     /// **Every row presses the action it names, and shows that row's own value.** A row's element
     /// is its flattened index across the sections, so the vector `activate` reads must be in paint
     /// order. It was two parallel vectors built in different orders, and from the first switch row
@@ -2646,6 +2767,11 @@ mod tests {
                     Action::ToggleRecentlyAdded => assert_eq!(
                         row.label,
                         crate::i18n::msg::settings_library_recently_added(),
+                        "row {i} is not the switch its action toggles"
+                    ),
+                    Action::ToggleCollections => assert_eq!(
+                        row.label,
+                        crate::i18n::msg::settings_library_collections(),
                         "row {i} is not the switch its action toggles"
                     ),
                     Action::Servers => assert_eq!(row.label, crate::i18n::msg::settings_servers_switch()),
@@ -2732,7 +2858,7 @@ mod tests {
         let counts = [
             (Group::Account, 2usize, "server switch, disconnect"),
             (Group::Appearance, 0, "drawn by its own panel"),
-            (Group::Home, 1, "the Home screen's own switch"),
+            (Group::Home, 2, "the Home screen's own switches"),
             (Group::Playback, 0, "at least five knobs"),
             (Group::Subtitles, 3, "the three subtitle rows"),
             (Group::Server, 1, "add another server"),

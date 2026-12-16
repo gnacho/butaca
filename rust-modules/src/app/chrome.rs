@@ -90,6 +90,9 @@ pub(crate) struct ChromeSnapshot {
     /// for; a difference rebuilds them exactly as a new directory generation does.
     mode: ChromeMode,
     built_mode: Option<ChromeMode>,
+    /// Whether the library row was built with the Colecciones tab (`route::collections()`, #545):
+    /// a change of the preference rebuilds the labels exactly as a new directory generation does.
+    collections: bool,
     profile_generation: Option<u32>,
     session_watch: crate::server::session::VisibleSessionWatch,
     labels: Vec<String>,
@@ -112,11 +115,15 @@ impl ChromeSnapshot {
     pub(crate) fn refresh_with_profile(&mut self, measure: &dyn Measure, directory: DirectoryView<'_>,
         captured: Option<(&crate::server::session::CurrentProfile, &crate::server::session::Session)>) {
         let generation = directory.tabs_gen();
-        if self.tabs_generation != Some(generation) || self.built_mode != Some(self.mode) {
+        let collections = crate::route::collections();
+        if self.tabs_generation != Some(generation) || self.built_mode != Some(self.mode)
+            || self.collections != collections
+        {
             self.labels.clear();
             self.icons.clear();
             self.keys.clear();
             self.built_mode = Some(self.mode);
+            self.collections = collections;
         }
         if let (ChromeMode::Library(kind), true) = (self.mode, self.labels.is_empty()) {
             // **A library's own row**: Back as a bare mark at the leading edge, the kind's tabs as
@@ -129,7 +136,7 @@ impl ChromeSnapshot {
             for view in LibView::tabs(kind) {
                 self.labels.push(view.label(kind));
                 self.icons.push(None);
-                self.keys.push(view_key(*view));
+                self.keys.push(view_key(view));
             }
             self.labels.push(String::new());
             self.icons.push(Some(crate::ui::icons::Icon::Search));

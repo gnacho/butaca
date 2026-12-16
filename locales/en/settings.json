@@ -353,6 +353,14 @@
   "value": "Lead Movies and TV Shows with new arrivals.",
   "description": "Settings, consent or sign-in UI: the show-recently-added switch's detail line."
  },
+ "settings.library.collections": {
+  "value": "Show collections",
+  "description": "Settings, consent or sign-in UI: the switch that shows the Collections tab in libraries."
+ },
+ "settings.library.collections.detail": {
+  "value": "Shows the Collections tab in libraries.",
+  "description": "Settings, consent or sign-in UI: the show-collections switch's detail line."
+ },
  "settings.playback.title": {
   "value": "Video & playback",
   "description": "Settings, consent or sign-in UI: settings.playback.title"

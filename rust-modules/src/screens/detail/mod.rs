@@ -544,7 +544,8 @@ impl DetailScreen {
         // The genre chips were in neither window, which is why they had pointer stops, `place`
         // frames and no key at all: `seat` could not name one, and the D-pad could not land on one
         // (#445). The local window is what their `place` and their stops already spoke.
-        if local < season::SEASON_ELEM_RANGE_START
+        if HeaderCtl::of_elem(local).is_some()
+            || local < season::SEASON_ELEM_RANGE_START
             || local >= extras::EXTRAS_ELEM_RANGE_END && local < FIRST_ITEM_ELEM
         {
             Some(local)
@@ -1175,6 +1176,9 @@ impl DetailScreen {
     }
 
     fn locate_with(&self, elem: u32, detail: bool) -> Option<Located> {
+        if let Some(ctl) = HeaderCtl::of_elem(elem) {
+            return Some(Located::Header(ctl));
+        }
         let local = if elem >= FIRST_ITEM_ELEM {
             // The projections describe only our currently published item.
             if !detail {
@@ -1482,6 +1486,28 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                 _ => {}
             }
         }
+        // The header discs are the page's own top group: appended LAST so the page still seats on
+        // its first content group (the hero), reached by UP through the Link in `links` and left
+        // by DOWN.
+        if !self.full_trailer() {
+            out.push(GroupSpec {
+                id: HEADER_GROUP,
+                kind: GroupKind::Row { wrap: false },
+                seat: Seat::First,
+                reachable: AxisMask::BOTH,
+                edge: [EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Stop, EdgeRule::Stop],
+                extent: Rect::new(
+                    crate::ui::detail_layout::HOME_DISC.x,
+                    crate::ui::detail_layout::HOME_DISC.y,
+                    crate::ui::detail_layout::SETTINGS_DISC.x
+                        + crate::ui::detail_layout::SETTINGS_DISC.w
+                        - crate::ui::detail_layout::HOME_DISC.x,
+                    crate::ui::detail_layout::HOME_DISC.h,
+                ),
+                len: HeaderCtl::ALL.len(),
+                elem: ElemKind::Control,
+            });
+        }
     }
 
     fn group_of(&self, key: &u32, cx: &Cx<'_, H>) -> Option<GroupId> {
@@ -1570,6 +1596,9 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                 row_move(i, self.detail(meta).map(|d| d.sibling_episodes.len()).unwrap_or(0), dir)
                     .and_then(season_rail::elem)
             }
+            Located::Header(ctl) => {
+                row_move(ctl.index(), HeaderCtl::ALL.len(), dir).map(|i| HeaderCtl::ALL[i].elem())
+            }
             // One element: every side is the group's own geometric edge rule, so a key from the
             // mark answers `Edge` and the engine resolves the nearest stop in that direction.
             Located::Synopsis => None,
@@ -1596,6 +1625,11 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
             self.scroll_target
         };
         let (rect, rest_rect, index) = match located {
+            // The header discs are pinned: no scroll term.
+            Located::Header(ctl) => {
+                let r = ctl.rect();
+                (r, r, Some(ctl.index() as u32))
+            }
             Located::Hero(ctl) => {
                 let set = self.hero_set(meta);
                 let i = hero::index_of(set, ctl)?;
@@ -1790,7 +1824,9 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
         let meta = H::metadata(cx);
         let d = self.detail(meta);
         let from_i = from.index.unwrap_or(0) as usize;
-        let elem = if group == hero::HERO_GROUP {
+        let elem = if group == HEADER_GROUP {
+            HeaderCtl::Home.elem()
+        } else if group == hero::HERO_GROUP {
             hero::HeroCtl::Play.elem()
         } else if group == season::SEASON_GROUP {
             // Land on the SELECTED season, not whichever tab happens to be geometrically nearest
@@ -1925,6 +1961,9 @@ impl DetailScreen {
             Located::Cast(i) => d.is_some_and(|d| i < d.credits_len().min(512)),
             Located::GuestStars(i) => d.is_some_and(|d| i < d.guest_stars.len().min(240)),
             Located::SeasonRail(i) => d.is_some_and(|d| i < d.sibling_episodes.len().min(64)),
+            // The header row is the ordinary page's chrome: full-trailer mode takes the whole
+            // page off screen, so none of its discs is a stop there.
+            Located::Header(_) => !self.full_trailer(),
         }
     }
 }
@@ -2048,6 +2087,16 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Machine<H> for Det
             // The shared bar's destinations and profile chip, drawn over Detail. A pill becomes
             // `LoopReq::ChromeTab`, the chip `LoopReq::ChromeAccount` — the page itself has no
             // `AppArg` to flip, so the request rides the loop exactly as the top pages' do.
+            ScreenEvent::Activate(elem) if HeaderCtl::of_elem(*elem).is_some() => {
+                use crate::screens::registry::{HomeTab, LoopReq};
+                let req = match HeaderCtl::of_elem(*elem).unwrap_or(HeaderCtl::Home) {
+                    HeaderCtl::Home => LoopReq::GoHome,
+                    HeaderCtl::Search => LoopReq::ChromeTab(HomeTab::Search),
+                    HeaderCtl::Settings => LoopReq::AccountSettings,
+                };
+                fx.push(Fx::App(AppFx::Loop(req)));
+                Handled::Yes
+            }
             ScreenEvent::Activate(elem) if *elem >= crate::ui::dispatch::STRIP_BASE => {
                 if let Some(req) = crate::screens::registry::chrome_element_request(*elem) {
                     fx.push(Fx::App(AppFx::Loop(req)));
@@ -2355,7 +2404,15 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Screen<H> for Deta
 
     /// No strip, so no link to one. (The hero's own DOWN/UP are geometric; the page's groups follow
     /// each other by extent.)
-    fn links(&self, _out: &mut Vec<Link>) {}
+    fn links(&self, out: &mut Vec<Link>) {
+        if self.full_trailer() {
+            return;
+        }
+        // The header row sits above the hero: UP from the action row lands on it (Home first),
+        // DOWN from any header disc comes back to the hero.
+        out.push(Link { from: hero::HERO_GROUP, dir: Dir::Up, to: HEADER_GROUP });
+        out.push(Link { from: HEADER_GROUP, dir: Dir::Down, to: hero::HERO_GROUP });
+    }
 
     /// **The page's own back disc**, at the header's top-left corner — the reference's 64px circle.
     /// The dispatcher turns this rectangle into a real Back group (a press is
@@ -2392,11 +2449,21 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Screen<H> for Deta
         // not scroll) and carried by the page's own chrome fade. Its press is the dispatcher's Back
         // group, so this is the DRAWING half of `back_control`.
         if !self.full_trailer() {
+            let chrome_alpha = p.alpha(nav_page_alpha * self.preview_chrome);
             crate::ui::widgets::draw_back_control_at(
-                p.alpha(nav_page_alpha * self.preview_chrome),
+                chrome_alpha,
                 crate::ui::widgets::back_control_focused(f),
                 crate::ui::detail_layout::BACK_DISC,
             );
+            // The page's own header discs: Home beside Back, Search and Settings ahead of the
+            // clock (which the dispatcher paints at `HEADER_CLOCK_X`).
+            for ctl in HeaderCtl::ALL {
+                let focused = f
+                    .focus
+                    .current
+                    .is_some_and(|k| k.entry == self.entry && k.elem == ctl.elem());
+                crate::ui::widgets::draw_own_disc(chrome_alpha, focused, ctl.icon(), ctl.rect());
+            }
         }
         let hero_vis = hero_alpha(self.scroll.pos, HERO_FADE);
         if hero_vis > 0.01 {
@@ -3262,6 +3329,9 @@ impl DetailScreen {
                 crate::screens::registry::HEADER_CRUMB,
                 crate::ui::detail_layout::BACK_DISC,
             );
+            for ctl in HeaderCtl::ALL {
+                crate::ui::widgets::back_control_stop_at(f, self.entry, ctl.elem(), ctl.rect());
+            }
         }
     }
 }
@@ -3376,9 +3446,66 @@ fn hero_blurb<'a>(
 /// About footer's group and is not reused.
 pub(crate) const SYNOPSIS_GROUP: GroupId = GroupId(7);
 
+/// The group of the page's own header discs (Home beside Back, Search and Settings ahead of the
+/// clock). Its id is free above the section groups (0..10).
+pub(crate) const HEADER_GROUP: GroupId = GroupId(11);
+
+/// **A page-own header disc** (owner, #545: "añadir icono de inicio al lado y a la derecha
+/// buscador, ajustes y hora"). The Back disc is the dispatcher's BACK group at `HEADER_CRUMB`;
+/// these three are the page's own, hung in [`HEADER_GROUP`] so the remote reaches them with UP
+/// from the hero and the pointer reaches them like the Back disc.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum HeaderCtl {
+    Home,
+    Search,
+    Settings,
+}
+
+impl HeaderCtl {
+    const ALL: [Self; 3] = [Self::Home, Self::Search, Self::Settings];
+
+    fn elem(self) -> u32 {
+        match self {
+            Self::Home => crate::screens::registry::HEADER_HOME,
+            Self::Search => crate::screens::registry::HEADER_SEARCH,
+            Self::Settings => crate::screens::registry::HEADER_SETTINGS,
+        }
+    }
+
+    fn of_elem(elem: u32) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.elem() == elem)
+    }
+
+    fn rect(self) -> Rect {
+        match self {
+            Self::Home => crate::ui::detail_layout::HOME_DISC,
+            Self::Search => crate::ui::detail_layout::SEARCH_DISC,
+            Self::Settings => crate::ui::detail_layout::SETTINGS_DISC,
+        }
+    }
+
+    fn index(self) -> usize {
+        match self {
+            Self::Home => 0,
+            Self::Search => 1,
+            Self::Settings => 2,
+        }
+    }
+
+    fn icon(self) -> crate::ui::icons::Icon {
+        match self {
+            Self::Home => crate::ui::icons::Icon::Home,
+            Self::Search => crate::ui::icons::Icon::Search,
+            Self::Settings => crate::ui::icons::Icon::Settings,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Located {
     Hero(hero::HeroCtl),
+    /// One of the page's own header discs (Home, Search, Settings).
+    Header(HeaderCtl),
     Synopsis,
     /// A genre chip in the details table — a LINK into the Library filtered by that genre.
     Genre(usize),
@@ -3395,6 +3522,7 @@ impl Located {
     fn local_key(self) -> Option<u32> {
         match self {
             Self::Hero(control) => Some(control.elem()),
+            Self::Header(control) => Some(control.elem()),
             Self::Synopsis => Some(hero::ELEM_SYNOPSIS_MORE),
             Self::Genre(index) => Some(genre_elem(index)),
             Self::Season(index) => season::elem(index),
@@ -3408,7 +3536,7 @@ impl Located {
     }
     fn section(self) -> i32 {
         match self {
-            Self::Hero(_) | Self::Synopsis | Self::Genre(_) => 0,
+            Self::Hero(_) | Self::Synopsis | Self::Genre(_) | Self::Header(_) => 0,
             Self::Season(_) => 1,
             Self::Episode(_, _) => 2,
             Self::Related(_) => 3,
@@ -3422,6 +3550,7 @@ impl Located {
     fn group(self) -> GroupId {
         match self {
             Self::Hero(_) => hero::HERO_GROUP,
+            Self::Header(_) => HEADER_GROUP,
             Self::Synopsis => SYNOPSIS_GROUP,
             Self::Genre(_) => table::GENRES_GROUP,
             Self::Season(_) => season::SEASON_GROUP,
@@ -3437,6 +3566,7 @@ impl Located {
     fn index(self) -> usize {
         match self {
             Self::Hero(c) => c.elem() as usize,
+            Self::Header(c) => c.index(),
             Self::Synopsis | Self::Genre(_) => 0,
             Self::Season(i) | Self::Episode(i, _) | Self::Related(i) | Self::Extras(i) | Self::Cast(i)
             | Self::GuestStars(i) | Self::SeasonRail(i) => i,
@@ -3536,7 +3666,14 @@ impl DetailScreen {
                 }
                 _ => self.section_top_settled(located.section(), detail, measure),
             };
-            (top - crate::ui::detail_layout::TOP_MARGIN).max(0.0)
+            let want = (top - crate::ui::detail_layout::TOP_MARGIN).max(0.0);
+            // **The scroll ends with the document** (owner, #545: "terminar scroll con último
+            // capítulo"): the last row never rides above the foot. `end` is the settled content
+            // foot, trailing gap included, so at the clamp the last section keeps that gap of air
+            // under it instead of the page scrolling past the end into empty ground.
+            let foot = self.ensure_layout(detail, measure).end;
+            let max = (foot - crate::ui::consts::SCR_H).max(0.0);
+            want.min(max)
         };
     }
 
