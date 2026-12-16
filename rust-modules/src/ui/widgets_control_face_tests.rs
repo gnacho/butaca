@@ -33,13 +33,13 @@ fn an_unkeyed_control_never_samples_the_ambient_palette() {
     let palette = ControlPalette::ambient([0.04, 0.39, 0.71]);
     let focus = ControlStyle::Accent.face(true, ControlGround::Unkeyed, palette);
     let idle = ControlStyle::Accent.face(false, ControlGround::Unkeyed, palette);
-    // **The reference's `.ob`** (2026-12-14, the mockup wins on focus): a white 16% face over
-    // video, ringed in white 60% by the disc's own draw.
+    // **Focus over video keeps the idle light film** (owner, 2026-12-16: the hover is a small
+    // zoom, not a white repaint); the pop and the white 60% ring say "here".
     assert_eq!(
         (focus.top, focus.body),
-        (theme::PLAYER_DISC_FOCUS_FILL, theme::PLAYER_DISC_FOCUS_FILL)
+        (theme::CONTROL_IDLE_FILL_UNKEYED, theme::CONTROL_IDLE_FILL_UNKEYED)
     );
-    assert_eq!(focus.ink, theme::TEXT_PRIMARY);
+    assert_eq!(focus.ink, theme::CONTROL_IDLE_INK);
     // The idle face over video is the light film again (2026-12-14), not the violet tint.
     assert_eq!((idle.top, idle.body), (theme::CONTROL_IDLE_FILL_UNKEYED, theme::CONTROL_IDLE_FILL_UNKEYED));
     assert!(idle.top[3] > 0.0 && idle.top[3] < 1.0, "a film, not a solid");
@@ -332,26 +332,19 @@ fn the_unkeyed_ground_drops_the_ambient_contract_whole() {
 
     let keyed_focus = ControlStyle::Accent.face(true, ControlGround::Keyed, palette);
     let video_focus = ControlStyle::Accent.face(true, ControlGround::Unkeyed, palette);
-    // **The reference's `.btn`**: a focused control on a page is WHITE, whatever its artwork
-    // keyed its idle face with, and over video it is the `.ob` film.
-    assert_eq!(
-        (keyed_focus.top, keyed_focus.body),
-        (theme::CONTROL_FOCUS_OUTLINE, theme::CONTROL_FOCUS_OUTLINE)
-    );
+    // **Focus is a small zoom, not a repaint** (owner, 2026-12-16): the focused face is the very
+    // same idle one on both grounds; the pop and the edge carry the state.
+    assert_eq!((keyed_focus.top, keyed_focus.body), (palette.idle, palette.idle));
     assert_eq!(
         (video_focus.top, video_focus.body),
-        (theme::PLAYER_DISC_FOCUS_FILL, theme::PLAYER_DISC_FOCUS_FILL)
+        (theme::CONTROL_IDLE_FILL_UNKEYED, theme::CONTROL_IDLE_FILL_UNKEYED)
     );
-    // **Both grounds keep the same CONTRACT — an ink that READS on the plate.** The lavender plate
-    // is dark on both grounds, so both take the primary near-white; asserting the contrast rather
-    // than the token is what catches a plate/ink pair that stops reading.
-    assert!(contrast(keyed_focus.top, keyed_focus.ink) >= 4.5,
-        "the keyed focus ink must read on its plate: {:?}", keyed_focus.ink);
-    // A white plate takes the reference's near-black ink; the film over video keeps the near-white.
-    assert_eq!(keyed_focus.ink, theme::INK_ON_LIGHT_PLATE);
-    assert_eq!(video_focus.ink, theme::TEXT_PRIMARY);
+    assert_eq!(keyed_focus.ink, theme::CONTROL_IDLE_INK);
+    assert_eq!(video_focus.ink, theme::CONTROL_IDLE_INK);
+    assert!(contrast(keyed_focus.top, keyed_focus.ink) >= 3.0,
+        "the keyed idle face keeps a readable ink: {:?}", keyed_focus.ink);
     let lit = ControlStyle::Accent.face(true, ControlGround::Keyed, ControlPalette::lit());
-    assert_eq!(lit.ink, theme::INK_ON_LIGHT_PLATE, "one focus face, one ink");
+    assert_eq!(lit.ink, theme::CONTROL_IDLE_INK, "one focus face, one ink");
     assert!(contrast(lit.top, lit.ink) >= 3.0, "the focused face keeps a readable ink");
 }
 

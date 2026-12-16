@@ -1381,7 +1381,13 @@ impl HomeScreen {
             .bold()
             .draw(p, Rect::new(MARGIN_X, crate::ui::landing_hero::libraries_top(), 0.0, 0.0));
         for (index, card) in self.libraries.iter().enumerate() {
-            let r = crate::ui::landing_hero::library_card(index);
+            let base = crate::ui::landing_hero::library_card(index);
+            // The mockup's `.fc` focus: accent outline at 4px offset AND `transform: scale(1.03)`.
+            let r = if focus == Some(Located::Library(index)) {
+                base.scaled(theme::CARD_FOCUS_SCALE)
+            } else {
+                base
+            };
             let (top, bottom) = library_face(card.tab);
             let mut drew_art = false;
             if !card.thumb.is_empty() {
@@ -1503,15 +1509,12 @@ impl HomeScreen {
         .map(ControlPalette::ambient)
         .unwrap_or_default();
         let pop = |i| if live { self.hero_pop.scale_with(i, press_scale) } else { 1.0 };
-        // **The reference's primary button**: a solid accent plate with the comp's own ink, and
-        // the hover state its CSS names — a WHITE plate with the ground's ink — carried by focus,
-        // because this is a television and there is no pointer hovering it.
+        // **The reference's primary button**: a solid accent plate with the comp's own ink. Focus
+        // is the small zoom (the row's pop spring), not a white repaint (owner, 2026-12-16: "el
+        // hover de color blanco ... debería ser un pequeño zoom, no un cambio de color tan
+        // radical").
         let primary = focus == Some(Located::Hero(0));
-        let (fill, ink) = if primary {
-            (theme::CHROME_TEXT, theme::CHROME_GROUND)
-        } else {
-            (theme::accent(), theme::ACCENT_INK)
-        };
+        let (fill, ink) = (theme::accent(), theme::ACCENT_INK);
         Button::new(label.as_ptr(), theme::size::CAPTION, pill)
             .icon(Icon::Play)
             .style(ControlStyle::Custom { fill, ink })
@@ -1519,13 +1522,10 @@ impl HomeScreen {
             .palette(palette)
             .scale(pop(0))
             .draw(env, p);
-        // …and its info disc: a translucent white plate under a 2px white .25 ring.
+        // …and its info disc: a translucent white plate under a 2px white .25 ring — focus keeps
+        // the face and rides the pop and the edge, never a white repaint.
         let info_focused = focus == Some(Located::Hero(1));
-        let (disc_fill, disc_ink) = if info_focused {
-            (theme::CHROME_TEXT, theme::CHROME_GROUND)
-        } else {
-            (theme::with_a(theme::TEXT_PRIMARY, 0.12), theme::TEXT_PRIMARY)
-        };
+        let (disc_fill, disc_ink) = (theme::with_a(theme::TEXT_PRIMARY, 0.12), theme::TEXT_PRIMARY);
         CircleButton::new(c"".as_ptr())
             .icon(Icon::Info)
             .at(info.x, info.y)

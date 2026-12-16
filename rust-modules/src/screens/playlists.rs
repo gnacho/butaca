@@ -788,6 +788,7 @@ impl PlaylistsScreen {
         let p = f.painter.alpha(f.page_alpha);
         Button::new(crate::i18n::msg::browse_playlists_new_c().as_ptr(), theme::size::BODY, NEW_ROW)
             .focused(focused)
+            .scale(if focused { crate::ui::widgets::CTRL_FOCUS_SCALE } else { 1.0 })
             .draw(&Env::inert(), p);
         f.stop(p, Stop { key: crate::ui::machine::FocusKey { entry: self.entry, elem: NEW_ELEM },
             rect: NEW_ROW, rest_rect: NEW_ROW, clip: Rect::FULL, hover: Hover::Focus, activate: Activate::Press });

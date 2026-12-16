@@ -4496,7 +4496,9 @@ impl TransportButton {
 impl View for TransportButton {
     fn draw(&self, _e: &Env, p: Painter) {
         use crate::ui::icons::Icon;
-        let r = self.frame.scaled(self.scale);
+        let pointed = self.pointed && !self.focused;
+        let s = if pointed { self.scale * theme::DISC_FOCUS_SCALE } else { self.scale };
+        let r = self.frame.scaled(s);
         // The design system builds this disc AS a `CircleButton` at 64px, so it takes the shared
         // control face rather than spelling one of its own: the two used to be the same three
         // tokens written twice, which is how a ground (or a palette) reaches one and not the other.
@@ -4523,11 +4525,7 @@ impl View for TransportButton {
         // violet plate and cast that say "the remote is here". Focus outranks it: a focused disc
         // never draws pointed.
         let pointed = self.pointed && !self.focused;
-        let (top, body) = if pointed {
-            (theme::CONTROL_POINTED_FILL_UNKEYED, theme::CONTROL_POINTED_FILL_UNKEYED)
-        } else {
-            (face.top, face.body)
-        };
+        let (top, body) = (face.top, face.body);
         if self.focused {
             control_cast(p, r, r.w * 0.5);
         }
@@ -7808,10 +7806,14 @@ impl ControlStyle {
             spent,
         };
         match self {
-            // `.ob` over video: a white 16% face, ringed in white 60% by the disc's own draw.
-            ControlStyle::Accent if ground == ControlGround::Unkeyed && focused => {
-                flat(theme::PLAYER_DISC_FOCUS_FILL, theme::TEXT_PRIMARY, theme::CONTROL_SPENT_FILL)
-            }
+            // Over video focus keeps the idle film and marks itself with the pop and the
+            // white 60% ring — the mockup's hover effect is the small scale, not a white face
+            // (owner, 2026-12-16).
+            ControlStyle::Accent if ground == ControlGround::Unkeyed && focused => flat(
+                theme::CONTROL_IDLE_FILL_UNKEYED,
+                theme::CONTROL_IDLE_INK,
+                theme::CONTROL_SPENT_FILL,
+            ),
             ControlStyle::Accent if ground == ControlGround::Unkeyed => flat(
                 // The idle face over video is the light film the unkeyed tokens describe; the
                 // violet tint it wore made every transport disc read as already selected.
@@ -7819,21 +7821,9 @@ impl ControlStyle {
                 theme::CONTROL_IDLE_INK,
                 theme::CONTROL_SPENT_FILL,
             ),
-            // **`.btn` on a page: white, with the reference's near-black ink.** The ambient palette
-            // still keys the IDLE face, so a control at rest belongs to its artwork; focus is the
-            // one fixed colour the reference states (`background:#fff; color:#101010`).
-            ControlStyle::Accent if focused => ControlFace {
-                top: theme::CONTROL_FOCUS_OUTLINE,
-                body: theme::CONTROL_FOCUS_OUTLINE,
-                // **The ink follows the PLATE, not the palette's name.** White was chosen for the
-                // chrome's violet plate (#7373CB) because the accent's near-black measured ~2:1 on
-                // it. But the ambient palettes resolve to a LIGHT plate (the failure read-out's
-                // *Cambiar calidad* was white on near-white on the simulator), so the same rule is
-                // what made that button unreadable. Whichever of the two the plate has more
-                // contrast with wins.
-                ink: ink_on_plate(theme::CONTROL_FOCUS_OUTLINE),
-                spent: palette.spent,
-            },
+            // **`.btn` focus is a small zoom, not a white repaint** (owner, 2026-12-16: "el hover
+            // de color blanco ... debería ser un pequeño zoom, no un cambio de color tan radical").
+            // The face stays the palette's idle one; the pop and the control edge say "here".
             ControlStyle::Accent => flat(palette.idle, theme::CONTROL_IDLE_INK, palette.spent),
             ControlStyle::Custom { fill, ink } => flat(fill, ink, theme::CONTROL_SPENT_FILL),
             // **`.pill`: the border goes white and nothing else moves.** The pill's own fill is
