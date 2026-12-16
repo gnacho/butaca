@@ -179,9 +179,12 @@ The house is Heroicons v1 `optimized/outline/home.svg`, re-expressed as one path
 rasterizer's even-odd rule cannot knock the doorway out of the wall. *Modified*: stroke width
 2 → 2.4, stroke colour set to white.
 
-**Lucide** - the `settings` icon (`assets/icons/settings.svg`)
+**Lucide** - the `settings`, `arrow-up-down`, `list` and `layout-grid` icons
+(`assets/icons/settings.svg`, `assets/icons/arrow-up-down.svg`, `assets/icons/list.svg`,
+`assets/icons/layout-grid.svg`)
 Copyright (c) 2026 Lucide Icons and Contributors. Licence: **ISC** (`licenses/lucide.txt`).
-The path data comes from Lucide's `settings` icon. *Modified*: stroke colour set to white.
+The path data comes from Lucide's icons of the same names. *Modified*: stroke colour set to
+white, and each mark's subpaths folded into one path element.
 
 The remaining icons in the application are original work by the Butaca author. See section 4
 for a trademark note that applies to some of them.
@@ -514,7 +517,7 @@ runtime notices listed below:
 |---|---|
 | `licenses/LGPL-2.1.txt` | FFmpeg, FriBidi, GLib, GNU C Library (§1) — GNU Lesser General Public License, version 2.1 |
 | `licenses/MIT.txt` | Feather Icons, Heroicons, the MIT-elected Rust packages, Sentry Native and libunwind (§2.2, §2.4, §2.6). One copy of the MIT text; the copyright holders it refers to are the ones named in this file |
-| `licenses/lucide.txt` | Lucide Settings icon (§2.2) |
+| `licenses/lucide.txt` | Lucide icons: settings, sort, list, grid (§2.2) |
 | `licenses/Apache-2.0.txt` | Google Material Design Icons; calendrical_calculations; moxcms; pxfm; compiler_builtins (§2.2, §2.4) |
 | `licenses/LLVM-exception.txt` | compiler_builtins (§2.4) |
 | `licenses/Unicode-3.0.txt` | Unicode Character Database tables in Rust `core` (§2.4) — UNICODE LICENSE V3, "Copyright © 1991-2024 Unicode, Inc." |

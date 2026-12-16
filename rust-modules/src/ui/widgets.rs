@@ -4886,6 +4886,9 @@ pub struct TabPill {
     /// [`TabPill::draw_kerned`]. Set by the shared top bar, whose row is laid out from the same
     /// kerned advances the reference uses.
     kerned: bool,
+    /// When set the pill is a MARK: the icon stands centred in it and no label is painted. The
+    /// library toolbar's controls (sort, favorites, view) are icon-only pills.
+    icon: Option<crate::ui::icons::Icon>,
 }
 impl TabPill {
     /// Width from the actual bold glyph advances, shared by paint and hit geometry.
@@ -4907,7 +4910,13 @@ impl TabPill {
             role: crate::text::FontRole::Interface,
             inks: StripInks::DEFAULT,
             kerned: false,
+            icon: None,
         }
+    }
+    /// Draw `icon` centred in place of the label (an icon-only pill).
+    pub fn icon(mut self, icon: crate::ui::icons::Icon) -> Self {
+        self.icon = Some(icon);
+        self
     }
     pub fn focused(mut self, f: bool) -> Self {
         self.focused = f;
@@ -5159,6 +5168,16 @@ impl View for TabPill {
             } else {
                 p.rrect(r, rad, rad, bg);
             }
+        }
+        if let Some(icon) = self.icon {
+            let d = (r.h * 0.5).min(TAB_ICON_D);
+            crate::ui::icons::draw(
+                p,
+                icon,
+                Rect::new(r.x + (r.w - d) * 0.5, r.y + (r.h - d) * 0.5, d, d),
+                ink,
+            );
+            return;
         }
         // The label centres in the pill MINUS the note group, so a tab carrying a note keeps
         // label+note centred as one unit rather than shoving the label off-centre. The note then

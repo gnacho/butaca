@@ -59,9 +59,11 @@ pub(super) const CONTENT_TOP: f32 = crate::ui::consts::GRID_TOP_Y;
 pub(super) const LIBRARY_ROW_H: f32 = crate::ui::widgets::StatusOverlay::CTRL_H + crate::ui::consts::CARD_DY + crate::ui::consts::TITLE_DY;
 /// The control row's own height (the chips' 52).
 pub(super) const CHIP_H: f32 = 52.0;
-/// Where the control row sits inside the head: one `CARD_DY` under the title line.
-pub(super) const CHIP_BAND_Y: f32 = crate::ui::consts::TITLE_DY + crate::ui::consts::CARD_DY;
-/// **The head's two lines**: the title and the control row.
+/// Where the control row sits inside the head: the head starts at the control row (the library's
+/// heading is gone, owner 2026-12-16), so the posters rise by the heading's whole band.
+pub(super) const CHIP_BAND_Y: f32 = 0.0;
+/// **The head is the control row and its air**: the icon controls and the `CARD_DY` down to the
+/// grid's first row.
 pub(super) const GRID_HEAD_H: f32 = CHIP_BAND_Y
     + CHIP_H
     + crate::ui::consts::CARD_DY;
