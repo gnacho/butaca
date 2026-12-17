@@ -451,6 +451,7 @@ fn mount_page(
         SettingsPage::Root => Box::new(RootPage::new(entry)),
         SettingsPage::Favourites => Box::new(super::onboard::OnboardScreen::settings(entry, cx.views)),
         SettingsPage::Servers => Box::new(super::servers::ServersPage::new(entry)),
+        SettingsPage::AddServer => Box::new(super::jf_login::JfLoginScreen::settings(entry)),
     }
 }
 
@@ -910,6 +911,12 @@ impl<H: DirectoryLike> Screen<H> for RouteSurface {
     }
     fn chrome_override(&self) -> Option<crate::ui::machine::Chrome> {
         self.top().and_then(|t| t.screen.chrome_override())
+    }
+    fn chrome_back(&self) -> Option<Rect> {
+        self.top().and_then(|t| t.screen.chrome_back())
+    }
+    fn back_control(&self, _cx: &Cx<'_, H>) -> Option<Rect> {
+        self.top().and_then(|t| t.screen.chrome_back())
     }
     /// The surface forwards its TOP page's links: the links are about that page's rows and the
     /// shared bar, whose group id is a library constant the surface does not need to know.

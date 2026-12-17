@@ -310,6 +310,12 @@ pub trait Screen<H: Host>: Machine<H, Ev = ScreenEvent<H>> + Focusable<H> {
     fn chrome_override(&self) -> Option<crate::ui::machine::Chrome> {
         None
     }
+    /// The shared bar's Back disc box, when this page wants one drawn on the bar's left corner
+    /// (the slot the wordmark leaves free while a surface is open). A surface answers from its
+    /// top page; the dispatcher passes it to `Rig::draw_chrome` so it paints above the bar plate.
+    fn chrome_back(&self) -> Option<Rect> {
+        None
+    }
     /// The page's declared `Link`s (§7.3 step 3) — the strip→hero door among them.
     fn links(&self, _out: &mut Vec<Link>) {}
     fn focus_source(&self) -> FocusSource {
