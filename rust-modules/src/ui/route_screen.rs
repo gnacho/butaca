@@ -809,12 +809,15 @@ impl RouteLayout {
         Rect::new(0.0, top, Self::SETTINGS_RAIL_W, 1080.0 - top)
     }
 
-    /// One rail stop's plate: the mockup's full-width 72px button, edge to edge, one pitch apart.
+    /// **One rail stop's plate**: 72 high, one pitch apart, with a small margin at each side — the
+    /// hover plate never runs to the screen edge (owner, 2026-12-17: "al pasar por encima el hover
+    /// un poco de margen a la izquierda pero no hasta el borde de la pantalla").
+    pub(crate) const SETTINGS_RAIL_SIDE: f32 = 16.0;
     pub(crate) fn settings_rail_stop(i: usize) -> Rect {
         Rect::new(
-            0.0,
+            Self::SETTINGS_RAIL_SIDE,
             Self::SETTINGS_RAIL_TOP + Self::SETTINGS_RAIL_PITCH * i as f32,
-            Self::SETTINGS_RAIL_W,
+            Self::SETTINGS_RAIL_W - 2.0 * Self::SETTINGS_RAIL_SIDE,
             Self::SETTINGS_RAIL_H,
         )
     }

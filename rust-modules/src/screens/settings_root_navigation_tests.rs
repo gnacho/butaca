@@ -50,16 +50,15 @@ fn the_root_is_the_mockups_seven_sections_one_at_a_time() {
     let rows = |root: &RootPage| -> usize {
         root.table.sections.iter().map(|s| s.rows.len()).sum()
     };
-    assert_eq!(rows(&root), 2, "server switch, disconnect");
+    assert_eq!(rows(&root), 3, "server switch, add another server, disconnect");
     assert!(root.table.sections.iter().all(|s| s.header.is_empty()),
         "the section name is the page's own h2");
     let want = [
-        (Group::Account, 2usize),
+        (Group::Account, 3usize),
         (Group::Appearance, 0),
         (Group::Home, 2),      // show recently added, show collections
         (Group::Playback, 6),  // quality, direct play, audio sync, next episode, window, skip
         (Group::Subtitles, 3),
-        (Group::Server, 1),    // add another server
     ];
     for (group, n) in want {
         root.show_section(group);
@@ -158,7 +157,7 @@ fn add_server_requests_the_password_sign_in_without_pushing_a_settings_page() {
     let _g = crate::testlock::serial();
     let _sess = scratch_session("root-quick-connect");
     let mut root = RootPage::new(EntryId(0));
-    root.show_section(Group::Server);
+    root.show_section(Group::Account);
     let mut out = Vec::new();
     let mut present = Present::new();
     let mut fx = Effects::new(&mut out, MachineId::Instance(InstanceId(0)), &mut present);
