@@ -251,6 +251,7 @@
  "settings.servers.active_tag": "Актыўны",
  "settings.servers.change.detail": "Экраны паказваюць актыўны сервер. Кожны захоўвае ўласны ўваход.",
  "settings.servers.switch": "Змяніць сервер або профіль",
+ "settings.servers.manage": "Профіль і сервер",
  "settings.servers.switch.detail": "Усе серверы і профілі на гэтым тэлевізары",
  "settings.servers.switch_copy": "Выберыце, хто глядзіць і на якім серверы. Кожны сервер захоўвае свае профілі і ўваходы.",
  "settings.servers.offline": "Няма злучэння",

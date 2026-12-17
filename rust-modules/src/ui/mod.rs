@@ -72,6 +72,7 @@ pub(crate) mod master_detail; // RESTRUCTURE (spec §10): reusable two-region fo
 pub(crate) mod motion; // RESTRUCTURE (spec §4.2): the spring integrators' own exp/sin_cos + the soft-float table
 pub mod more_menu; // the player's picture-quality popover (the quality ladder, behind the gauge disc)
 pub mod nav; // the page transition's PRESENTATION, published once a frame from the container
+pub(crate) mod page_header; // the mockup header shared by the Settings server and add-server pages
 pub mod overdraw; // dev-only DRAW-CLASS ledger + mask — the attribution instrument (docs/backdrop-blur-profiling.md Part 5)
 pub mod pill; // THE CAPSULE OUTLINE — three blended arcs per corner, solved; not a stadium
 pub mod player_hud;

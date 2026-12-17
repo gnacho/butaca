@@ -249,6 +249,7 @@
  "settings.servers.active_tag": "Activo",
  "settings.servers.change.detail": "Las pantallas muestran el servidor activo. Cada uno guarda su propio inicio de sesión.",
  "settings.servers.switch": "Cambiar servidor o perfil",
+ "settings.servers.manage": "Perfil y servidor",
  "settings.servers.switch.detail": "Todos tus servidores y perfiles",
  "settings.servers.switch_copy": "Elige quién ve y en qué servidor. Cada servidor guarda sus propios perfiles e inicios de sesión.",
  "settings.servers.offline": "Sin conexión",

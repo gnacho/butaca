@@ -210,8 +210,6 @@ enum Action {
     ToggleCollections,
     /// Walk to the server picker page.
     Servers,
-    /// Start the quick-connect add-server flow.
-    AddServer,
     /// Close this server's session.
     SignOut,
 }
@@ -1058,7 +1056,7 @@ impl RootPage {
             url
         };
         triples.push((
-            Row::new(crate::i18n::msg::settings_servers_switch())
+            Row::new(crate::i18n::msg::settings_servers_manage())
                 .detail(detail)
                 // **A connected server wears the dot** (the mockup's own mark): its value is a
                 // STATE, not a choice, and the dot is what says so before the words are read.
@@ -1068,14 +1066,6 @@ impl RootPage {
                 .dim(self.state.busy),
             Action::Servers,
             value,
-        ));
-        triples.push((
-            Row::new(crate::i18n::msg::settings_servers_add())
-                .detail(crate::i18n::msg::settings_servers_add_detail())
-                .chevron(true)
-                .dim(self.state.busy),
-            Action::AddServer,
-            String::new(),
         ));
         triples.push((
             Row::new(crate::i18n::msg::settings_servers_disconnect())
@@ -1606,10 +1596,6 @@ impl RootPage {
                 self.rebuild(self.active().sel);
             }
             Action::Servers => fx.push(Fx::Nav(NavOp::Push(SettingsPage::Servers))),
-            // *Añadir servidor* names the address-and-account form: the password sign-in, not
-            // the code flow (that door is the picker's *Conexión rápida*, and the form itself
-            // still offers the code row).
-            Action::AddServer => fx.push(Fx::App(AppFx::Loop(super::super::registry::LoopReq::JfAddServer))),
             // **Desconectar asks first** (2026-12-14): it signs this TV out of the server and
             // lands on the sign-in screen, which is too much to happen on one press.
             Action::SignOut => {
@@ -1737,7 +1723,6 @@ impl Group {
 fn group_of(action: &Action) -> Group {
     match action {
         Action::Servers | Action::SignOut => Group::Account,
-        Action::AddServer => Group::Account,
         // The reference's *Pantalla de inicio*: this switch decides what the Home screen leads
         // with, so it belongs beside Home and not among the transport knobs.
         Action::ToggleRecentlyAdded | Action::ToggleCollections => Group::Home,
@@ -2751,8 +2736,7 @@ mod tests {
                         crate::i18n::msg::settings_library_collections(),
                         "row {i} is not the switch its action toggles"
                     ),
-                    Action::Servers => assert_eq!(row.label, crate::i18n::msg::settings_servers_switch()),
-                    Action::AddServer => assert_eq!(row.label, crate::i18n::msg::settings_servers_add()),
+                    Action::Servers => assert_eq!(row.label, crate::i18n::msg::settings_servers_manage()),
                     Action::SignOut => {
                         assert_eq!(row.label, crate::i18n::msg::settings_servers_disconnect())
                     }
@@ -2827,7 +2811,7 @@ mod tests {
         );
         let mut page = RootPage::new(EntryId(0));
         let counts = [
-            (Group::Account, 3usize, "server switch, add another server, disconnect"),
+            (Group::Account, 2usize, "profile and server, disconnect"),
             (Group::Appearance, 0, "drawn by its own panel"),
             (Group::Home, 2, "the Home screen's own switches"),
             (Group::Playback, 0, "at least five knobs"),
