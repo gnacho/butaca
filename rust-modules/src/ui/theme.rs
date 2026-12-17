@@ -528,8 +528,8 @@ pub const THEME_GROUNDS: [[f32; 4]; 4] = [
 /// its violet and its blue for MARKS (the avatar's gradient, the `ACTIVO` tag) and lights every
 /// surface it can focus the same way.
 pub const ROW_FOCUS_FILL: [f32; 4] = MENU_ROW_FOCUS_FILL;
-/// Near-black ink/glyphs drawn over [`ACCENT`].
-pub const ACCENT_INK: [f32; 4] = rgb8(0xff, 0xf3, 0xe4);
+/// White ink/glyphs drawn over [`ACCENT`] (the mockup's default ink for dark accents).
+pub const ACCENT_INK: [f32; 4] = WHITE;
 /// **The ink for a LIGHT control plate.** `CONTROL_FOCUS_FACE_L` is 0.972 — the ambient palettes'
 /// focused face is nearly white — so a near-white ink on it is invisible: the failure read-out's
 /// *Cambiar calidad* pill was white on white on the simulator. This is the other end of the pair
@@ -630,7 +630,7 @@ pub const CHROME_OK: [f32; 4] = rgb8(0x4c, 0xaf, 0x50);
 /// `ACTIVO` tag and the interface's own accent marks are set in.
 pub const CHROME_GOLD: [f32; 4] = ACCENT_TEXT;
 pub const CHROME_GROUND_A: f32 = 0.82;
-/// `#avatar`: `linear-gradient(135deg,#aa5cc3,#00a4dc)`, no rim, ink `#fff3e4` at
+/// `#avatar`: `linear-gradient(135deg,#aa5cc3,#00a4dc)`, no rim, ink `#ffffff` at
 /// `font-weight:800; font-size:19px`.
 pub const CHROME_AVATAR_TOP: [f32; 4] = PLUM_800;
 pub const CHROME_AVATAR_BOT: [f32; 4] = PLUM_800;
@@ -656,12 +656,12 @@ pub const LIBRARY_LABEL: [f32; 4] = rgb8(0xff, 0xff, 0xff);
 /// The caption under the card: `rgba(255,255,255,.85)` in the reference.
 pub const LIBRARY_CAPTION: [f32; 4] = [1.0, 1.0, 1.0, 0.85];
 pub const CHROME_AVATAR_RIM_W: f32 = 0.0;
-pub const CHROME_AVATAR_INK: [f32; 4] = rgb8(0xff, 0xf3, 0xe4);
+pub const CHROME_AVATAR_INK: [f32; 4] = WHITE;
 pub const CHROME_AVATAR_SZ: std::os::raw::c_int = 19;
 /// The mockup's initial-avatar fallback: its red-to-plum gradient and cream ink.
 pub const PROFILE_FALLBACK_TOP: [f32; 4] = rgb8(0xed, 0x3e, 0x35);
 pub const PROFILE_FALLBACK_BOT: [f32; 4] = rgb8(0x8a, 0x2f, 0x5c);
-pub const PROFILE_FALLBACK_INK: [f32; 4] = rgb8(0xff, 0xf3, 0xe4);
+pub const PROFILE_FALLBACK_INK: [f32; 4] = WHITE;
 /// White glyph/label over an idle control. Both grounds ink it the same: the design system states
 /// one `--control-idle-ink`, and the UNKEYED face below is a white film over a black ramp, which is
 /// still a dark surface — see [`CONTROL_IDLE_FILL_UNKEYED`].
