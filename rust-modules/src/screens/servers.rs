@@ -1,61 +1,72 @@
-//! The Jellyfin flavor's **server picker** — a table page of the Settings surface, one row per
-//! configured server (name + URL), the active one checked. OK on a row signs in against that
-//! server and makes it active; the store reset and navigation are the loop's, requested through
-//! [`LoopReq::JfSwitchServer`] exactly as the root's other door rows reach the loop (§2.1: a
-//! screen names no `Route`).
-//!
-//! Modeled on `screens::legal::LegalIndex` (a list of rows, OK activates, BACK pops the surface's
-//! own stack) and `screens::settings::LanguagePage` (the `.checked` active marker).
+//! **Cambiar servidor o perfil** — the Settings surface's server-and-profile page, redrawn 1:1
+//! from the supplied mockup captures: a barless page with its own header (Back, Home, title,
+//! Search, profile avatar and the app clock), a subtitle, one block per configured server with
+//! its profile circles (the active profile wears the accent ring and the tick badge), offline
+//! servers dimmed, and a footer with *+ Añadir servidor* and *Conexión rápida*.
+
 use std::borrow::Cow;
 
 use crate::jellyfin::boot::ServerEntry;
 use crate::ui::frame::Budget;
 use crate::ui::machine::{
-    Canon, Cx, Effects, EntryId, FocusKey, Fx, GroupId, Handled, Key, LogicalState, Machine,
+    Canon, Cx, Effects, EntryId, FocusKey, Fx, GroupId, Handled, LogicalState, Machine,
     NavOpKind,
 };
 use crate::ui::screen::{
-    Activate, At, AxisMask, Dir, DrawFrame, EdgeRule, ElemKind, FocusSource, Focusable,
-    GroupKind, GroupSpec, HitSource, Hover, Placed, RenderStrategy, Screen, ScreenEvent, Seat,
-    Step, Stop,
+    Activate, At, AxisMask, Dir, DrawFrame, EdgeRule, ElemKind, FocusSource, Focusable, GroupKind,
+    GroupSpec, HitSource, Hover, Placed, RenderStrategy, Screen, ScreenEvent, Seat, Step, Stop,
 };
-use crate::ui::table::{Row, Section, TableView};
 use crate::ui::{theme, Painter, Rect};
 
 use super::family::InnerHost;
 use super::registry::{AppFx, LoopReq};
 
-/// The mockup's page metrics: rows under the 40px title, 72 in from each edge, 110 high.
-const ROW_TOP: f32 = 246.0;
-const ROW_H: f32 = 110.0;
-const MARGIN: f32 = 72.0;
+const MARGIN_X: f32 = 72.0;
+const CONTENT_TOP: f32 = 220.0;
+const SUBTITLE_CY: f32 = 154.0;
+const PROFILE_D: f32 = 136.0;
+const PROFILE_GAP: f32 = 68.0;
+const PROFILE_LABEL_GAP: f32 = 12.0;
+const PROFILE_LABEL_H: f32 = 28.0;
+const GROUP_PITCH: f32 = 300.0;
+const GROUP_HEADER_H: f32 = 40.0;
+const CIRCLE_DY: f32 = 64.0;
+const CONTENT_CLIP_TOP: f32 = 204.0;
+const FOOTER_LINE_Y: f32 = 900.0;
+const FOOTER_BTN_Y: f32 = 942.0;
+const FOOTER_BTN_H: f32 = 72.0;
+const ADD_W: f32 = 296.0;
+const QUICK_W: f32 = 480.0;
+const ONLINE_DOT: [f32; 4] = [62.0 / 255.0, 201.0 / 255.0, 107.0 / 255.0, 1.0];
 
-fn row_rect(i: usize) -> Rect {
-    Rect::new(MARGIN, ROW_TOP + ROW_H * i as f32, 1920.0 - 2.0 * MARGIN, ROW_H)
+struct GroupView {
+    url: String,
+    name: String,
+    online: bool,
+    version: Option<String>,
+    profiles: Vec<usize>,
+    active: bool,
 }
 
-/// One text at a rect, cap-top; 600 for the headings, as the mockup sets them.
-fn draw_run(p: Painter, text: &str, rect: Rect, sz: std::os::raw::c_int, ink: [f32; 4], bold: bool) {
-    let Ok(cs) = std::ffi::CString::new(text) else { return };
-    let mut label = crate::ui::label::Label::new(cs.as_ptr(), sz, ink)
-        .v(crate::ui::label::VAlign::CapTop);
-    if bold { label = label.face(crate::text::FontRole::InterfaceMedium); }
-    label.draw(p, rect);
-}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ItemAction { Switch(usize), Add, Quick }
 
-/// The row focus of the Settings family: the lavender focus plate, never the white outline box
-/// the mockup's `.h` rule left on a full-width row (owner, 2026-12-16).
-fn focus_row(p: Painter, rect: Rect) {
-    crate::ui::widgets::focus_plate(p, rect, 14.0);
+struct Item {
+    elem: u32,
+    action: ItemAction,
+    rect: Rect,
+    row: usize,
+    pos: usize,
+    profile: bool,
 }
 
 pub(crate) struct ServersPage {
     entry: EntryId,
-    table: TableView,
+    servers: Vec<ServerEntry>,
+    active: usize,
     state: ServersState,
-    /// How many server rows the table has — the picker's index → server mapping. A switch request
-    /// names a LIST index, so the row position is the index the loop resolves.
-    count: usize,
+    scroll: f32,
+    scroll_target: f32,
 }
 
 struct ServersState {
@@ -71,6 +82,54 @@ impl LogicalState for ServersState {
     }
 }
 
+fn host_name(url: &str) -> String {
+    let rest = url.split("://").nth(1).unwrap_or(url);
+    let host = rest.split('/').next().unwrap_or(rest);
+    let host = host.split(':').next().unwrap_or(host);
+    if host.is_empty() { "Jellyfin".to_string() } else { host.to_string() }
+}
+
+fn short_version(v: &str) -> String {
+    let mut parts = v.split('.');
+    match (parts.next(), parts.next()) {
+        (Some(a), Some(b)) => format!("{a}.{b}"),
+        _ => v.to_string(),
+    }
+}
+
+fn initial_of(name: &str) -> String {
+    name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default()
+}
+
+fn draw_run(p: Painter, text: &str, rect: Rect, sz: std::os::raw::c_int, ink: [f32; 4], bold: bool) -> f32 {
+    let Ok(cs) = std::ffi::CString::new(text) else { return 0.0 };
+    let mut label = crate::ui::label::Label::new(cs.as_ptr(), sz, ink)
+        .v(crate::ui::label::VAlign::Middle);
+    if bold { label = label.face(crate::text::FontRole::InterfaceMedium); }
+    label.draw(p, rect)
+}
+
+fn draw_tracked(p: Painter, text: &str, sz: std::os::raw::c_int, ink: [f32; 4], x: f32, cy: f32) -> f32 {
+    let role = crate::text::FontRole::Interface;
+    let Some((total, glyphs)) = crate::kern::glyphs(role, text, sz) else { return 0.0 };
+    let tracking = sz as f32 * 0.08;
+    let n = glyphs.len().saturating_sub(1) as f32;
+    let width = total + tracking * n;
+    for (i, g) in glyphs.iter().enumerate() {
+        let Some(bytes) = text.as_bytes().get(g.at..g.at + g.len) else { continue };
+        let mut buf = [0u8; 12];
+        if bytes.len() >= buf.len() || buf.get_mut(..bytes.len()).is_none() { continue; }
+        buf[..bytes.len()].copy_from_slice(bytes);
+        crate::ui::label::Label::new(buf.as_ptr() as *const std::os::raw::c_char, sz, ink)
+            .face(role)
+            .bold()
+            .h(crate::ui::label::HAlign::Left)
+            .v(crate::ui::label::VAlign::Middle)
+            .draw(p, Rect::new(x + g.dx + i as f32 * tracking, cy - 12.0, 60.0, 24.0));
+    }
+    width
+}
+
 impl ServersPage {
     pub(crate) fn new(entry: EntryId) -> Self {
         let (servers, active) = match crate::jellyfin::boot::load_servers() {
@@ -80,106 +139,342 @@ impl ServersPage {
         Self::with_servers(entry, servers, active)
     }
 
-    /// Build the page from an explicit list — the filesystem read is `new`'s, this is the pure
-    /// half the tests drive.
     fn with_servers(entry: EntryId, servers: Vec<ServerEntry>, active: usize) -> Self {
-        let count = servers.len();
-        let sections = Self::sections(&servers, active);
-        let mut table = TableView::new();
-        table.compact = false;
-        table.header_ink = theme::TEXT_READING;
-        table.set_sections(sections, 0, false);
-        table.list_focused = true;
         Self {
             entry,
-            table,
+            servers,
+            active,
             state: ServersState { sel: 0 },
-            count,
+            scroll: 0.0,
+            scroll_target: 0.0,
         }
     }
 
-    /// One section of server rows (the account name labels it, the URL is the detail, the active
-    /// one carries the check), then a separate section with the *Add by password* row that starts
-    /// the password sign-in form in add-server mode. Two doors to a second server, kept apart: the
-    /// Settings root's Quick Connect row, and this password row.
-    ///
-    /// **Cambiar servidor o perfil** (2026-12-14): each row is one profile ON one server (the
-    /// account name labels it, the URL is the detail), so this page is where both are changed.
-    /// The two ways to add one follow — by password and by Quick Connect. Signing out moved back
-    /// to the Settings root, where it is red and asks first: a destructive row on a picker was one
-    /// D-pad slip from a sign-out.
-    fn sections(servers: &[ServerEntry], active: usize) -> Vec<Section> {
-        let mut servers_section = Section::new("");
-        for (i, server) in servers.iter().enumerate() {
-            servers_section = servers_section.row(
-                Row::new(server.user.clone())
-                    .detail(server.url.clone())
-                    .checked(i == active),
+    fn groups(&self) -> Vec<GroupView> {
+        let active_url = self.servers.get(self.active).map(|s| s.url.clone());
+        let active_name = crate::jellyfin::client().and_then(|c| c.server_name());
+        let mut groups: Vec<GroupView> = Vec::new();
+        for (i, entry) in self.servers.iter().enumerate() {
+            if let Some(g) = groups.iter_mut().find(|g| g.url == entry.url) {
+                g.profiles.push(i);
+                if i == self.active { g.active = true; }
+            } else {
+                let is_active = active_url.as_deref() == Some(entry.url.as_str());
+                let version = crate::jellyfin::known_server_version(&entry.url);
+                let online = is_active || version.is_some();
+                let name = if is_active {
+                    active_name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| host_name(&entry.url))
+                } else {
+                    host_name(&entry.url)
+                };
+                groups.push(GroupView {
+                    url: entry.url.clone(),
+                    name,
+                    online,
+                    version,
+                    profiles: vec![i],
+                    active: is_active || i == self.active,
+                });
+            }
+        }
+        groups
+    }
+
+    fn items(&self) -> Vec<Item> {
+        let groups = self.groups();
+        let mut items: Vec<Item> = Vec::new();
+        for (g, group) in groups.iter().enumerate() {
+            let gy = CONTENT_TOP + g as f32 * GROUP_PITCH + CIRCLE_DY;
+            for (p, &idx) in group.profiles.iter().enumerate() {
+                let x = MARGIN_X + 30.0 + p as f32 * (PROFILE_D + PROFILE_GAP);
+                let elem = items.len() as u32;
+                items.push(Item {
+                    elem,
+                    action: ItemAction::Switch(idx),
+                    rect: Rect::new(x, gy, PROFILE_D, PROFILE_D + PROFILE_LABEL_GAP + PROFILE_LABEL_H),
+                    row: g,
+                    pos: p,
+                    profile: true,
+                });
+            }
+        }
+        let footer_row = groups.len();
+        let add_elem = items.len() as u32;
+        items.push(Item {
+            elem: add_elem,
+            action: ItemAction::Add,
+            rect: Rect::new(MARGIN_X, FOOTER_BTN_Y, ADD_W, FOOTER_BTN_H),
+            row: footer_row,
+            pos: 0,
+            profile: false,
+        });
+        let quick_elem = items.len() as u32;
+        items.push(Item {
+            elem: quick_elem,
+            action: ItemAction::Quick,
+            rect: Rect::new(MARGIN_X + ADD_W + 20.0, FOOTER_BTN_Y, QUICK_W, FOOTER_BTN_H),
+            row: footer_row,
+            pos: 1,
+            profile: false,
+        });
+        items
+    }
+
+    fn quick_label(&self) -> String {
+        let base = crate::i18n::msg::settings_servers_quick();
+        match crate::jellyfin::quick_connect::code() {
+            Some(code) if !code.is_empty() => format!("{base} · {} {code}", crate::i18n::msg::settings_servers_quick_code()),
+            _ => base.to_string(),
+        }
+    }
+
+    fn content_bottom(&self) -> f32 {
+        let n = self.groups().len().max(1) as f32;
+        CONTENT_TOP + (n - 1.0) * GROUP_PITCH + GROUP_HEADER_H + CIRCLE_DY + PROFILE_D + PROFILE_LABEL_GAP + PROFILE_LABEL_H + 20.0
+    }
+
+    fn max_scroll(&self) -> f32 {
+        (self.content_bottom() - (FOOTER_LINE_Y - 16.0)).max(0.0)
+    }
+
+    fn activate(&mut self, elem: u32, fx: &mut Effects<'_, InnerHost>) {
+        let kind = self.items().into_iter().find(|i| i.elem == elem).map(|i| i.action);
+        match kind {
+            Some(ItemAction::Add) => fx.push(Fx::App(AppFx::Loop(LoopReq::JfAddServer))),
+            Some(ItemAction::Quick) => fx.push(Fx::App(AppFx::Loop(LoopReq::JfQuickConnect))),
+            Some(ItemAction::Switch(idx)) => fx.push(Fx::App(AppFx::Loop(LoopReq::JfSwitchServer(idx)))),
+            None => {}
+        }
+    }
+
+    fn item_rect(&self, item: &Item) -> Rect {
+        if item.profile {
+            Rect::new(item.rect.x, item.rect.y - self.scroll, item.rect.w, item.rect.h)
+        } else {
+            item.rect
+        }
+    }
+
+    fn item_elem_for_server(&self, idx: usize, groups: &[GroupView]) -> u32 {
+        let mut n = 0u32;
+        for g in groups {
+            for &i in &g.profiles {
+                if i == idx { return n; }
+                n += 1;
+            }
+        }
+        n
+    }
+
+    fn draw_header(&self, f: &mut DrawFrame<'_, '_, InnerHost>, p: Painter) {
+        let focus = f.focus.current.map(|k| k.elem);
+        let back = Rect::new(MARGIN_X, 28.0, 56.0, 56.0);
+        crate::ui::widgets::draw_back_control_at(p, crate::ui::widgets::back_control_focused(f), back);
+        crate::ui::widgets::back_control_stop_at(f, self.entry, crate::screens::registry::HEADER_CRUMB, back);
+
+        let home = Rect::new(MARGIN_X + 56.0 + 16.0, 28.0, 56.0, 56.0);
+        let home_focused = focus == Some(crate::screens::registry::HEADER_HOME);
+        crate::ui::widgets::draw_own_disc(p, home_focused, crate::ui::icons::Icon::Home, home);
+        crate::ui::widgets::back_control_stop_at(f, self.entry, crate::screens::registry::HEADER_HOME, home);
+
+        if let Ok(cs) = std::ffi::CString::new(crate::i18n::msg::settings_servers_switch()) {
+            crate::ui::label::Label::new(cs.as_ptr(), 32, theme::TEXT_PRIMARY)
+                .face(crate::text::FontRole::InterfaceMedium)
+                .v(crate::ui::label::VAlign::Middle)
+                .draw(p, Rect::new(home.x + 56.0 + 28.0, 28.0, 1200.0, 56.0));
+        }
+        let search = crate::ui::widgets::SEARCH_DISC_FRAME;
+        let search_elem = crate::ui::dispatch::STRIP_BASE + 3;
+        let search_focused = focus == Some(search_elem);
+        crate::ui::widgets::draw_bar_disc(p, search_focused, crate::ui::icons::Icon::Search, search);
+        crate::ui::widgets::back_control_stop_at(f, self.entry, search_elem, search);
+
+        let avatar = crate::ui::widgets::CHIP_FRAME;
+        let avatar_elem = crate::ui::dispatch::STRIP_BASE + 4;
+        let avatar_focused = focus == Some(avatar_elem);
+        self.draw_avatar(p, avatar, avatar_focused);
+        crate::ui::widgets::back_control_stop_at(f, self.entry, avatar_elem, avatar);
+    }
+
+    fn draw_avatar(&self, p: Painter, r: Rect, focused: bool) {
+        let cur = crate::server::session::current();
+        let account = crate::server::session::peek().account(cur.as_ref());
+        let label = account.name.clone()
+            .unwrap_or_else(|| crate::i18n::msg::settings_account_title().to_string());
+        let initial = initial_of(&label);
+        let mut drew = false;
+        if let Some(user) = cur.as_ref() {
+            if !user.thumb.is_empty() {
+                let (t, tw, th) = crate::ui::widgets::resolve_tex_wh_on(
+                    crate::registry::current(), &user.thumb, 128, 128, 0);
+                if t != 0 {
+                    let uv = r.cover_uv(tw, th, crate::ui::Crop::Centre);
+                    p.tex_stroked(t, uv, r, r.w * 0.5, theme::TINT_WHITE, 0.0);
+                    drew = true;
+                }
+            }
+        }
+        if !drew {
+            p.rect_rimmed_w(
+                r,
+                r.w * 0.5,
+                theme::CHROME_AVATAR_TOP,
+                theme::CHROME_AVATAR_BOT,
+                theme::CHROME_AVATAR_RIM,
+                0.0,
+                theme::CHROME_AVATAR_RIM_W,
             );
+            if initial.is_empty() {
+                crate::ui::icons::draw(p, crate::ui::icons::Icon::User, r.inset(16.0), theme::TEXT_SECONDARY);
+            } else if let Ok(cs) = std::ffi::CString::new(initial) {
+                let ty = crate::text::text_vcenter_y(22, 1, r.cy());
+                p.text_role(crate::text::FontRole::Avatar, cs.as_ptr(), r.cx(), ty, 22, theme::CHROME_AVATAR_INK, 1, 0);
+            }
         }
-        let add_section = Section::new("").row(
-            Row::new(crate::i18n::msg::settings_servers_add_password())
-                .detail(crate::i18n::msg::settings_servers_add_password_detail())
-                .chevron(true),
-        );
-        let quick_section = Section::new("").row(
-            Row::new(crate::i18n::msg::settings_servers_quick())
-                .detail(crate::i18n::msg::settings_servers_quick_detail())
-                .chevron(true),
-        );
-        vec![servers_section, add_section, quick_section]
-    }
-
-    fn activate(&mut self, row: i32, fx: &mut Effects<'_, InnerHost>) {
-        if row >= 0 && (row as usize) < self.count {
-            fx.push(Fx::App(AppFx::Loop(LoopReq::JfSwitchServer(row as usize))));
-        } else if row as usize == self.count {
-            // The *Add by password* row, the flat index right after the server rows.
-            fx.push(Fx::App(AppFx::Loop(LoopReq::JfAddServer)));
-        } else if row as usize == self.count + 1 {
-            // *Conexión rápida*, last: the code-based add, over this page.
-            fx.push(Fx::App(AppFx::Loop(LoopReq::JfQuickConnect)));
+        if focused {
+            p.rring(r.inset(-3.0), r.w * 0.5 + 3.0, 3.0, theme::CARD_FOCUS_RING);
         }
     }
 
-    fn n_rows(&self) -> i32 {
-        self.table.n_rows().max(0)
+    fn draw_groups(&self, f: &mut DrawFrame<'_, '_, InnerHost>, p: Painter) {
+        let groups = self.groups();
+        let focus = f.focus.current.map(|k| k.elem);
+        let view = Rect::new(0.0, CONTENT_CLIP_TOP, 1920.0, FOOTER_LINE_Y - 16.0 - CONTENT_CLIP_TOP);
+        let _clip = f.clip(p, view);
+        let content_p = p.translate(0.0, -self.scroll);
+        for (g, group) in groups.iter().enumerate() {
+            let gy = CONTENT_TOP + g as f32 * GROUP_PITCH;
+            let gp = if group.online { content_p } else { content_p.alpha(0.42) };
+            let cy = gy + GROUP_HEADER_H * 0.5;
+            let dot = Rect::new(MARGIN_X, cy - 7.0, 14.0, 14.0);
+            let dot_col = if group.online {
+                ONLINE_DOT
+            } else {
+                theme::with_a(theme::CHROME_TEXT, 0.35)
+            };
+            gp.rrect(dot, 7.0, 7.0, dot_col);
+            let name_x = MARGIN_X + 30.0;
+            let name_w = draw_run(gp, &group.name, Rect::new(name_x, gy, 600.0, GROUP_HEADER_H), 32, theme::CHROME_TEXT, true);
+            let detail = match (&group.version, group.online) {
+                (Some(v), true) => format!("{} · Jellyfin {}", group.url, short_version(v)),
+                (_, false) => format!("{} · {}", group.url, crate::i18n::msg::settings_servers_offline()),
+                _ => group.url.clone(),
+            };
+            let detail_x = name_x + name_w + 16.0;
+            let detail_w = draw_run(gp, &detail, Rect::new(detail_x, gy, 1200.0, GROUP_HEADER_H), 24, theme::CHROME_MUTED, false);
+            if group.active {
+                let tag = crate::i18n::msg::settings_servers_active_tag().to_uppercase();
+                draw_tracked(gp, &tag, 18, theme::accent_text(), detail_x + detail_w + 18.0, cy);
+            }
+            let circle_y = gy + CIRCLE_DY;
+            for (pos, &idx) in group.profiles.iter().enumerate() {
+                let entry = match self.servers.get(idx) { Some(e) => e, None => continue };
+                let x = name_x + pos as f32 * (PROFILE_D + PROFILE_GAP);
+                let circle = Rect::new(x, circle_y, PROFILE_D, PROFILE_D);
+                let is_active = idx == self.active;
+                let focused = focus == Some(self.item_elem_for_server(idx, &groups));
+                let p_circle = if group.online { content_p } else { content_p.alpha(0.42) };
+                p_circle.rrect(circle, PROFILE_D * 0.5, PROFILE_D * 0.5, theme::FOCUS_PLATE);
+                let init = initial_of(&entry.user);
+                if let Ok(cs) = std::ffi::CString::new(init) {
+                    crate::ui::label::Label::new(cs.as_ptr(), 56, theme::TEXT_PRIMARY)
+                        .face(crate::text::FontRole::Avatar)
+                        .h(crate::ui::label::HAlign::Center)
+                        .v(crate::ui::label::VAlign::Middle)
+                        .draw(p_circle, circle);
+                }
+                if is_active {
+                    p_circle.rring(circle.inset(-7.0), PROFILE_D * 0.5 + 7.0, 4.0, theme::accent());
+                    let badge_d = 40.0;
+                    let badge = Rect::new(circle.x + circle.w - badge_d - 4.0, circle.y + circle.h - badge_d - 4.0, badge_d, badge_d);
+                    p_circle.rrect(badge, badge_d * 0.5, badge_d * 0.5, theme::accent());
+                    crate::ui::icons::draw(p_circle, crate::ui::icons::Icon::Check,
+                        badge.inset(10.0), theme::ink_on_accent());
+                }
+                if focused {
+                    p_circle.rring(circle.inset(-3.0), PROFILE_D * 0.5 + 3.0, 3.0, theme::CARD_FOCUS_RING);
+                }
+                let label_rect = Rect::new(x - 30.0, circle.y + PROFILE_D + PROFILE_LABEL_GAP, PROFILE_D + 60.0, PROFILE_LABEL_H);
+                if let Ok(cs) = std::ffi::CString::new(entry.user.as_str()) {
+                    crate::ui::label::Label::new(cs.as_ptr(), 22, theme::CHROME_TEXT)
+                        .face(crate::text::FontRole::InterfaceSubTight)
+                        .h(crate::ui::label::HAlign::Center)
+                        .v(crate::ui::label::VAlign::Middle)
+                        .draw(p_circle, label_rect);
+                }
+            }
+        }
+    }
+
+    fn draw_footer(&self, f: &mut DrawFrame<'_, '_, InnerHost>, p: Painter) {
+        let line = theme::with_a(theme::CHROME_TEXT, 0.1);
+        p.rect(Rect::new(MARGIN_X, FOOTER_LINE_Y, 1920.0 - 2.0 * MARGIN_X, 1.0), 0.0, line, line, 0.0);
+        let focus = f.focus.current.map(|k| k.elem);
+        let items = self.items();
+        for item in &items {
+            if item.profile { continue; }
+            let rect = item.rect;
+            let focused = focus == Some(item.elem);
+            let r = if focused { rect.scaled(1.03) } else { rect };
+            let fill = theme::with_a(theme::CHROME_TEXT, 0.08);
+            p.rect_rimmed(r, FOOTER_BTN_H * 0.5, fill, fill, theme::with_a(theme::CHROME_TEXT, 0.1), 0.0);
+            if focused {
+                p.rring(r.inset(-3.0), FOOTER_BTN_H * 0.5 + 3.0, 3.0, theme::accent());
+            }
+            let text = if item.action == ItemAction::Add {
+                format!("+ {}", crate::i18n::msg::settings_servers_add())
+            } else {
+                self.quick_label()
+            };
+            draw_run(p, &text, Rect::new(r.x + 32.0, r.y, r.w - 64.0, r.h), 24, theme::CHROME_TEXT, true);
+        }
     }
 }
 
 impl Machine<InnerHost> for ServersPage {
     type Ev = ScreenEvent<InnerHost>;
-    fn step(
-        &mut self,
-        ev: &Self::Ev,
-        cx: &Cx<'_, InnerHost>,
-        fx: &mut Effects<'_, InnerHost>,
-    ) -> Handled {
+    fn step(&mut self, ev: &Self::Ev, cx: &Cx<'_, InnerHost>, fx: &mut Effects<'_, InnerHost>) -> Handled {
         match ev {
-            ScreenEvent::FocusMoved { to, .. } => {
-                if (to.elem as i32) < self.n_rows() {
-                    self.state.sel = to.elem as i32;
-                }
-                Handled::Yes
-            }
-            ScreenEvent::Activate(e) => {
-                self.activate(*e as i32, fx);
-                Handled::Yes
-            }
-            ScreenEvent::Input(crate::ui::machine::InputEvent {
-                kind:
-                    crate::ui::machine::InputKind::Key {
-                        key: Key::Right,
-                        at_edge: true,
-                        ..
-                    },
-                ..
-            }) => {
-                // rule 8: RIGHT on a row that opens nested content enters it, exactly as OK does
-                if let Some(k) = cx.focus.current {
-                    if self.table.row_opens(k.elem as i32) {
-                        self.activate(k.elem as i32, fx);
+            ScreenEvent::Tick(t) => {
+                let compact: Vec<Item> = self.items().into_iter().collect();
+                if let Some(key) = cx.focus.current {
+                    if let Some(item) = compact.iter().find(|i| i.elem == key.elem && i.profile) {
+                        let top = CONTENT_CLIP_TOP;
+                        let bottom = FOOTER_LINE_Y - 16.0;
+                        let y0 = item.rect.y;
+                        let y1 = item.rect.y + item.rect.h;
+                        if y0 - self.scroll < top {
+                            self.scroll_target = (y0 - top).max(0.0);
+                        } else if y1 - self.scroll > bottom {
+                            self.scroll_target = y1 - bottom;
+                        }
                     }
+                }
+                let max = self.max_scroll();
+                self.scroll_target = self.scroll_target.clamp(0.0, max);
+                let dt = t.dt();
+                let diff = self.scroll_target - self.scroll;
+                if diff.abs() > 0.25 {
+                    self.scroll += diff * (dt * 12.0).min(1.0);
+                    fx.invalidate(crate::ui::present::Provenance::Input);
+                    Handled::Yes
+                } else {
+                    self.scroll = self.scroll_target;
+                    Handled::No
+                }
+            }
+            ScreenEvent::FocusMoved { to, .. } => {
+                self.state.sel = to.elem as i32;
+                fx.invalidate(crate::ui::present::Provenance::Input);
+                Handled::Yes
+            }
+            ScreenEvent::Activate(elem) => {
+                self.activate(*elem, fx);
+                Handled::Yes
+            }
+            ScreenEvent::PressCommit(_) => {
+                if let Some(key) = cx.focus.current {
+                    self.activate(key.elem, fx);
                 }
                 Handled::Yes
             }
@@ -190,54 +485,68 @@ impl Machine<InnerHost> for ServersPage {
 
 impl Focusable<InnerHost> for ServersPage {
     fn groups(&self, _cx: &Cx<'_, InnerHost>, out: &mut Vec<GroupSpec>) {
-        let n = self.n_rows() as usize;
+        let items = self.items();
         out.push(GroupSpec {
             id: GroupId(0),
-            kind: GroupKind::Column,
+            kind: GroupKind::Free,
             seat: Seat::First,
             reachable: AxisMask::BOTH,
             edge: [EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Nav(NavOpKind::Back), EdgeRule::Screen],
-            extent: Rect::new(MARGIN, ROW_TOP, 1920.0 - 2.0 * MARGIN, n as f32 * ROW_H),
-            len: n,
+            extent: Rect::new(0.0, CONTENT_CLIP_TOP, 1920.0, FOOTER_BTN_Y + FOOTER_BTN_H - CONTENT_CLIP_TOP),
+            len: items.len(),
             elem: ElemKind::Bare,
         });
     }
     fn group_of(&self, key: &u32, _cx: &Cx<'_, InnerHost>) -> Option<GroupId> {
-        (*key < self.n_rows() as u32).then_some(GroupId(0))
+        self.items().iter().any(|i| i.elem == *key).then_some(GroupId(0))
     }
     fn neighbour(&self, key: FocusKey<u32>, dir: Dir, _cx: &Cx<'_, InnerHost>) -> Step<u32> {
-        let delta = match dir {
-            Dir::Up => -1,
-            Dir::Down => 1,
-            _ => return Step::Edge,
-        };
-        let next = key.elem as i32 + delta;
-        if next >= 0 && next < self.n_rows() {
-            Step::Move(FocusKey { entry: key.entry, elem: next as u32 })
-        } else {
-            Step::Edge
+        let items = self.items();
+        let Some(cur) = items.iter().find(|i| i.elem == key.elem) else { return Step::Edge };
+        let same_row: Vec<&Item> = items.iter().filter(|i| i.row == cur.row).collect();
+        match dir {
+            Dir::Left if cur.pos > 0 => same_row.iter().find(|i| i.pos == cur.pos - 1)
+                .map(|i| Step::Move(FocusKey { entry: key.entry, elem: i.elem })).unwrap_or(Step::Edge),
+            Dir::Right if cur.pos + 1 < same_row.len() => same_row.iter().find(|i| i.pos == cur.pos + 1)
+                .map(|i| Step::Move(FocusKey { entry: key.entry, elem: i.elem })).unwrap_or(Step::Edge),
+            Dir::Up if cur.row > 0 => {
+                let target = items.iter().filter(|i| i.row == cur.row - 1)
+                    .min_by(|a, b| (a.rect.cx() - cur.rect.cx()).abs().partial_cmp(&(b.rect.cx() - cur.rect.cx()).abs()).unwrap());
+                target.map(|i| Step::Move(FocusKey { entry: key.entry, elem: i.elem })).unwrap_or(Step::Edge)
+            }
+            Dir::Down => {
+                let target = items.iter().filter(|i| i.row == cur.row + 1)
+                    .min_by(|a, b| (a.rect.cx() - cur.rect.cx()).abs().partial_cmp(&(b.rect.cx() - cur.rect.cx()).abs()).unwrap());
+                target.map(|i| Step::Move(FocusKey { entry: key.entry, elem: i.elem })).unwrap_or(Step::Edge)
+            }
+            _ => Step::Edge,
         }
     }
     fn place(&self, key: &u32, _cx: &Cx<'_, InnerHost>, _at: At) -> Option<Placed> {
-        let i = *key as i32;
-        if i < 0 || i >= self.n_rows() {
-            return None;
-        }
-        let rect = row_rect(i as usize);
-        Some(Placed { rect, rest_rect: rect, clip: Rect::new(460.0, crate::ui::widgets::TOP_BAR_H, 1460.0, 1080.0 - crate::ui::widgets::TOP_BAR_H), index: Some(*key) })
+        let item = self.items().into_iter().find(|i| i.elem == *key)?;
+        let rect = self.item_rect(&item);
+        let clip = if item.profile {
+            Rect::new(0.0, CONTENT_CLIP_TOP, 1920.0, FOOTER_LINE_Y - 16.0 - CONTENT_CLIP_TOP)
+        } else {
+            Rect::FULL
+        };
+        Some(Placed { rect, rest_rect: rect, clip, index: Some(*key) })
     }
     fn reconcile(&self, want: FocusKey<u32>, _cx: &Cx<'_, InnerHost>) -> FocusKey<u32> {
-        if want.elem >= crate::screens::registry::BAND {
-            return want;
+        let items = self.items();
+        if items.iter().any(|i| i.elem == want.elem) {
+            want
+        } else {
+            let elem = items.first().map_or(0, |i| i.elem);
+            FocusKey { entry: want.entry, elem }
         }
-        let n = self.n_rows().max(1) as u32;
-        FocusKey { entry: want.entry, elem: want.elem.min(n - 1) }
     }
-    fn seat(&self, g: GroupId, from: Placed, _cx: &Cx<'_, InnerHost>) -> FocusKey<u32> {
-        let _ = g;
-        let n = self.n_rows().max(0) as usize;
-        let row = ((from.rect.cy() - ROW_TOP) / ROW_H).floor().clamp(0.0, (n.max(1) - 1) as f32);
-        FocusKey { entry: self.entry, elem: row as u32 }
+    fn seat(&self, _g: GroupId, from: Placed, _cx: &Cx<'_, InnerHost>) -> FocusKey<u32> {
+        let items = self.items();
+        let target = items.iter().min_by(|a, b| {
+            (a.rect.cy() - from.rect.cy()).abs().partial_cmp(&(b.rect.cy() - from.rect.cy()).abs()).unwrap()
+        }).map_or(0, |i| i.elem);
+        FocusKey { entry: self.entry, elem: target }
     }
 }
 
@@ -257,54 +566,41 @@ impl Screen<InnerHost> for ServersPage {
     fn prepare(&mut self, _b: &mut Budget, _cx: &Cx<'_, InnerHost>) {}
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, InnerHost>) {
         let p = f.painter;
-        crate::ui::widgets::draw_back_control(p, crate::ui::widgets::back_control_focused(f));
-        crate::ui::widgets::back_control_stop(f, self.entry, crate::screens::registry::HEADER_CRUMB);
-        draw_run(
-            p,
-            crate::i18n::msg::settings_servers_switch(),
-            Rect::new(MARGIN, 167.0, 1920.0 - 2.0 * MARGIN, 48.0),
-            40,
-            theme::TEXT_PRIMARY,
-            true,
-        );
-        let line = theme::with_a(theme::CHROME_TEXT, 0.1);
-        let dim = theme::with_a(theme::CHROME_TEXT, 0.65);
-        let rows: Vec<&Row> = self.table.sections.iter().flat_map(|s| s.rows.iter()).collect();
-        let _clip = f.clip(p, Rect::new(0.0, crate::ui::widgets::TOP_BAR_H, 1920.0, 1080.0 - crate::ui::widgets::TOP_BAR_H));
-        for (i, row) in rows.iter().enumerate() {
-            let rect = row_rect(i);
-            p.rect(Rect::new(rect.x, rect.y, rect.w, 1.0), 0.0, line, line, 0.0);
-            let focused = f.cx.focus.current == Some(FocusKey { entry: self.entry, elem: i as u32 });
-            if focused {
-                focus_row(p, rect);
-            }
-            draw_run(p, &row.label, Rect::new(rect.x, rect.y + 29.0, rect.w - 120.0, 26.0), 26, theme::TEXT_PRIMARY, false);
-            if !row.detail.is_empty() {
-                draw_run(p, &row.detail, Rect::new(rect.x, rect.y + 69.0, rect.w - 120.0, 20.0), 20, dim, false);
-            }
-            let mid = rect.y + 19.0 + 73.0 * 0.5;
-            let mut x = rect.x + rect.w;
-            if let Some(icon) = row.ticon {
-                let isz = 24.0;
-                x -= isz;
-                crate::ui::icons::draw(p, icon, Rect::new(x, mid - isz * 0.5, isz, isz), theme::CHROME_TEXT);
-            }
-            if row.checked {
-                let isz = 26.0;
-                x -= isz;
-                crate::ui::icons::draw(p, crate::ui::icons::Icon::Check, Rect::new(x, mid - isz * 0.5, isz, isz), theme::accent());
-            }
-            f.stop(
-                p,
-                Stop {
-                    key: FocusKey { entry: self.entry, elem: i as u32 },
+        self.draw_header(f, p);
+        if let Ok(cs) = std::ffi::CString::new(crate::i18n::msg::settings_servers_switch_copy()) {
+            crate::ui::label::Label::new(cs.as_ptr(), 28, theme::with_a(theme::CHROME_TEXT, 0.72))
+                .face(crate::text::FontRole::InterfaceSubTight)
+                .v(crate::ui::label::VAlign::Middle)
+                .draw(p, Rect::new(MARGIN_X, SUBTITLE_CY - 24.0, 1920.0 - 2.0 * MARGIN_X, 48.0));
+        }
+        self.draw_groups(f, p);
+        self.draw_footer(f, p);
+        let items = self.items();
+        for item in &items {
+            let rect = self.item_rect(item);
+            if item.profile {
+                let view = Rect::new(0.0, CONTENT_CLIP_TOP, 1920.0, FOOTER_LINE_Y - 16.0 - CONTENT_CLIP_TOP);
+                if rect.y + rect.h < view.y || rect.y > view.y + view.h { continue; }
+                f.stop(p, Stop {
+                    key: FocusKey { entry: self.entry, elem: item.elem },
                     rect,
                     rest_rect: rect,
-                    clip: Rect::new(0.0, crate::ui::widgets::TOP_BAR_H, 1920.0, 1080.0 - crate::ui::widgets::TOP_BAR_H),
+                    clip: view,
                     hover: Hover::Focus,
                     activate: Activate::Direct,
-                },
-            );
+                });
+            }
+        }
+        for item in &items {
+            if item.profile { continue; }
+            f.stop(p, Stop {
+                key: FocusKey { entry: self.entry, elem: item.elem },
+                rect: item.rect,
+                rest_rect: item.rect,
+                clip: Rect::FULL,
+                hover: Hover::Focus,
+                activate: Activate::Direct,
+            });
         }
     }
     fn render(&self) -> RenderStrategy {
@@ -334,32 +630,23 @@ mod tests {
         }
     }
 
-    /// The picker builds one row per configured server (the active one checked) plus a trailing
-    /// *Add by password* row in its own section.
     #[test]
-    fn the_picker_builds_one_row_per_configured_server() {
+    fn the_page_groups_profiles_per_server_and_keeps_the_active_one() {
         let page = ServersPage::with_servers(
             EntryId(0),
-            vec![server("http://10.0.0.2:8096", "gleb"), server("http://10.0.0.3:8096", "kid")],
-            1,
+            vec![server("http://10.0.0.2:8096", "D"), server("http://10.0.0.2:8096", "Marta"), server("http://10.0.0.3:8096", "demo")],
+            0,
         );
-        assert_eq!(page.count, 2);
-        let rows: Vec<_> = page.table.sections.iter().flat_map(|s| &s.rows).collect();
-        assert_eq!(rows.len(), 4, "two server rows, then the two ways to add one");
-        assert_eq!(rows[0].label, "gleb");
-        assert_eq!(rows[0].detail, "http://10.0.0.2:8096");
-        assert!(!rows[0].checked);
-        assert_eq!(rows[1].label, "kid");
-        assert!(rows[1].checked, "the active server carries the check");
-        assert_eq!(rows[2].label, crate::i18n::msg::settings_servers_add_password());
-        assert!(rows[2].ticon.is_some(), "the add row wears the drill-in chevron");
-        assert_eq!(rows[3].label, crate::i18n::msg::settings_servers_quick());
-        assert!(rows.iter().all(|row| !row.destructive), "signing out lives on the Settings root");
+        let groups = page.groups();
+        assert_eq!(groups.len(), 2, "two servers, the first with two profiles");
+        assert_eq!(groups[0].profiles, vec![0, 1]);
+        assert!(groups[0].active);
+        assert_eq!(groups[1].profiles, vec![2]);
+        assert!(!groups[1].active);
     }
 
-    /// A switch request names the list index of the pressed row.
     #[test]
-    fn activating_a_row_requests_a_switch_to_that_index() {
+    fn activating_a_profile_requests_a_switch_to_that_list_index() {
         let mut page = ServersPage::with_servers(
             EntryId(0),
             vec![server("http://10.0.0.2:8096", "a"), server("http://10.0.0.3:8096", "b")],
@@ -369,57 +656,30 @@ mod tests {
         let mut present = Present::new();
         let mut fx = Effects::new(&mut out, MachineId::Instance(InstanceId(0)), &mut present);
         page.activate(1, &mut fx);
-        let reqs: Vec<_> = out
-            .iter()
-            .filter_map(|st| match &st.fx {
-                Fx::App(AppFx::Loop(req)) => Some(*req),
-                _ => None,
-            })
-            .collect();
+        let reqs: Vec<_> = out.iter().filter_map(|st| match &st.fx {
+            Fx::App(AppFx::Loop(req)) => Some(*req), _ => None,
+        }).collect();
         assert_eq!(reqs, vec![LoopReq::JfSwitchServer(1)]);
     }
 
-    /// The trailing row starts the password add-server flow, distinct from a switch.
     #[test]
-    fn activating_the_add_row_requests_the_password_add_server_flow() {
-        let mut page = ServersPage::with_servers(
-            EntryId(0),
-            vec![server("http://10.0.0.2:8096", "a"), server("http://10.0.0.3:8096", "b")],
-            0,
-        );
+    fn footer_buttons_request_add_and_quick_connect() {
+        let mut page = ServersPage::with_servers(EntryId(0), vec![server("http://10.0.0.2:8096", "a")], 0);
         let mut out = Vec::new();
         let mut present = Present::new();
         let mut fx = Effects::new(&mut out, MachineId::Instance(InstanceId(0)), &mut present);
-        page.activate(2, &mut fx); // the row right after the two server rows
-        let reqs: Vec<_> = out
-            .iter()
-            .filter_map(|st| match &st.fx {
-                Fx::App(AppFx::Loop(req)) => Some(*req),
-                _ => None,
-            })
-            .collect();
+        page.activate(1, &mut fx);
+        let reqs: Vec<_> = out.iter().filter_map(|st| match &st.fx {
+            Fx::App(AppFx::Loop(req)) => Some(*req), _ => None,
+        }).collect();
         assert_eq!(reqs, vec![LoopReq::JfAddServer]);
-    }
-
-    /// The row after *Add by password* is Quick Connect.
-    #[test]
-    fn activating_the_last_row_requests_quick_connect() {
-        let mut page = ServersPage::with_servers(
-            EntryId(0),
-            vec![server("http://10.0.0.2:8096", "a"), server("http://10.0.0.3:8096", "b")],
-            0,
-        );
-        let mut out = Vec::new();
-        let mut present = Present::new();
-        let mut fx = Effects::new(&mut out, MachineId::Instance(InstanceId(0)), &mut present);
-        page.activate(3, &mut fx); // two server rows, the add row, then Quick Connect
-        let reqs: Vec<_> = out
-            .iter()
-            .filter_map(|st| match &st.fx {
-                Fx::App(AppFx::Loop(req)) => Some(*req),
-                _ => None,
-            })
-            .collect();
+        out.clear();
+        let mut present2 = Present::new();
+        let mut fx2 = Effects::new(&mut out, MachineId::Instance(InstanceId(0)), &mut present2);
+        page.activate(2, &mut fx2);
+        let reqs: Vec<_> = out.iter().filter_map(|st| match &st.fx {
+            Fx::App(AppFx::Loop(req)) => Some(*req), _ => None,
+        }).collect();
         assert_eq!(reqs, vec![LoopReq::JfQuickConnect]);
     }
 }
