@@ -1987,6 +1987,31 @@ impl Machine<InnerHost> for RootPage {
                 self.close_picker(fx);
                 Handled::Yes
             }
+            // A click anywhere outside the floating picker closes it, exactly like BACK: the
+            // Settings surface is opaque, so the miss never reaches an OnMiss::Dismiss rule.
+            ScreenEvent::Input(InputEvent {
+                kind: InputKind::Click { x, y, .. },
+                ..
+            }) if self.state.picker.is_some() => {
+                let frame = self.picker_frame();
+                let (x, y) = (*x, *y);
+                let inside = x >= frame.x
+                    && x < frame.x + frame.w
+                    && y >= frame.y
+                    && y < frame.y + frame.h;
+                // The pointer press that OPENED the picker reaches this arm too (Activate and
+                // Input arrive from the same click); a click on the row it hangs from is not
+                // "outside" and must not close the panel it just opened.
+                let anchor = (self.parent_row >= 0 && self.parent_row < self.table.n_rows())
+                    .then(|| Self::row_rect(self.parent_row as usize));
+                let on_anchor = anchor.is_some_and(|a| {
+                    x >= a.x && x < a.x + a.w && y >= a.y && y < a.y + a.h
+                });
+                if !inside && !on_anchor {
+                    self.close_picker(fx);
+                }
+                Handled::Yes
+            }
             ScreenEvent::Input(InputEvent {
                 kind:
                     InputKind::Key {
@@ -2553,6 +2578,39 @@ mod tests {
         assert_eq!(page.state.picker, None);
         assert_eq!(page.table.sel, quality);
         assert!(page.pending.is_none());
+    }
+
+    #[test]
+    fn clicking_outside_an_open_picker_closes_it() {
+        let _serial = crate::testlock::serial();
+        let _session = crate::server::session::TempSession::new("picker-click-outside");
+        let mut page = RootPage::new(EntryId(0));
+        on_section(&mut page, Group::Playback);
+        let quality = row_of(&page, crate::i18n::msg::settings_playback_quality());
+        with_fx(|fx| page.activate(quality as usize, fx));
+        assert_eq!(page.state.picker, Some(Field::Quality));
+        let frame = page.picker_frame();
+        let click = |x: f32, y: f32| ScreenEvent::Input(InputEvent {
+            at: Tick::default(),
+            source: crate::ui::machine::Source::Sdl,
+            kind: InputKind::Click { x, y, hit: None },
+        });
+        let anchor = RootPage::row_rect(page.parent_row as usize);
+        with_fx(|fx| {
+            assert_eq!(page.step(&click(anchor.cx(), anchor.cy()), &context(0), fx), Handled::Yes);
+        });
+        assert_eq!(page.state.picker, Some(Field::Quality),
+            "the click on the anchor row that opened it does not close it");
+        with_fx(|fx| {
+            assert_eq!(
+                page.step(&click(frame.x - 40.0, frame.cy()), &context(0), fx),
+                Handled::Yes
+            );
+        });
+        assert_eq!(page.state.picker, None, "the outside click closed the picker");
+        assert_eq!(page.leaving, Some(Field::Quality), "with the same leaving slide as BACK");
+        assert_eq!(page.table.sel, quality, "and the parent row restored");
+        assert!(page.pending.is_none(), "nothing was saved");
     }
 
     /// #297: the Library's opt-in Recently Added shelf is a switch on this page. Its face reads
