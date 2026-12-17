@@ -1812,7 +1812,10 @@ pub(crate) unsafe fn land_results(app: &mut App, fr: &mut Frame) {
         // called from here and from the two tests that used to keep their own inline copy of this
         // exact `match` (see that function's doc for why sharing it, rather than restating it, is
         // what makes those tests prove anything).
-        if matches!(app.route(), AppArg::Login) {
+        if matches!(app.route(), AppArg::Login)
+            || crate::jellyfin::signin::add_mode()
+            || crate::jellyfin::quick_connect::add_mode()
+        {
             super::bridge::follow_auth_landing(&mut app.pages, &mut app.bridge);
         }
         // dev: an `acct` step on the LOAD DIAL asks for the REAL Account popover, so the
@@ -1974,18 +1977,6 @@ fn loop_requests(app: &mut App) {
             // has taken a `&PlaybackSession` since phase 9, and `lab::request_upload` with it).
             crate::screens::registry::LoopReq::AccountSendDiagnostics => {
                 crate::lab::request_upload("menu", &app.player.session);
-            }
-            // The Jellyfin flavor's Settings root: *Conexión rápida* arms add-server mode and lands
-            // on the sign-in form; the picker and *Desconectar* switch/remove the active server.
-            crate::screens::registry::LoopReq::JfQuickConnect => {
-                crate::jellyfin::quick_connect::set_add_mode(true);
-                // PUSH, never nav_root: the form opens over Settings, and BACK returns to it.
-                super::bridge::nav_push(&mut app.pages, AppArg::Login);
-            }
-            crate::screens::registry::LoopReq::JfAddServer => {
-                crate::jellyfin::signin::set_add_mode(true);
-                // PUSH, never nav_root: the form opens over Settings, and BACK returns to it.
-                super::bridge::nav_push(&mut app.pages, AppArg::Login);
             }
             crate::screens::registry::LoopReq::JfSwitchServer(i) => {
                 jellyfin_switch_server(i);

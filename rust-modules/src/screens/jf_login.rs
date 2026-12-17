@@ -11,7 +11,7 @@
 use crate::jellyfin::signin::{self, Fail, Phase};
 use crate::jellyfin::quick_connect as qc;
 use super::family::table_focus;
-use crate::screens::registry::{AppFx, AppLike, LoopReq};
+use crate::screens::registry::AppLike;
 use crate::ui::machine::{
     Cx, Effects, EntryId, FocusKey, Fx, GroupId, Handled, Machine, NavOp, NavOpKind,
 };
@@ -44,9 +44,9 @@ const FAIL_Y: f32 = 240.0;
 const ROW_TOP: f32 = 272.0;
 const ROW_H: f32 = 110.0;
 /// The add-server form inside Settings wears the mockup page header and content margins.
-const S_ROW_TOP: f32 = 220.0;
+const S_ROW_TOP: f32 = 232.0;
 const S_ROW_H: f32 = 110.0;
-const S_FAIL_CY: f32 = 193.0;
+const S_FAIL_CY: f32 = 206.0;
 
 fn row_rect(i: usize) -> Rect {
     Rect::new(MARGIN, ROW_TOP + ROW_H * i as f32, 1920.0 - 2.0 * MARGIN, ROW_H)
@@ -107,6 +107,17 @@ pub(crate) struct JfLoginScreen {
 
 impl JfLoginScreen {
     pub(crate) fn new(entry: EntryId) -> Self {
+        // A route-level login is the boot/sign-in form (prefilled from the stored config). The
+        // add-server form is a Settings page (`settings()`), always in the surface's page mode.
+        let settings = signin::add_mode() || qc::add_mode();
+        Self::new_with_settings(entry, settings)
+    }
+
+    pub(crate) fn settings(entry: EntryId) -> Self {
+        Self::new_with_settings(entry, true)
+    }
+
+    fn new_with_settings(entry: EntryId, settings: bool) -> Self {
         // Prefill from the persisted config: a boot that lands here DESPITE one means the server
         // refused or was gone, and re-typing credentials on a remote is the worst possible tax
         // for it. The URL and the user come back; the password does not, because the file keeps
@@ -114,7 +125,6 @@ impl JfLoginScreen {
         // the password is typed again.
         // Adding a server from Settings starts from a blank form: the point is a new address,
         // not retyping over the server already configured. A first-boot landing still prefills.
-        let settings = signin::add_mode() || qc::add_mode();
         let fields = if settings {
             Default::default()
         } else {
@@ -302,13 +312,15 @@ impl JfLoginScreen {
             // Back to the password form, or back to Settings when this copy was pushed over
             // the page that asked. The route's root is this screen on a first boot, so popping
             // there would pop nothing and BACK has to mean "give me the other form" instead.
-            if self.code_pushed || signin::add_mode() {
+            if self.code_pushed || signin::add_mode() || self.settings {
+                signin::set_add_mode(false);
                 fx.push(Fx::Nav(NavOp::Pop));
             }
             fx.invalidate(crate::ui::present::Provenance::Input);
             Handled::Yes
-        } else if signin::add_mode() {
+        } else if signin::add_mode() || self.settings {
             signin::set_add_mode(false);
+            qc::set_add_mode(false);
             fx.push(Fx::Nav(NavOp::Pop));
             fx.invalidate(crate::ui::present::Provenance::Input);
             Handled::Yes
@@ -587,14 +599,6 @@ impl<H: AppLike> Machine<H> for JfLoginScreen {
                     crate::textinput::stop();
                     fx.invalidate(crate::ui::present::Provenance::Input);
                     Handled::Yes
-                } else if self.settings && *elem == crate::screens::registry::HEADER_HOME {
-                    fx.push(Fx::App(AppFx::Loop(LoopReq::GoHome)));
-                    Handled::Yes
-                } else if self.settings && *elem >= crate::ui::dispatch::STRIP_BASE {
-                    if let Some(req) = crate::screens::registry::chrome_element_request(*elem) {
-                        fx.push(Fx::App(AppFx::Loop(req)));
-                    }
-                    Handled::Yes
                 } else if *elem == crate::screens::registry::HEADER_CRUMB
                     && self.has_back_destination()
                 {
@@ -655,13 +659,14 @@ impl<H: AppLike> Machine<H> for JfLoginScreen {
 impl JfLoginScreen {
     fn draw_settings<H: AppLike>(&mut self, f: &mut DrawFrame<'_, '_, H>) {
         let quick = in_quick_connect();
+        page_header::draw_back_stop(f, self.entry);
+        let p = f.painter;
         let title = if quick {
             crate::i18n::msg::settings_servers_quick()
         } else {
             crate::i18n::msg::settings_servers_add()
         };
-        page_header::draw(f, self.entry, title, true);
-        let p = f.painter;
+        page_header::draw_title(p, title);
         let dim = theme::with_a(theme::CHROME_TEXT, 0.65);
         let code = if quick { qc::code() } else { None };
         if let Some(code) = code {
@@ -809,6 +814,9 @@ impl<H: AppLike> Screen<H> for JfLoginScreen {
     }
     fn crumb(&self, _cx: &Cx<'_, H>) -> Option<std::borrow::Cow<'_, str>> {
         None
+    }
+    fn chrome_back(&self) -> Option<Rect> {
+        self.settings.then_some(page_header::BACK)
     }
     fn back_control(&self, _cx: &Cx<'_, H>) -> Option<crate::ui::Rect> {
         if self.settings {
@@ -1319,7 +1327,9 @@ mod tests {
             let origin = back_origin(&screen);
             let mut frame = DrawFrame::new(&context, crate::ui::Painter::recording());
             let ops = draw_login(&mut screen, &mut frame);
-            assert!(back_is_drawn(&ops, origin), "quick={quick}: the stacked login paints Back");
+            if !screen.settings {
+                assert!(back_is_drawn(&ops, origin), "quick={quick}: the stacked login paints Back");
+            }
             let mut hit_frame = DrawFrame::new(&context, crate::ui::Painter::root());
             draw_login(&mut screen, &mut hit_frame);
             assert!(back_stop(&hit_frame, origin), "quick={quick}: the visible Back is clickable");
@@ -1435,9 +1445,9 @@ mod tests {
 
         // The visible control says the same thing the remote does, in that same phase.
         let origin = back_origin(&screen);
-        let mut frame = DrawFrame::new(&context, crate::ui::Painter::recording());
-        let ops = draw_login(&mut screen, &mut frame);
-        assert!(back_is_drawn(&ops, origin), "the way out stays visible while the fetch is out");
+        let mut frame = DrawFrame::new(&context, crate::ui::Painter::root());
+        draw_login(&mut screen, &mut frame);
+        assert!(back_stop(&frame, origin), "the way out stays visible while the fetch is out");
 
         let (handled, out) = login_step(&mut screen, physical_back(), &context);
         assert_eq!(handled, Handled::Yes);
@@ -1449,7 +1459,7 @@ mod tests {
     /// once an attempt has failed: `Failed` is documented as the phase where the form owns the
     /// remote. Before this, only `Working` did, and the reason line pointed at a dead control.
     #[test]
-    fn settings_add_form_wears_the_mockup_header_and_rows() {
+    fn settings_add_form_wears_the_shared_bar_back_and_content_rows() {
         let _serial = crate::testlock::serial();
         let _modes = ResetModes::new();
         let measure = crate::ui::fixture::FixtureMeasure;
@@ -1467,34 +1477,9 @@ mod tests {
             })
         };
         assert!(has_stop(crate::screens::registry::HEADER_CRUMB, page_header::BACK));
-        assert!(has_stop(crate::screens::registry::HEADER_HOME, page_header::HOME));
-        assert!(has_stop(page_header::SEARCH_ELEM, page_header::SEARCH));
-        assert!(has_stop(page_header::AVATAR_ELEM, page_header::AVATAR));
         let row0 = screen.row_rect(0);
         assert_eq!((row0.x, row0.y, row0.w, row0.h),
             (page_header::MARGIN_X, S_ROW_TOP, 1920.0 - 2.0 * page_header::MARGIN_X, S_ROW_H));
-    }
-
-    #[test]
-    fn settings_header_controls_emit_their_loop_requests() {
-        let _serial = crate::testlock::serial();
-        let _modes = ResetModes::new();
-        let measure = crate::ui::fixture::FixtureMeasure;
-        set_flow(false, true);
-        let mut screen = JfLoginScreen::new(EntryId(9));
-        let context = login_cx(&measure);
-        let reqs = |out: &[crate::ui::machine::Stamped<LoginHost>]| -> Vec<LoopReq> {
-            out.iter().filter_map(|st| match &st.fx {
-                Fx::App(AppFx::Loop(req)) => Some(*req),
-                _ => None,
-            }).collect()
-        };
-        let (_, out) = login_step(&mut screen, ScreenEvent::Activate(crate::screens::registry::HEADER_HOME), &context);
-        assert_eq!(reqs(&out), vec![LoopReq::GoHome]);
-        let (_, out) = login_step(&mut screen, ScreenEvent::Activate(page_header::SEARCH_ELEM), &context);
-        assert_eq!(reqs(&out), vec![LoopReq::ChromeTab(crate::screens::registry::HomeTab::Search)]);
-        let (_, out) = login_step(&mut screen, ScreenEvent::Activate(page_header::AVATAR_ELEM), &context);
-        assert_eq!(reqs(&out), vec![LoopReq::ChromeAccount]);
     }
 
     #[test]
