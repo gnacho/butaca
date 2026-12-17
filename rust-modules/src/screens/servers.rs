@@ -315,16 +315,16 @@ impl ServersPage {
                         .v(crate::ui::label::VAlign::Middle)
                         .draw(p_circle, circle);
                 }
-                if is_active {
-                    p_circle.rring(circle, PROFILE_D * 0.5, 4.5, theme::accent());
-                    let badge_d = 34.0;
-                    let badge = Rect::new(circle.x + circle.w - badge_d - 8.0, circle.y + circle.h - badge_d - 2.0, badge_d, badge_d);
-                    p_circle.rrect(badge, badge_d * 0.5, badge_d * 0.5, theme::accent());
-                    crate::ui::icons::draw(p_circle, crate::ui::icons::Icon::Check,
-                        badge.inset(9.0), theme::ink_on_accent());
-                }
                 if focused {
                     p_circle.rring(circle.inset(-3.0), PROFILE_D * 0.5 + 3.0, 3.0, theme::CARD_FOCUS_RING);
+                }
+                if is_active {
+                    p_circle.rring(circle, PROFILE_D * 0.5, 4.5, theme::accent());
+                    let badge_d = 38.0;
+                    let badge = Rect::new(circle.x + circle.w - badge_d - 8.0, circle.y + circle.h - badge_d - 4.0, badge_d, badge_d);
+                    p_circle.rrect(badge, badge_d * 0.5, badge_d * 0.5, theme::accent());
+                    crate::ui::icons::draw(p_circle, crate::ui::icons::Icon::Check,
+                        badge.inset(10.0), theme::ink_on_accent());
                 }
                 let label_rect = Rect::new(x - 40.0, circle.y + PROFILE_D + PROFILE_LABEL_GAP, PROFILE_D + 80.0, PROFILE_LABEL_H);
                 if let Ok(cs) = std::ffi::CString::new(entry.user.as_str()) {
