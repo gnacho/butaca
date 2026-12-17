@@ -262,3 +262,41 @@ fn clicking_home_asks_the_application_to_retire_the_route() {
         "only the application can retire the route and land on Home"
     );
 }
+
+/// **Entering the servers page from the Settings root must not paint the shared tab bar over
+/// its own mockup header.** The surface's chrome follows its top page: the root keeps the
+/// argument's bar, the servers page declares `Chrome::None` and takes the strip out of the focus
+/// model, and the pointer Back disc pops back to the root.
+#[test]
+fn the_servers_page_drops_the_shared_bar_and_its_back_disc_pops() {
+    let _g = crate::testlock::serial();
+    let _sess = scratch_session("surface-servers-chrome");
+    let mut s = RouteSurface::new(
+        EntryId(0),
+        InstanceId(0),
+        Family::Settings,
+        SettingsPage::Root,
+        crate::catalog::HubsSnapshot::empty_for_test().view(),
+    );
+    step(&mut s, ScreenEvent::Mount, None);
+    assert_eq!(Screen::<InnerHost>::chrome_override(&s), None, "root keeps the shared bar");
+    assert!(Screen::<InnerHost>::strip_reachable(&s), "root's bar is reachable");
+
+    forwarded(&mut s, Fx::Nav(NavOp::Push(SettingsPage::Servers)));
+    assert_eq!(s.inner.depth(), 2);
+    assert_eq!(
+        Screen::<InnerHost>::chrome_override(&s),
+        Some(crate::ui::machine::Chrome::None),
+        "the servers page draws its own header, so the shared bar is off"
+    );
+    assert!(
+        !Screen::<InnerHost>::strip_reachable(&s),
+        "and an invisible bar must not take the arrows"
+    );
+
+    step(&mut s, ScreenEvent::Activate(crate::screens::registry::HEADER_CRUMB), None);
+    assert_eq!(s.inner.depth(), 1, "the header's Back disc popped the inner stack");
+    assert_eq!(name(&s), word::SETTINGS, "and landed back on the Settings root");
+    assert_eq!(Screen::<InnerHost>::chrome_override(&s), None, "root gets its bar back");
+    assert!(Screen::<InnerHost>::strip_reachable(&s));
+}

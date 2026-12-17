@@ -489,6 +489,9 @@ impl Screen<InnerHost> for ServersPage {
     fn state(&self) -> &dyn LogicalState {
         &self.state
     }
+    fn chrome_override(&self) -> Option<crate::ui::machine::Chrome> {
+        Some(crate::ui::machine::Chrome::None)
+    }
     fn crumb(&self, _cx: &Cx<'_, InnerHost>) -> Option<Cow<'_, str>> {
         Some(Cow::Borrowed(crate::i18n::msg::settings_title()))
     }
@@ -498,7 +501,7 @@ impl Screen<InnerHost> for ServersPage {
     fn prepare(&mut self, _b: &mut Budget, _cx: &Cx<'_, InnerHost>) {}
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, InnerHost>) {
         let p = f.painter;
-        page_header::draw(f, self.entry, crate::i18n::msg::settings_servers_switch(), false);
+        page_header::draw(f, self.entry, crate::i18n::msg::settings_servers_switch(), true);
         page_header::draw_subtitle(p, crate::i18n::msg::settings_servers_switch_copy(),
             theme::with_a(theme::CHROME_TEXT, 0.72));
         self.draw_groups(f, p);

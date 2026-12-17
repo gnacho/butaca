@@ -1786,9 +1786,6 @@ impl crate::ui::screen::ScreenArg for AppArg {
             // Settings is still a bar page: it is an opaque ModalStack surface whose chrome is
             // drawn by the dispatcher's surface path rather than the page path.
             AppArg::Content(ContentArg::Detail { .. }) => Chrome::Clock,
-            // The server/profile page draws its own header (Back + Home + title + Search + avatar)
-            // and takes the app clock only, as Detail does; the root keeps the shared bar.
-            AppArg::Settings(crate::screens::family::SettingsPage::Servers) => Chrome::Clock,
             AppArg::Settings(_) => Chrome::TabBar,
             AppArg::Login
             | AppArg::Profiles

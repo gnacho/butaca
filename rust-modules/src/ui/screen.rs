@@ -303,6 +303,13 @@ pub trait Screen<H: Host>: Machine<H, Ev = ScreenEvent<H>> + Focusable<H> {
     fn strip_reachable(&self) -> bool {
         true
     }
+    /// The chrome this screen wants INSTEAD of its argument's, or `None` to keep the argument's
+    /// own. A surface whose inner stack changes which bar it wears (Settings root versus its
+    /// servers page) answers from its top page, so the dispatcher never paints a shared bar the
+    /// page has replaced with its own header.
+    fn chrome_override(&self) -> Option<crate::ui::machine::Chrome> {
+        None
+    }
     /// The page's declared `Link`s (§7.3 step 3) — the strip→hero door among them.
     fn links(&self, _out: &mut Vec<Link>) {}
     fn focus_source(&self) -> FocusSource {

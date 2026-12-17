@@ -1656,7 +1656,9 @@ where
         // which layers a given pass repainted.
         if let Some(owner_id) = strip_owner {
             if let Some(entry) = nav.entry(owner_id) {
-                let wearing = entry.arg.chrome() == super::machine::Chrome::TabBar;
+                let wearing = entry.inst.as_ref()
+                    .and_then(|i| i.screen.chrome_override())
+                    .unwrap_or_else(|| entry.arg.chrome()) == super::machine::Chrome::TabBar;
                 let engine = entry.inst.as_ref().is_some_and(|i| i.screen.hit_source() == HitSource::Engine);
                 if wearing && engine {
                     let hover = if entry.inst.as_ref().is_some_and(|i| i.screen.strip_reachable()) {
@@ -1736,8 +1738,13 @@ where
             let top_chrome = modals.surfaces.iter().rev()
                 .find(|s| matches!(s.phase, super::containers::modal::Phase::Opening
                     | super::containers::modal::Phase::Open))
-                .filter(|s| matches!(s.entry.arg.chrome(), super::machine::Chrome::TabBar | super::machine::Chrome::Clock)
-                    && s.entry.inst.as_ref().is_some_and(|i| i.screen.focus_source() == FocusSource::Engine));
+                .filter(|s| {
+                    let chrome = s.entry.inst.as_ref()
+                        .and_then(|i| i.screen.chrome_override())
+                        .unwrap_or_else(|| s.entry.arg.chrome());
+                    matches!(chrome, super::machine::Chrome::TabBar | super::machine::Chrome::Clock)
+                        && s.entry.inst.as_ref().is_some_and(|i| i.screen.focus_source() == FocusSource::Engine)
+                });
             if let Some(s) = top_chrome {
                 let z = Z::surface(modals.surfaces.len());
                 let _chrome_layer = backdrop::layer(z, true);
