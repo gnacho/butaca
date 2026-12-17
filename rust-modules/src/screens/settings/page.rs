@@ -1164,9 +1164,9 @@ impl RootPage {
         };
         for table in [&mut self.table, &mut self.picker_table] {
             table.compact = false;
-            // +20% over HEADLINE (32 -> 38): the owner's "fuentes de opciones más grandes",
-            // measured to still fit the 619px column in Spanish.
-            table.label_size(Some(theme::size::HEADLINE + 6));
+            // Match the Settings option rows: 26 regular, so a picker's choices read like the row
+            // they belong to instead of a bold headline menu.
+            table.label_size_regular(Some(26));
             table.header_ink = theme::TEXT_READING;
             table.list_focused = true;
         }
