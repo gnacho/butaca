@@ -810,24 +810,16 @@ impl RootPage {
         for (stop, group) in Group::ALL.into_iter().enumerate() {
             let plate = RouteLayout::settings_rail_stop(stop);
             let is_lit = self.state.section as usize == stop;
+            // The selected section is marked by a small vertical accent column on the left, not
+            // a full-width filled bar (owner, 2026-12-17).
             if is_lit {
-                p.rect(plate, 0.0, theme::accent(), theme::accent(), 0.0);
+                let bar = Rect::new(plate.x + 12.0, plate.cy() - 16.0, 4.0, 32.0);
+                p.rrect(bar, 2.0, 2.0, theme::accent());
             }
             if cursor == Some(stop) {
-                // The rail's cursor: a lavender plate on an unlit stop, and a lavender rim INSIDE
-                // the accent plate when the cursor sits on the section that is already lit (the
-                // white outline left the lit stop as a hard white frame, owner 2026-12-16).
-                if is_lit {
-                    p.rring(plate.inset(2.0), 16.0, theme::FOCUS_RIM_W, theme::CARD_FOCUS_RING);
-                } else {
-                    crate::ui::widgets::focus_plate(p, plate, 16.0);
-                }
+                crate::ui::widgets::focus_plate(p, plate, 16.0);
             }
-            let ink = if is_lit {
-                theme::ink_on_accent()
-            } else {
-                theme::CHROME_TEXT
-            };
+            let ink = theme::CHROME_TEXT;
             let label = Rect::new(
                 label_x,
                 plate.y,
@@ -1702,19 +1694,17 @@ pub(crate) enum Group {
     Home,
     Playback,
     Subtitles,
-    Server,
 }
 
 impl Group {
     /// Every section, in rail order — the ONE list the rail, the section switch and the flat
     /// row-index walk all read.
-    pub(crate) const ALL: [Group; 6] = [
+    pub(crate) const ALL: [Group; 5] = [
         Group::Account,
         Group::Appearance,
         Group::Home,
         Group::Playback,
         Group::Subtitles,
-        Group::Server,
     ];
 
     /// The rail stop's label, which is also the main column's section title: one string, two
@@ -1726,7 +1716,6 @@ impl Group {
             Group::Home => crate::i18n::msg::settings_rail_home(),
             Group::Playback => crate::i18n::msg::settings_rail_playback(),
             Group::Subtitles => crate::i18n::msg::settings_rail_subtitles(),
-            Group::Server => crate::i18n::msg::settings_rail_server(),
         }
     }
 
@@ -1748,7 +1737,7 @@ impl Group {
 fn group_of(action: &Action) -> Group {
     match action {
         Action::Servers | Action::SignOut => Group::Account,
-        Action::AddServer => Group::Server,
+        Action::AddServer => Group::Account,
         // The reference's *Pantalla de inicio*: this switch decides what the Home screen leads
         // with, so it belongs beside Home and not among the transport knobs.
         Action::ToggleRecentlyAdded | Action::ToggleCollections => Group::Home,
@@ -2248,20 +2237,21 @@ impl RootPage {
                 // warm near-white every page title carries.
                 theme::CHROME_TEXT
             };
-            Self::draw_run(p, &row.label, Rect::new(rect.x, rect.y + 29.0, rect.w - 260.0, 26.0), 26, ink, false);
+            const ROW_PAD_X: f32 = 24.0;
+            Self::draw_run(p, &row.label, Rect::new(rect.x + ROW_PAD_X, rect.y + 29.0, rect.w - 260.0 - ROW_PAD_X, 26.0), 26, ink, false);
             if !row.detail.is_empty() {
-                Self::draw_run(p, &row.detail, Rect::new(rect.x, rect.y + 69.0, rect.w - 260.0, 20.0), 20, dim, false);
+                Self::draw_run(p, &row.detail, Rect::new(rect.x + ROW_PAD_X, rect.y + 69.0, rect.w - 260.0 - ROW_PAD_X, 20.0), 20, dim, false);
             }
             if let Some(on) = row.toggle {
                 // The mockup's switch, the same 84x46 as Apariencia's.
-                let sw = Rect::new(rect.x + rect.w - 84.0, rect.y + 32.5, 84.0, 46.0);
+                let sw = Rect::new(rect.x + rect.w - ROW_PAD_X - 84.0, rect.y + 32.5, 84.0, 46.0);
                 let track_col = if on { theme::accent() } else { theme::with_a(theme::CHROME_TEXT, 0.2) };
                 p.rect(sw, 23.0, track_col, track_col, 0.0);
                 let kx = sw.x + if on { 43.0 } else { 5.0 };
                 p.rect(Rect::new(kx, sw.y + 5.0, 36.0, 36.0), 18.0, theme::CHROME_TEXT, theme::CHROME_TEXT, 0.0);
             } else {
                 let mid = rect.y + 19.0 + 73.0 * 0.5;
-                let mut x = rect.x + rect.w;
+                let mut x = rect.x + rect.w - ROW_PAD_X;
                 if let Some(icon) = row.ticon {
                     let isz = 24.0;
                     x -= isz;
@@ -2280,7 +2270,7 @@ impl RootPage {
                         crate::ui::label::Label::new(cs.as_ptr(), 24, vink)
                             .h(crate::ui::label::HAlign::Right)
                             .v(crate::ui::label::VAlign::Middle)
-                            .draw(p, Rect::new(rect.x, rect.y + 19.0, x - rect.x, 73.0));
+                            .draw(p, Rect::new(rect.x + ROW_PAD_X, rect.y + 19.0, x - rect.x - ROW_PAD_X, 73.0));
                     }
                 }
             }
@@ -2818,9 +2808,9 @@ mod tests {
         crate::route::restore_show_recently_added(false);
     }
 
-    /// **The rail's six sections, in the mockup's order, one section on the page at a time.**
+    /// **The rail's five sections, in the mockup's order, one section on the page at a time.**
     #[test]
-    fn the_page_is_its_six_sections_in_the_rails_order() {
+    fn the_page_is_its_five_sections_in_the_rails_order() {
         let _serial = crate::testlock::serial();
         let _session = crate::server::session::TempSession::new("settings-groups");
         let labels: Vec<&str> = Group::ALL.iter().map(|g| g.label()).collect();
@@ -2832,18 +2822,16 @@ mod tests {
                 crate::i18n::msg::settings_rail_home(),
                 crate::i18n::msg::settings_rail_playback(),
                 crate::i18n::msg::settings_rail_subtitles(),
-                crate::i18n::msg::settings_rail_server(),
             ],
             "the mockup's rail, in its order"
         );
         let mut page = RootPage::new(EntryId(0));
         let counts = [
-            (Group::Account, 2usize, "server switch, disconnect"),
+            (Group::Account, 3usize, "server switch, add another server, disconnect"),
             (Group::Appearance, 0, "drawn by its own panel"),
             (Group::Home, 2, "the Home screen's own switches"),
             (Group::Playback, 0, "at least five knobs"),
             (Group::Subtitles, 3, "the three subtitle rows"),
-            (Group::Server, 1, "add another server"),
         ];
         for (group, want, what) in counts {
             on_section(&mut page, group);
@@ -2896,8 +2884,9 @@ mod tests {
                 (plate.x, plate.y, plate.w, plate.h),
                 "stop {stop} sits where the painter draws it"
             );
-            assert_eq!((plate.x, plate.w), (0.0, RouteLayout::SETTINGS_RAIL_W),
-                "the stop is full width, as the mockup's nav button is");
+            assert_eq!((plate.x, plate.w),
+                (RouteLayout::SETTINGS_RAIL_SIDE, RouteLayout::SETTINGS_RAIL_W - 2.0 * RouteLayout::SETTINGS_RAIL_SIDE),
+                "the stop keeps a margin at each side, never to the screen edge");
             // Entering the rail lands on the section that is up.
             assert_eq!(
                 Focusable::<InnerHost>::seat(&page, RAIL, placed, &at).elem,

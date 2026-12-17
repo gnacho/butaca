@@ -4,7 +4,7 @@
   "description": "Settings, account, onboarding or privacy UI: settings.title"
  },
  "settings.rail.account": {
-  "value": "Account",
+  "value": "Account & server",
   "description": "Settings section rail: the account (profiles) this television is signed in with."
  },
  "settings.rail.home": {

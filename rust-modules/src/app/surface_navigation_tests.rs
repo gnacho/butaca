@@ -474,19 +474,15 @@ fn back_leaves_the_quick_connect_form_after_its_poll_died() {
     open_settings(&mut d);
     let mut walk = SettingsWalk { d: &mut d, rig: &mut rig, t: 1 };
     walk.settle();
-    // From the root's first row LEFT reaches the rail; five DOWN reach the Servidor stop; RIGHT
-    // enters it and seats *Añadir servidor*, whose OK asks the loop for the password form. The
-    // Quick Connect form is reached from the form's own code row (armed here the same way).
-    walk.press(Key::Left);
-    for _ in 0..5 {
-        walk.press(Key::Down);
-    }
-    walk.press(Key::Right);
+    // The root opens on Cuenta y servidor's first row (*Cambiar servidor o perfil*); one DOWN
+    // reaches *Añadir servidor*, whose OK asks the loop for the password form. The Quick Connect
+    // form is reached from the form's own code row (armed here the same way).
+    walk.press(Key::Down);
     walk.press(Key::Ok);
     assert_eq!(
         walk.rig.take_reqs(),
         vec![LoopReq::JfAddServer],
-        "the Servidor section's add row asks the loop for the address-and-account form"
+        "the account section's add row asks the loop for the address-and-account form"
     );
     crate::jellyfin::quick_connect::set_add_mode(true);
     nav_push(walk.d, AppArg::Login);
