@@ -1510,32 +1510,47 @@ impl HomeScreen {
         .unwrap_or_default();
         let pop = |i| if live { self.hero_pop.scale_with(i, press_scale) } else { 1.0 };
         // **The reference's primary button**: a solid accent plate with the comp's own ink. Focus
-        // is the small zoom (the row's pop spring), not a white repaint (owner, 2026-12-16: "el
-        // hover de color blanco ... debería ser un pequeño zoom, no un cambio de color tan
-        // radical").
+        // is the small zoom and the mockup's accent focus ring, never a white repaint (owner,
+        // 2026-12-16 and 2026-12-17: the white highlight on Continuar and Info is not the mockup).
         let primary = focus == Some(Located::Hero(0));
         let (fill, ink) = (theme::accent(), theme::ACCENT_INK);
+        let primary_scale = pop(0);
         Button::new(label.as_ptr(), theme::size::CAPTION, pill)
             .icon(Icon::Play)
             .style(ControlStyle::Custom { fill, ink })
-            .focused(primary)
+            .focused(false)
             .palette(palette)
-            .scale(pop(0))
+            .scale(primary_scale)
             .draw(env, p);
+        if primary {
+            let w = theme::CONTROL_FOCUS_W;
+            let out = theme::CONTROL_FOCUS_OFFSET + w * 0.5;
+            let r = pill.scaled(primary_scale);
+            let ring = r.inset(-out);
+            p.rring(ring, ring.h * 0.5, w, theme::accent());
+        }
         // …and its info disc: a translucent white plate under a 2px white .25 ring — focus keeps
-        // the face and rides the pop and the edge, never a white repaint.
+        // the face, rides the pop, and wears the accent ring instead of a white highlight.
         let info_focused = focus == Some(Located::Hero(1));
         let (disc_fill, disc_ink) = (theme::with_a(theme::TEXT_PRIMARY, 0.12), theme::TEXT_PRIMARY);
+        let info_scale = pop(1);
         CircleButton::new(c"".as_ptr())
             .icon(Icon::Info)
             .at(info.x, info.y)
             .frame(info)
             .style(ControlStyle::Custom { fill: disc_fill, ink: disc_ink })
-            .focused(info_focused)
+            .focused(false)
             .palette(palette)
-            .scale(pop(1))
+            .scale(info_scale)
             .draw(env, p);
-        p.rring(info, HERO_CTRL_D * 0.5, 2.0, theme::with_a(theme::TEXT_PRIMARY, 0.25));
+        let ir = info.scaled(info_scale);
+        p.rring(ir, ir.h * 0.5, 2.0, theme::with_a(theme::TEXT_PRIMARY, 0.25));
+        if info_focused {
+            let w = theme::DISC_FOCUS_W;
+            let out = theme::DISC_FOCUS_OFFSET + w * 0.5;
+            let ring = ir.inset(-out);
+            p.rring(ring, ring.h * 0.5, w, theme::accent());
+        }
     }
 
     fn draw_grid(
