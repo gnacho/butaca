@@ -1010,8 +1010,7 @@ impl Rig<FixtureHost> for FixtureRig {
         }
     }
     fn draw_chrome(&mut self, _arg: &FixtureArg, _parts: &CxParts<u32>,
-        _nav: super::screen::NavPresentation, _glass: Option<&mut super::frame::glass::GlassPlan>,
-        _back: Option<Rect>) {
+        _nav: super::screen::NavPresentation, _glass: Option<&mut super::frame::glass::GlassPlan>) {
         self.chrome_draws += 1;
     }
     fn scrim_chrome_read(&self) -> Option<super::widgets::ChromeRead<'_>> {
