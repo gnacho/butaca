@@ -20,6 +20,9 @@ pub(crate) enum ChromeMode {
     Global,
     Library(SecKind),
     Settings,
+    /// A Settings subpage (servers, add server): the shared row with the leading Back mark,
+    /// immediately before the Home icon.
+    SettingsBack,
 }
 
 /// The Back mark of a library row, owned by the strip's control namespace.
@@ -142,6 +145,13 @@ impl ChromeSnapshot {
             self.tabs_generation = Some(generation);
         }
         if self.labels.is_empty() {
+            // A Settings subpage leads with the same Back mark a library row wears, right beside
+            // the Home icon (owner, 2026-12-17).
+            if matches!(self.mode, ChromeMode::SettingsBack) {
+                self.labels.push(String::new());
+                self.icons.push(Some(crate::ui::icons::Icon::ChevronLeft));
+                self.keys.push(BACK_KEY);
+            }
             // The supplied mockup names every destination in the strip. Keep the stable keys and
             // measured labels while leaving the mark channel empty.
             // **Inicio, Favoritos y Buscar son iconos** (owner, 2026-12-16): the two library
@@ -398,6 +408,22 @@ mod tests {
         assert_eq!(snapshot.labels, ["", "Movies", "TV Shows", ""]);
         assert_eq!(snapshot.icons[0], Some(crate::ui::icons::Icon::Home),
             "the Home icon is back on the Settings bar");
+    }
+
+    /// A Settings subpage keeps the Settings destinations and adds the Back mark in front of
+    /// Home, so it reads like a library row's leading Back.
+    #[test]
+    fn a_settings_back_mode_leads_with_the_back_mark_before_home() {
+        let directory = directory(&[SecKind::Movie, SecKind::Show]);
+        let mut snapshot = ChromeSnapshot {
+            profile_generation: Some(crate::server::session::current_gen()), ..Default::default()
+        };
+        snapshot.set_mode(ChromeMode::SettingsBack);
+        snapshot.refresh(&crate::ui::fixture::FixtureMeasure, directory.view());
+        assert_eq!(snapshot.keys, vec![BACK_KEY, STRIP_BASE, STRIP_BASE + 1, STRIP_BASE + 2, STRIP_BASE + 6]);
+        assert_eq!(snapshot.labels, ["", "", "Movies", "TV Shows", ""]);
+        assert_eq!(snapshot.icons[0], Some(crate::ui::icons::Icon::ChevronLeft));
+        assert_eq!(snapshot.icons[1], Some(crate::ui::icons::Icon::Home));
     }
 
     #[test]

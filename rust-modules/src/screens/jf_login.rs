@@ -659,7 +659,6 @@ impl<H: AppLike> Machine<H> for JfLoginScreen {
 impl JfLoginScreen {
     fn draw_settings<H: AppLike>(&mut self, f: &mut DrawFrame<'_, '_, H>) {
         let quick = in_quick_connect();
-        page_header::draw_back_stop(f, self.entry);
         let p = f.painter;
         let title = if quick {
             crate::i18n::msg::settings_servers_quick()
@@ -815,12 +814,12 @@ impl<H: AppLike> Screen<H> for JfLoginScreen {
     fn crumb(&self, _cx: &Cx<'_, H>) -> Option<std::borrow::Cow<'_, str>> {
         None
     }
-    fn chrome_back(&self) -> Option<Rect> {
-        self.settings.then_some(page_header::BACK)
+    fn wants_back_mark(&self) -> bool {
+        self.settings
     }
     fn back_control(&self, _cx: &Cx<'_, H>) -> Option<crate::ui::Rect> {
         if self.settings {
-            Some(page_header::BACK)
+            None
         } else {
             self.has_back_destination()
                 .then(crate::ui::widgets::back_control_frame)
@@ -1311,28 +1310,26 @@ mod tests {
         })
     }
 
-    fn back_origin(screen: &JfLoginScreen) -> Rect {
-        if screen.settings { page_header::BACK } else { crate::ui::widgets::back_control_frame() }
+    fn back_origin(_screen: &JfLoginScreen) -> Rect {
+        crate::ui::widgets::back_control_frame()
     }
 
     #[test]
-    fn stacked_logins_draw_the_shared_back_control() {
+    fn settings_add_login_leaves_the_back_mark_to_the_strip() {
         let _serial = crate::testlock::serial();
         let _modes = ResetModes::new();
         let measure = crate::ui::fixture::FixtureMeasure;
         for quick in [false, true] {
             set_flow(quick, true);
             let mut screen = JfLoginScreen::new(EntryId(9));
+            assert!(Screen::<LoginHost>::wants_back_mark(&screen), "the strip publishes the Back mark");
             let context = login_cx(&measure);
-            let origin = back_origin(&screen);
-            let mut frame = DrawFrame::new(&context, crate::ui::Painter::recording());
-            let ops = draw_login(&mut screen, &mut frame);
-            if !screen.settings {
-                assert!(back_is_drawn(&ops, origin), "quick={quick}: the stacked login paints Back");
-            }
             let mut hit_frame = DrawFrame::new(&context, crate::ui::Painter::root());
             draw_login(&mut screen, &mut hit_frame);
-            assert!(back_stop(&hit_frame, origin), "quick={quick}: the visible Back is clickable");
+            assert!(
+                hit_frame.stops().iter().all(|s| s.key.elem != crate::screens::registry::HEADER_CRUMB),
+                "quick={quick}: the page itself draws no Back stop; the bar's Back mark owns it"
+            );
         }
     }
 
@@ -1444,10 +1441,7 @@ mod tests {
         signin::set_phase_for_test(Phase::Working);
 
         // The visible control says the same thing the remote does, in that same phase.
-        let origin = back_origin(&screen);
-        let mut frame = DrawFrame::new(&context, crate::ui::Painter::root());
-        draw_login(&mut screen, &mut frame);
-        assert!(back_stop(&frame, origin), "the way out stays visible while the fetch is out");
+        assert!(Screen::<LoginHost>::wants_back_mark(&screen), "the bar's Back mark stays visible while the fetch is out");
 
         let (handled, out) = login_step(&mut screen, physical_back(), &context);
         assert_eq!(handled, Handled::Yes);
@@ -1470,13 +1464,9 @@ mod tests {
         let context = login_cx(&measure);
         let mut frame = DrawFrame::new(&context, crate::ui::Painter::root());
         draw_login(&mut screen, &mut frame);
-        let has_stop = |elem: u32, rect: Rect| {
-            frame.stops().iter().any(|s| {
-                s.key.elem == elem
-                    && [s.rect.x, s.rect.y, s.rect.w, s.rect.h] == [rect.x, rect.y, rect.w, rect.h]
-            })
-        };
-        assert!(has_stop(crate::screens::registry::HEADER_CRUMB, page_header::BACK));
+        assert!(Screen::<LoginHost>::wants_back_mark(&screen), "the shared bar publishes the Back mark");
+        assert!(frame.stops().iter().all(|s| s.key.elem != crate::screens::registry::HEADER_CRUMB),
+            "the page itself registers no Back stop");
         let row0 = screen.row_rect(0);
         assert_eq!((row0.x, row0.y, row0.w, row0.h),
             (page_header::MARGIN_X, S_ROW_TOP, 1920.0 - 2.0 * page_header::MARGIN_X, S_ROW_H));

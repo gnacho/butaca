@@ -731,7 +731,9 @@ impl<H: DirectoryLike> Machine<H> for RouteSurface {
             // pill becomes `LoopReq::ChromeTab`, the chip `LoopReq::ChromeAccount`, the gear opens
             // Settings (which is already open, so it is a no-op via the existing surface path).
             ScreenEvent::Activate(e) if *e >= crate::ui::dispatch::STRIP_BASE => {
-                if *e == crate::screens::registry::CHROME_SETTINGS_ELEM {
+                if *e == crate::ui::dispatch::LIBRARY_BACK_KEY {
+                    self.request(NavOp::Pop, cx, fx);
+                } else if *e == crate::screens::registry::CHROME_SETTINGS_ELEM {
                     self.reset_to_root(cx, fx);
                 } else if let Some(req) = crate::screens::registry::chrome_element_request(*e) {
                     fx.push(Fx::App(AppFx::Loop(req)));
@@ -752,7 +754,9 @@ impl<H: DirectoryLike> Machine<H> for RouteSurface {
                     .map(|key| key.elem)
                     .filter(|elem| *elem >= crate::ui::dispatch::STRIP_BASE);
                 if let Some(elem) = on_bar {
-                    if elem == crate::screens::registry::CHROME_SETTINGS_ELEM {
+                    if elem == crate::ui::dispatch::LIBRARY_BACK_KEY {
+                        self.request(NavOp::Pop, cx, fx);
+                    } else if elem == crate::screens::registry::CHROME_SETTINGS_ELEM {
                         self.reset_to_root(cx, fx);
                     } else if let Some(req) = crate::screens::registry::chrome_element_request(elem) {
                         fx.push(Fx::App(AppFx::Loop(req)));
@@ -912,11 +916,8 @@ impl<H: DirectoryLike> Screen<H> for RouteSurface {
     fn chrome_override(&self) -> Option<crate::ui::machine::Chrome> {
         self.top().and_then(|t| t.screen.chrome_override())
     }
-    fn chrome_back(&self) -> Option<Rect> {
-        self.top().and_then(|t| t.screen.chrome_back())
-    }
-    fn back_control(&self, _cx: &Cx<'_, H>) -> Option<Rect> {
-        self.top().and_then(|t| t.screen.chrome_back())
+    fn wants_back_mark(&self) -> bool {
+        self.top().is_some_and(|t| t.screen.wants_back_mark())
     }
     /// The surface forwards its TOP page's links: the links are about that page's rows and the
     /// shared bar, whose group id is a library constant the surface does not need to know.

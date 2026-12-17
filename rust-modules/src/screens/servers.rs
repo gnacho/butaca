@@ -497,18 +497,14 @@ impl Screen<InnerHost> for ServersPage {
     fn state(&self) -> &dyn LogicalState {
         &self.state
     }
-    fn chrome_back(&self) -> Option<Rect> {
-        Some(page_header::BACK)
+    fn wants_back_mark(&self) -> bool {
+        true
     }
     fn crumb(&self, _cx: &Cx<'_, InnerHost>) -> Option<Cow<'_, str>> {
         Some(Cow::Borrowed(crate::i18n::msg::settings_title()))
     }
-    fn back_control(&self, _cx: &Cx<'_, InnerHost>) -> Option<Rect> {
-        Some(page_header::BACK)
-    }
     fn prepare(&mut self, _b: &mut Budget, _cx: &Cx<'_, InnerHost>) {}
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, InnerHost>) {
-        page_header::draw_back_stop(f, self.entry);
         let p = f.painter;
         page_header::draw_title(p, crate::i18n::msg::settings_servers_switch());
         page_header::draw_subtitle(p, crate::i18n::msg::settings_servers_switch_copy(),
@@ -605,8 +601,6 @@ mod tests {
     #[test]
     fn the_header_and_footer_follow_the_mockup_geometry() {
         let page = ServersPage::with_servers(EntryId(0), vec![server("http://10.0.0.2:8096", "a")], 0);
-        assert_eq!((page_header::BACK.x, page_header::BACK.y, page_header::BACK.w, page_header::BACK.h),
-            (72.0, 28.0, 56.0, 56.0));
         let items = page.items();
         let add = items.iter().find(|i| i.action == ItemAction::Add).unwrap();
         let quick = items.iter().find(|i| i.action == ItemAction::Quick).unwrap();
