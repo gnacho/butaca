@@ -995,6 +995,10 @@
   "value": "Switch server or profile",
   "description": "Account menu and Settings: the row that opens the one page listing every server and profile on this TV."
  },
+ "settings.servers.manage": {
+  "value": "Profile and server",
+  "description": "Settings root: the single row that gathers profile switching and server management."
+ },
  "settings.servers.switch.detail": {
   "value": "Every server and profile on this TV",
   "description": "Account menu: the line under the Switch server or profile row."
