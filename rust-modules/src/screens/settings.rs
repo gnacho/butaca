@@ -35,8 +35,8 @@ use crate::ui::containers::transition::Immediate;
 use crate::ui::containers::{Life, Minter};
 use crate::ui::frame::Budget;
 use crate::ui::machine::{
-    Canon, Cx, Delivery, Effects, EntryId, FocusKey, Fx, GroupId, Handled, InstanceId, Key,
-    LogicalState, Machine, MachineId, NavOp, PresentHandle,
+    Canon, Cx, Delivery, Edge, Effects, EntryId, FocusKey, Fx, GroupId, Handled, InputEvent,
+    InputKind, InstanceId, Key, LogicalState, Machine, MachineId, NavOp, PresentHandle, Source,
     Stamped, Tick,
 };
 use crate::ui::present::Provenance;
@@ -701,6 +701,27 @@ impl<H: DirectoryLike> Machine<H> for RouteSurface {
             // nothing**: every page's `Activate` arm answers `Handled::Yes` for an element it does
             // not know (its row lookup misses and it returns anyway), so the press died inside the
             // root page and never reached the container that would have dismissed the surface.
+            // The Back disc is the BACK key: the top page gets first refusal (a picker closes),
+            // and otherwise the surface pops its own stack; at a page with nowhere to pop, the
+            // press is spent rather than falling through to an unrelated row.
+            ScreenEvent::Activate(e) if *e == crate::screens::registry::HEADER_CRUMB => {
+                let synthetic = ScreenEvent::Input(InputEvent {
+                    at: cx.tick,
+                    source: Source::Sdl,
+                    kind: InputKind::Key {
+                        key: Key::Back,
+                        sym: 0,
+                        wcode: 0,
+                        edge: Edge::Down,
+                        at_edge: true,
+                    },
+                });
+                let handled = self.step_top(synthetic, cx, fx);
+                if handled != Handled::Yes && self.inner.depth() > 1 {
+                    self.request(NavOp::Pop, cx, fx);
+                }
+                Handled::Yes
+            }
             ScreenEvent::Activate(e) if *e == crate::screens::registry::HEADER_HOME => {
                 fx.push(Fx::App(AppFx::Loop(crate::screens::registry::LoopReq::GoHome)));
                 Handled::Yes
@@ -880,9 +901,15 @@ impl<H: DirectoryLike> Screen<H> for RouteSurface {
     }
     /// The shared bar is a control of this surface too: the arrows go UP from the page's first row
     /// into it (the root page declares the pair of `Link`s) and DOWN comes back. The bar is what the
-    /// viewer sees above an opaque page, so it has to be reachable without a mouse.
+    /// viewer sees above an opaque page, so it has to be reachable without a mouse — except on a
+    /// page that wears its own header (the servers page), which drops the shared bar.
     fn strip_reachable(&self) -> bool {
-        true
+        self.top().is_none_or(|t| {
+            t.screen.chrome_override() != Some(crate::ui::machine::Chrome::None)
+        })
+    }
+    fn chrome_override(&self) -> Option<crate::ui::machine::Chrome> {
+        self.top().and_then(|t| t.screen.chrome_override())
     }
     /// The surface forwards its TOP page's links: the links are about that page's rows and the
     /// shared bar, whose group id is a library constant the surface does not need to know.
