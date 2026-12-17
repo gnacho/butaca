@@ -450,6 +450,9 @@ pub struct TableView {
     /// BODY or HEADLINE). Settings asks for TITLE: its rows are the page's only content and the
     /// owner wants them a step up.
     label_size: Option<std::os::raw::c_int>,
+    /// Whether [`Self::label_size`] is bold; the Settings picker options read regular like
+    /// their option row.
+    label_bold: bool,
     /// see [`TableView::tall_rows`]
     tall: bool,
     /// How many cells one VISUAL row holds — 1 (the default) is the classic list every other
@@ -480,7 +483,7 @@ impl TableView {
     /// The owner records its row data separately. These fields determine layout, the selected
     /// face and subsequent motion; no text/texture cache or renderer pointer is traversed.
     pub(crate) fn write_motion(&self, c: &mut crate::ui::machine::Canon) {
-        let Self { sections: _, sel, list_focused, compact, label_size: _, tall, cols: _, cards: _, grid: _, header_ink, hl_top, hl_bot, scroll } = self;
+        let Self { sections: _, sel, list_focused, compact, label_size: _, label_bold: _, tall, cols: _, cards: _, grid: _, header_ink, hl_top, hl_bot, scroll } = self;
         c.u32(*sel as u32).bool(*list_focused).bool(*compact).bool(*tall);
         for component in header_ink { c.f32(*component); }
         for spring in [hl_top, hl_bot, scroll] { c.f32(spring.pos).f32(spring.vel); }
@@ -617,6 +620,7 @@ impl TableView {
             list_focused: true,
             compact: false,
             label_size: None,
+            label_bold: true,
             tall: false,
             cols: 1,
             cards: false,
@@ -831,13 +835,20 @@ impl TableView {
     }
 
     fn label_style(&self) -> (std::os::raw::c_int, bool) {
-        if let Some(size) = self.label_size { (size, true) }
+        if let Some(size) = self.label_size { (size, self.label_bold) }
         else if self.compact { (theme::size::BODY, false) } else { (theme::size::HEADLINE, true) }
     }
 
     /// Set the row-label size class. `None` goes back to the table's own ladder.
     pub(crate) fn label_size(&mut self, size: Option<std::os::raw::c_int>) {
         self.label_size = size;
+        self.label_bold = true;
+    }
+
+    /// Set the row-label size class in the regular weight (the Settings picker options).
+    pub(crate) fn label_size_regular(&mut self, size: Option<std::os::raw::c_int>) {
+        self.label_size = size;
+        self.label_bold = false;
     }
 
     fn trailing_width(row: &Row, measure: &dyn crate::ui::machine::Measure) -> f32 {
@@ -1450,8 +1461,10 @@ impl TableView {
             // two-line rows follow the table's size class too (compact = BODY regular titles)
             let (tsz, tbold) = match pack {
                 Some(g) => (g.title_sz, 1),
-                None if self.compact => (theme::size::BODY, 0),
-                None => (theme::size::HEADLINE, 1),
+                None => {
+                    let (s, b) = self.label_style();
+                    (s, b as i32)
+                }
             };
             let dsz = pack.map_or(theme::size::CAPTION, |g| g.detail_sz);
             let (title_y, detail_y) = if two_line {
@@ -1468,8 +1481,10 @@ impl TableView {
             // labels at BODY regular.
             let (lsz, lbold) = match pack {
                 Some(g) => (g.title_sz, 1),
-                None if self.compact => (theme::size::BODY, 0),
-                None => (theme::size::HEADLINE, 1),
+                None => {
+                    let (s, b) = self.label_style();
+                    (s, b as i32)
+                }
             };
             let text_w = self.label_width(row, cell_text_w, measure);
             let lbl = crate::text::elide_by(&row.label, text_w, false, |t| {
