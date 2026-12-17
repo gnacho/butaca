@@ -706,11 +706,10 @@ impl<H: DirectoryLike> Machine<H> for RouteSurface {
                 Handled::Yes
             }
             // The shared bar's destinations and profile chip, drawn over the Settings surface. A
-            // pill becomes `LoopReq::ChromeTab`, the chip `LoopReq::AccountSettings`, the gear opens
+            // pill becomes `LoopReq::ChromeTab`, the chip `LoopReq::ChromeAccount`, the gear opens
             // Settings (which is already open, so it is a no-op via the existing surface path).
             ScreenEvent::Activate(e) if *e >= crate::ui::dispatch::STRIP_BASE => {
-                if *e == crate::screens::registry::CHROME_SETTINGS_ELEM
-                    || *e == crate::ui::dispatch::STRIP_BASE + 4 {
+                if *e == crate::screens::registry::CHROME_SETTINGS_ELEM {
                     self.reset_to_root(cx, fx);
                 } else if let Some(req) = crate::screens::registry::chrome_element_request(*e) {
                     fx.push(Fx::App(AppFx::Loop(req)));
@@ -731,8 +730,7 @@ impl<H: DirectoryLike> Machine<H> for RouteSurface {
                     .map(|key| key.elem)
                     .filter(|elem| *elem >= crate::ui::dispatch::STRIP_BASE);
                 if let Some(elem) = on_bar {
-                    if elem == crate::screens::registry::CHROME_SETTINGS_ELEM
-                        || elem == crate::ui::dispatch::STRIP_BASE + 4 {
+                    if elem == crate::screens::registry::CHROME_SETTINGS_ELEM {
                         self.reset_to_root(cx, fx);
                     } else if let Some(req) = crate::screens::registry::chrome_element_request(elem) {
                         fx.push(Fx::App(AppFx::Loop(req)));

@@ -2085,7 +2085,7 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Machine<H> for Det
                 Handled::Yes
             }
             // The shared bar's destinations and profile chip, drawn over Detail. A pill becomes
-            // `LoopReq::ChromeTab`, the chip `LoopReq::AccountSettings` — the page itself has no
+            // `LoopReq::ChromeTab`, the chip `LoopReq::ChromeAccount` — the page itself has no
             // `AppArg` to flip, so the request rides the loop exactly as the top pages' do.
             ScreenEvent::Activate(elem) if HeaderCtl::of_elem(*elem).is_some() => {
                 use crate::screens::registry::{HomeTab, LoopReq};

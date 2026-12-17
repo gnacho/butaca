@@ -1285,13 +1285,17 @@ pub(crate) enum LoopReq {
     /// Detail and the Settings surface. A page may not name `AppArg`, so the pill becomes this
     /// request and the loop performs it through `nav_tab`, exactly as the top pages do.
     ChromeTab(HomeTab),
+    /// The shared-chrome profile chip was activated from a bar-wearing surface — Detail and the
+    /// Settings surface — opening the account menu over that surface. Same page-naming rule as
+    /// [`Self::ChromeTab`].
+    ChromeAccount,
 }
 
 /// The loop request a shared-chrome element on a bar-wearing surface resolves to. The top pages
 /// (Home, Library, Search) already answer their own pills through `HomeReq`/`LibraryReq`; this is
 /// the mapping Detail and the Settings surface use, where a pill is a [`LoopReq::ChromeTab`] and
-/// the profile chip and the Settings disc are the same destination in the mockup: both open the
-/// Ajustes root. Element keys are the stable
+/// the profile chip is [`LoopReq::ChromeAccount`]. Settings moved into the profile menu (#503), so
+/// the bar has no gear element any more. Element keys are the stable
 /// `dispatch::STRIP_BASE + n` identities, never a display position (see `app/chrome.rs`).
 pub(crate) fn chrome_element_request(elem: u32) -> Option<LoopReq> {
     match elem.wrapping_sub(crate::ui::dispatch::STRIP_BASE) {
@@ -1301,7 +1305,8 @@ pub(crate) fn chrome_element_request(elem: u32) -> Option<LoopReq> {
         5 => Some(LoopReq::ChromeTab(HomeTab::Videos)),
         6 => Some(LoopReq::ChromeTab(HomeTab::Favorites)),
         3 => Some(LoopReq::ChromeTab(HomeTab::Search)),
-        4 | 8 => Some(LoopReq::AccountSettings),
+        4 => Some(LoopReq::ChromeAccount),
+        8 => Some(LoopReq::AccountSettings),
         _ => None,
     }
 }

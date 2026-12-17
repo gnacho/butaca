@@ -250,18 +250,10 @@ impl ChromeSnapshot {
         out.clear();
         out.push(StripMember::new(STRIP_BASE + 4, widgets::CHIP_FRAME));
         widgets::tab_members(&self.widths, &self.keys, selected, self.focus(focus), scroll, out);
-        // The bar's two right-hand action discs, after the pills: Search sits closest to the nav,
-        // Settings between it and the profile chip.
+        // The bar's right-hand action disc, after the pills and beside the profile chip. The
+        // profile chip itself opens the server/profile menu (owner, 2026-12-17: the separate
+        // settings disc duplicated it and is removed; settings is a row of that menu).
         out.push(StripMember::new(STRIP_BASE + 3, widgets::SEARCH_DISC_FRAME));
-        out.push(StripMember::new(
-            crate::screens::registry::CHROME_SETTINGS_ELEM,
-            widgets::SETTINGS_DISC_FRAME,
-        ));
-    }
-
-    /// Is the Settings surface the page this bar is wearing? (Its gear stays lit.)
-    pub(crate) fn settings_mode(&self) -> bool {
-        self.mode == ChromeMode::Settings
     }
 
     #[cfg(test)]
@@ -355,8 +347,8 @@ mod tests {
         snapshot.members(0, None, 0.0, &mut members);
         assert_eq!(members.iter().map(|member| member.elem).collect::<Vec<_>>(),
             vec![STRIP_BASE + 4, STRIP_BASE, STRIP_BASE + 1, STRIP_BASE + 2,
-                STRIP_BASE + 6, STRIP_BASE + 3, crate::screens::registry::CHROME_SETTINGS_ELEM],
-            "the chip, the pills, then the bar's Search and Settings discs");
+                STRIP_BASE + 6, STRIP_BASE + 3],
+            "the chip, the pills, then the bar's Search disc");
         let chip = members[0].target;
         assert_eq!((chip.x, chip.y, chip.w, chip.h),
             (widgets::CHIP_FRAME.x, widgets::CHIP_FRAME.y, widgets::CHIP_FRAME.w, widgets::CHIP_FRAME.h),

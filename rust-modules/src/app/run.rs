@@ -2006,6 +2006,10 @@ fn loop_requests(app: &mut App) {
                 super::bridge::dismiss_surfaces(&mut app.pages);
                 super::bridge::nav_tab(&mut app.pages, &mut app.bridge, tab, None, None);
             }
+            // A bar-wearing surface's profile chip: open the account menu over it.
+            crate::screens::registry::LoopReq::ChromeAccount => {
+                super::bridge::open_account_menu(&mut app.pages);
+            }
         }
     }
 }
