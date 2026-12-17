@@ -2429,6 +2429,11 @@ pub(crate) fn wordmark_tex() -> Option<(u32, f32, f32)> {
 
 /// The wordmark's drawn height: the reference's 44px brand mark, with the name inside it.
 pub(crate) const WORDMARK_H: f32 = 40.0;
+/// The supplied `butaca-name.png` aspect ratio (1418x400), so the bar can reserve the brand's
+/// real width instead of an oversized box.
+const WORDMARK_ASPECT: f32 = 1418.0 / 400.0;
+/// The logo's drawn width at [`WORDMARK_H`].
+pub(crate) const WORDMARK_W: f32 = WORDMARK_H * WORDMARK_ASPECT;
 
 /// Paint the wordmark on the bar's left margin, centred on its line.
 pub(crate) fn draw_wordmark(p: Painter) {
@@ -5961,9 +5966,9 @@ const TAB_GAP: f32 = 6.0;
 /// How wide the pill strip may grow before it starts scrolling. The row stays CENTERED, but it
 /// must never reach the profile chip (a focus stop of its own at `MARGIN_X`), so the viewport is
 /// the screen less a symmetric chip-clearing margin, less the track's own inset on both ends.
-/// The two flex slots the pill group lives between: the wordmark's 260 plus the header's 40px gap
-/// on the left, and the clock plus the three discs on the right, both on the 72px margin.
-const TAB_SLOT_LEFT: f32 = CHROME_MARGIN_X + 260.0 + 40.0;
+/// The two flex slots the pill group lives between: the wordmark's real width plus the header's
+/// 40px gap on the left, and the clock plus the three discs on the right, both on the 72px margin.
+const TAB_SLOT_LEFT: f32 = CHROME_MARGIN_X + WORDMARK_W + 40.0;
 const TAB_SLOT_RIGHT: f32 =
     CHROME_MARGIN_X + CLOCK_W + 3.0 * CHIP_D + 3.0 * CLOCK_GAP;
 const TAB_VIEW_MAX: f32 = crate::ui::consts::SCR_W - TAB_SLOT_LEFT - TAB_SLOT_RIGHT - 2.0 * TAB_TRACK_PAD;

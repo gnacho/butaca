@@ -31,7 +31,7 @@ fn the_top_bar_is_the_supplied_mockups_own_geometry() {
     assert_eq!(CHIP_FRAME.h, CHIP_D);
 
     // The pill group is LEFT-aligned after the wordmark (owner, 2026-12-16: "falta alinear menu a
-    // la izquierda"): the track starts at TAB_SLOT_LEFT (72 + 260 + 40) and grows right.
+    // la izquierda"): the track starts at TAB_SLOT_LEFT (72 + logo width + 40) and grows right.
     let widths = [178.0, 214.0, 178.0, 240.0];
     let g = tab_geometry(&widths, 0.0);
     assert!((g.track.x - TAB_SLOT_LEFT).abs() < 0.01, "track at {}", g.track.x);
