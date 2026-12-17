@@ -1736,7 +1736,7 @@ where
             let top_chrome = modals.surfaces.iter().rev()
                 .find(|s| matches!(s.phase, super::containers::modal::Phase::Opening
                     | super::containers::modal::Phase::Open))
-                .filter(|s| s.entry.arg.chrome() == super::machine::Chrome::TabBar
+                .filter(|s| matches!(s.entry.arg.chrome(), super::machine::Chrome::TabBar | super::machine::Chrome::Clock)
                     && s.entry.inst.as_ref().is_some_and(|i| i.screen.focus_source() == FocusSource::Engine));
             if let Some(s) = top_chrome {
                 let z = Z::surface(modals.surfaces.len());
