@@ -1381,13 +1381,9 @@ impl Rig<AppHost> for Bridge {
             let p = crate::ui::Painter::root().alpha(nav.chrome_alpha);
             if nav.surface_open {
                 // A surface page with its own top bar (Cambiar servidor o perfil) keeps the clock
-                // on the shared bar's own line, beside its Search disc and avatar.
-                draw_clock(p, crate::ui::Rect::new(
-                    crate::ui::consts::SCR_W - crate::ui::widgets::CHROME_MARGIN_X - crate::ui::widgets::CLOCK_W,
-                    crate::ui::widgets::TOP_BAR_LINE_Y,
-                    crate::ui::widgets::CLOCK_W,
-                    crate::ui::widgets::CHIP_D,
-                ), 26, crate::ui::theme::CHROME_MUTED);
+                // on the mockup header's own line, beside its Search disc and avatar.
+                draw_clock(p, crate::ui::page_header::clock_frame(),
+                    crate::ui::page_header::CLOCK_SZ, crate::ui::theme::CHROME_MUTED);
             } else {
                 // **The barless clock is the reference's OWN**: 28px and near-white, because it
                 // sits on the artwork, not on the bar's plate.

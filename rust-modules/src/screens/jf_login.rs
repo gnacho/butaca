@@ -11,7 +11,7 @@
 use crate::jellyfin::signin::{self, Fail, Phase};
 use crate::jellyfin::quick_connect as qc;
 use super::family::table_focus;
-use crate::screens::registry::AppLike;
+use crate::screens::registry::{AppFx, AppLike, LoopReq};
 use crate::ui::machine::{
     Cx, Effects, EntryId, FocusKey, Fx, GroupId, Handled, Machine, NavOp, NavOpKind,
 };
@@ -21,7 +21,7 @@ use crate::ui::screen::{
 };
 use crate::ui::table::{Row, Section, TableView};
 use crate::ui::widgets::Spinner;
-use crate::ui::{theme, Env, Painter, Rect, View};
+use crate::ui::{page_header, theme, Env, Painter, Rect, View};
 
 /// Field indices are also their TABLE ROW indices — the Connect row is the fourth.
 const F_SERVER: usize = 0;
@@ -43,6 +43,10 @@ const SUB_Y: f32 = 212.0;
 const FAIL_Y: f32 = 240.0;
 const ROW_TOP: f32 = 272.0;
 const ROW_H: f32 = 110.0;
+/// The add-server form inside Settings wears the mockup page header and content margins.
+const S_ROW_TOP: f32 = 220.0;
+const S_ROW_H: f32 = 110.0;
+const S_FAIL_CY: f32 = 193.0;
 
 fn row_rect(i: usize) -> Rect {
     Rect::new(MARGIN, ROW_TOP + ROW_H * i as f32, 1920.0 - 2.0 * MARGIN, ROW_H)
@@ -96,6 +100,9 @@ pub(crate) struct JfLoginScreen {
     /// Rebuild the table's rows next tick — text landed, or the phase changed under them.
     dirty: bool,
     spin_ms: f32,
+    /// True when pushed from Settings (Añadir servidor / Conexión rápida): wears the mockup page
+    /// header and its own row metrics instead of the first-boot form.
+    settings: bool,
 }
 
 impl JfLoginScreen {
@@ -105,9 +112,16 @@ impl JfLoginScreen {
         // for it. The URL and the user come back; the password does not, because the file keeps
         // an access token and no secret the form could show, so the field starts empty and only
         // the password is typed again.
-        let fields = match crate::jellyfin::boot::stored_config() {
-            Some((url, user, password)) => [url, user, password],
-            None => Default::default(),
+        // Adding a server from Settings starts from a blank form: the point is a new address,
+        // not retyping over the server already configured. A first-boot landing still prefills.
+        let settings = signin::add_mode() || qc::add_mode();
+        let fields = if settings {
+            Default::default()
+        } else {
+            match crate::jellyfin::boot::stored_config() {
+                Some((url, user, password)) => [url, user, password],
+                None => Default::default(),
+            }
         };
         let mut screen = Self {
             entry,
@@ -119,6 +133,7 @@ impl JfLoginScreen {
             code_pushed: qc::add_mode(),
             dirty: false,
             spin_ms: 0.0,
+            settings,
         };
         // The rows are built HERE, not on the first Tick: the mount's focus seat reads
         // `groups()` before any Tick has run, and an empty table would leave the new root with
@@ -152,6 +167,31 @@ impl JfLoginScreen {
         self.code_pushed = qc::add_mode();
         crate::textinput::stop();
         self.dirty = true;
+    }
+
+    fn row_rect(&self, i: usize) -> Rect {
+        if self.settings {
+            Rect::new(
+                page_header::MARGIN_X,
+                S_ROW_TOP + S_ROW_H * i as f32,
+                1920.0 - 2.0 * page_header::MARGIN_X,
+                S_ROW_H,
+            )
+        } else {
+            row_rect(i)
+        }
+    }
+
+    fn row_top(&self) -> f32 {
+        if self.settings { S_ROW_TOP } else { ROW_TOP }
+    }
+
+    fn row_h(&self) -> f32 {
+        if self.settings { S_ROW_H } else { ROW_H }
+    }
+
+    fn row_left(&self) -> f32 {
+        if self.settings { page_header::MARGIN_X } else { MARGIN }
     }
 
     /// The form as table sections: one section of fields, one of the action. Rebuilt on change
@@ -547,6 +587,14 @@ impl<H: AppLike> Machine<H> for JfLoginScreen {
                     crate::textinput::stop();
                     fx.invalidate(crate::ui::present::Provenance::Input);
                     Handled::Yes
+                } else if self.settings && *elem == crate::screens::registry::HEADER_HOME {
+                    fx.push(Fx::App(AppFx::Loop(LoopReq::GoHome)));
+                    Handled::Yes
+                } else if self.settings && *elem >= crate::ui::dispatch::STRIP_BASE {
+                    if let Some(req) = crate::screens::registry::chrome_element_request(*elem) {
+                        fx.push(Fx::App(AppFx::Loop(req)));
+                    }
+                    Handled::Yes
                 } else if *elem == crate::screens::registry::HEADER_CRUMB
                     && self.has_back_destination()
                 {
@@ -604,6 +652,99 @@ impl<H: AppLike> Machine<H> for JfLoginScreen {
     }
 }
 
+impl JfLoginScreen {
+    fn draw_settings<H: AppLike>(&mut self, f: &mut DrawFrame<'_, '_, H>) {
+        let quick = in_quick_connect();
+        let title = if quick {
+            crate::i18n::msg::settings_servers_quick()
+        } else {
+            crate::i18n::msg::settings_servers_add()
+        };
+        page_header::draw(f, self.entry, title, true);
+        let p = f.painter;
+        let dim = theme::with_a(theme::CHROME_TEXT, 0.65);
+        let code = if quick { qc::code() } else { None };
+        if let Some(code) = code {
+            let Ok(cs) = std::ffi::CString::new(code) else { return };
+            crate::ui::label::Label::new(cs.as_ptr(), 40, theme::accent())
+                .face(crate::text::FontRole::InterfaceMedium)
+                .v(crate::ui::label::VAlign::Middle)
+                .draw(p, Rect::new(page_header::MARGIN_X, page_header::SUBTITLE_CY - 24.0, 1800.0, 48.0));
+        } else {
+            let explainer = if quick {
+                crate::i18n::msg::browse_jellyfin_quick_connect_explainer()
+            } else {
+                crate::i18n::msg::browse_jellyfin_sign_in_explainer()
+            };
+            page_header::draw_subtitle(p, explainer, theme::with_a(theme::CHROME_TEXT, 0.72));
+        }
+        let fail_line = if quick {
+            self.qc_fail.map(qc_fail_text)
+        } else {
+            self.fail.map(fail_text)
+        };
+        if let Some(line) = fail_line {
+            if let Ok(cs) = std::ffi::CString::new(line) {
+                crate::ui::label::Label::new(cs.as_ptr(), 22, theme::DANGER)
+                    .v(crate::ui::label::VAlign::Middle)
+                    .draw(p, Rect::new(page_header::MARGIN_X, S_FAIL_CY - 14.0, 1824.0, 28.0));
+            }
+        }
+        let line_col = theme::with_a(theme::CHROME_TEXT, 0.1);
+        let rows: Vec<&Row> = self.table.sections.iter().flat_map(|s| s.rows.iter()).collect();
+        const PAD: f32 = 24.0;
+        let _clip = f.clip(p, Rect::FULL);
+        for (i, row) in rows.iter().enumerate() {
+            let rect = self.row_rect(i);
+            p.rect(Rect::new(rect.x, rect.y, rect.w, 1.0), 0.0, line_col, line_col, 0.0);
+            let focused = f.cx.focus.current == Some(FocusKey { entry: self.entry, elem: i as u32 });
+            if focused {
+                if self.editing == Some(i) {
+                    let r = rect.inset(2.0);
+                    p.rect(r, 14.0, self.selection_fill(), self.selection_fill(), 0.0);
+                } else {
+                    crate::ui::widgets::focus_plate(p, rect, 14.0);
+                }
+            }
+            let ink = if row.dim { dim } else { theme::CHROME_TEXT };
+            draw_run(p, &row.label, Rect::new(rect.x + PAD, rect.y + 29.0, rect.w - 260.0 - PAD, 26.0), 26, ink, false);
+            if !row.detail.is_empty() {
+                draw_run(p, &row.detail, Rect::new(rect.x + PAD, rect.y + 69.0, rect.w - 260.0 - PAD, 20.0), 20, dim, false);
+            }
+            let mid = rect.y + 19.0 + 73.0 * 0.5;
+            let mut x = rect.x + rect.w - PAD;
+            if let Some(icon) = row.ticon {
+                let isz = 24.0;
+                x -= isz;
+                crate::ui::icons::draw(p, icon, Rect::new(x, mid - isz * 0.5, isz, isz), theme::CHROME_TEXT);
+                x -= 16.0;
+            }
+            if let Some(value) = &row.value {
+                let vink = if row.dim || row.value_dim { dim } else { theme::CHROME_TEXT };
+                if let Ok(cs) = std::ffi::CString::new(value.as_str()) {
+                    crate::ui::label::Label::new(cs.as_ptr(), 24, vink)
+                        .h(crate::ui::label::HAlign::Right)
+                        .v(crate::ui::label::VAlign::Middle)
+                        .draw(p, Rect::new(rect.x + PAD, rect.y + 19.0, x - rect.x - PAD, 73.0));
+                }
+            }
+            f.stop(p, pointer_stop(self.entry, i as u32, rect, Rect::FULL, self.editing.is_some()));
+        }
+        let working = if quick {
+            qc::phase() == qc::Phase::Working
+        } else {
+            signin::phase() == Phase::Working
+        };
+        if working {
+            let env = Env::inert();
+            Spinner::new(1920.0 - page_header::MARGIN_X - 15.0, page_header::SUBTITLE_CY - 12.0, 15.0)
+                .phase(self.spin_ms as u32)
+                .tint(theme::TEXT_SECONDARY)
+                .draw(&env, p);
+        }
+    }
+}
+
 impl<H: AppLike> Focusable<H> for JfLoginScreen {
     fn groups(&self, _cx: &Cx<'_, H>, out: &mut Vec<GroupSpec>) {
         let n = self.table.n_rows().max(0) as usize;
@@ -613,7 +754,7 @@ impl<H: AppLike> Focusable<H> for JfLoginScreen {
             seat: Seat::First,
             reachable: AxisMask::BOTH,
             edge: [EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Nav(NavOpKind::Back), EdgeRule::Screen],
-            extent: Rect::new(MARGIN, ROW_TOP, 1920.0 - 2.0 * MARGIN, n as f32 * ROW_H),
+            extent: Rect::new(self.row_left(), self.row_top(), 1920.0 - 2.0 * self.row_left(), n as f32 * self.row_h()),
             len: n,
             elem: ElemKind::Bare,
         });
@@ -640,7 +781,7 @@ impl<H: AppLike> Focusable<H> for JfLoginScreen {
         if i < 0 || i >= self.table.n_rows() {
             return None;
         }
-        let rect = row_rect(i as usize);
+        let rect = self.row_rect(i as usize);
         Some(Placed { rect, rest_rect: rect, clip: Rect::FULL, index: Some(*key) })
     }
     fn reconcile(&self, want: FocusKey<H::Elem>, _cx: &Cx<'_, H>) -> FocusKey<H::Elem> {
@@ -652,7 +793,7 @@ impl<H: AppLike> Focusable<H> for JfLoginScreen {
     }
     fn seat(&self, _g: GroupId, from: Placed, _cx: &Cx<'_, H>) -> FocusKey<H::Elem> {
         let n = self.table.n_rows().max(0) as usize;
-        let row = ((from.rect.cy() - ROW_TOP) / ROW_H).floor().clamp(0.0, (n.max(1) - 1) as f32);
+        let row = ((from.rect.cy() - self.row_top()) / self.row_h()).floor().clamp(0.0, (n.max(1) - 1) as f32);
         FocusKey { entry: self.entry, elem: row as u32 }
     }
 }
@@ -670,14 +811,22 @@ impl<H: AppLike> Screen<H> for JfLoginScreen {
         None
     }
     fn back_control(&self, _cx: &Cx<'_, H>) -> Option<crate::ui::Rect> {
-        self.has_back_destination()
-            .then(crate::ui::widgets::back_control_frame)
+        if self.settings {
+            Some(page_header::BACK)
+        } else {
+            self.has_back_destination()
+                .then(crate::ui::widgets::back_control_frame)
+        }
     }
     fn prepare(&mut self, _b: &mut crate::ui::frame::Budget, _cx: &Cx<'_, H>) {}
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, H>) {
         // The page ground is the app's own theme surface (the mockup's #101010), never the old
         // blue sign-in gradient: this form is part of the Settings family now.
         crate::gfx::frame_clear_theme();
+        if self.settings {
+            self.draw_settings(f);
+            return;
+        }
         let p = f.painter;
 
         if self.has_back_destination() {
@@ -1140,20 +1289,22 @@ mod tests {
         out.iter().filter(|event| matches!(&event.fx, Fx::Nav(NavOp::Pop))).count()
     }
 
-    fn back_is_drawn(ops: &[(u64, Rect)]) -> bool {
-        let origin = crate::ui::widgets::back_control_frame();
+    fn back_is_drawn(ops: &[(u64, Rect)], origin: Rect) -> bool {
         ops.iter().any(|(tag, rect)| {
             *tag == 10 && [rect.x, rect.y, rect.w, rect.h] == [origin.x, origin.y, origin.w, origin.h]
         })
     }
 
-    fn back_stop(frame: &DrawFrame<'_, '_, LoginHost>) -> bool {
-        let origin = crate::ui::widgets::back_control_frame();
+    fn back_stop(frame: &DrawFrame<'_, '_, LoginHost>, origin: Rect) -> bool {
         frame.stops().iter().any(|stop| {
             stop.key.elem == crate::screens::registry::HEADER_CRUMB
                 && [stop.rect.x, stop.rect.y, stop.rect.w, stop.rect.h]
                     == [origin.x, origin.y, origin.w, origin.h]
         })
+    }
+
+    fn back_origin(screen: &JfLoginScreen) -> Rect {
+        if screen.settings { page_header::BACK } else { crate::ui::widgets::back_control_frame() }
     }
 
     #[test]
@@ -1165,12 +1316,13 @@ mod tests {
             set_flow(quick, true);
             let mut screen = JfLoginScreen::new(EntryId(9));
             let context = login_cx(&measure);
+            let origin = back_origin(&screen);
             let mut frame = DrawFrame::new(&context, crate::ui::Painter::recording());
             let ops = draw_login(&mut screen, &mut frame);
-            assert!(back_is_drawn(&ops), "quick={quick}: the stacked login paints Back");
+            assert!(back_is_drawn(&ops, origin), "quick={quick}: the stacked login paints Back");
             let mut hit_frame = DrawFrame::new(&context, crate::ui::Painter::root());
             draw_login(&mut screen, &mut hit_frame);
-            assert!(back_stop(&hit_frame), "quick={quick}: the visible Back is clickable");
+            assert!(back_stop(&hit_frame, origin), "quick={quick}: the visible Back is clickable");
         }
     }
 
@@ -1211,10 +1363,10 @@ mod tests {
             let context = login_cx(&measure);
             let mut frame = DrawFrame::new(&context, crate::ui::Painter::recording());
             let ops = draw_login(&mut screen, &mut frame);
-            assert!(!back_is_drawn(&ops), "quick={quick}: boot has no Back to paint");
+            assert!(!back_is_drawn(&ops, back_origin(&screen)), "quick={quick}: boot has no Back to paint");
             let mut hit_frame = DrawFrame::new(&context, crate::ui::Painter::root());
             draw_login(&mut screen, &mut hit_frame);
-            assert!(!back_stop(&hit_frame), "quick={quick}: boot has no invisible Back hit-stop");
+            assert!(!back_stop(&hit_frame, back_origin(&screen)), "quick={quick}: boot has no invisible Back hit-stop");
             let (_, pointer_out) = login_step(
                 &mut screen,
                 ScreenEvent::Activate(crate::screens::registry::HEADER_CRUMB),
@@ -1282,9 +1434,10 @@ mod tests {
         signin::set_phase_for_test(Phase::Working);
 
         // The visible control says the same thing the remote does, in that same phase.
+        let origin = back_origin(&screen);
         let mut frame = DrawFrame::new(&context, crate::ui::Painter::recording());
         let ops = draw_login(&mut screen, &mut frame);
-        assert!(back_is_drawn(&ops), "the way out stays visible while the fetch is out");
+        assert!(back_is_drawn(&ops, origin), "the way out stays visible while the fetch is out");
 
         let (handled, out) = login_step(&mut screen, physical_back(), &context);
         assert_eq!(handled, Handled::Yes);
@@ -1295,6 +1448,55 @@ mod tests {
     /// The failure line says "vuelve a empezar", so the row and the field must answer OK again
     /// once an attempt has failed: `Failed` is documented as the phase where the form owns the
     /// remote. Before this, only `Working` did, and the reason line pointed at a dead control.
+    #[test]
+    fn settings_add_form_wears_the_mockup_header_and_rows() {
+        let _serial = crate::testlock::serial();
+        let _modes = ResetModes::new();
+        let measure = crate::ui::fixture::FixtureMeasure;
+        set_flow(false, true);
+        let mut screen = JfLoginScreen::new(EntryId(9));
+        assert!(screen.settings, "add-server is the settings layout");
+        assert!(screen.fields.iter().all(|f| f.is_empty()), "a new server starts blank");
+        let context = login_cx(&measure);
+        let mut frame = DrawFrame::new(&context, crate::ui::Painter::root());
+        draw_login(&mut screen, &mut frame);
+        let has_stop = |elem: u32, rect: Rect| {
+            frame.stops().iter().any(|s| {
+                s.key.elem == elem
+                    && [s.rect.x, s.rect.y, s.rect.w, s.rect.h] == [rect.x, rect.y, rect.w, rect.h]
+            })
+        };
+        assert!(has_stop(crate::screens::registry::HEADER_CRUMB, page_header::BACK));
+        assert!(has_stop(crate::screens::registry::HEADER_HOME, page_header::HOME));
+        assert!(has_stop(page_header::SEARCH_ELEM, page_header::SEARCH));
+        assert!(has_stop(page_header::AVATAR_ELEM, page_header::AVATAR));
+        let row0 = screen.row_rect(0);
+        assert_eq!((row0.x, row0.y, row0.w, row0.h),
+            (page_header::MARGIN_X, S_ROW_TOP, 1920.0 - 2.0 * page_header::MARGIN_X, S_ROW_H));
+    }
+
+    #[test]
+    fn settings_header_controls_emit_their_loop_requests() {
+        let _serial = crate::testlock::serial();
+        let _modes = ResetModes::new();
+        let measure = crate::ui::fixture::FixtureMeasure;
+        set_flow(false, true);
+        let mut screen = JfLoginScreen::new(EntryId(9));
+        let context = login_cx(&measure);
+        let reqs = |out: &[crate::ui::machine::Stamped<LoginHost>]| -> Vec<LoopReq> {
+            out.iter().filter_map(|st| match &st.fx {
+                Fx::App(AppFx::Loop(req)) => Some(*req),
+                _ => None,
+            }).collect()
+        };
+        let (_, out) = login_step(&mut screen, ScreenEvent::Activate(crate::screens::registry::HEADER_HOME), &context);
+        assert_eq!(reqs(&out), vec![LoopReq::GoHome]);
+        let (_, out) = login_step(&mut screen, ScreenEvent::Activate(page_header::SEARCH_ELEM), &context);
+        assert_eq!(reqs(&out), vec![LoopReq::ChromeTab(crate::screens::registry::HomeTab::Search)]);
+        let (_, out) = login_step(&mut screen, ScreenEvent::Activate(page_header::AVATAR_ELEM), &context);
+        assert_eq!(reqs(&out), vec![LoopReq::ChromeAccount]);
+    }
+
     #[test]
     fn the_failed_quick_connect_form_answers_ok_again() {
         let _serial = crate::testlock::serial();

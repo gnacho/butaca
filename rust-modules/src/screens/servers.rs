@@ -16,27 +16,29 @@ use crate::ui::screen::{
     Activate, At, AxisMask, Dir, DrawFrame, EdgeRule, ElemKind, FocusSource, Focusable, GroupKind,
     GroupSpec, HitSource, Hover, Placed, RenderStrategy, Screen, ScreenEvent, Seat, Step, Stop,
 };
-use crate::ui::{theme, Painter, Rect};
+use crate::ui::{page_header, theme, Painter, Rect};
 
 use super::family::InnerHost;
 use super::registry::{AppFx, LoopReq};
 
-const MARGIN_X: f32 = 72.0;
-const CONTENT_TOP: f32 = 220.0;
-const SUBTITLE_CY: f32 = 154.0;
-const PROFILE_D: f32 = 136.0;
-const PROFILE_GAP: f32 = 68.0;
-const PROFILE_LABEL_GAP: f32 = 12.0;
+const MARGIN_X: f32 = page_header::MARGIN_X;
+const CONTENT_TOP: f32 = 219.0;
+const NAME_DX: f32 = 30.0;
+const CIRCLE_DX: f32 = 8.0;
+const PROFILE_D: f32 = 146.0;
+const PROFILE_GAP: f32 = 57.0;
+const PROFILE_LABEL_GAP: f32 = 16.0;
 const PROFILE_LABEL_H: f32 = 28.0;
-const GROUP_PITCH: f32 = 300.0;
+const GROUP_PITCH: f32 = 305.0;
 const GROUP_HEADER_H: f32 = 40.0;
-const CIRCLE_DY: f32 = 64.0;
+const CIRCLE_DY: f32 = 68.0;
 const CONTENT_CLIP_TOP: f32 = 204.0;
-const FOOTER_LINE_Y: f32 = 900.0;
+const FOOTER_LINE_Y: f32 = 898.0;
 const FOOTER_BTN_Y: f32 = 942.0;
 const FOOTER_BTN_H: f32 = 72.0;
 const ADD_W: f32 = 296.0;
-const QUICK_W: f32 = 480.0;
+const QUICK_W: f32 = 478.0;
+const PILL_GAP: f32 = 22.0;
 const ONLINE_DOT: [f32; 4] = [62.0 / 255.0, 201.0 / 255.0, 107.0 / 255.0, 1.0];
 
 struct GroupView {
@@ -186,7 +188,7 @@ impl ServersPage {
         for (g, group) in groups.iter().enumerate() {
             let gy = CONTENT_TOP + g as f32 * GROUP_PITCH + CIRCLE_DY;
             for (p, &idx) in group.profiles.iter().enumerate() {
-                let x = MARGIN_X + 30.0 + p as f32 * (PROFILE_D + PROFILE_GAP);
+                let x = MARGIN_X + NAME_DX + CIRCLE_DX + p as f32 * (PROFILE_D + PROFILE_GAP);
                 let elem = items.len() as u32;
                 items.push(Item {
                     elem,
@@ -212,7 +214,7 @@ impl ServersPage {
         items.push(Item {
             elem: quick_elem,
             action: ItemAction::Quick,
-            rect: Rect::new(MARGIN_X + ADD_W + 20.0, FOOTER_BTN_Y, QUICK_W, FOOTER_BTN_H),
+            rect: Rect::new(MARGIN_X + ADD_W + PILL_GAP, FOOTER_BTN_Y, QUICK_W, FOOTER_BTN_H),
             row: footer_row,
             pos: 1,
             profile: false,
@@ -266,76 +268,6 @@ impl ServersPage {
         n
     }
 
-    fn draw_header(&self, f: &mut DrawFrame<'_, '_, InnerHost>, p: Painter) {
-        let focus = f.focus.current.map(|k| k.elem);
-        let back = Rect::new(MARGIN_X, 28.0, 56.0, 56.0);
-        crate::ui::widgets::draw_back_control_at(p, crate::ui::widgets::back_control_focused(f), back);
-        crate::ui::widgets::back_control_stop_at(f, self.entry, crate::screens::registry::HEADER_CRUMB, back);
-
-        let home = Rect::new(MARGIN_X + 56.0 + 16.0, 28.0, 56.0, 56.0);
-        let home_focused = focus == Some(crate::screens::registry::HEADER_HOME);
-        crate::ui::widgets::draw_own_disc(p, home_focused, crate::ui::icons::Icon::Home, home);
-        crate::ui::widgets::back_control_stop_at(f, self.entry, crate::screens::registry::HEADER_HOME, home);
-
-        if let Ok(cs) = std::ffi::CString::new(crate::i18n::msg::settings_servers_switch()) {
-            crate::ui::label::Label::new(cs.as_ptr(), 32, theme::TEXT_PRIMARY)
-                .face(crate::text::FontRole::InterfaceMedium)
-                .v(crate::ui::label::VAlign::Middle)
-                .draw(p, Rect::new(home.x + 56.0 + 28.0, 28.0, 1200.0, 56.0));
-        }
-        let search = crate::ui::widgets::SEARCH_DISC_FRAME;
-        let search_elem = crate::ui::dispatch::STRIP_BASE + 3;
-        let search_focused = focus == Some(search_elem);
-        crate::ui::widgets::draw_bar_disc(p, search_focused, crate::ui::icons::Icon::Search, search);
-        crate::ui::widgets::back_control_stop_at(f, self.entry, search_elem, search);
-
-        let avatar = crate::ui::widgets::CHIP_FRAME;
-        let avatar_elem = crate::ui::dispatch::STRIP_BASE + 4;
-        let avatar_focused = focus == Some(avatar_elem);
-        self.draw_avatar(p, avatar, avatar_focused);
-        crate::ui::widgets::back_control_stop_at(f, self.entry, avatar_elem, avatar);
-    }
-
-    fn draw_avatar(&self, p: Painter, r: Rect, focused: bool) {
-        let cur = crate::server::session::current();
-        let account = crate::server::session::peek().account(cur.as_ref());
-        let label = account.name.clone()
-            .unwrap_or_else(|| crate::i18n::msg::settings_account_title().to_string());
-        let initial = initial_of(&label);
-        let mut drew = false;
-        if let Some(user) = cur.as_ref() {
-            if !user.thumb.is_empty() {
-                let (t, tw, th) = crate::ui::widgets::resolve_tex_wh_on(
-                    crate::registry::current(), &user.thumb, 128, 128, 0);
-                if t != 0 {
-                    let uv = r.cover_uv(tw, th, crate::ui::Crop::Centre);
-                    p.tex_stroked(t, uv, r, r.w * 0.5, theme::TINT_WHITE, 0.0);
-                    drew = true;
-                }
-            }
-        }
-        if !drew {
-            p.rect_rimmed_w(
-                r,
-                r.w * 0.5,
-                theme::CHROME_AVATAR_TOP,
-                theme::CHROME_AVATAR_BOT,
-                theme::CHROME_AVATAR_RIM,
-                0.0,
-                theme::CHROME_AVATAR_RIM_W,
-            );
-            if initial.is_empty() {
-                crate::ui::icons::draw(p, crate::ui::icons::Icon::User, r.inset(16.0), theme::TEXT_SECONDARY);
-            } else if let Ok(cs) = std::ffi::CString::new(initial) {
-                let ty = crate::text::text_vcenter_y(22, 1, r.cy());
-                p.text_role(crate::text::FontRole::Avatar, cs.as_ptr(), r.cx(), ty, 22, theme::CHROME_AVATAR_INK, 1, 0);
-            }
-        }
-        if focused {
-            p.rring(r.inset(-3.0), r.w * 0.5 + 3.0, 3.0, theme::CARD_FOCUS_RING);
-        }
-    }
-
     fn draw_groups(&self, f: &mut DrawFrame<'_, '_, InnerHost>, p: Painter) {
         let groups = self.groups();
         let focus = f.focus.current.map(|k| k.elem);
@@ -346,30 +278,30 @@ impl ServersPage {
             let gy = CONTENT_TOP + g as f32 * GROUP_PITCH;
             let gp = if group.online { content_p } else { content_p.alpha(0.42) };
             let cy = gy + GROUP_HEADER_H * 0.5;
-            let dot = Rect::new(MARGIN_X, cy - 7.0, 14.0, 14.0);
+            let dot = Rect::new(MARGIN_X, cy - 6.0, 12.0, 12.0);
             let dot_col = if group.online {
                 ONLINE_DOT
             } else {
                 theme::with_a(theme::CHROME_TEXT, 0.35)
             };
-            gp.rrect(dot, 7.0, 7.0, dot_col);
-            let name_x = MARGIN_X + 30.0;
+            gp.rrect(dot, 6.0, 6.0, dot_col);
+            let name_x = MARGIN_X + NAME_DX;
             let name_w = draw_run(gp, &group.name, Rect::new(name_x, gy, 600.0, GROUP_HEADER_H), 32, theme::CHROME_TEXT, true);
             let detail = match (&group.version, group.online) {
                 (Some(v), true) => format!("{} · Jellyfin {}", group.url, short_version(v)),
                 (_, false) => format!("{} · {}", group.url, crate::i18n::msg::settings_servers_offline()),
                 _ => group.url.clone(),
             };
-            let detail_x = name_x + name_w + 16.0;
+            let detail_x = name_x + name_w + 22.0;
             let detail_w = draw_run(gp, &detail, Rect::new(detail_x, gy, 1200.0, GROUP_HEADER_H), 24, theme::CHROME_MUTED, false);
             if group.active {
                 let tag = crate::i18n::msg::settings_servers_active_tag().to_uppercase();
-                draw_tracked(gp, &tag, 18, theme::accent_text(), detail_x + detail_w + 18.0, cy);
+                draw_tracked(gp, &tag, 18, theme::accent_text(), detail_x + detail_w + 24.0, cy);
             }
             let circle_y = gy + CIRCLE_DY;
             for (pos, &idx) in group.profiles.iter().enumerate() {
                 let entry = match self.servers.get(idx) { Some(e) => e, None => continue };
-                let x = name_x + pos as f32 * (PROFILE_D + PROFILE_GAP);
+                let x = name_x + CIRCLE_DX + pos as f32 * (PROFILE_D + PROFILE_GAP);
                 let circle = Rect::new(x, circle_y, PROFILE_D, PROFILE_D);
                 let is_active = idx == self.active;
                 let focused = focus == Some(self.item_elem_for_server(idx, &groups));
@@ -377,24 +309,24 @@ impl ServersPage {
                 p_circle.rrect(circle, PROFILE_D * 0.5, PROFILE_D * 0.5, theme::FOCUS_PLATE);
                 let init = initial_of(&entry.user);
                 if let Ok(cs) = std::ffi::CString::new(init) {
-                    crate::ui::label::Label::new(cs.as_ptr(), 56, theme::TEXT_PRIMARY)
+                    crate::ui::label::Label::new(cs.as_ptr(), 50, theme::TEXT_PRIMARY)
                         .face(crate::text::FontRole::Avatar)
                         .h(crate::ui::label::HAlign::Center)
                         .v(crate::ui::label::VAlign::Middle)
                         .draw(p_circle, circle);
                 }
+                if focused {
+                    p_circle.rring(circle.inset(-3.0), PROFILE_D * 0.5 + 3.0, 3.0, theme::CARD_FOCUS_RING);
+                }
                 if is_active {
-                    p_circle.rring(circle.inset(-7.0), PROFILE_D * 0.5 + 7.0, 4.0, theme::accent());
-                    let badge_d = 40.0;
-                    let badge = Rect::new(circle.x + circle.w - badge_d - 4.0, circle.y + circle.h - badge_d - 4.0, badge_d, badge_d);
+                    p_circle.rring(circle, PROFILE_D * 0.5, 4.5, theme::accent());
+                    let badge_d = 38.0;
+                    let badge = Rect::new(circle.x + circle.w - badge_d - 8.0, circle.y + circle.h - badge_d - 4.0, badge_d, badge_d);
                     p_circle.rrect(badge, badge_d * 0.5, badge_d * 0.5, theme::accent());
                     crate::ui::icons::draw(p_circle, crate::ui::icons::Icon::Check,
                         badge.inset(10.0), theme::ink_on_accent());
                 }
-                if focused {
-                    p_circle.rring(circle.inset(-3.0), PROFILE_D * 0.5 + 3.0, 3.0, theme::CARD_FOCUS_RING);
-                }
-                let label_rect = Rect::new(x - 30.0, circle.y + PROFILE_D + PROFILE_LABEL_GAP, PROFILE_D + 60.0, PROFILE_LABEL_H);
+                let label_rect = Rect::new(x - 40.0, circle.y + PROFILE_D + PROFILE_LABEL_GAP, PROFILE_D + 80.0, PROFILE_LABEL_H);
                 if let Ok(cs) = std::ffi::CString::new(entry.user.as_str()) {
                     crate::ui::label::Label::new(cs.as_ptr(), 22, theme::CHROME_TEXT)
                         .face(crate::text::FontRole::InterfaceSubTight)
@@ -426,7 +358,7 @@ impl ServersPage {
             } else {
                 self.quick_label()
             };
-            draw_run(p, &text, Rect::new(r.x + 32.0, r.y, r.w - 64.0, r.h), 24, theme::CHROME_TEXT, true);
+            draw_run(p, &text, Rect::new(r.x + 24.0, r.y, r.w - 48.0, r.h), 24, theme::CHROME_TEXT, true);
         }
     }
 }
@@ -561,18 +493,14 @@ impl Screen<InnerHost> for ServersPage {
         Some(Cow::Borrowed(crate::i18n::msg::settings_title()))
     }
     fn back_control(&self, _cx: &Cx<'_, InnerHost>) -> Option<Rect> {
-        Some(crate::ui::widgets::back_control_frame())
+        Some(page_header::BACK)
     }
     fn prepare(&mut self, _b: &mut Budget, _cx: &Cx<'_, InnerHost>) {}
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, InnerHost>) {
         let p = f.painter;
-        self.draw_header(f, p);
-        if let Ok(cs) = std::ffi::CString::new(crate::i18n::msg::settings_servers_switch_copy()) {
-            crate::ui::label::Label::new(cs.as_ptr(), 28, theme::with_a(theme::CHROME_TEXT, 0.72))
-                .face(crate::text::FontRole::InterfaceSubTight)
-                .v(crate::ui::label::VAlign::Middle)
-                .draw(p, Rect::new(MARGIN_X, SUBTITLE_CY - 24.0, 1920.0 - 2.0 * MARGIN_X, 48.0));
-        }
+        page_header::draw(f, self.entry, crate::i18n::msg::settings_servers_switch(), false);
+        page_header::draw_subtitle(p, crate::i18n::msg::settings_servers_switch_copy(),
+            theme::with_a(theme::CHROME_TEXT, 0.72));
         self.draw_groups(f, p);
         self.draw_footer(f, p);
         let items = self.items();
@@ -660,6 +588,18 @@ mod tests {
             Fx::App(AppFx::Loop(req)) => Some(*req), _ => None,
         }).collect();
         assert_eq!(reqs, vec![LoopReq::JfSwitchServer(1)]);
+    }
+
+    #[test]
+    fn the_header_and_footer_follow_the_mockup_geometry() {
+        let page = ServersPage::with_servers(EntryId(0), vec![server("http://10.0.0.2:8096", "a")], 0);
+        assert_eq!((page_header::BACK.x, page_header::BACK.y, page_header::BACK.w, page_header::BACK.h),
+            (45.0, 19.0, 68.0, 68.0));
+        let items = page.items();
+        let add = items.iter().find(|i| i.action == ItemAction::Add).unwrap();
+        let quick = items.iter().find(|i| i.action == ItemAction::Quick).unwrap();
+        assert_eq!((add.rect.x, add.rect.y, add.rect.w, add.rect.h), (48.0, 942.0, 296.0, 72.0));
+        assert_eq!((quick.rect.x, quick.rect.y, quick.rect.w, quick.rect.h), (366.0, 942.0, 478.0, 72.0));
     }
 
     #[test]

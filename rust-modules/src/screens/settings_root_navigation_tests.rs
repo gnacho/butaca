@@ -50,11 +50,11 @@ fn the_root_is_the_mockups_seven_sections_one_at_a_time() {
     let rows = |root: &RootPage| -> usize {
         root.table.sections.iter().map(|s| s.rows.len()).sum()
     };
-    assert_eq!(rows(&root), 3, "server switch, add another server, disconnect");
+    assert_eq!(rows(&root), 2, "profile and server, disconnect");
     assert!(root.table.sections.iter().all(|s| s.header.is_empty()),
         "the section name is the page's own h2");
     let want = [
-        (Group::Account, 3usize),
+        (Group::Account, 2),
         (Group::Appearance, 0),
         (Group::Home, 2),      // show recently added, show collections
         (Group::Playback, 6),  // quality, direct play, audio sync, next episode, window, skip
@@ -152,27 +152,6 @@ fn a_pop_from_servers_restores_focus_to_the_row_that_opened_it() {
     assert_eq!(reseat, Some(server_row));
 }
 
-#[test]
-fn add_server_requests_the_password_sign_in_without_pushing_a_settings_page() {
-    let _g = crate::testlock::serial();
-    let _sess = scratch_session("root-quick-connect");
-    let mut root = RootPage::new(EntryId(0));
-    root.show_section(Group::Account);
-    let mut out = Vec::new();
-    let mut present = Present::new();
-    let mut fx = Effects::new(&mut out, MachineId::Instance(InstanceId(0)), &mut present);
-    root.activate(row_of(&root, crate::i18n::msg::settings_servers_add()) as usize, &mut fx);
-    let requests: Vec<_> = out
-        .iter()
-        .filter_map(|st| match &st.fx {
-            Fx::App(AppFx::Loop(req)) => Some(*req),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(requests, vec![LoopReq::JfAddServer]);
-    assert!(!out.iter().any(|st| matches!(st.fx, Fx::Nav(_))));
-}
-
 /// The page's one navigation row pushes the page the family already had, and the account
 /// rows still go through the loop's own requests.
 #[test]
@@ -180,7 +159,7 @@ fn navigation_rows_push_their_existing_pages_and_sign_out_disconnects() {
     let _g = crate::testlock::serial();
     let _sess = scratch_session("root-preference-actions");
     for (label, wanted) in [
-        (crate::i18n::msg::settings_servers_switch(), SettingsPage::Servers),
+        (crate::i18n::msg::settings_servers_manage(), SettingsPage::Servers),
     ] {
         let mut root = RootPage::new(EntryId(0));
         let mut out = Vec::new();

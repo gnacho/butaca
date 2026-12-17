@@ -474,15 +474,16 @@ fn back_leaves_the_quick_connect_form_after_its_poll_died() {
     open_settings(&mut d);
     let mut walk = SettingsWalk { d: &mut d, rig: &mut rig, t: 1 };
     walk.settle();
-    // The root opens on Cuenta y servidor's first row (*Cambiar servidor o perfil*); one DOWN
-    // reaches *Añadir servidor*, whose OK asks the loop for the password form. The Quick Connect
-    // form is reached from the form's own code row (armed here the same way).
-    walk.press(Key::Down);
+    // The root opens on Cuenta y servidor's first row (*Perfil y servidor*), whose OK opens the
+    // servers page. With no configured servers its first item is *+ Añadir servidor*. The Quick
+    // Connect form is reached from the servers page's own pill (armed here the same way).
+    walk.press(Key::Ok);
+    assert_eq!(overlay_word(walk.d), Some("servers"), "OK opened the server picker");
     walk.press(Key::Ok);
     assert_eq!(
         walk.rig.take_reqs(),
         vec![LoopReq::JfAddServer],
-        "the account section's add row asks the loop for the address-and-account form"
+        "the servers page's first pill asks the loop for the address-and-account form"
     );
     crate::jellyfin::quick_connect::set_add_mode(true);
     nav_push(walk.d, AppArg::Login);
@@ -496,7 +497,7 @@ fn back_leaves_the_quick_connect_form_after_its_poll_died() {
     walk.press(Key::Back);
     assert_eq!(walk.d.top_screen().map(|s| s.name()), Some("home"), "BACK left the form");
     assert!(settings_up(walk.d), "the surface is back");
-    assert_eq!(overlay_word(walk.d), Some("settings"), "at its own root");
+    assert_eq!(overlay_word(walk.d), Some("servers"), "on the page that asked");
     assert_eq!(
         crate::jellyfin::quick_connect::phase(),
         crate::jellyfin::quick_connect::Phase::Editing,
