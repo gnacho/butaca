@@ -1,9 +1,9 @@
 {
-  "expected": "0x6fe7eaaeb62066d9",
+  "expected": "0xc4484559dc4a08d5",
   "first_frame": 1,
   "from_state_fp": 13135518034671178006,
-  "got": "0x0a00a382be5f669b",
+  "got": "0xbf9792dce4d7ad3f",
   "preceding_event_kinds": [],
-  "reason": "the bar drops the duplicate settings disc and the Search disc moves beside the profile chip; the profile chip keeps the server/profile menu",
+  "reason": "chrome top bar moved: menu left-aligned after the wordmark, search and settings discs beside the profile chip, no Search pill",
   "to_state_fp": 13135518034671178006
 }

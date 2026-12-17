@@ -2490,8 +2490,14 @@ pub(crate) const CHIP_FRAME: Rect = Rect::new(
 /// (`#topbar` discs 56, gap 16), on the bar's own line, left of the profile chip.
 pub(crate) const TOP_DISC_D: f32 = CHIP_D;
 pub(crate) const TOP_DISC_GAP: f32 = CLOCK_GAP;
-pub(crate) const SEARCH_DISC_FRAME: Rect = Rect::new(
+pub(crate) const SETTINGS_DISC_FRAME: Rect = Rect::new(
     CHIP_FRAME.x - TOP_DISC_GAP - TOP_DISC_D,
+    TOP_BAR_LINE_Y,
+    TOP_DISC_D,
+    TOP_DISC_D,
+);
+pub(crate) const SEARCH_DISC_FRAME: Rect = Rect::new(
+    SETTINGS_DISC_FRAME.x - TOP_DISC_GAP - TOP_DISC_D,
     TOP_BAR_LINE_Y,
     TOP_DISC_D,
     TOP_DISC_D,
@@ -5997,6 +6003,7 @@ pub(crate) fn overscan_rects(out: &mut Vec<(&'static str, Rect)>) {
         ),
     ));
     out.push(("search disc", SEARCH_DISC_FRAME));
+    out.push(("settings disc", SETTINGS_DISC_FRAME));
     out.push(("profile chip", CHIP_FRAME));
     out.push(("profile chip, focused capsule", CHIP_CAP_MAX));
 }

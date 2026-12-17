@@ -1435,9 +1435,15 @@ impl Rig<AppHost> for Bridge {
         let focus_elem = parts.focus.current.map(|key| key.elem);
         let search_lit = focus_elem == Some(crate::ui::dispatch::STRIP_BASE + 3)
             || matches!(arg, AppArg::Search);
+        let settings_lit = focus_elem == Some(crate::screens::registry::CHROME_SETTINGS_ELEM)
+            || self.chrome.settings_mode();
         crate::ui::widgets::draw_bar_disc(
             p, search_lit, crate::ui::icons::Icon::Search,
             crate::ui::widgets::SEARCH_DISC_FRAME,
+        );
+        crate::ui::widgets::draw_bar_disc(
+            p, settings_lit, crate::ui::icons::Icon::Settings,
+            crate::ui::widgets::SETTINGS_DISC_FRAME,
         );
         crate::ui::widgets::profile_chip_with(p, chrome.profile, chrome.chip_expand, bar_face);
         // The mockup's clock: 17px/700 `--muted`, right-aligned on the 72px margin, centred on the

@@ -1,9 +1,9 @@
 {
-  "expected": "0x5bc15b0030b65e8d",
-  "first_frame": 1,
+  "expected": "0x3c9a83c513259350",
+  "first_frame": 36,
   "from_state_fp": 13135518034671178006,
-  "got": "0xde935e6c0293dfdf",
+  "got": "0x0d25443f2f3f9670",
   "preceding_event_kinds": [],
-  "reason": "the bar drops the duplicate settings disc and the Search disc moves beside the profile chip; the profile chip keeps the server/profile menu",
+  "reason": "the Settings bar keeps the Home icon again (owner, 2026-12-16)",
   "to_state_fp": 13135518034671178006
 }

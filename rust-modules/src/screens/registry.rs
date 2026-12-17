@@ -1257,10 +1257,6 @@ pub(crate) enum LoopReq {
     /// software, and LG requires the privacy notice to be readable in the app rather than only on
     /// the store listing.
     AccountSettings,
-    /// **The account menu's *Cambiar servidor o perfil*** (2026-12-14): PRESENTS the Settings
-    /// surface rooted at its server-and-profile page — one place to change who is watching and on
-    /// which server, instead of a second copy of that list inside the menu.
-    AccountServers,
     /// Lab builds only, and it changes no route: the tester stays where they were and the toast
     /// says what happened.
     AccountSendDiagnostics,
