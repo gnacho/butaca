@@ -1000,8 +1000,16 @@
   "description": "Account menu: the line under the Switch server or profile row."
  },
  "settings.servers.switch_copy": {
-  "value": "Choose who is watching and on which server. Each server keeps its own sign-in.",
+  "value": "Choose who is watching and on which server. Each server keeps its own profiles and sign-ins.",
   "description": "Settings: the Switch server or profile page's subtitle."
+ },
+ "settings.servers.offline": {
+  "value": "Not connected",
+  "description": "Settings: the server/profile page's server line when the server is not reachable."
+ },
+ "settings.servers.quick_code": {
+  "value": "code",
+  "description": "Settings: the Quick Connect button's suffix before the pairing code."
  },
  "settings.servers.disconnect_question": {
   "value": "Disconnect from this server?",

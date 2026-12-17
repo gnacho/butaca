@@ -1379,15 +1379,25 @@ impl Rig<AppHost> for Bridge {
         if arg.chrome() == crate::ui::machine::Chrome::Clock {
             if !crate::route::show_clock() { return; }
             let p = crate::ui::Painter::root().alpha(nav.chrome_alpha);
-            // **The barless clock is the reference's OWN**: 28px and near-white, because it sits on
-            // the artwork, not on the bar's plate (at the bar's 17px `--muted` it disappeared into
-            // the poster).
-            draw_clock(p, crate::ui::Rect::new(
-                crate::ui::consts::SCR_W - crate::ui::consts::MARGIN_X - 96.0,
-                crate::ui::consts::MARGIN_Y,
-                96.0,
-                crate::ui::widgets::back_disc_h(),
-            ), crate::ui::theme::size::BODY, crate::ui::theme::TEXT_SECONDARY);
+            if nav.surface_open {
+                // A surface page with its own top bar (Cambiar servidor o perfil) keeps the clock
+                // on the shared bar's own line, beside its Search disc and avatar.
+                draw_clock(p, crate::ui::Rect::new(
+                    crate::ui::consts::SCR_W - crate::ui::widgets::CHROME_MARGIN_X - crate::ui::widgets::CLOCK_W,
+                    crate::ui::widgets::TOP_BAR_LINE_Y,
+                    crate::ui::widgets::CLOCK_W,
+                    crate::ui::widgets::CHIP_D,
+                ), 26, crate::ui::theme::CHROME_MUTED);
+            } else {
+                // **The barless clock is the reference's OWN**: 28px and near-white, because it
+                // sits on the artwork, not on the bar's plate.
+                draw_clock(p, crate::ui::Rect::new(
+                    crate::ui::consts::SCR_W - crate::ui::consts::MARGIN_X - 96.0,
+                    crate::ui::consts::MARGIN_Y,
+                    96.0,
+                    crate::ui::widgets::back_disc_h(),
+                ), crate::ui::theme::size::BODY, crate::ui::theme::TEXT_SECONDARY);
+            }
             return;
         }
         let Some(glass) = glass else { return };

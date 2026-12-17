@@ -1,9 +1,17 @@
 {
-  "expected": "0xf83ff516114d743b",
-  "first_frame": 27,
+  "adopted_inputs": [
+    {
+      "expected": "0x427dd2e4080f9e38",
+      "frame": 651,
+      "got": "0x0c8128428adb81bb",
+      "reason": "changed",
+      "resolution": "focus",
+      "resolution_index": 0
+    }
+  ],
+  "first_frame": null,
   "from_state_fp": 13135518034671178006,
-  "got": "0x7d30f1362725fc66",
-  "preceding_event_kinds": [],
-  "reason": "the settings rail keeps a side margin, marks selection with a small accent column and merges Cuenta and servidor into one section",
+  "reason": "the server/profile page now draws its own profile circles and footer buttons, so the recorded pointer resolution on that page moved; state, lands and effects graded identical",
+  "state_divergence": false,
   "to_state_fp": 13135518034671178006
 }
