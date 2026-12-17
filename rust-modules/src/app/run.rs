@@ -1967,6 +1967,9 @@ fn loop_requests(app: &mut App) {
             crate::screens::registry::LoopReq::AccountSettings => {
                 super::bridge::open_settings(&mut app.pages);
             }
+            crate::screens::registry::LoopReq::AccountServers => {
+                super::bridge::open_settings_at(&mut app.pages, crate::screens::family::SettingsPage::Servers);
+            }
             // `ps` is threaded rather than read from a global (lane D's lab gate: `player::diag`
             // has taken a `&PlaybackSession` since phase 9, and `lab::request_upload` with it).
             crate::screens::registry::LoopReq::AccountSendDiagnostics => {

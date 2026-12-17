@@ -690,7 +690,7 @@ mod tests {
             // 28px line on 2026-11-23. Page CONTENT keeps the safe area; these two renderer
             // regions are the sole exception and are audited against the mockup instead.
             if name.starts_with("top tab") || name.starts_with("profile chip")
-                || name == "search disc" || name == "settings disc"
+                || name == "search disc"
             {
                 continue;
             }

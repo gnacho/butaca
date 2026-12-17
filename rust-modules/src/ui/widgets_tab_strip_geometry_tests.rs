@@ -40,13 +40,12 @@ fn the_top_bar_is_the_supplied_mockups_own_geometry() {
     assert!((g.track.y - 20.0).abs() < 0.01);
     assert!((g.track.h - 72.0).abs() < 0.01);
 
-    // The bar's right-hand discs: Search and Settings, 56px circles 16 apart, left of the chip.
-    assert_eq!(SEARCH_DISC_FRAME.x, 1546.0);
-    assert_eq!(SETTINGS_DISC_FRAME.x, 1618.0);
-    assert_eq!(SEARCH_DISC_FRAME.x + SEARCH_DISC_FRAME.w + 16.0, SETTINGS_DISC_FRAME.x);
-    assert_eq!(SETTINGS_DISC_FRAME.x + SETTINGS_DISC_FRAME.w + 16.0, CHIP_FRAME.x);
-    assert_eq!(SETTINGS_DISC_FRAME.y, TOP_BAR_LINE_Y);
-    assert_eq!(SETTINGS_DISC_FRAME.w, 56.0);
+    // The bar's right-hand Search disc sits beside the profile chip (the profile chip opens the
+    // server/profile menu and the settings row); the separate settings disc is gone.
+    assert_eq!(SEARCH_DISC_FRAME.x, 1618.0);
+    assert_eq!(SEARCH_DISC_FRAME.x + SEARCH_DISC_FRAME.w + 16.0, CHIP_FRAME.x);
+    assert_eq!(SEARCH_DISC_FRAME.y, TOP_BAR_LINE_Y);
+    assert_eq!(SEARCH_DISC_FRAME.w, 56.0);
 }
 
 #[test]

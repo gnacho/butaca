@@ -1257,6 +1257,9 @@ pub(crate) enum LoopReq {
     /// software, and LG requires the privacy notice to be readable in the app rather than only on
     /// the store listing.
     AccountSettings,
+    /// The account menu's *Cambiar servidor o perfil*: PRESENTS the Settings surface rooted at its
+    /// server-and-profile page, the one place to switch server/profile or add a new server.
+    AccountServers,
     /// Lab builds only, and it changes no route: the tester stays where they were and the toast
     /// says what happened.
     AccountSendDiagnostics,

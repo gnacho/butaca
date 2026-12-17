@@ -368,8 +368,7 @@ fn library_publishes_the_actual_container_strip() {
     bridge.capture_chrome(&mut dispatcher);
     let base = crate::ui::dispatch::STRIP_BASE;
     assert_eq!(dispatcher.nav.tabs.strip.iter().map(|member| member.elem).collect::<Vec<_>>(),
-        vec![base + 4, base, base + 1, base + 2, base + 6, base + 3,
-            crate::screens::registry::CHROME_SETTINGS_ELEM]);
+        vec![base + 4, base, base + 1, base + 2, base + 6, base + 3]);
     assert_eq!(dispatcher.nav.tabs.strip_fallback, Some(base));
 }
 
@@ -388,8 +387,7 @@ fn favorites_publishes_the_container_strip_with_its_own_pill() {
     bridge.capture_chrome(&mut dispatcher);
     let base = crate::ui::dispatch::STRIP_BASE;
     assert_eq!(dispatcher.nav.tabs.strip.iter().map(|member| member.elem).collect::<Vec<_>>(),
-        vec![base + 4, base, base + 1, base + 2, base + 6, base + 3,
-            crate::screens::registry::CHROME_SETTINGS_ELEM]);
+        vec![base + 4, base, base + 1, base + 2, base + 6, base + 3]);
     assert_eq!(dispatcher.nav.tabs.strip_fallback, Some(base + 6),
         "Favorites is the selected destination, not Home");
 }
