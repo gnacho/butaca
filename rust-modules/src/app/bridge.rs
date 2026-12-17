@@ -1369,7 +1369,8 @@ fn clock_text() -> std::ffi::CString {
 impl Rig<AppHost> for Bridge {
     fn draw_chrome(&mut self, arg: &AppArg, parts: &CxParts<u32>,
         nav: crate::ui::screen::NavPresentation,
-        glass: Option<&mut crate::ui::frame::glass::GlassPlan>) {
+        glass: Option<&mut crate::ui::frame::glass::GlassPlan>,
+        back: Option<crate::ui::Rect>) {
         if !Self::draws_chrome_for(arg) { return; }
         // **A page without the bar still tells the time** (the reference's Detail and Series): it
         // gets the clock and nothing else. The clock stays the APP's — this file reads
@@ -1379,21 +1380,15 @@ impl Rig<AppHost> for Bridge {
         if arg.chrome() == crate::ui::machine::Chrome::Clock {
             if !crate::route::show_clock() { return; }
             let p = crate::ui::Painter::root().alpha(nav.chrome_alpha);
-            if nav.surface_open {
-                // A surface page with its own top bar (Cambiar servidor o perfil) keeps the clock
-                // on the mockup header's own line, beside its Search disc and avatar.
-                draw_clock(p, crate::ui::page_header::clock_frame(),
-                    crate::ui::page_header::CLOCK_SZ, crate::ui::theme::CHROME_MUTED);
-            } else {
-                // **The barless clock is the reference's OWN**: 28px and near-white, because it
-                // sits on the artwork, not on the bar's plate.
-                draw_clock(p, crate::ui::Rect::new(
-                    crate::ui::consts::SCR_W - crate::ui::consts::MARGIN_X - 96.0,
-                    crate::ui::consts::MARGIN_Y,
-                    96.0,
-                    crate::ui::widgets::back_disc_h(),
-                ), crate::ui::theme::size::BODY, crate::ui::theme::TEXT_SECONDARY);
-            }
+            // **The barless clock is the reference's OWN**: 28px and near-white, because it
+            // sits on the artwork, not on the bar's plate (at the bar's 17px `--muted` it disappeared into
+            // the poster).
+            draw_clock(p, crate::ui::Rect::new(
+                crate::ui::consts::SCR_W - crate::ui::consts::MARGIN_X - 96.0,
+                crate::ui::consts::MARGIN_Y,
+                96.0,
+                crate::ui::widgets::back_disc_h(),
+            ), crate::ui::theme::size::BODY, crate::ui::theme::TEXT_SECONDARY);
             return;
         }
         let Some(glass) = glass else { return };
@@ -1445,6 +1440,10 @@ impl Rig<AppHost> for Bridge {
             p, search_lit, crate::ui::icons::Icon::Search,
             crate::ui::widgets::SEARCH_DISC_FRAME,
         );
+        if back.is_some() {
+            let back_focused = focus_elem == Some(crate::screens::registry::HEADER_CRUMB);
+            crate::ui::page_header::draw_back_disc(p, back_focused);
+        }
         crate::ui::widgets::profile_chip_with(p, chrome.profile, chrome.chip_expand, bar_face);
         // The mockup's clock: 17px/700 `--muted`, right-aligned on the 72px margin, centred on the
         // bar's line. The chip sits one gap left of it (Settings moved into the profile menu, #503).
@@ -2636,6 +2635,9 @@ pub(crate) fn follow_auth_landing(pages: &mut Dispatcher<AppHost>, bridge: &mut 
     // chain below is unchanged there.
     if crate::jellyfin::signin::take_ready() {
         crate::jellyfin::signin::set_add_mode(false);
+        // A server added from Settings is a page inside the Settings surface: dismiss the
+        // surface so the landing is Home, not the Settings family still showing the form.
+        dismiss_surfaces(pages);
         super::boot::activate_server_owned(bridge);
         nav_root_if_unsettled(pages, AppArg::Home);
         return;
@@ -2644,6 +2646,7 @@ pub(crate) fn follow_auth_landing(pages: &mut Dispatcher<AppHost>, bridge: &mut 
     // and persisted the config, so reset the stores and land on Home.
     if crate::jellyfin::quick_connect::take_ready() {
         crate::jellyfin::quick_connect::set_add_mode(false);
+        dismiss_surfaces(pages);
         super::boot::activate_server_owned(bridge);
         nav_root_if_unsettled(pages, AppArg::Home);
         return;

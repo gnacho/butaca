@@ -1,8 +1,8 @@
-//! **Cambiar servidor o perfil** — the Settings surface's server-and-profile page, redrawn 1:1
-//! from the supplied mockup captures: a barless page with its own header (Back, Home, title,
-//! Search, profile avatar and the app clock), a subtitle, one block per configured server with
-//! its profile circles (the active profile wears the accent ring and the tick badge), offline
-//! servers dimmed, and a footer with *+ Añadir servidor* and *Conexión rápida*.
+//! **Cambiar servidor o perfil** — the Settings surface's server-and-profile page: it keeps the
+//! app's existing shared top bar (with a Back disc in its free left corner), then a title and
+//! subtitle, one block per configured server with its profile circles (the active profile wears
+//! the accent ring and the tick badge), offline servers dimmed, and a footer with *+ Añadir
+//! servidor* and *Conexión rápida*.
 
 use std::borrow::Cow;
 
@@ -10,7 +10,7 @@ use crate::jellyfin::boot::ServerEntry;
 use crate::ui::frame::Budget;
 use crate::ui::machine::{
     Canon, Cx, Effects, EntryId, FocusKey, Fx, GroupId, Handled, LogicalState, Machine,
-    NavOpKind,
+    NavOp, NavOpKind,
 };
 use crate::ui::screen::{
     Activate, At, AxisMask, Dir, DrawFrame, EdgeRule, ElemKind, FocusSource, Focusable, GroupKind,
@@ -18,7 +18,7 @@ use crate::ui::screen::{
 };
 use crate::ui::{page_header, theme, Painter, Rect};
 
-use super::family::InnerHost;
+use super::family::{InnerHost, SettingsPage};
 use super::registry::{AppFx, LoopReq};
 
 const MARGIN_X: f32 = page_header::MARGIN_X;
@@ -242,8 +242,16 @@ impl ServersPage {
     fn activate(&mut self, elem: u32, fx: &mut Effects<'_, InnerHost>) {
         let kind = self.items().into_iter().find(|i| i.elem == elem).map(|i| i.action);
         match kind {
-            Some(ItemAction::Add) => fx.push(Fx::App(AppFx::Loop(LoopReq::JfAddServer))),
-            Some(ItemAction::Quick) => fx.push(Fx::App(AppFx::Loop(LoopReq::JfQuickConnect))),
+            Some(ItemAction::Add) => {
+                crate::jellyfin::signin::set_add_mode(true);
+                crate::jellyfin::quick_connect::set_add_mode(false);
+                fx.push(Fx::Nav(NavOp::Push(SettingsPage::AddServer)));
+            }
+            Some(ItemAction::Quick) => {
+                crate::jellyfin::quick_connect::set_add_mode(true);
+                crate::jellyfin::signin::set_add_mode(false);
+                fx.push(Fx::Nav(NavOp::Push(SettingsPage::AddServer)));
+            }
             Some(ItemAction::Switch(idx)) => fx.push(Fx::App(AppFx::Loop(LoopReq::JfSwitchServer(idx)))),
             None => {}
         }
@@ -489,8 +497,8 @@ impl Screen<InnerHost> for ServersPage {
     fn state(&self) -> &dyn LogicalState {
         &self.state
     }
-    fn chrome_override(&self) -> Option<crate::ui::machine::Chrome> {
-        Some(crate::ui::machine::Chrome::None)
+    fn chrome_back(&self) -> Option<Rect> {
+        Some(page_header::BACK)
     }
     fn crumb(&self, _cx: &Cx<'_, InnerHost>) -> Option<Cow<'_, str>> {
         Some(Cow::Borrowed(crate::i18n::msg::settings_title()))
@@ -500,8 +508,9 @@ impl Screen<InnerHost> for ServersPage {
     }
     fn prepare(&mut self, _b: &mut Budget, _cx: &Cx<'_, InnerHost>) {}
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, InnerHost>) {
+        page_header::draw_back_stop(f, self.entry);
         let p = f.painter;
-        page_header::draw(f, self.entry, crate::i18n::msg::settings_servers_switch(), true);
+        page_header::draw_title(p, crate::i18n::msg::settings_servers_switch());
         page_header::draw_subtitle(p, crate::i18n::msg::settings_servers_switch_copy(),
             theme::with_a(theme::CHROME_TEXT, 0.72));
         self.draw_groups(f, p);
@@ -597,32 +606,49 @@ mod tests {
     fn the_header_and_footer_follow_the_mockup_geometry() {
         let page = ServersPage::with_servers(EntryId(0), vec![server("http://10.0.0.2:8096", "a")], 0);
         assert_eq!((page_header::BACK.x, page_header::BACK.y, page_header::BACK.w, page_header::BACK.h),
-            (45.0, 19.0, 68.0, 68.0));
+            (72.0, 28.0, 56.0, 56.0));
         let items = page.items();
         let add = items.iter().find(|i| i.action == ItemAction::Add).unwrap();
         let quick = items.iter().find(|i| i.action == ItemAction::Quick).unwrap();
-        assert_eq!((add.rect.x, add.rect.y, add.rect.w, add.rect.h), (48.0, 942.0, 296.0, 72.0));
-        assert_eq!((quick.rect.x, quick.rect.y, quick.rect.w, quick.rect.h), (366.0, 942.0, 478.0, 72.0));
+        assert_eq!((add.rect.x, add.rect.y, add.rect.w, add.rect.h), (72.0, 942.0, 296.0, 72.0));
+        assert_eq!((quick.rect.x, quick.rect.y, quick.rect.w, quick.rect.h), (390.0, 942.0, 478.0, 72.0));
     }
 
     #[test]
-    fn footer_buttons_request_add_and_quick_connect() {
+    fn footer_buttons_open_the_add_server_page_in_the_surface() {
+        let _serial = crate::testlock::serial();
+        let _modes = ResetModes::new();
         let mut page = ServersPage::with_servers(EntryId(0), vec![server("http://10.0.0.2:8096", "a")], 0);
         let mut out = Vec::new();
         let mut present = Present::new();
         let mut fx = Effects::new(&mut out, MachineId::Instance(InstanceId(0)), &mut present);
         page.activate(1, &mut fx);
-        let reqs: Vec<_> = out.iter().filter_map(|st| match &st.fx {
-            Fx::App(AppFx::Loop(req)) => Some(*req), _ => None,
-        }).collect();
-        assert_eq!(reqs, vec![LoopReq::JfAddServer]);
+        assert!(out.iter().any(|st| matches!(st.fx, Fx::Nav(NavOp::Push(SettingsPage::AddServer)))),
+            "the add pill pushes the add page inside Settings");
+        assert!(crate::jellyfin::signin::add_mode(), "password add mode is armed");
+        assert!(!crate::jellyfin::quick_connect::add_mode(), "quick connect is disarmed");
         out.clear();
         let mut present2 = Present::new();
         let mut fx2 = Effects::new(&mut out, MachineId::Instance(InstanceId(0)), &mut present2);
         page.activate(2, &mut fx2);
-        let reqs: Vec<_> = out.iter().filter_map(|st| match &st.fx {
-            Fx::App(AppFx::Loop(req)) => Some(*req), _ => None,
-        }).collect();
-        assert_eq!(reqs, vec![LoopReq::JfQuickConnect]);
+        assert!(out.iter().any(|st| matches!(st.fx, Fx::Nav(NavOp::Push(SettingsPage::AddServer)))),
+            "the quick pill pushes the add page inside Settings");
+        assert!(crate::jellyfin::quick_connect::add_mode(), "quick connect mode is armed");
+        assert!(!crate::jellyfin::signin::add_mode(), "password add mode is disarmed");
+    }
+
+    struct ResetModes;
+    impl ResetModes {
+        fn new() -> Self {
+            crate::jellyfin::signin::set_add_mode(false);
+            crate::jellyfin::quick_connect::set_add_mode(false);
+            Self
+        }
+    }
+    impl Drop for ResetModes {
+        fn drop(&mut self) {
+            crate::jellyfin::signin::set_add_mode(false);
+            crate::jellyfin::quick_connect::set_add_mode(false);
+        }
     }
 }

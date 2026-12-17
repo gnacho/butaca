@@ -263,12 +263,10 @@ fn clicking_home_asks_the_application_to_retire_the_route() {
     );
 }
 
-/// **Entering the servers page from the Settings root must not paint the shared tab bar over
-/// its own mockup header.** The surface's chrome follows its top page: the root keeps the
-/// argument's bar, the servers page declares `Chrome::None` and takes the strip out of the focus
-/// model, and the pointer Back disc pops back to the root.
+/// The servers page keeps the existing shared bar (the Settings root's chrome), adds its own
+/// Back disc in the bar's left corner, and that Back disc pops back to the root.
 #[test]
-fn the_servers_page_drops_the_shared_bar_and_its_back_disc_pops() {
+fn the_servers_page_keeps_the_shared_bar_and_its_back_disc_pops() {
     let _g = crate::testlock::serial();
     let _sess = scratch_session("surface-servers-chrome");
     let mut s = RouteSurface::new(
@@ -281,22 +279,26 @@ fn the_servers_page_drops_the_shared_bar_and_its_back_disc_pops() {
     step(&mut s, ScreenEvent::Mount, None);
     assert_eq!(Screen::<InnerHost>::chrome_override(&s), None, "root keeps the shared bar");
     assert!(Screen::<InnerHost>::strip_reachable(&s), "root's bar is reachable");
+    assert!(Screen::<InnerHost>::chrome_back(&s).is_none(), "root has no Back disc");
 
     forwarded(&mut s, Fx::Nav(NavOp::Push(SettingsPage::Servers)));
     assert_eq!(s.inner.depth(), 2);
     assert_eq!(
         Screen::<InnerHost>::chrome_override(&s),
-        Some(crate::ui::machine::Chrome::None),
-        "the servers page draws its own header, so the shared bar is off"
+        None,
+        "the servers page keeps the shared bar"
     );
     assert!(
-        !Screen::<InnerHost>::strip_reachable(&s),
-        "and an invisible bar must not take the arrows"
+        Screen::<InnerHost>::strip_reachable(&s),
+        "and the bar's pills stay reachable"
     );
+    let back = Screen::<InnerHost>::chrome_back(&s).expect("servers page asks for a Back disc");
+    assert_eq!((back.x, back.y, back.w, back.h),
+        (crate::ui::page_header::BACK.x, crate::ui::page_header::BACK.y,
+         crate::ui::page_header::BACK.w, crate::ui::page_header::BACK.h));
 
     step(&mut s, ScreenEvent::Activate(crate::screens::registry::HEADER_CRUMB), None);
     assert_eq!(s.inner.depth(), 1, "the header's Back disc popped the inner stack");
     assert_eq!(name(&s), word::SETTINGS, "and landed back on the Settings root");
-    assert_eq!(Screen::<InnerHost>::chrome_override(&s), None, "root gets its bar back");
-    assert!(Screen::<InnerHost>::strip_reachable(&s));
+    assert!(Screen::<InnerHost>::chrome_back(&s).is_none());
 }

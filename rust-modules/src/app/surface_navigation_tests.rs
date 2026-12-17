@@ -438,22 +438,15 @@ fn back_leaves_the_add_server_form_that_settings_pushed() {
     assert!(settings_up(walk.d));
     walk.press(Key::Ok);
     assert_eq!(overlay_word(walk.d), Some("servers"), "OK opened the server picker");
-    // With no configured servers the picker's first row is *Add by password*.
+    // With no configured servers the picker's first item is *+ Añadir servidor*, which pushes the
+    // add page inside the Settings surface with the password mode armed.
     walk.press(Key::Ok);
-    assert_eq!(
-        walk.rig.take_reqs(),
-        vec![LoopReq::JfAddServer],
-        "the add row asks the loop for the password form"
-    );
-    // The loop's own arm, verbatim: arm add mode, PUSH the form over the surface.
-    crate::jellyfin::signin::set_add_mode(true);
-    nav_push(walk.d, AppArg::Login);
-    walk.settle();
-    assert_eq!(walk.d.top_screen().map(|s| s.name()), Some("login"), "the form is up over Settings");
+    assert_eq!(overlay_word(walk.d), Some("login"), "the add page is up inside Settings");
+    assert!(crate::jellyfin::signin::add_mode(), "add-server mode is armed");
+    assert!(!crate::jellyfin::quick_connect::add_mode(), "quick connect is disarmed");
 
     walk.press(Key::Back);
-    assert_eq!(walk.d.top_screen().map(|s| s.name()), Some("home"), "BACK left the form");
-    assert!(settings_up(walk.d), "and the surface it was pushed over is back");
+    assert!(settings_up(walk.d), "the surface stays up");
     assert_eq!(overlay_word(walk.d), Some("servers"), "on the page that asked");
     assert!(!crate::jellyfin::signin::add_mode(), "add-server mode is disarmed");
 }
@@ -475,27 +468,20 @@ fn back_leaves_the_quick_connect_form_after_its_poll_died() {
     let mut walk = SettingsWalk { d: &mut d, rig: &mut rig, t: 1 };
     walk.settle();
     // The root opens on Cuenta y servidor's first row (*Perfil y servidor*), whose OK opens the
-    // servers page. With no configured servers its first item is *+ Añadir servidor*. The Quick
-    // Connect form is reached from the servers page's own pill (armed here the same way).
+    // servers page. With no configured servers its items are *+ Añadir servidor* and *Conexión
+    // rápida*; RIGHT reaches the quick pill, whose OK pushes the add page in quick mode.
     walk.press(Key::Ok);
     assert_eq!(overlay_word(walk.d), Some("servers"), "OK opened the server picker");
+    walk.press(Key::Right);
     walk.press(Key::Ok);
-    assert_eq!(
-        walk.rig.take_reqs(),
-        vec![LoopReq::JfAddServer],
-        "the servers page's first pill asks the loop for the address-and-account form"
-    );
-    crate::jellyfin::quick_connect::set_add_mode(true);
-    nav_push(walk.d, AppArg::Login);
-    walk.settle();
-    assert_eq!(walk.d.top_screen().map(|s| s.name()), Some("login"));
+    assert_eq!(overlay_word(walk.d), Some("login"), "the quick form is up inside Settings");
+    assert!(crate::jellyfin::quick_connect::add_mode(), "quick connect is armed");
 
     // What the worker's cancelled poll leaves behind.
     crate::jellyfin::quick_connect::set_phase_for_test(
         crate::jellyfin::quick_connect::Phase::Failed(crate::jellyfin::quick_connect::Fail::TimedOut),
     );
     walk.press(Key::Back);
-    assert_eq!(walk.d.top_screen().map(|s| s.name()), Some("home"), "BACK left the form");
     assert!(settings_up(walk.d), "the surface is back");
     assert_eq!(overlay_word(walk.d), Some("servers"), "on the page that asked");
     assert_eq!(
