@@ -397,10 +397,8 @@ pub trait Rig<H: Host> {
     /// `None` (the default, and every fixture) leaves the captured answer in place.
     fn strip_fallback(&self, _arg: &H::Arg) -> Option<H::Elem> { None }
     /// Shared chrome draws after its page and before surfaces, using a captured vocabulary.
-    /// `back` is the shared-bar Back disc box when the surface's top page asks for one.
     fn draw_chrome(&mut self, _arg: &H::Arg, _parts: &CxParts<H::Elem>,
-        _nav: super::screen::NavPresentation, _glass: Option<&mut super::frame::glass::GlassPlan>,
-        _back: Option<Rect>) {}
+        _nav: super::screen::NavPresentation, _glass: Option<&mut super::frame::glass::GlassPlan>) {}
     /// The captured shared-chrome publication this frame for a `Scrim::lift` that redraws part of
     /// that bar over a surface's dim (spec phase 12, PX-WIDGETS; today's one caller is the account
     /// menu's chip lift). [`scrim_lift_read`] combines this borrow with the material published by
@@ -1623,7 +1621,7 @@ where
                         chrome_parts.focus = input.engine.read(chrome_parts.owner);
                         drop(page_cx);
                         let _chrome_layer = backdrop::layer(Z::CHROME, true);
-                        backdrop::draw_span("chrome", || rig.draw_chrome(&e.arg, &chrome_parts, chrome_navigation, glass.as_deref_mut(), None));
+                        backdrop::draw_span("chrome", || rig.draw_chrome(&e.arg, &chrome_parts, chrome_navigation, glass.as_deref_mut()));
                     }
                 }
             }
@@ -1757,9 +1755,8 @@ where
                 // for its Back disc — so the brand stands down (see `NavPresentation::surface_open`).
                 let mut surface_navigation = navigation;
                 surface_navigation.surface_open = true;
-                let back = s.entry.inst.as_ref().and_then(|i| i.screen.chrome_back());
                 backdrop::draw_span("chrome.surface", || rig.draw_chrome(
-                    &s.entry.arg, &chrome_parts, surface_navigation, glass.as_deref_mut(), back));
+                    &s.entry.arg, &chrome_parts, surface_navigation, glass.as_deref_mut()));
             }
         }
         // the hit map swaps only on a presented frame (§7.6); a legacy page registers nothing

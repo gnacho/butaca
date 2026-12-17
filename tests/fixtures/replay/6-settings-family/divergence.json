@@ -1,13 +1,9 @@
 {
-  "expected": "0xbadbc0a8b6a7a83d",
-  "first_frame": 33,
+  "expected": "0xd8e632a4c546071c",
+  "first_frame": 643,
   "from_state_fp": 13135518034671178006,
-  "got": "0x2a1e0579a6faf87f",
-  "preceding_event_kinds": [
-    "in",
-    "in",
-    "in"
-  ],
-  "reason": "Settings now has the single Perfil y servidor row and the servers page uses the mockup header geometry, so the recorded state moved; inputs, lands and effects stayed identical",
+  "got": "0xe6126bdd56ffecc5",
+  "preceding_event_kinds": [],
+  "reason": "Settings subpages now publish the leading Back mark in the shared strip row; the recorded state moved with the strip vocabulary",
   "to_state_fp": 13135518034671178006
 }

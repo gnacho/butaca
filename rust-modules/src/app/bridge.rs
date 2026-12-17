@@ -731,9 +731,17 @@ impl Bridge {
         // surface does not replace the page, so `top_arg()` still names the page underneath
         // (owner, 2026-12-15).
         let settings = settings_up(d) || matches!(route, AppArg::Settings(_));
+        let settings_back = settings
+            && d.nav.modals.surfaces.iter().rev()
+                .find(|s| is_settings(&s.entry.arg) && s.phase != crate::ui::containers::modal::Phase::Hidden)
+                .and_then(|s| s.entry.inst.as_ref())
+                .is_some_and(|i| i.screen.wants_back_mark());
         self.chrome.set_mode(if settings {
-            // **No Home pill on Settings**: Back is the way out there (owner, 2026-12-15).
-            crate::app::chrome::ChromeMode::Settings
+            if settings_back {
+                crate::app::chrome::ChromeMode::SettingsBack
+            } else {
+                crate::app::chrome::ChromeMode::Settings
+            }
         } else {
             match (library_kind, view_page) {
                 (Some(kind), _) | (None, Some((kind, _))) => crate::app::chrome::ChromeMode::Library(kind),
@@ -1369,8 +1377,7 @@ fn clock_text() -> std::ffi::CString {
 impl Rig<AppHost> for Bridge {
     fn draw_chrome(&mut self, arg: &AppArg, parts: &CxParts<u32>,
         nav: crate::ui::screen::NavPresentation,
-        glass: Option<&mut crate::ui::frame::glass::GlassPlan>,
-        back: Option<crate::ui::Rect>) {
+        glass: Option<&mut crate::ui::frame::glass::GlassPlan>) {
         if !Self::draws_chrome_for(arg) { return; }
         // **A page without the bar still tells the time** (the reference's Detail and Series): it
         // gets the clock and nothing else. The clock stays the APP's — this file reads
@@ -1440,10 +1447,6 @@ impl Rig<AppHost> for Bridge {
             p, search_lit, crate::ui::icons::Icon::Search,
             crate::ui::widgets::SEARCH_DISC_FRAME,
         );
-        if back.is_some() {
-            let back_focused = focus_elem == Some(crate::screens::registry::HEADER_CRUMB);
-            crate::ui::page_header::draw_back_disc(p, back_focused);
-        }
         crate::ui::widgets::profile_chip_with(p, chrome.profile, chrome.chip_expand, bar_face);
         // The mockup's clock: 17px/700 `--muted`, right-aligned on the 72px margin, centred on the
         // bar's line. The chip sits one gap left of it (Settings moved into the profile menu, #503).
