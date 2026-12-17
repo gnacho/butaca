@@ -733,9 +733,9 @@ fn search_requests(app: &mut App) {
                     Some(crate::app::chrome::Pill::Home), Some(ret));
             }
             SearchReq::Account => {
-                // The owned screen releases its keyboard before emitting this request. Do not
-                // call chip_activate's legacy Search editing-state teardown a second time.
-                bridge::open_account_menu(&mut app.pages);
+                // The profile chip and the Settings disc are the same control in the mockup:
+                // both open the Ajustes root (its Cuenta section switches server or profile).
+                bridge::open_settings(&mut app.pages);
             }
             SearchReq::Detail { .. } | SearchReq::Person { .. } => {
                 let Some((item, _)) = app.bridge.search_selection(&app.pages, entry, ret.focus) else { continue };

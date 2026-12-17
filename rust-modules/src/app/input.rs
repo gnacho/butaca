@@ -1235,7 +1235,11 @@ pub(crate) fn chip_activate(
     // `end_editing` here a second time on an instance that already dismissed it would be the
     // stale-request problem `an_old_search_keyboard_request_cannot_close_the_new_instances_keyboard`
     // guards against.
-    super::bridge::open_account_menu(pages);
+    // The mockup's right-hand disc is Settings: the profile avatar is another Settings stop
+    // (owner, 2026-12-17: "botón de ajustes + botón de perfil ... según mi mockup son el
+    // mismo ... cíñete al mockup"). Both land on the mockup's Ajustes root, whose Cuenta
+    // section switches server or profile.
+    super::bridge::open_settings(pages);
 }
 
 /// The bar-wearing pages, i.e. the ones with a profile chip on them at all — `BarHost::of`'s
