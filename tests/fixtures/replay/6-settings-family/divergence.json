@@ -1,17 +1,13 @@
 {
-  "adopted_inputs": [
-    {
-      "expected": "0x427dd2e4080f9e38",
-      "frame": 651,
-      "got": "0x0c8128428adb81bb",
-      "reason": "changed",
-      "resolution": "focus",
-      "resolution_index": 0
-    }
-  ],
-  "first_frame": null,
+  "expected": "0xbadbc0a8b6a7a83d",
+  "first_frame": 33,
   "from_state_fp": 13135518034671178006,
-  "reason": "the server/profile page now draws its own profile circles and footer buttons, so the recorded pointer resolution on that page moved; state, lands and effects graded identical",
-  "state_divergence": false,
+  "got": "0x2a1e0579a6faf87f",
+  "preceding_event_kinds": [
+    "in",
+    "in",
+    "in"
+  ],
+  "reason": "Settings now has the single Perfil y servidor row and the servers page uses the mockup header geometry, so the recorded state moved; inputs, lands and effects stayed identical",
   "to_state_fp": 13135518034671178006
 }
