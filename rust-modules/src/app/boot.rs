@@ -522,7 +522,15 @@ pub(crate) enum BootTo {
 /// typo.
 pub(crate) fn deeplink_item_id(params: &str) -> Option<String> {
     let value = serde_json::from_str::<serde_json::Value>(params).ok()?;
-    let as_id = |v: &serde_json::Value| v.get("jellyfinItemId").and_then(|x| x.as_str()).map(str::to_owned);
+    // `jellyfinItemId` is this app's own spelling and wins where both are written. `itemId` is
+    // what third-party launchers send (the Jellyfin continue-watching add-on for CleanYourTV
+    // among them), and refusing it only means those launchers open the app on Home.
+    let as_id = |v: &serde_json::Value| {
+        ["jellyfinItemId", "itemId"]
+            .into_iter()
+            .find_map(|key| v.get(key).and_then(|x| x.as_str()))
+            .map(str::to_owned)
+    };
     as_id(&value).or_else(|| value.get("parameters").and_then(as_id))
 }
 
@@ -536,6 +544,29 @@ mod deeplink_tests {
             deeplink_item_id("{\"jellyfinItemId\":\"a1b2c3\"}").as_deref(),
             Some("a1b2c3")
         );
+    }
+
+    /// #586: a third-party launcher spells it `itemId`. Accepted both bare and nested, with this
+    /// app's own spelling winning where a launcher writes both.
+    #[test]
+    fn a_third_party_launcher_may_spell_it_item_id() {
+        assert_eq!(
+            deeplink_item_id("{\"itemId\":\"a1b2c3\"}").as_deref(),
+            Some("a1b2c3")
+        );
+        assert_eq!(
+            deeplink_item_id(
+                "{\"event\":\"launch\",\"parameters\":{\"itemId\":\"f7e357\",\"serverId\":\"s1\"}}"
+            )
+            .as_deref(),
+            Some("f7e357")
+        );
+        assert_eq!(
+            deeplink_item_id("{\"itemId\":\"theirs\",\"jellyfinItemId\":\"ours\"}").as_deref(),
+            Some("ours"),
+            "this app's own spelling wins"
+        );
+        assert_eq!(deeplink_item_id("{\"itemId\":42}"), None, "a non-string is no id");
     }
 
     #[test]
