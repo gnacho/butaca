@@ -120,6 +120,54 @@ fn version_at_least(version: &str, major: u32, minor: u32) -> bool {
     }
 }
 
+/// Why [`JfClient::playback_info`] has nothing to answer with — the three ways the request can
+/// fall short once there were credentials to ask with, plus "there were none" for completeness.
+///
+/// The resolve path that builds the playable `route::Plan` carries this into the failure read-out
+/// as `FailureKind::PlaybackInfoFailed`, with [`Self::http_status`] as the detail: a reply the set
+/// never asked for is not the same report as one the server refused, which is not the same report
+/// as a reply that will not parse. The two mid-playback call sites (a seek's re-cut, a retranscode)
+/// only need to know it failed and keep their own prior handling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PlaybackInfoFailure {
+    /// No session to ask with. Not expected mid-playback; kept for the type's own honesty rather
+    /// than unwrapping a credential lookup the caller already trusts.
+    NotSignedIn,
+    /// The request never got a response at all: DNS, connect, TLS, or the transfer dying before a
+    /// status line arrived.
+    NoResponse,
+    /// The server answered, and not with success.
+    Status(i32),
+    /// A success body that will not parse as a `PlaybackInfoResult`.
+    Unreadable,
+}
+
+impl PlaybackInfoFailure {
+    /// The HTTP status to show, when there is one to show. `None` for every variant that never
+    /// reached a status line, which the read-out spells out in words instead of as a number.
+    pub(crate) fn http_status(self) -> Option<i32> {
+        match self {
+            PlaybackInfoFailure::Status(s) => Some(s),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod playback_info_failure_tests {
+    use super::PlaybackInfoFailure;
+
+    /// #553: only `Status` has an HTTP status to show — the whole reason the type exists is to
+    /// tell "the server refused" from "there was no server to ask" apart in the read-out.
+    #[test]
+    fn only_a_status_reply_has_a_status_to_show() {
+        assert_eq!(PlaybackInfoFailure::Status(502).http_status(), Some(502));
+        assert_eq!(PlaybackInfoFailure::NoResponse.http_status(), None);
+        assert_eq!(PlaybackInfoFailure::Unreadable.http_status(), None);
+        assert_eq!(PlaybackInfoFailure::NotSignedIn.http_status(), None);
+    }
+}
+
 impl JfClient {
     pub(crate) fn new(origin: Origin, device_id: String) -> JfClient {
         JfClient {
@@ -1430,9 +1478,9 @@ impl JfClient {
         item_id: &str,
         media_source_id: &str,
         body: &serde_json::Value,
-    ) -> Option<super::dto::PlaybackInfoResult> {
-        let user_id = self.user_id()?;
-        let headers = self.authed_headers()?;
+    ) -> Result<super::dto::PlaybackInfoResult, PlaybackInfoFailure> {
+        let user_id = self.user_id().ok_or(PlaybackInfoFailure::NotSignedIn)?;
+        let headers = self.authed_headers().ok_or(PlaybackInfoFailure::NotSignedIn)?;
         let refs: Vec<&str> = headers.iter().map(String::as_str).collect();
         let mut path = format!("/Items/{item_id}/PlaybackInfo?UserId={user_id}");
         if !media_source_id.is_empty() {
@@ -1443,27 +1491,47 @@ impl JfClient {
         // ever assembles credential-adjacent state — fill it here, at the last moment.
         let mut body = body.clone();
         body["UserId"] = serde_json::Value::String(user_id);
-        let reply = http::request_post_json(
+        // Timed as an INSTRUMENT for the failure log line only (issue #553: these requests go out
+        // under the bulk policy, with no whole-request deadline, so a dead connection can take 30 s
+        // or more to surface — worth saying, never worth branching logic on). Not read by anything
+        // that decides what to play.
+        let started = std::time::Instant::now();
+        let reply = match http::request_post_json(
             &self.origin,
             &path,
             &refs,
             body.to_string().as_bytes(),
-        )?;
+        ) {
+            Some(r) => r,
+            None => {
+                crate::log(&format!(
+                    "player: playback failed kind=playback_info http=none after={}ms",
+                    started.elapsed().as_millis()
+                ));
+                return Err(PlaybackInfoFailure::NoResponse);
+            }
+        };
         if !reply.ok() {
             crate::log(&format!(
-                "jellyfin: POST PlaybackInfo answered {}",
-                reply.status
+                "player: playback failed kind=playback_info http={} after={}ms",
+                reply.status,
+                started.elapsed().as_millis()
             ));
-            return None;
+            return Err(PlaybackInfoFailure::Status(reply.status));
         }
         match serde_json::from_slice::<super::dto::PlaybackInfoResult>(&reply.body) {
-            Ok(v) => Some(v),
+            Ok(v) => Ok(v),
             Err(e) => {
                 crate::log(&format!(
                     "jellyfin: PlaybackInfo answered {} bytes that will not parse — {e}",
                     reply.body.len()
                 ));
-                None
+                crate::log(&format!(
+                    "player: playback failed kind=playback_info http={} after={}ms",
+                    reply.status,
+                    started.elapsed().as_millis()
+                ));
+                Err(PlaybackInfoFailure::Unreadable)
             }
         }
     }
@@ -2995,5 +3063,46 @@ mod tests {
         assert_eq!(cached.ratings[3].score, None);
         assert_eq!(cached.ratings[4].score, None);
         server.finish();
+    }
+
+    /// #553: **a server status that is not success is `Status`, carrying the status to show.**
+    #[test]
+    fn a_non_success_playback_info_reply_is_a_typed_status_failure() {
+        let server = MockServer::start(vec![(200, AUTH_OK), (502, "")]);
+        let client = JfClient::new(Origin::http("127.0.0.1", server.port as i32), "dev-1".into());
+        client.authenticate_by_name("demo", "").unwrap();
+
+        let err = client
+            .playback_info("mv-1", "", &serde_json::json!({}))
+            .expect_err("a 502 is not PlaybackInfo");
+        assert_eq!(err, PlaybackInfoFailure::Status(502));
+        assert_eq!(err.http_status(), Some(502));
+        server.finish();
+    }
+
+    /// **A success body that will not parse is `Unreadable`, not `Status`** — the server did
+    /// answer, and answering with success makes "what it meant" the whole question.
+    #[test]
+    fn a_2xx_body_that_will_not_parse_is_unreadable_not_a_status() {
+        let server = MockServer::start(vec![(200, AUTH_OK), (200, "not json")]);
+        let client = JfClient::new(Origin::http("127.0.0.1", server.port as i32), "dev-1".into());
+        client.authenticate_by_name("demo", "").unwrap();
+
+        let err = client
+            .playback_info("mv-1", "", &serde_json::json!({}))
+            .expect_err("garbage does not parse as PlaybackInfoResult");
+        assert_eq!(err, PlaybackInfoFailure::Unreadable);
+        assert_eq!(err.http_status(), None, "a 2xx carries no status worth showing");
+        server.finish();
+    }
+
+    /// A request on a client that never signed in never reaches the network at all.
+    #[test]
+    fn a_client_with_no_session_never_dials_for_playback_info() {
+        let client = JfClient::new(Origin::http("127.0.0.1", 1), "dev-1".into());
+        let err = client
+            .playback_info("mv-1", "", &serde_json::json!({}))
+            .expect_err("no token, no request");
+        assert_eq!(err, PlaybackInfoFailure::NotSignedIn);
     }
 }
