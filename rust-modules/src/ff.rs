@@ -1517,7 +1517,14 @@ unsafe fn decode_bitmap_cue(
                 rects.len()
             ));
         }
-        crate::player::push_subtitle_bitmap(track, pts, cw, ch, rects);
+        crate::player::push_subtitle_bitmap(
+            track,
+            pts,
+            cw,
+            ch,
+            rects,
+            crate::player::authored_end_ms(sub.start_display_time, sub.end_display_time),
+        );
         if sub.num_rects as usize > MAX_RECTS {
             crate::player::log(&format!(
                 "ff: image-sub track#{track} {} rects (capped at {MAX_RECTS})",
