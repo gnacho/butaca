@@ -368,6 +368,27 @@ fn the_hero_to_grid_dive_is_observed_from_card_placement_and_then_settles() {
     assert_eq!(last, Verdict::Settled);
 }
 
+/// Issue #600: the shared strip is drawn at any scroll, so it stays reachable below the hero.
+/// It answered `snap.pos < 0.5`, which the dispatcher turns into `Hover::Ignore` on every strip
+/// stop and into a strip left out of the arrow composition — the bar lit nothing and the arrows
+/// could not reach it while the page was snapped to the shelves.
+#[test]
+fn the_strip_stays_reachable_below_the_hero() {
+    let _guard = crate::testlock::serial();
+    let mut state = crate::catalog::CatalogState::default();
+    let adapter = std::sync::Arc::new(crate::catalog::CatalogAdapter::default());
+    crate::catalog::seed_for_test(&mut state, &adapter, 3, crate::catalog::HubState::Ready);
+    let snapshot = crate::catalog::hubs_snapshot(&state);
+    let mut s = screen(snapshot.view());
+    assert!(<HomeScreen as Screen<TestHost>>::strip_reachable(&s));
+    s.snap.jump(1.0);
+    s.snap_target = 1.0;
+    assert!(
+        <HomeScreen as Screen<TestHost>>::strip_reachable(&s),
+        "the bar stays reachable while the page is snapped to the shelves"
+    );
+}
+
 #[test]
 fn no_shelves_means_no_grid_snap() {
     assert_eq!(pinned_snap(1.0, 0), 0.0);
