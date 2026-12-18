@@ -1843,14 +1843,24 @@ pub(crate) fn push_subtitle_bitmap(
     cw: i32,
     ch: i32,
     rects: Vec<SubRect>,
+    // The set's own end, in ms after `start_ns`, when the decoder knew one (`authored_end_ms`).
+    // `None` is a set with no end of its own, which stays until a CLEAR or until a later set
+    // replaces it — PGS works that way.
+    shown_ms: Option<u32>,
 ) {
     if rects.is_empty() {
         return;
     }
+    let end_ns = match shown_ms {
+        Some(ms) => start_ns.saturating_add(i64::from(ms) * 1_000_000),
+        None => i64::MAX,
+    };
     let mut v = SHARED.sub_bitmaps.lock().unwrap();
     for c in v.iter_mut() {
-        if c.track == track && c.end_ns == i64::MAX {
-            c.end_ns = start_ns; // this set replaces the one still showing
+        // This set replaces whatever is still showing on the track, whether that set was waiting
+        // for a CLEAR or had an authored end still ahead: two sets never overlap on one track.
+        if c.track == track && c.end_ns > start_ns {
+            c.end_ns = start_ns;
         }
     }
     let floor = subtitle_floor_ns();
@@ -1858,7 +1868,7 @@ pub(crate) fn push_subtitle_bitmap(
     v.push(SubBitmap {
         track,
         start_ns,
-        end_ns: i64::MAX,
+        end_ns,
         cw,
         ch,
         rects,
@@ -1891,6 +1901,20 @@ pub(crate) fn push_subtitle_bitmap(
         v.remove(i);
     }
 }
+/// The end of a decoded display set, in ms after its pts, when the decoder knows one.
+///
+/// VobSub's stop command and DVB's page time-out fill `end_display_time`, and libavcodec fills it
+/// from the packet duration when the decoder left it at 0. PGS has no end of its own: it writes
+/// `UINT32_MAX` and the set is ended by a later CLEAR. 0, `UINT32_MAX` and anything not after the
+/// start are all "no authored end". Without this a VobSub line — which is NEVER followed by a
+/// CLEAR — stayed on screen until the next line, so a gap in the dialogue showed the previous one.
+pub(crate) fn authored_end_ms(start_display_time: u32, end_display_time: u32) -> Option<u32> {
+    (end_display_time != 0
+        && end_display_time != u32::MAX
+        && end_display_time > start_display_time)
+        .then_some(end_display_time)
+}
+
 /// A CLEAR display-set (num_rects==0): close the currently-open cue on this track at `end_ns`.
 pub(crate) fn close_subtitle_bitmap(track: i32, end_ns: i64) {
     let mut v = SHARED.sub_bitmaps.lock().unwrap();
@@ -3136,13 +3160,13 @@ mod tests {
         set_subtitle_offset(5_000);
         SHARED.playpos_ns.store(0, Relaxed);
         push_subtitle_text(0, SEC, 2 * SEC, "early".into());
-        push_subtitle_bitmap(0, SEC, 1920, 1080, vec![rect(0, 0, 8, 8)]);
+        push_subtitle_bitmap(0, SEC, 1920, 1080, vec![rect(0, 0, 8, 8)], None);
         close_subtitle_bitmap(0, 2 * SEC);
 
         // the playhead reaches 6.5 s and the demuxer pushes the next cues, which prunes
         SHARED.playpos_ns.store(6 * SEC + SEC / 2, Relaxed);
         push_subtitle_text(0, 9 * SEC, 10 * SEC, "later".into());
-        push_subtitle_bitmap(0, 9 * SEC, 1920, 1080, vec![rect(0, 0, 8, 8)]);
+        push_subtitle_bitmap(0, 9 * SEC, 1920, 1080, vec![rect(0, 0, 8, 8)], None);
 
         let now = 6 * SEC + SEC / 2;
         assert_eq!(active_subtitle(now).as_deref(), Some("early"), "text");
@@ -3169,13 +3193,13 @@ mod tests {
         set_subtitle_offset(0);
         SHARED.playpos_ns.store(SEC, Relaxed);
         push_subtitle_text(0, SEC, 2 * SEC, "early".into());
-        push_subtitle_bitmap(0, SEC, 1920, 1080, vec![rect(0, 0, 8, 8)]);
+        push_subtitle_bitmap(0, SEC, 1920, 1080, vec![rect(0, 0, 8, 8)], None);
         close_subtitle_bitmap(0, 2 * SEC);
 
         // playback goes on at offset 0 and the demuxer pushes the next cues, which prunes
         SHARED.playpos_ns.store(31 * SEC + SEC / 2, Relaxed);
         push_subtitle_text(0, 32 * SEC, 33 * SEC, "later".into());
-        push_subtitle_bitmap(0, 32 * SEC, 1920, 1080, vec![rect(0, 0, 8, 8)]);
+        push_subtitle_bitmap(0, 32 * SEC, 1920, 1080, vec![rect(0, 0, 8, 8)], None);
 
         // the viewer steps straight to the latest delay: the clock is back at 1.5 s
         set_subtitle_offset(SUBTITLE_OFFSET_LATEST_MS);
@@ -3267,8 +3291,8 @@ mod tests {
         // twelve selected sets together 4/5 of it.
         for i in 0..12 {
             let at = 10 * SEC + i * 2 * SEC;
-            push_subtitle_bitmap(1, at, 1920, 1080, vec![rect_of(SUB_BITMAP_BUDGET * 3 / 5)]);
-            push_subtitle_bitmap(0, at, 1920, 1080, vec![rect_of(SUB_BITMAP_BUDGET / 15)]);
+            push_subtitle_bitmap(1, at, 1920, 1080, vec![rect_of(SUB_BITMAP_BUDGET * 3 / 5)], None);
+            push_subtitle_bitmap(0, at, 1920, 1080, vec![rect_of(SUB_BITMAP_BUDGET / 15)], None);
         }
         let v = SHARED.sub_bitmaps.lock().unwrap();
         let total: usize = v.iter().map(|c| c.bytes()).sum();
@@ -3311,7 +3335,7 @@ mod tests {
         set_subtitle_offset(30_000);
         SHARED.playpos_ns.store(40 * SEC, Relaxed); // subtitle clock: 10 s
         for i in 0..22 {
-            push_subtitle_bitmap(0, 10 * SEC + i * 2 * SEC, 3840, 2160, vec![rect(520, 1800, 2800, 300)]);
+            push_subtitle_bitmap(0, 10 * SEC + i * 2 * SEC, 3840, 2160, vec![rect(520, 1800, 2800, 300)], None);
         }
         let kept = SHARED.sub_bitmaps.lock().unwrap().len();
         SHARED.sub_bitmaps.lock().unwrap().clear();
@@ -3328,6 +3352,59 @@ mod tests {
     /// counts a set's rects together, so a multi-rect cue cannot smuggle bytes past the budget.
     ///
     /// Takes the crate-wide `testlock` — `SHARED` is a process-global the whole player shares.
+    /// #550: **a VobSub line leaves at its own stop time.** VobSub is never followed by a CLEAR
+    /// display set, so a set that waits for one stays on screen until the NEXT line: a gap in the
+    /// dialogue showed the previous subtitle over it. DVB pages time out the same way. PGS does
+    /// write `UINT32_MAX` and is ended by a CLEAR, so it must keep waiting.
+    #[test]
+    fn an_image_set_with_an_authored_end_leaves_on_time() {
+        let _g = crate::testlock::serial();
+        SHARED.sub_bitmaps.lock().unwrap().clear();
+        SHARED.playpos_ns.store(0, Relaxed);
+        SHARED.desired_sub_idx.store(0, Relaxed);
+        const MS: i64 = 1_000_000;
+
+        // What the decoder reports is kept only when it is a real end.
+        assert_eq!(authored_end_ms(0, 2_000), Some(2_000), "a VobSub stop command");
+        assert_eq!(authored_end_ms(0, u32::MAX), None, "PGS has no end of its own");
+        assert_eq!(authored_end_ms(0, 0), None, "nor has an unset one");
+        assert_eq!(authored_end_ms(500, 500), None, "an end at the start is no end");
+        assert_eq!(authored_end_ms(900, 500), None, "nor is one before it");
+
+        // A 2 s VobSub line at 1 s: shown through 2.9 s, gone at 3 s, with nothing after it.
+        push_subtitle_bitmap(0, 1_000 * MS, 720, 480, vec![rect(60, 400, 600, 60)], Some(2_000));
+        assert_eq!(active_bitmap_key(1_500 * MS), Some(1_000 * MS));
+        assert_eq!(active_bitmap_key(2_999 * MS), Some(1_000 * MS));
+        assert_eq!(
+            active_bitmap_key(3_000 * MS),
+            None,
+            "the line leaves at its authored end, with no CLEAR and no next line"
+        );
+        assert_eq!(active_bitmap_key(9_000 * MS), None);
+
+        // A later set still takes over early, even from a set whose authored end is still ahead.
+        push_subtitle_bitmap(0, 2_000 * MS, 720, 480, vec![rect(60, 400, 600, 60)], Some(5_000));
+        assert_eq!(
+            active_bitmap_key(1_500 * MS),
+            Some(1_000 * MS),
+            "the first set still owns the time before the second"
+        );
+        push_subtitle_bitmap(0, 3_000 * MS, 720, 480, vec![rect(60, 400, 600, 60)], None);
+        assert_eq!(
+            active_bitmap_key(2_500 * MS),
+            Some(2_000 * MS),
+            "and is cut at the third set rather than running to its own end"
+        );
+        assert_eq!(active_bitmap_key(3_500 * MS), Some(3_000 * MS));
+        assert_eq!(
+            active_bitmap_key(60_000 * MS),
+            Some(3_000 * MS),
+            "a set with no authored end still waits for a CLEAR"
+        );
+        close_subtitle_bitmap(0, 61_000 * MS);
+        assert_eq!(active_bitmap_key(61_000 * MS), None);
+    }
+
     #[test]
     fn an_image_display_set_round_trips_whole_and_is_superseded_as_a_unit() {
         let _g = crate::testlock::serial();
@@ -3342,6 +3419,7 @@ mod tests {
             720,
             480,
             vec![rect(60, 400, 600, 60), rect(100, 20, 200, 40)],
+            None,
         );
         let key = active_bitmap_key(1_500).expect("the set should be active at its start");
         let (cw, ch, rects) = bitmap_by_key(key).expect("the active key must resolve");
@@ -3359,7 +3437,7 @@ mod tests {
 
         // the next set closes the open one AT ITS OWN START — a display set stays up until the
         // one that replaces it begins, so the handover is seamless and never double-shows
-        push_subtitle_bitmap(0, 5_000, 720, 480, vec![rect(60, 400, 600, 60)]);
+        push_subtitle_bitmap(0, 5_000, 720, 480, vec![rect(60, 400, 600, 60)], None);
         assert_eq!(
             active_bitmap_key(4_999),
             Some(1_000),
@@ -3372,7 +3450,7 @@ mod tests {
         );
 
         // an empty set is not a cue: it must not land and must not close what is showing
-        push_subtitle_bitmap(0, 6_000, 720, 480, Vec::new());
+        push_subtitle_bitmap(0, 6_000, 720, 480, Vec::new(), None);
         assert_eq!(active_bitmap_key(5_500), Some(5_000));
 
         // The byte budget charges a set for ALL its rects (two of a sixth of the budget each
@@ -3388,6 +3466,7 @@ mod tests {
                 720,
                 480,
                 vec![rect_of(SUB_BITMAP_BUDGET / 6), rect_of(SUB_BITMAP_BUDGET / 6)],
+                None,
             );
         }
         let v = SHARED.sub_bitmaps.lock().unwrap();
