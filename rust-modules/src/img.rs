@@ -188,3 +188,33 @@ pub(crate) fn img_upload_rgba(px: *const c_uchar, w: c_int, h: c_int) -> c_uint 
     }
     crate::gfx::upload_rgba(0, w, h, px)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #582 (upstream sostk/native-jelly d8827f06): a baseline JPEG written with ONE SCAN PER
+    /// COMPONENT and 4:2:0 subsampling decoded green and striped on zune-jpeg 0.5.15, which reads
+    /// past the end of a component's scan into the next (etemesi254/zune-image#419). Every poster
+    /// and backdrop in the app goes through this decoder, so the fixture stands for artwork.
+    ///
+    /// The fixture is four flat 32x32 quadrants: red, blue, green, grey.
+    #[test]
+    fn a_multi_scan_baseline_jpeg_keeps_its_colours() {
+        let jpeg = include_bytes!("../../tests/fixtures/multiscan-420.jpg");
+        let (w, h, px) = img_decode_owned(jpeg).expect("the fixture decodes");
+        assert_eq!((w, h), (64, 64));
+        for (x, y, want) in [
+            (16usize, 16usize, [200u8, 40, 40]),
+            (48, 16, [40, 40, 200]),
+            (16, 48, [40, 160, 40]),
+            (48, 48, [180, 180, 180]),
+        ] {
+            let got = &px[(y * 64 + x) * 4..][..3];
+            assert!(
+                got.iter().zip(want).all(|(g, w)| g.abs_diff(w) <= 4),
+                "pixel ({x},{y}) is {got:?}, want {want:?}"
+            );
+        }
+    }
+}
