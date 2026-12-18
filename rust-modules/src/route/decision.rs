@@ -127,6 +127,10 @@ pub(crate) struct PlaybackSession {
     /// refusal).  Unlike `play_verdict`, this is OUR failure rather than a server sentence; it makes
     /// an empty plan terminal and retryable instead of falling back to an idle black frame.
     resolve_failed: bool,
+    /// The typed reason, when the failure was the PlaybackInfo request having nothing to answer
+    /// with. `None` for every other way `resolve_failed` becomes true (no client, worker panic, a
+    /// refused spawn), which is still reported, just without an HTTP status to show.
+    resolve_failure: Option<crate::jellyfin::client::PlaybackInfoFailure>,
     /// This playback's encode shape — flavor, delivery, the no-copy switch, the fixed quality
     /// ceiling and (issue #266) the audio-DSP flags. A seek or retranscode rebuilds the stream
     /// from (`cur_rk`, `sess`, the `cur_*_sid` pair, this contract). On the old backend it was
@@ -389,6 +393,7 @@ impl PlaybackSession {
         tsession: String::new(),
         play_verdict: None,
         resolve_failed: false,
+        resolve_failure: None,
         cur_contract: crate::playback::EncodeContract::original(false, crate::playback::AudioEnhancements::NONE),
         cur_enhancement: EnhancementOutcome::Off,
         cur_src: (0, 0, 0),
@@ -454,6 +459,7 @@ impl PlaybackSession {
             tsession,
             play_verdict,
             resolve_failed,
+            resolve_failure,
             cur_contract,
             cur_enhancement,
             cur_src,
@@ -500,6 +506,7 @@ impl PlaybackSession {
             tsession: tsession.clone(),
             play_verdict: play_verdict.clone(),
             resolve_failed: *resolve_failed,
+            resolve_failure: *resolve_failure,
             cur_contract: *cur_contract,
             cur_enhancement: *cur_enhancement,
             cur_src: *cur_src,
@@ -3578,6 +3585,14 @@ pub(crate) fn play_refused(ps: &PlaybackSession) -> bool {
 pub(crate) fn play_resolution_failed(ps: &PlaybackSession) -> bool {
     ps.resolve_failed
 }
+/// The typed reason, when [`play_resolution_failed`] is true because the PlaybackInfo request had
+/// nothing to answer with. `None` for every other way a resolve fails (no client, a worker panic,
+/// a refused spawn), which `player::error_now` still reports — just without an HTTP status.
+pub(crate) fn play_resolution_failure(
+    ps: &PlaybackSession,
+) -> Option<crate::jellyfin::client::PlaybackInfoFailure> {
+    ps.resolve_failure
+}
 /// The refusal's own sentence for the read-out to quote — `None` when the server did not refuse,
 /// `Some("")` when it refused without saying why. MAIN THREAD (see [`PlaybackSession::play_verdict`]).
 ///
@@ -3600,6 +3615,7 @@ fn clear_play_verdict(ps: &mut PlaybackSession) {
         s.play_verdict = None;
         s.jail_load_blocked = false;
         s.resolve_failed = false;
+        s.resolve_failure = None;
         s.requested_resume_ns = 0;
     } }
 }
@@ -4339,7 +4355,7 @@ fn jellyfin_transcode_seek(
         Some(cur_audio_sid(ps) as i32),
         None,
     );
-    let Some(info) = c.playback_info(rk, &msid, &body) else {
+    let Ok(info) = c.playback_info(rk, &msid, &body) else {
         reject_preparation();
         return None;
     };
@@ -5762,6 +5778,7 @@ fn request_play_inner(
         s.play_verdict = None;
         s.jail_load_blocked = false;
         s.resolve_failed = false;
+        s.resolve_failure = None;
     } };
     // …and the outgoing item's track/marker/chapter store, for exactly the reason above: it stays
     // the PREVIOUS leaf's until this resolve lands. See `metadata::retire_playing_item`.
@@ -5839,7 +5856,9 @@ fn request_play_inner(
         // there is no worker, so nothing will ever land: releasing this is what keeps the screen
         // from wedging on a spinner that can never resolve
         PLAY_BUSY.store(false, Ordering::SeqCst);
-        { let s = &mut *ps; s.resolve_failed = true };
+        // No typed reason here: this is a worker that never ran at all (no client, a refused
+        // spawn), never a PlaybackInfo request that got as far as answering.
+        { let s = &mut *ps; { s.resolve_failed = true; s.resolve_failure = None; } };
         let mut resume = PLAY_RESUME.lock().unwrap_or_else(|e| e.into_inner());
         if resume.as_ref().is_some_and(|(owner, _)| *owner == gen) {
             *resume = None;
@@ -6140,6 +6159,10 @@ fn apply_plan(ps: &mut PlaybackSession, meta: &mut crate::stores::metadata::Meta
         String::new()
     };
     let resolve_failed = plan.url.is_empty() && plan.verdict.is_none();
+    // `no_answer` is only ever `Some` on a plan already url-less and verdict-less by construction
+    // (`plan::resolve`'s transcode branch returns immediately on the PlaybackInfo failure, before
+    // either could be filled), so this never disagrees with `resolve_failed` above.
+    let resolve_failure = plan.no_answer;
     meta.run(crate::stores::metadata::MetadataCmd::InstallPlaying(
         plan.playing,
     ));
@@ -6197,6 +6220,7 @@ fn apply_plan(ps: &mut PlaybackSession, meta: &mut crate::stores::metadata::Meta
             // makes that true without a second clear anyone can forget.
             play_verdict: plan.verdict,
             resolve_failed,
+            resolve_failure,
             // The APPLIED enhancement (I9): `contract.audio` is what the server's decision accepted
             // (a refused ask was rebuilt with `NONE`), and `enhancement` grades it.
             cur_contract: plan.contract,
@@ -6358,7 +6382,7 @@ fn jellyfin_retranscode_as(
         Some(audio_index),
         None,
     );
-    let info = c.playback_info(&rk, &msid, &body)?;
+    let info = c.playback_info(&rk, &msid, &body).ok()?;
     if let Some(code) = info.error_code.as_deref() {
         crate::player::log(&format!("jellyfin retranscode: refused ({code})"));
         return None;
