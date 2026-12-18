@@ -8155,6 +8155,22 @@ fn unproductive_exit_failed(pushed_any: bool, lane_aborted: bool) -> bool {
     !pushed_any && !lane_aborted
 }
 
+/// Whether a demux exit that ALREADY published access units is a mid-stream failure — the twin of
+/// [`unproductive_exit_failed`] for the other side of the same exit.
+///
+/// `unproductive_exit_failed` only grades an exit that produced nothing, because EOF with zero AUs
+/// is indistinguishable from a zero-length file. An exit that produced frames and then died has
+/// the opposite problem: EOF is a perfectly ordinary way for a stream to end, so the pump accepts
+/// it and the viewer is told the film finished. A panic or a refused push is not the film
+/// finishing. Raising `demux_io_failed` instead hands those exits to `pump`'s source-failure gate,
+/// which rolls back to another route where one exists and otherwise shows the failure read-out.
+///
+/// A lane teardown asked for the exit (a reload, a seek, BACK) and is never a failure, which is
+/// the condition the two rules share.
+fn mid_stream_exit_failed(pushed_any: bool, lane_aborted: bool) -> bool {
+    pushed_any && !lane_aborted
+}
+
 /// The log line for an `avformat_open_input` that returned no context. Teardown aborts the lanes
 /// and `read_cb` answers the abort with EOF, so an open cut short that way returns whatever the
 /// truncated probe made of it (`AVERROR_INVALIDDATA` on a Matroska header) — a stop that must not
@@ -8351,6 +8367,15 @@ pub(crate) fn demux(
             Err(_) => {
                 crate::player::log("hls: demux panicked");
                 SHARED.demux_failed.store(true, Ordering::Release);
+                // A panic that landed mid-playback is a failure the viewer must be told about:
+                // `demux_failed` alone is gated on `frames == 0`, so EOF would present it as the
+                // film ending early. See `mid_stream_exit_failed`.
+                if mid_stream_exit_failed(PUSHED_ANY.load(Ordering::Relaxed), unsafe {
+                    crate::aq::aq_is_aborted(aq_p)
+                }) {
+                    crate::player::log("hls: the panic landed mid-stream — failing the stream");
+                    SHARED.demux_io_failed.store(true, Ordering::Release);
+                }
             }
         }
         if unproductive_exit_failed(PUSHED_ANY.load(Ordering::Relaxed), unsafe {
@@ -8943,6 +8968,19 @@ pub(crate) fn demux(
                         );
                         av_packet_unref(pkt);
                         if pushed != 0 {
+                            // -1 is "aborting or OOM" (`aq_push`). Teardown asked for the first;
+                            // the second is the lane dying with the stream live, and breaking out
+                            // silently would set EOF and present it as the film ending.
+                            if mid_stream_exit_failed(
+                                PUSHED_ANY.load(Ordering::Relaxed),
+                                crate::aq::aq_is_aborted(aq_p),
+                            ) {
+                                crate::player::log(
+                                    "hls: the video lane refused a push with the stream live — failing the stream",
+                                );
+                                SHARED.demux_failed.store(true, Ordering::Release);
+                                SHARED.demux_io_failed.store(true, Ordering::Release);
+                            }
                             break;
                         }
                         PUSHED_ANY.store(true, Ordering::Relaxed);
@@ -9050,6 +9088,16 @@ pub(crate) fn demux(
                             break;
                         }
                         if pushed != 0 {
+                            if mid_stream_exit_failed(
+                                PUSHED_ANY.load(Ordering::Relaxed),
+                                crate::aq::aq_is_aborted(aq_p),
+                            ) {
+                                crate::player::log(
+                                    "hls: the audio lane refused a push with the stream live — failing the stream",
+                                );
+                                SHARED.demux_failed.store(true, Ordering::Release);
+                                SHARED.demux_io_failed.store(true, Ordering::Release);
+                            }
                             break;
                         }
                         SHARED.hls_audio_tail_ns.store(pts, Ordering::Release);
@@ -9305,8 +9353,14 @@ pub(crate) fn demux(
         // reached `Stage::Streaming`, so a panic during open/find_stream_info would otherwise leave
         // the pump waiting on a stage it can never reach. This is the same flag the `http_open`
         // failure above raises, and `pump` turns it into `PlaybackState::Error` (gated on
-        // `frames == 0`, so a panic MID-playback is left to the EOF/EOS path below instead).
+        // `frames == 0`, so a panic MID-playback needs the source-failure flag instead).
         SHARED.demux_failed.store(true, Ordering::Release);
+        if mid_stream_exit_failed(PUSHED_ANY.load(Ordering::Relaxed), unsafe {
+            crate::aq::aq_is_aborted(aq_p)
+        }) {
+            crate::player::log("ff: the panic landed mid-stream — failing the stream");
+            SHARED.demux_io_failed.store(true, Ordering::Release);
+        }
     }
     // A demux that ends having produced NOTHING is a failure, whatever route it took out.
     // Only two exits used to say so — the http_open failure and the panic handler — while every
