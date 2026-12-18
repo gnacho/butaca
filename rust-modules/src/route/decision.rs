@@ -4745,6 +4745,11 @@ pub(crate) fn restore_text_scale(step: u8) {
     #[cfg(test)]
     crate::testlock::assert_held("the text-size preference (restore_text_scale)");
     TEXT_SCALE.store(step.min(2), Ordering::Relaxed);
+    // #594: a change used to have no visible effect until the app restarted — every face size
+    // already drawn once stayed open at its old pixel size for the rest of the session. This bump
+    // is a single atomic store, safe from whatever thread a user's own click runs on; the actual
+    // close-and-reopen happens later, lazily, on the render thread (`text::flush_stale_faces`).
+    crate::text::bump_text_scale_generation();
 }
 
 pub(crate) fn set_text_scale(step: u8) -> bool {
