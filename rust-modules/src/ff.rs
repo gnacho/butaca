@@ -3646,10 +3646,7 @@ fn adts_freq_index(rate: c_int) -> Option<u8> {
 /// it decode each frame as 1024 plain-LC samples into a 2048-sample slot, an audible gap/crackle
 /// every frame (Maxton Hall, HE-AAC 5.1). Falls back to codecpar for ASC-less streams.
 unsafe fn adts_params(acp: *const AVCodecParameters) -> Option<(u8, u8)> {
-    let chan_fallback = {
-        let ch = (*acp).ch_layout.nb_channels;
-        if (1..=7).contains(&ch) { ch as u8 } else { 2 }
-    };
+    let width = (*acp).ch_layout.nb_channels;
     // AudioSpecificConfig: aot(5) freqIdx(4) [+24-bit rate if idx==15] chanCfg(4) …
     let (ed, n) = ((*acp).extradata, (*acp).extradata_size);
     if !ed.is_null() && n >= 2 {
@@ -3657,17 +3654,29 @@ unsafe fn adts_params(acp: *const AVCodecParameters) -> Option<(u8, u8)> {
         let aot = (b0 >> 3) & 0x1F;
         let freq_idx = (((b0 & 0x07) << 1) | (b1 >> 7)) as u8;
         if aot != 31 && freq_idx <= 12 {
-            let chan = ((b1 >> 3) & 0x0F) as u8;
-            let ch = if (1..=7).contains(&chan) {
-                chan
-            } else {
-                chan_fallback
-            };
-            return Some((freq_idx, ch));
+            return Some((freq_idx, adts_chan_cfg(((b1 >> 3) & 0x0F) as u8, width)));
         }
         // escape-coded AOT / explicit 24-bit rate — exotic; fall through to codecpar
     }
-    adts_freq_index((*acp).sample_rate).map(|fi| (fi, chan_fallback))
+    adts_freq_index((*acp).sample_rate).map(|fi| (fi, adts_chan_cfg(0, width)))
+}
+
+/// The ADTS channel configuration — THREE bits, so 1 to 7 — for a track whose AudioSpecificConfig
+/// states `asc_chan` (0 when it has none) and whose layout is `width` channels wide.
+///
+/// Configuration 7 **is** 7.1: it carries eight channels (SCE, three CPEs, LFE). The previous rule
+/// read any configuration outside 1..=7 as unknown and framed the track as STEREO, which silently
+/// dropped six channels of every 7.1 AAC track a set was willing to take: FFmpeg's encoder writes
+/// configuration 12 (7.1 with rear surrounds) and a PCE-described track writes 0, and neither is in
+/// that range. Both share configuration 7's elements, so the decoder takes all eight (the rear pair
+/// lands on configuration 7's front-wide positions). Anything else still unknown is stereo.
+pub(crate) fn adts_chan_cfg(asc_chan: u8, width: c_int) -> u8 {
+    match (asc_chan, width) {
+        (1..=7, _) => asc_chan,
+        (_, 1..=7) => width as u8,
+        (_, 8) => 7,
+        _ => 2,
+    }
 }
 
 /// 7-byte ADTS header for a raw AAC frame of `payload_len` bytes. LG's Starfish decodes
