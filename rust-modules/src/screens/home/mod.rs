@@ -570,9 +570,9 @@ impl HomeScreen {
         }
     }
 
-    /// The row exists only while the page is on its head — the same boundary the shared strip
-    /// answers with `strip_reachable`. Once the grid owns the panel the row is drawn out and
-    /// must not be a focus stop.
+    /// The row exists only while the page is on its head. Once the grid owns the panel the row is
+    /// drawn out and must not be a focus stop. (The shared strip is NOT narrowed to this boundary:
+    /// it stays drawn and reachable below the hero.)
     fn libraries_visible(&self) -> bool {
         !self.libraries.is_empty() && self.snap.pos < 0.5
     }
@@ -2534,7 +2534,7 @@ impl<H: HomeLike> Screen<H> for HomeScreen {
         RenderStrategy::Page
     }
     fn strip_reachable(&self) -> bool {
-        self.snap.pos < 0.5
+        true
     }
     fn links(&self, out: &mut Vec<Link>) {
         out.push(Link {
