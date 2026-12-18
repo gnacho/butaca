@@ -1,9 +1,9 @@
 {
-  "expected": "0x6fe7eaaeb62066d9",
-  "first_frame": 1,
+  "expected": "0x874f174e52c4fc24",
+  "first_frame": 648,
   "from_state_fp": 13135518034671178006,
-  "got": "0x0a00a382be5f669b",
+  "got": "0x4b0ccc69b1d21803",
   "preceding_event_kinds": [],
-  "reason": "the bar drops the duplicate settings disc and the Search disc moves beside the profile chip; the profile chip keeps the server/profile menu",
+  "reason": "the top bar stays reachable below the hero (#600): Home's strip_reachable no longer follows the snap, so the strip group joins the arrow composition below the hero and its stops hover; inputs, landings and effects identical",
   "to_state_fp": 13135518034671178006
 }
