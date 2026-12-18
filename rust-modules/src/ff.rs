@@ -3883,9 +3883,12 @@ fn hls_open_source(
     let origin = &resource.origin;
     if origin.is_tls() {
         let url = format!("{}{}", origin.base(), request_path);
-        // libcurl follows any redirect itself (`curlio`), and does not report where it landed;
-        // the requested resource is the only base this path knows.
-        let (src, size) = hls_open_curl(&url, aq, net, deadline, checkpoint)?;
+        // libcurl follows a redirect itself (`curlio`), and does not report where it landed; the
+        // requested resource is the only base this path knows. The source is CONFINED to this
+        // origin, which is the plaintext half's `same_origin_only` rule: an HLS playlist and its
+        // segments belong to the playback server, and the URLs carry the access token, so a hop
+        // off the origin would hand the token to another host.
+        let (src, size) = hls_open_curl(&url, origin, aq, net, deadline, checkpoint)?;
         Ok((src, size, resource.clone()))
     } else {
         hls_open_plain(origin, request_path, aq, net, deadline, checkpoint)
@@ -3896,6 +3899,7 @@ fn hls_open_source(
 /// dial a fresh reserved source. Also where a plaintext open lands after a redirect to https.
 fn hls_open_curl(
     url: &str,
+    origin: &crate::origin::Origin,
     aq: *mut AuQueue,
     net: &mut HlsNet,
     deadline: Option<std::time::Instant>,
@@ -3947,9 +3951,9 @@ fn hls_open_curl(
     if unsafe { crate::aq::aq_is_aborted(aq) } {
         return Err(HlsExit::Aborted);
     }
-    let opened = crate::curlio::CurlSource::open_reserved_checked(
+    let opened = crate::curlio::CurlSource::open_reserved_on_origin(
         url,
-        0,
+        origin,
         reservation,
         deadline,
         &mut *checkpoint,
