@@ -658,6 +658,11 @@ pub(crate) enum FailureKind {
     /// reported: this is a HANG, and conflating the two made a k5lp-style stall indistinguishable
     /// from an ordinary rejection on the wire.
     LoadTimeout,
+    /// The PlaybackInfo request itself had nothing to answer with: no response, a non-2xx status,
+    /// or a 2xx body that does not parse. The earliest failure after `DecisionRefused` on the
+    /// clock — nothing has been decided yet, let alone opened — and the one kind that carries an
+    /// HTTP status, from [`crate::jellyfin::client::PlaybackInfoFailure`].
+    PlaybackInfoFailed,
     /// Everything else. Honest rather than tidy — see the type's doc.
     Unspecified,
 }
@@ -676,6 +681,7 @@ impl FailureKind {
             FailureKind::TvPipeline => "tv_pipeline",
             FailureKind::JailMissingRtkmem => "jail_missing_rtkmem",
             FailureKind::LoadTimeout => "load_timeout",
+            FailureKind::PlaybackInfoFailed => "playback_info_failed",
             FailureKind::Unspecified => "unspecified",
         }
     }
@@ -874,6 +880,27 @@ fn jail_error_shape() -> ErrorShape {
     }
 }
 
+/// The PlaybackInfo request itself had nothing to answer with. `detail` is the one honest thing
+/// left to show: the HTTP status when there was one, or which of the other ways it fell short —
+/// never translated, the same way [`FailureKind::DecisionRefused`]'s detail quotes the server's
+/// own sentence rather than a sentence of ours ABOUT it.
+fn playback_info_error_shape(failure: crate::jellyfin::client::PlaybackInfoFailure) -> ErrorShape {
+    use crate::jellyfin::client::PlaybackInfoFailure;
+    let detail = match failure {
+        PlaybackInfoFailure::Status(status) => format!("HTTP {status}"),
+        PlaybackInfoFailure::NoResponse => "no response".to_owned(),
+        PlaybackInfoFailure::Unreadable => "unreadable response".to_owned(),
+        PlaybackInfoFailure::NotSignedIn => "not signed in".to_owned(),
+    };
+    ErrorShape {
+        kind: FailureKind::PlaybackInfoFailed,
+        caption: crate::i18n::msg::widgets_failure_playback_info_c(),
+        panel: crate::i18n::msg::widgets_panel_playback_info(),
+        readout: crate::i18n::msg::widgets_reason_playback_info(),
+        detail: std::borrow::Cow::Owned(detail),
+    }
+}
+
 fn error_shape(
     no_video: bool,
     transcoding: bool,
@@ -991,6 +1018,11 @@ pub(crate) fn error_now(ps: &crate::route::PlaybackSession) -> ErrorShape {
     // signal below can be the real explanation for a playback failure.
     if ps.jail_load_blocked {
         return jail_error_shape();
+    }
+    // Next-earliest: the PlaybackInfo request that would have produced a URL had nothing to
+    // answer with. No engine ever ran, so every signal below is simply absent rather than false.
+    if let Some(failure) = crate::route::play_resolution_failure(ps) {
+        return playback_info_error_shape(failure);
     }
     let demux_failed = SHARED
         .demux_failed
@@ -2294,6 +2326,32 @@ pub extern "C" fn acb_on_event(ev: c_long, reply: *const c_char) {
         };
         log(&format!("acb_cb ev={ev} reply={r}"));
     }));
+}
+
+#[cfg(test)]
+mod playback_info_failure_shape_tests {
+    use super::*;
+    use crate::jellyfin::client::PlaybackInfoFailure;
+
+    /// #553: the HTTP status rides on `detail`, exactly like `DecisionRefused` rides the
+    /// server's own sentence there -- the one honest thing a generic "something went wrong" was
+    /// not saying.
+    #[test]
+    fn the_http_status_rides_on_detail_and_the_kind_is_its_own() {
+        let shape = playback_info_error_shape(PlaybackInfoFailure::Status(502));
+        assert_eq!(shape.kind, FailureKind::PlaybackInfoFailed);
+        assert_eq!(shape.detail, "HTTP 502");
+
+        assert_eq!(playback_info_error_shape(PlaybackInfoFailure::NoResponse).detail, "no response");
+        assert_eq!(
+            playback_info_error_shape(PlaybackInfoFailure::Unreadable).detail,
+            "unreadable response"
+        );
+        assert_eq!(
+            playback_info_error_shape(PlaybackInfoFailure::NotSignedIn).detail,
+            "not signed in"
+        );
+    }
 }
 
 /// The shape the `failtest=policy` arm builds, for tests outside this module.

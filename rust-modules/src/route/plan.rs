@@ -887,6 +887,12 @@ pub(crate) struct Plan {
     /// rides along so the read-out can quote the server instead of guessing. `None` on every other
     /// plan, including one that simply failed to reach the server.
     pub verdict: Option<PlayVerdict>,
+    /// Why the PlaybackInfo request itself had nothing to answer with — distinct from `verdict`,
+    /// which is the server ANSWERING with a refusal. `Some` only on the transcode branch's own
+    /// request, and only when `verdict` is `None` and `url` is empty by the same construction.
+    /// `apply_plan` carries it onto the session so the failure read-out can name an HTTP status
+    /// instead of the generic "something went wrong" every url-less plan used to show.
+    pub no_answer: Option<crate::jellyfin::client::PlaybackInfoFailure>,
     /// the episode queued after this one, straight off the `continuous=1` PlayQueue
     pub up_next: Option<UpNext>,
 }
@@ -1782,8 +1788,12 @@ fn build_stream_jellyfin(
             subtitle_index,
         ),
     };
-    let Some(info) = c.playback_info(rk, msid, &body) else {
-        return plan; // unreachable/unparseable — url-less plan, resolve_failed tells the page
+    let info = match c.playback_info(rk, msid, &body) {
+        Ok(info) => info,
+        Err(e) => {
+            plan.no_answer = Some(e);
+            return plan; // url-less plan, resolve_failed tells the page
+        }
     };
     if let Some(code) = info.error_code.as_deref() {
         plan.verdict = Some(crate::route::PlayVerdict::Server(

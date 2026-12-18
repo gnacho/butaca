@@ -196,6 +196,10 @@
     "value": "Playback failed — the TV did not finish starting the stream",
     "description": "failure load_timeout"
   },
+  "widgets.failure.playback_info": {
+    "value": "Playback failed — the server did not answer the playback request",
+    "description": "failure playback_info: the Jellyfin server gave no usable answer when asked how to play the item"
+  },
   "widgets.failure.no_pass": {
     "value": "This server has no {subscription}",
     "description": "Player error caption or supporting subscription fact.",
@@ -349,6 +353,10 @@
     "value": "the television media pipeline did not finish starting the stream in time",
     "description": "panel load_timeout"
   },
+  "widgets.panel.playback_info": {
+    "value": "the server gave no usable answer to the PlaybackInfo request",
+    "description": "Player diagnostic reason; preserve technical device paths and protocol endpoints."
+  },
   "widgets.panel.no_video": {
     "value": "the stream carries no video track",
     "description": "Player diagnostic reason; preserve technical device paths and protocol endpoints."
@@ -462,6 +470,10 @@
   "widgets.reason.load_timeout": {
     "value": "This TV did not finish starting the video stream in time",
     "description": "reason load_timeout"
+  },
+  "widgets.reason.playback_info": {
+    "value": "The server did not answer the playback request",
+    "description": "reason playback_info: the Jellyfin server gave no usable answer when asked how to play the item"
   },
   "widgets.reason.no_video": {
     "value": "This file has no video track",
