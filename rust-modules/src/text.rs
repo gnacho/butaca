@@ -70,7 +70,7 @@
 use std::collections::hash_map::DefaultHasher;
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::ffi::{CStr, CString};
 use std::hash::{Hash, Hasher};
 use std::os::raw::{c_char, c_int, c_uint, c_void};
@@ -233,6 +233,11 @@ extern "C" {
     /// exports `SDL_GetError` on every firmware inventory `tools/fwcompat.py` has (3.9.2 through
     /// 11.2.0, `--lib libSDL2-2.0.so.0 --grep '^SDL_GetError$'`).
     fn SDL_GetError() -> *const c_char;
+    /// Frees everything `TTF_OpenFont` allocated for one face/size. Present in `libSDL2_ttf-2.0.so.0`
+    /// on all 10 firmware images `tools/fwcompat.py` has (3.9.2 through 11.2.0,
+    /// `--lib libSDL2_ttf-2.0.so.0 --grep '^TTF_CloseFont$'`) — called only from [`flush_stale_faces`],
+    /// never mid-draw, and only on a slot this module itself opened.
+    fn TTF_CloseFont(font: *mut TtfFont);
     fn TTF_RenderUTF8_Blended(
         font: *mut TtfFont,
         text: *const c_char,
@@ -328,6 +333,67 @@ const FONT_ROLES: usize = 8;
 static mut FONTS_INTER: [*mut TtfFont; FONT_SLOTS] = [std::ptr::null_mut(); FONT_SLOTS];
 static mut FONTS_INTER_B: [*mut TtfFont; FONT_SLOTS] = [std::ptr::null_mut(); FONT_SLOTS];
 static mut TEXT_OK: c_int = 0;
+
+/// Bumped whenever the *Tamaño del texto* preference changes
+/// (`route::decision::restore_text_scale`, which runs on whatever thread set it — a user's own
+/// click is dispatched off the render thread, `app::preferences::PreferenceCmd::TextScale`). A
+/// single atomic store; the arrays [`flush_stale_faces`] actually closes are untouched here.
+static TEXT_SCALE_GENERATION: AtomicU8 = AtomicU8::new(0);
+/// The generation every currently-open face in this module was opened under. Read and written
+/// only inside [`flush_stale_faces`], which is render-thread-only like every other function that
+/// touches these arrays.
+static mut FACES_OPENED_AT_GENERATION: u8 = 0;
+
+/// `route::decision::restore_text_scale`'s hook into this module: issue #594, a change to *Tamaño
+/// del texto* had no visible effect until the app restarted. Each face is opened once per logical
+/// size for the process's whole life (`font_at`/`inter_font_at`/`link_font`'s lazy-open caches),
+/// and `face_pt` only reads the preference at THAT moment — so every size already drawn once kept
+/// its old pixel size no matter how many times the preference changed afterwards. Nothing ever
+/// closed a face to let it reopen.
+pub(crate) fn bump_text_scale_generation() {
+    TEXT_SCALE_GENERATION.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Closes every face this module has opened if the *Tamaño del texto* preference has changed
+/// since they were opened, so the next lazy-open in `font_at`/`inter_font_at`/`link_font` reopens
+/// through `face_pt` at the new scale. Called first thing by all three — two relaxed loads when
+/// nothing changed, which is every frame but the one right after a toggle.
+///
+/// **Render-thread only**, same as every other function that touches [`FONTS`] and its
+/// siblings — closing a face out from under a draw that is mid-`TTF_RenderUTF8_Blended` on it
+/// would be a use-after-free, which is exactly why this runs at the TOP of an opener rather than
+/// from the preference's own write, off the render thread, where the write happens.
+unsafe fn flush_stale_faces() {
+    let want = TEXT_SCALE_GENERATION.load(Ordering::Relaxed);
+    let have = *addr_of!(FACES_OPENED_AT_GENERATION);
+    if want == have {
+        return;
+    }
+    for arr in &mut *addr_of_mut!(FONTS) {
+        close_all_in(arr);
+    }
+    for arr in &mut *addr_of_mut!(FONTS_B) {
+        close_all_in(arr);
+    }
+    close_all_in(&mut *addr_of_mut!(FONTS_INTER));
+    close_all_in(&mut *addr_of_mut!(FONTS_INTER_B));
+    close_all_in(&mut *addr_of_mut!(FONTS_CJK));
+    close_all_in(&mut *addr_of_mut!(FONTS_SYS));
+    // A face that failed to open did so at the OLD pixel size; the new scale may fit where the
+    // old one did not (or the reverse), so a stale refusal must not skip the retry (see #554).
+    *addr_of_mut!(LINK_OPEN_FAILED) = [[false; FONT_SLOTS]; CHAIN.len()];
+    *addr_of_mut!(FACES_OPENED_AT_GENERATION) = want;
+}
+
+/// Closes and nulls every open slot of one face array.
+unsafe fn close_all_in(arr: &mut [*mut TtfFont; FONT_SLOTS]) {
+    for slot in arr.iter_mut() {
+        if !slot.is_null() {
+            TTF_CloseFont(*slot);
+            *slot = std::ptr::null_mut();
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 struct TCacheEntry {
@@ -758,6 +824,7 @@ fn face_pt(size: usize) -> c_int {
 }
 
 unsafe fn font_at(role: FontRole, sz: c_int, bold: c_int) -> *mut TtfFont {
+    flush_stale_faces();
     let sz = sz.clamp(8, FONT_SLOTS as c_int - 1) as usize;
     let arr = if bold != 0 {
         &mut *addr_of_mut!(FONTS_B)
@@ -812,6 +879,7 @@ unsafe fn font_at(role: FontRole, sz: c_int, bold: c_int) -> *mut TtfFont {
 
 /// The retained Inter fallback face at a size/weight, opened lazily exactly like the primary faces.
 unsafe fn inter_font_at(sz: c_int, bold: c_int) -> *mut TtfFont {
+    flush_stale_faces();
     let sz = sz.clamp(8, FONT_SLOTS as c_int - 1) as usize;
     let arr = if bold != 0 {
         &mut *addr_of_mut!(FONTS_INTER_B)
@@ -961,6 +1029,7 @@ unsafe fn link_covers(role: FontRole, link: Link, cp: u32) -> bool {
 /// Host-measured through the same FreeType: **~2.1 MB resident per opened size**. Nothing here
 /// opens until a string actually needs it, so a Latin or Cyrillic library pays exactly zero.
 unsafe fn link_font(role: FontRole, link: Link, sz: c_int, bold: c_int) -> *mut TtfFont {
+    flush_stale_faces();
     match link {
         Link::Base => font_at(role, sz, bold),
         Link::Inter => inter_font_at(sz, bold),
