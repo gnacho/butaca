@@ -507,6 +507,17 @@ mod tests {
     }
 
     #[test]
+    fn play_on_decoder_ignores_a_pong() {
+        use super::websocket::{Decoder, Frame};
+        let mut decoder = Decoder::default();
+        assert!(decoder.push(&[0x8a, 0x00]).unwrap().is_empty());
+        assert_eq!(
+            decoder.push(&[0x81, 0x02, b'H', b'i']).unwrap(),
+            vec![Frame::Text(b"Hi".to_vec())]
+        );
+    }
+
+    #[test]
     fn play_on_decoder_reassembles_text_around_a_ping() {
         use super::websocket::{Decoder, Frame};
         let mut decoder = Decoder::default();
