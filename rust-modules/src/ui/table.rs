@@ -471,6 +471,10 @@ pub struct TableView {
     /// Semantic ink for section labels. Ambient routes can raise this role for contrast without
     /// replacing the shared table header renderer or changing row/detail hierarchy.
     pub header_ink: [f32; 4],
+    /// **Draw the leading column as RADIO buttons** (2026-12-14, Settings' centered selector):
+    /// every row wears an empty ring and the active one a filled accent dot, so a one-of-many
+    /// choice says so before you move. Off by default: a menu keeps its check mark.
+    radio: bool,
     // the highlight pill's top and bottom edges spring INDEPENDENTLY (content coords), so moving
     // to a taller/shorter row morphs the pill smoothly instead of snapping its height.
     hl_top: Spring,
@@ -483,10 +487,20 @@ impl TableView {
     /// The owner records its row data separately. These fields determine layout, the selected
     /// face and subsequent motion; no text/texture cache or renderer pointer is traversed.
     pub(crate) fn write_motion(&self, c: &mut crate::ui::machine::Canon) {
-        let Self { sections: _, sel, list_focused, compact, label_size: _, label_bold: _, tall, cols: _, cards: _, grid: _, header_ink, hl_top, hl_bot, scroll } = self;
+        let Self { sections: _, sel, list_focused, compact, label_size: _, label_bold: _, tall, cols: _, cards: _, grid: _, header_ink, radio: _, hl_top, hl_bot, scroll } = self;
         c.u32(*sel as u32).bool(*list_focused).bool(*compact).bool(*tall);
         for component in header_ink { c.f32(*component); }
         for spring in [hl_top, hl_bot, scroll] { c.f32(spring.pos).f32(spring.vel); }
+    }
+
+    /// See [`TableView::radio`].
+    pub fn radio(&mut self, v: bool) {
+        self.radio = v;
+    }
+
+    #[cfg(test)]
+    pub fn is_radio(&self) -> bool {
+        self.radio
     }
 
     /// **Two-line rows at the CATALOG measure (98) rather than the settings one (92).**
@@ -626,6 +640,7 @@ impl TableView {
             cards: false,
             grid: None,
             header_ink: theme::TEXT_TERTIARY,
+            radio: false,
             hl_top: Spring::at(0.0),
             hl_bot: Spring::at(0.0),
             scroll: Spring::at(0.0),
@@ -1353,7 +1368,20 @@ impl TableView {
             // never a switch. A mark here says WHERE YOU ARE; what a row is SET to is a word at the
             // trailing edge (below), and no row is allowed to say both.
             let label_x = content_x + CHECK_W + GAP;
-            let lead = if row.checked {
+            if self.radio {
+                let d = 26.0f32;
+                let ring = Rect::new(content_x + (CHECK_W - d) * 0.5, cyc - d * 0.5, d, d);
+                let rim = if row.checked { theme::ACCENT } else { theme::with_a(base, 0.55) };
+                p.rring(ring, d * 0.5, 2.5, rim);
+                if row.checked {
+                    let dot = 12.0f32;
+                    let r = Rect::new(ring.x + (d - dot) * 0.5, ring.y + (d - dot) * 0.5, dot, dot);
+                    p.rrect(r, dot * 0.5, dot * 0.5, theme::ACCENT);
+                }
+            }
+            let lead = if self.radio {
+                None
+            } else if row.checked {
                 Some(crate::ui::icons::Icon::Check)
             } else {
                 row.licon
@@ -1361,11 +1389,10 @@ impl TableView {
             if let Some(li) = lead {
                 let cs = 26.0f32;
                 let cr = Rect::new(content_x + (CHECK_W - cs) * 0.5, cyc - cs * 0.5, cs, cs);
-                // **The ACTIVE row's check is the accent** — the reference's own menu draws its
-                // tick with `stroke="{{accent}}"`, which is what tells "this is the one playing"
-                // apart from a leading accessory icon (those keep the row's ink).
-                let ink = if row.checked { theme::accent() } else { base };
-                crate::ui::icons::draw(p, li, cr, ink);
+                // The ACTIVE option's tick is the accent's ink at rest (2026-12-14): selection is
+                // violet, focus is the lavender plate; on the plate it takes the row's own ink.
+                let tick = if row.checked && !focused { theme::ACCENT_TEXT } else { base };
+                crate::ui::icons::draw(p, li, cr, tick);
             }
             // trailing accessory (SVG)
             let mut trailing = 0.0f32;

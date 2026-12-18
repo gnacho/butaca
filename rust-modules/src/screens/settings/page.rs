@@ -238,6 +238,17 @@ struct State {
 
 /// **The two questions the Settings root can ask** before acting: forcing direct play, and —
 /// since 2026-12-14 — disconnecting from the server, which used to happen on one press.
+/// The centered selector's width (the canvas's 520px at 1280 wide, on the 1920 screen).
+const PICKER_W: f32 = 780.0;
+/// The title block above the options: the setting's name and its one-line explanation.
+const PICKER_HEAD_H: f32 = 132.0;
+/// The air under the last option.
+const PICKER_FOOT: f32 = 28.0;
+/// The options' inset from the dialog's sides.
+const PICKER_INSET: f32 = 12.0;
+/// The tallest the option list grows before it scrolls inside the dialog.
+const PICKER_ROWS_MAX_H: f32 = 640.0;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 enum AlertKind {
     #[default]
@@ -333,7 +344,11 @@ impl RootPage {
         let mut s = Self {
             entry,
             table: TableView::new(),
-            picker_table: TableView::new(),
+            picker_table: {
+                let mut t = TableView::new();
+                t.radio(true);
+                t
+            },
             submenu: RoutePush::new(),
             leaving: None,
             actions: Vec::new(),
@@ -657,20 +672,22 @@ impl RootPage {
         rail_elem(group.index())
     }
 
-    /// The mockup's selector hangs from the row that opened it instead of replacing the page.
+    /// **The selector is a centered dialog** (2026-12-14, the "menú dinámico" canvas): its own
+    /// title and one line saying what the setting does over the dimmed page, then the options as
+    /// radio rows. Hanging it off the row put a 520px list wherever the row happened to be, often
+    /// pinned to the screen's foot.
+    fn picker_dialog(&self) -> Rect {
+        use crate::ui::consts::{SCR_H, SCR_W};
+        let rows = self.picker_table.measured_height().min(PICKER_ROWS_MAX_H);
+        let h = PICKER_HEAD_H + rows + PICKER_FOOT;
+        Rect::new(((SCR_W - PICKER_W) * 0.5).round(), ((SCR_H - h) * 0.5).round(), PICKER_W, h)
+    }
+
+    /// The options' own frame inside [`Self::picker_dialog`], under its title block.
     fn picker_frame(&self) -> Rect {
-        let table = Self::rows_frame();
-        let anchor = if self.parent_row >= 0 && self.parent_row < self.table.n_rows() {
-            Self::row_rect(self.parent_row as usize)
-        } else {
-            Rect::new(table.x, table.y, table.w, 1.0)
-        };
-        crate::ui::widgets::anchored_menu(
-            anchor,
-            520.0,
-            self.picker_table.measured_height().min(520.0),
-            false,
-        )
+        let d = self.picker_dialog();
+        Rect::new(d.x + PICKER_INSET, d.y + PICKER_HEAD_H, d.w - 2.0 * PICKER_INSET,
+            d.h - PICKER_HEAD_H - PICKER_FOOT)
     }
 
     fn active_mut(&mut self) -> &mut TableView {
@@ -1993,12 +2010,12 @@ impl Machine<InnerHost> for RootPage {
                 kind: InputKind::Click { x, y, .. },
                 ..
             }) if self.state.picker.is_some() => {
-                let frame = self.picker_frame();
+                let dialog = self.picker_dialog();
                 let (x, y) = (*x, *y);
-                let inside = x >= frame.x
-                    && x < frame.x + frame.w
-                    && y >= frame.y
-                    && y < frame.y + frame.h;
+                let inside = x >= dialog.x
+                    && x < dialog.x + dialog.w
+                    && y >= dialog.y
+                    && y < dialog.y + dialog.h;
                 // The pointer press that OPENED the picker reaches this arm too (Activate and
                 // Input arrive from the same click); a click on the row it hangs from is not
                 // "outside" and must not close the panel it just opened.
@@ -2364,12 +2381,19 @@ impl Screen<InnerHost> for RootPage {
             let open = self.state.picker == Some(field);
             let panel_p = if open { f.painter } else { self.submenu.child(f.painter) };
             let frame = self.picker_frame();
-            crate::ui::widgets::panel_ground(
-                panel_p,
-                frame,
-                20.0,
-                f.underlay,
-            );
+            let dialog = self.picker_dialog();
+            // The page recedes behind the dialog at the shared panel weight.
+            let [r, g, b] = theme::SCRIM_BLACK_INK;
+            panel_p.rrect(Rect::new(0.0, 0.0, crate::ui::consts::SCR_W, crate::ui::consts::SCR_H),
+                0.0, 0.0, [r, g, b, theme::underlay::DIM_PANEL]);
+            crate::ui::widgets::panel_ground(panel_p, dialog, 24.0, f.underlay);
+            let title = std::ffi::CString::new(field.title()).unwrap_or_default();
+            let detail = std::ffi::CString::new(field.detail()).unwrap_or_default();
+            let x = dialog.x + PICKER_INSET + 24.0;
+            let ty = crate::text::text_vcenter_y(theme::size::TITLE, 1, dialog.y + 58.0);
+            panel_p.text(title.as_ptr(), x, ty, theme::size::TITLE, theme::TEXT_PRIMARY, 0, 1);
+            let dy = crate::text::text_vcenter_y(theme::size::LABEL, 0, dialog.y + 102.0);
+            panel_p.text(detail.as_ptr(), x, dy, theme::size::LABEL, theme::TEXT_SECONDARY, 0, 0);
             let mut view = self.picker_view(frame);
             let mut inner = DrawFrame::with_navigation(f.cx, panel_p, f.navigation());
             crate::ui::screen::Part::<InnerHost>::draw(&mut view, &mut inner, Rect::FULL);
@@ -3120,7 +3144,7 @@ mod tests {
     }
 
     #[test]
-    fn a_picker_is_anchored_to_its_row_and_leaves_the_root_page_visible() {
+    fn a_picker_is_a_centered_dialog_over_the_root_page() {
         let _serial = crate::testlock::serial();
         let _session = crate::server::session::TempSession::new("settings-anchored-picker");
         let mut page = RootPage::new(EntryId(0));
@@ -3128,21 +3152,19 @@ mod tests {
         let quality = row_of(&page, crate::i18n::msg::settings_playback_quality());
         with_fx(|fx| page.activate(quality as usize, fx));
         assert_eq!(page.state.picker, Some(Field::Quality));
-        let anchor = RootPage::row_rect(page.parent_row as usize);
+        let dialog = page.picker_dialog();
         let frame = page.picker_frame();
-        assert_eq!(frame.w, 520.0, "the mockup's compact selector width");
-        // The panel hangs off the row that opened it: under it when there is room, above it at the
-        // screen foot — and pinned to the screen's own edge when neither fits, which the measured
-        // 87px cards now make the case for the first playback rows.
-        let under = frame.y == anchor.y + anchor.h + crate::ui::theme::space::MD;
-        let above = frame.y + frame.h + crate::ui::theme::space::MD == anchor.y;
-        let pinned = frame.y == crate::ui::theme::space::XL;
-        assert!(
-            under || above || pinned,
-            "the panel hangs off its row, or is pinned to the screen edge: anchor {anchor:?} frame {frame:?}"
-        );
+        assert_eq!(dialog.w, PICKER_W, "the canvas's selector width, at the 1920 screen");
+        // **Centered on the screen** (2026-12-14), whatever row opened it, with the options under
+        // the dialog's own title block.
+        let (cx, cy) = (dialog.x + dialog.w * 0.5, dialog.y + dialog.h * 0.5);
+        assert!((cx - crate::ui::consts::SCR_W * 0.5).abs() <= 0.5, "centered across: {dialog:?}");
+        assert!((cy - crate::ui::consts::SCR_H * 0.5).abs() <= 0.5, "centered down: {dialog:?}");
+        assert_eq!(frame.y, dialog.y + PICKER_HEAD_H, "the options sit under the title block");
+        assert!(frame.x > dialog.x && frame.x + frame.w < dialog.x + dialog.w);
+        assert!(page.picker_table.is_radio(), "a one-of-many selector draws radio rows");
         assert_eq!(page.view().table.frame.y, frame.y,
-            "focus geometry follows the anchored panel, not the old full-level frame");
+            "focus geometry follows the centered dialog, not the old full-level frame");
         with_fx(|fx| page.close_picker(fx));
     }
 
