@@ -1630,7 +1630,7 @@ screenshots: screenshots-sim demo-library
 # so the recorder stamps the flavor into every fixture header and `synthetic_home` constructs the
 # Jellyfin controlled world for the anchors recorded against it.
 sim-linux: $(LIBASS_HOST_STAGED)
-	cargo build --release --manifest-path rust-modules/Cargo.toml --target-dir "$$SIM_LINUX_TDIR_ENV" \
+	cargo +$(RUST_NIGHTLY) build --release --manifest-path rust-modules/Cargo.toml --target-dir "$$SIM_LINUX_TDIR_ENV" \
 	  --features hostsim --bin butaca-sim
 
 # Compatibility spelling used by the Windows launcher and existing documentation.
