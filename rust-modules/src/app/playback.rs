@@ -1055,9 +1055,9 @@ pub(crate) unsafe fn activate_player_row(
                     crate::ui::player_hud::disc_action(btn, next),
                     Some(DiscAction::SeekBack)
                 ) {
-                    -10_000_000_000
+                    -crate::ui::player_hud::SEEK_NUDGE_NS
                 } else {
-                    10_000_000_000
+                    crate::ui::player_hud::SEEK_NUDGE_NS
                 };
                 let target = crate::ui::player_hud::scrub_clamp_target(
                     intended_pos(ps) + delta,

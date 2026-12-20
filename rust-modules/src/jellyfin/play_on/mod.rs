@@ -180,29 +180,129 @@ mod tests {
         server.join().unwrap();
     }
 
+    /// An hour-long item with three chapters, which is enough to tell a chapter hop from a
+    /// ten-second hop and from a clamp.
+    #[cfg(test)]
+    fn cursor_chapters() -> Vec<crate::metadata::Chapter> {
+        [0_i64, 600_000, 1_800_000]
+            .iter()
+            .enumerate()
+            .map(|(i, start_ms)| crate::metadata::Chapter {
+                index: i as i64 + 1,
+                start_ms: *start_ms,
+                title: String::new(),
+                thumb: String::new(),
+            })
+            .collect()
+    }
+
     #[test]
     fn play_on_playstate_uses_existing_player_requests() {
+        use crate::app::play_on::{Cursor, playstate_request};
         use crate::jellyfin::play_on::protocol::Playstate;
         use crate::screens::registry::PlayerReq;
+        let chapters = cursor_chapters();
+        let at = |pos_ns: i64| Cursor {
+            pos_ns,
+            duration_ns: 3_600_000_000_000,
+            chapters: &chapters,
+        };
         assert_eq!(
-            crate::app::play_on::playstate_request(Playstate::Pause),
+            playstate_request(Playstate::Pause, at(0)),
             Some(PlayerReq::Transport(Some(false)))
         );
         assert_eq!(
-            crate::app::play_on::playstate_request(Playstate::Unpause),
+            playstate_request(Playstate::Unpause, at(0)),
             Some(PlayerReq::Transport(Some(true)))
         );
         assert_eq!(
-            crate::app::play_on::playstate_request(Playstate::PlayPause),
+            playstate_request(Playstate::PlayPause, at(0)),
             Some(PlayerReq::Transport(None))
         );
         assert_eq!(
-            crate::app::play_on::playstate_request(Playstate::Stop),
+            playstate_request(Playstate::Stop, at(0)),
             Some(PlayerReq::Exit)
         );
         assert_eq!(
-            crate::app::play_on::playstate_request(Playstate::Seek(42)),
+            playstate_request(Playstate::Seek(42), at(0)),
             Some(PlayerReq::CommitSeek(42))
+        );
+    }
+
+    /// Covers issue #479. These four were parsed, recognised as a Playstate message and then
+    /// dropped by a catch-all arm, so a phone's skip and fast-forward did nothing at all while
+    /// the transport's own discs did exactly these jobs.
+    #[test]
+    fn play_on_playstate_honours_the_relative_commands() {
+        use crate::app::play_on::{Cursor, playstate_request};
+        use crate::jellyfin::play_on::protocol::Playstate;
+        use crate::screens::registry::PlayerReq;
+        let chapters = cursor_chapters();
+        let hour = 3_600_000_000_000;
+        let at = |pos_ns: i64| Cursor {
+            pos_ns,
+            duration_ns: hour,
+            chapters: &chapters,
+        };
+
+        // A hop is the discs' ten seconds, and it RESUMES (`SeekTo`), because the disc does.
+        assert_eq!(
+            playstate_request(Playstate::FastForward, at(60_000_000_000)),
+            Some(PlayerReq::SeekTo(70_000_000_000))
+        );
+        assert_eq!(
+            playstate_request(Playstate::Rewind, at(60_000_000_000)),
+            Some(PlayerReq::SeekTo(50_000_000_000))
+        );
+        // Both ends are the scrubber's clamp, not an arithmetic result: never before zero, never
+        // inside the last three seconds.
+        assert_eq!(
+            playstate_request(Playstate::Rewind, at(4_000_000_000)),
+            Some(PlayerReq::SeekTo(0))
+        );
+        assert_eq!(
+            playstate_request(Playstate::FastForward, at(hour - 1_000_000_000)),
+            Some(PlayerReq::SeekTo(hour - 3_000_000_000))
+        );
+
+        // A track hop is a chapter hop. Backwards inside a chapter returns to that chapter's own
+        // start before stepping to the previous one, which is `chapter_target`'s rule and the
+        // behaviour of the disc beside it.
+        assert_eq!(
+            playstate_request(Playstate::NextTrack, at(0)),
+            Some(PlayerReq::SeekTo(600_000_000_000))
+        );
+        assert_eq!(
+            playstate_request(Playstate::PreviousTrack, at(700_000_000_000)),
+            Some(PlayerReq::SeekTo(600_000_000_000))
+        );
+        assert_eq!(
+            playstate_request(Playstate::PreviousTrack, at(601_000_000_000)),
+            Some(PlayerReq::SeekTo(0))
+        );
+
+        // Past the last chapter there is nowhere to go, and that is a dropped command rather
+        // than a seek to zero.
+        assert_eq!(playstate_request(Playstate::NextTrack, at(hour - 60_000_000_000)), None);
+        let none = Cursor {
+            pos_ns: 0,
+            duration_ns: hour,
+            chapters: &[],
+        };
+        assert_eq!(playstate_request(Playstate::NextTrack, none), None);
+
+        // Nothing is primed yet: there is no duration to clamp against, so the position
+        // commands are dropped rather than aimed at a guess. Pause still works.
+        let unprimed = |pos_ns| Cursor {
+            pos_ns,
+            duration_ns: 0,
+            chapters: &chapters,
+        };
+        assert_eq!(playstate_request(Playstate::FastForward, unprimed(0)), None);
+        assert_eq!(playstate_request(Playstate::Seek(42), unprimed(0)), None);
+        assert_eq!(
+            playstate_request(Playstate::Pause, unprimed(0)),
+            Some(PlayerReq::Transport(Some(false)))
         );
     }
 
@@ -431,6 +531,11 @@ mod tests {
             ("Unpause", Playstate::Unpause),
             ("PlayPause", Playstate::PlayPause),
             ("Stop", Playstate::Stop),
+            // #479: these four reached the catch-all arm and were dropped.
+            ("Rewind", Playstate::Rewind),
+            ("FastForward", Playstate::FastForward),
+            ("PreviousTrack", Playstate::PreviousTrack),
+            ("NextTrack", Playstate::NextTrack),
         ] {
             let message = format!(
                 r#"{{"MessageType":"Playstate","Data":{{"Command":"{command}"}}}}"#
@@ -448,6 +553,10 @@ mod tests {
             parse(seek).unwrap(),
             Some(Action::Playstate(Playstate::Seek(9_000_000_000)))
         );
+        // The nine above are the whole command set. A tenth name is a newer server than this
+        // build knows, and is still dropped rather than guessed at.
+        let unknown = br#"{"MessageType":"Playstate","Data":{"Command":"Shuffle"}}"#;
+        assert_eq!(parse(unknown).unwrap(), None);
     }
 
     #[test]

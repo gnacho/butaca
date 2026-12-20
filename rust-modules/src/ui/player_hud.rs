@@ -1509,6 +1509,11 @@ pub(crate) const SCRUB_LOST_MS: u32 = 400; // holding but no repeat this long â†
 
 /// Where a scrub target may legally land: never before zero, and never inside the last three
 /// seconds, which is a seek past the point the pipeline can prime from.
+/// **One seek hop, in ns.** The two seek discs move by this, and so does a remote FastForward or
+/// Rewind arriving over Play On: a phone's fast-forward and the transport's own disc are the same
+/// request, and a second copy of the number is how they end up disagreeing by a second.
+pub(crate) const SEEK_NUDGE_NS: i64 = 10_000_000_000;
+
 pub(crate) fn scrub_clamp_target(ns: i64, duration_ns: i64) -> i64 {
     let cap = duration_ns - 3_000_000_000;
     let ns = ns.max(0);
