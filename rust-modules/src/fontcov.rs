@@ -395,6 +395,10 @@ pub(crate) fn shipped(name: &str) -> &'static Result<Coverage, String> {
     static BRAND: OnceLock<Result<Coverage, String>> = OnceLock::new();
     static CLOCK: OnceLock<Result<Coverage, String>> = OnceLock::new();
     static AVATAR: OnceLock<Result<Coverage, String>> = OnceLock::new();
+    static ARABIC: OnceLock<Result<Coverage, String>> = OnceLock::new();
+    static HEBREW: OnceLock<Result<Coverage, String>> = OnceLock::new();
+    static THAI: OnceLock<Result<Coverage, String>> = OnceLock::new();
+    static DEVANAGARI: OnceLock<Result<Coverage, String>> = OnceLock::new();
     let slot = match name {
         "appfont.ttf" => &REG,
         "appfont-bold.ttf" => &BOLD,
@@ -407,6 +411,10 @@ pub(crate) fn shipped(name: &str) -> &'static Result<Coverage, String> {
         "appfont-brand-700.ttf" => &BRAND,
         "appfont-clock-700.ttf" => &CLOCK,
         "appfont-manrope-800.ttf" => &AVATAR,
+        "appfont-arabic.ttf" => &ARABIC,
+        "appfont-hebrew.ttf" => &HEBREW,
+        "appfont-thai.ttf" => &THAI,
+        "appfont-devanagari.ttf" => &DEVANAGARI,
         other => panic!("no shipped-font slot for {other:?} — add one beside the others"),
     };
     slot.get_or_init(|| {
@@ -750,6 +758,90 @@ mod tests {
              If the pin moved on purpose, move this number and tools/cut-noto-cjk.py's together.",
             c.len()
         );
+    }
+
+    // LINK 3 - the four subtitle fallback faces, one per non-Latin, non-CJK script
+    // (`pkg/appfont-{arabic,hebrew,thai,devanagari}.ttf`, Noto Sans faces cut by
+    // tools/cut-noto-script.py). These feed the bundled libass subtitle worker, NOT the
+    // interface chain above, so `the_shipped_chain_can_draw_every_sample_string` does not list
+    // them: a library TITLE in these scripts is still tofu (text.rs does no shaping or bidi),
+    // but a SUBTITLE is drawn by libass, which shapes through GSUB/GPOS/GDEF. Coverage here is
+    // a property of the file on disk; the shaping itself is graded by `player::ass`'s pixel tests.
+    //
+    // Each row is (face, whole blocks, floor blocks, pinned codepoint count). Arabic and
+    // Devanagari whole blocks are fully assigned; Hebrew and Thai leave unassigned holes, so
+    // those are floors, exactly the split LINK2 makes between Hangul and Han.
+    const SCRIPT_FACES: &[(&str, &[(&str, u32, u32)], &[(&str, u32, u32, u32)], u32)] = &[
+        (
+            "appfont-arabic.ttf",
+            &[("Arabic", 0x0600, 0x06FF)],
+            &[
+                ("Arabic Supplement", 0x0750, 0x077F, 48),
+                ("Arabic Extended-A", 0x08A0, 0x08FF, 96),
+            ],
+            1250,
+        ),
+        (
+            "appfont-hebrew.ttf",
+            &[],
+            &[("Hebrew", 0x0590, 0x05FF, 88)],
+            147,
+        ),
+        (
+            "appfont-thai.ttf",
+            &[],
+            &[("Thai", 0x0E00, 0x0E7F, 87)],
+            101,
+        ),
+        (
+            "appfont-devanagari.ttf",
+            &[("Devanagari", 0x0900, 0x097F)],
+            &[("Devanagari Extended", 0xA8E0, 0xA8FF, 32)],
+            281,
+        ),
+    ];
+
+    /// Report EVERY gap across all four faces in one run, so a re-cut of one script does not
+    /// become a four-iteration guessing game. The same fail-fast argument as LINK2's `report`.
+    #[test]
+    fn subtitle_script_faces_cover_their_declared_blocks() {
+        for &(face, blocks, floors, _) in SCRIPT_FACES {
+            let c = cov(face);
+            let mut gaps = Vec::new();
+            for &(name, lo, hi) in blocks {
+                let m = missing(&c, lo, hi);
+                if !m.is_empty() {
+                    gaps.push(format!(
+                        "{name} (U+{lo:04X}..U+{hi:04X}) is missing {m:04X?}"
+                    ));
+                }
+            }
+            for &(name, lo, hi, floor) in floors {
+                let n = count(&c, lo, hi);
+                if n < floor {
+                    gaps.push(format!("{name}: {n} codepoints, expected at least {floor}"));
+                }
+            }
+            report(face, gaps);
+        }
+    }
+
+    /// Pins each cut's OUTPUT, the mirror of `tools/cut-noto-script.py` pinning its INPUT by
+    /// sha256. A re-cut that silently subsets a script fails here rather than on a viewer's
+    /// television, where the missing glyphs would show as boxes.
+    #[test]
+    fn subtitle_script_faces_are_the_pinned_cuts() {
+        for &(face, _, _, pinned) in SCRIPT_FACES {
+            let c = cov(face);
+            assert_eq!(
+                c.len(),
+                pinned,
+                "pkg/{face} covers {} codepoints, not the {pinned} of its pinned Noto cut \
+                 (tools/cut-noto-script.py). If the pin moved on purpose, move this number and \
+                 the script's together.",
+                c.len()
+            );
+        }
     }
 
     /// The whole point: the chain, not any one link. This is the assertion that would have

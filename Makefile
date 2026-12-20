@@ -820,7 +820,9 @@ APP_FILES = pkg/butaca $(APPINFO) $(ICONS) pkg/splash.png pkg/butaca-name.png \
             pkg/appfont-manrope-400.ttf pkg/appfont-manrope-600.ttf pkg/appfont-manrope-700.ttf \
             pkg/appfont-brand-700.ttf pkg/appfont-clock-700.ttf pkg/appfont-manrope-800.ttf pkg/appfont-manrope-500.ttf \
             pkg/appfont-manrope-500-sub.ttf \
-            pkg/appfont-fraunces-600.ttf pkg/appfont-fraunces-700.ttf pkg/OFL.txt \
+            pkg/appfont-fraunces-600.ttf pkg/appfont-fraunces-700.ttf \
+            pkg/appfont-arabic.ttf pkg/appfont-hebrew.ttf pkg/appfont-thai.ttf pkg/appfont-devanagari.ttf \
+            pkg/OFL.txt \
             THIRD-PARTY-NOTICES.md LICENSING.md \
             $(LAB_FILES) \
             $(FFMPEG_STAGED) $(LIBASS_STAGED)

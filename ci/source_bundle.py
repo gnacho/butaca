@@ -24,6 +24,7 @@ PKG_FILES = {'OFL.txt', 'appfont.ttf', 'appfont-bold.ttf', 'appfont-cjk.ttf',
              'appfont-manrope-400.ttf', 'appfont-manrope-600.ttf', 'appfont-manrope-700.ttf',
              'appfont-brand-700.ttf', 'appfont-clock-700.ttf', 'appfont-manrope-800.ttf', 'appfont-manrope-500.ttf', 'appfont-manrope-500-sub.ttf',
              'appfont-fraunces-600.ttf', 'appfont-fraunces-700.ttf',
+             'appfont-arabic.ttf', 'appfont-hebrew.ttf', 'appfont-thai.ttf', 'appfont-devanagari.ttf',
              # The Poppins faces the Litefin redesign draws with, cut by `tools/cut-poppins.py` and
              # TRACKED under `pkg/`. They are build inputs the same way the Manrope cuts are: the
              # `ipk` recipe stages them from `pkg/`, so a bundle that leaves them out cannot
