@@ -1473,12 +1473,15 @@ print("== shipped fonts ==")
 # stop Monotype Arial coming back through a stale local copy, which is exactly how it would
 # return (the files are named appfont*.ttf, so nothing about the filename reveals the swap).
 ALLOWED = {"Inter", "Arimo", "Roboto", "Noto Sans", "Source Sans 3", "Noto Sans CJK KR",
-           "Manrope", "Fraunces"}
+           "Manrope", "Fraunces", "Noto Sans Arabic", "Noto Sans Hebrew", "Noto Sans Thai",
+           "Noto Sans Devanagari"}
 for f in ("pkg/appfont.ttf", "pkg/appfont-bold.ttf", "pkg/appfont-cjk.ttf",
           "pkg/appfont-manrope-400.ttf", "pkg/appfont-manrope-600.ttf", "pkg/appfont-manrope-700.ttf",
           "pkg/appfont-brand-700.ttf", "pkg/appfont-clock-700.ttf", "pkg/appfont-manrope-800.ttf",
           "pkg/appfont-manrope-500.ttf", "pkg/appfont-manrope-500-sub.ttf",
-          "pkg/appfont-fraunces-600.ttf", "pkg/appfont-fraunces-700.ttf"):
+          "pkg/appfont-fraunces-600.ttf", "pkg/appfont-fraunces-700.ttf",
+          "pkg/appfont-arabic.ttf", "pkg/appfont-hebrew.ttf", "pkg/appfont-thai.ttf",
+          "pkg/appfont-devanagari.ttf"):
     fam = font_family(ROOT / f)
     check(fam in ALLOWED, f"{f} family={fam!r} is redistributable (allowed: {sorted(ALLOWED)})")
 # The fallback face, checked for PRESENCE separately: the payload assertion below only runs when
@@ -1561,7 +1564,9 @@ expected = {
     "appfont-manrope-400.ttf", "appfont-manrope-600.ttf", "appfont-manrope-700.ttf",
     "appfont-brand-700.ttf", "appfont-clock-700.ttf", "appfont-manrope-800.ttf",
     "appfont-manrope-500.ttf", "appfont-manrope-500-sub.ttf",
-    "appfont-fraunces-600.ttf", "appfont-fraunces-700.ttf", "OFL.txt",
+    "appfont-fraunces-600.ttf", "appfont-fraunces-700.ttf",
+    "appfont-arabic.ttf", "appfont-hebrew.ttf", "appfont-thai.ttf", "appfont-devanagari.ttf",
+    "OFL.txt",
     "THIRD-PARTY-NOTICES.md", "LICENSE", "LICENSING.md", "TRADEMARKS.md", *NEEDED_LICENCES,
 }
 data_blob = None

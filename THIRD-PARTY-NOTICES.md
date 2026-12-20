@@ -261,6 +261,55 @@ Hangul, Kana or Han, so without this face every Korean, Japanese and Chinese tit
 renders as empty boxes. See `rust-modules/src/text.rs` for the chain and
 `rust-modules/src/fontcov.rs` for the coverage each face is required to have.
 
+**Noto Sans Arabic** - `appfont-arabic.ttf`
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic), per the font's own
+name table. Version 2.013, from `github.com/notofonts/arabic` release `NotoSansArabic-v2.013`,
+asset `NotoSansArabic/hinted/ttf/NotoSansArabic-Regular.ttf`.
+Licence: **SIL Open Font License 1.1** - the same text that ships in this package as `OFL.txt`.
+*Unmodified*: the hinted Regular static face ships byte-for-byte as upstream publishes it. Unlike
+`appfont-cjk.ttf`, no table is removed and no codepoint is subset, because the bundled libass
+subtitle worker shapes through the face's own `GSUB`/`GPOS`/`GDEF` tables - that is how Arabic
+letters join. The recipe is `tools/cut-noto-script.py`, which pins the input by sha256.
+Checksum: `appfont-arabic.ttf`
+`bdff3e5659d67e67def05b33f749683b9376ae819d65d3dd62ac4640b3aaef48`.
+
+**Noto Sans Hebrew** - `appfont-hebrew.ttf`
+Copyright 2024 The Noto Project Authors (https://github.com/notofonts/hebrew), per the font's own
+name table. Version 3.001, from `github.com/notofonts/hebrew` release `NotoSansHebrew-v3.001`,
+asset `NotoSansHebrew/hinted/ttf/NotoSansHebrew-Regular.ttf`.
+Licence: **SIL Open Font License 1.1**. *Unmodified*, for the same shaping-table reason as the
+Arabic face above. The recipe is `tools/cut-noto-script.py`.
+Checksum: `appfont-hebrew.ttf`
+`cdefaf8efd47045f6820928eba84db5bed7557539328952b5f828315485e02ee`.
+
+**Noto Sans Thai** - `appfont-thai.ttf`
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/thai), per the font's own
+name table. Version 2.002, from `github.com/notofonts/thai` release `NotoSansThai-v2.002`, asset
+`NotoSansThai/hinted/ttf/NotoSansThai-Regular.ttf`.
+Licence: **SIL Open Font License 1.1**. *Unmodified*, for the same shaping-table reason. The
+recipe is `tools/cut-noto-script.py`.
+Checksum: `appfont-thai.ttf`
+`61cf814eec46b294d6ea4401ac295d0cecd5207bd2331dcc5a15e7301d30ee44`.
+
+**Noto Sans Devanagari** - `appfont-devanagari.ttf`
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/devanagari), per the font's
+own name table. Version 2.007, from `github.com/notofonts/devanagari` release
+`NotoSansDevanagari-v2.007`, asset `NotoSansDevanagari/hinted/ttf/NotoSansDevanagari-Regular.ttf`.
+Licence: **SIL Open Font License 1.1**. *Unmodified*, for the same shaping-table reason. The
+recipe is `tools/cut-noto-script.py`.
+Checksum: `appfont-devanagari.ttf`
+`4e3c66638958c3e2ab5d37f47a8deb89fffeb7be9985c665a519bbc7ba762313`.
+
+Every one of these four declares **"Noto"** as its Reserved Font Name (name ID 7). Because each
+face is redistributed UNMODIFIED, OFL §3 imposes no rename and the family names "Noto Sans
+Arabic", "Noto Sans Hebrew", "Noto Sans Thai" and "Noto Sans Devanagari" are retained.
+
+*Why they ship:* the bundled libass subtitle worker has no system font provider by construction,
+so a subtitle outside Latin and CJK drew as a row of missing-glyph boxes (issue #584). Each face
+is the last-resort fallback (`path_default`) for its script, chosen per track in
+`rust-modules/src/player/ass.rs`; `rust-modules/src/fontcov.rs` asserts the coverage each one is
+required to have, and `rust-modules/src/player/ass/tests.rs` grades the Arabic joining in pixels.
+
 ### 2.4 Rust code statically linked into `butaca`
 
 The application core is Rust. The Rust standard library is compiled from source
