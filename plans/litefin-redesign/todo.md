@@ -2,46 +2,35 @@
 type: planning
 entity: todo
 plan: "litefin-redesign"
-updated: "2026-12-07"
+updated: "2026-12-20"
 ---
 
 # Todo: litefin-redesign
 
 > Tracking [litefin-redesign](plan.md)
 
-## Active Phase: 2 - Home
+## Active Phase: 4 - Detail and Series
+
+Phases 1 (Type/bar), 2 (Home), 3 (Library, Genre and Search), 5 (Player OSD) and 6 (Settings and
+Apariencia) have landed, each with its `evidence/` capture; the plan is in follow-up. The only
+structural work still open is the Series screen in Phase 4 (Detail itself is done).
 
 ### Phase Context
 
-- **Scope**: [Phase 2](phases/phase-2.md)
-- **Latest Handover**: `/tmp/opencode/handoff-2026-12-06-litefin.md`
+- **Scope**: [Phase 4](phases/phase-4.md)
+- **Latest Handover**: _(none: the `/tmp/opencode/handoff-2026-12-06-litefin.md` file no longer
+  exists - `/tmp/opencode` is tmpfs and was cleared on reboot)_
 - **Relevant Docs**: `docs/DESIGN.md`, `rust-modules/src/ui/CLAUDE.md`,
   `rust-modules/src/screens/CLAUDE.md`
 
 ### Pending
 
-- [ ] Library: the row's RIGHT edge no longer exits to the A–Z rail (it grew by two pills, and the
-      row's own edge is a Stop); the rail is reached from the grid. Decide whether the rail wants
-      its own declared door from the control row before the A–Z phase lands
-- [ ] **The A–Z band is still the vertical rail at the right edge**, not the reference's horizontal
-      band under the Géneros card: the rail is this screen's `MasterDetail` MASTER (a `MasterSide::
-      Right` pane, with its own scroll/fade/overflow). Turning it into a horizontal band means adding
-      a `Top` side to the shared master_detail engine (and its SHAPE) or taking the rail out of that
-      model; decide before spending the work, and note that the letters themselves (Ñ and `#`
-      included) already work
-- [ ] Library: the reference's tab band carries FIVE tabs; four are in (`Películas`/`Favoritos`/
-      `Colecciones`/`Género`) and **Sugerencias waits for `/Users/{id}/Suggestions`** in the client
-      and the mock - a dead tab is worse than a missing one
-- [ ] Hero copy: the reference sets the meta row at 24; the app keeps its own rung for the two
-      text runs and the shared chip for the other three
-- [ ] Hero title: the reference sets it as 64px tracked text; the app keeps the server's clearlogo
-      at the compact rung (recorded deviation, see the phase brief)
-- [ ] "Mis medios": the reference draws FOUR cards; a server that names two libraries gets two.
-      The row is built from the directory, one card per DESTINATION (library kind) - see the
-      completed line below for what is in
-- [ ] The section headings ("Mis medios", "Continuar viendo") still sit on the 96px content margin
-      while their frames are on 72, so they read 24px indented against the comp's shared edge. The
-      owner's split keeps TEXT at 96, so this is the price, not a bug to fix by moving them
+- [ ] **Library: the A-Z rail's door.** The rail stays the vertical `MasterDetail` MASTER
+      (`MasterSide::Right`), not the reference's horizontal band under the Géneros card - the
+      owner's 2026-12-15 call, recorded in `library/layout.rs`. The horizontal band is a recorded
+      deviation, not pending work. Still open: the row's RIGHT edge no longer exits to the rail (it
+      grew by two pills, and the row's own edge is a Stop), so decide whether the control row
+      declares its own door to the rail.
 
 - [ ] **Series detail** (`reference/project/Serie.dc.html`), a structural change and not a skin.
       What the reference draws, measured against today:
@@ -59,68 +48,12 @@ updated: "2026-12-07"
         This app's sections are a VERTICAL flow (`build_layout` stacks Season then Episodes), so the
         pair needs that flow to grow a side-by-side block: `section_top`, `block_h`, the section gaps
         and the spot memory all read it today.
-      - Today: seasons are a horizontal `TabStrip` (`season.rs`, `StripLay`) and episodes a
-        horizontal strip of 420x236 stills with a caption row (`episodes.rs`, `strip_x`/`still_rect`
-        and two `Row`s). Both get REPLACED, not retuned.
-      - Order: (1) the side-by-side block in the layout with today's strip and grid inside it, so
-        the flow change lands alone and gated; (2) the season column; (3) the episode list. Each with
-        its own capture, `make check` and `make check-replay`.
-
-- [ ] **Player (`reference/project/Reproductor.dc.html`)**, measured against `ui/player_hud.rs` today:
-      - Top row: DONE. Back disc at the top-LEFT (`back_disc_rect()`, `MARGIN_X`/`MARGIN_Y`, 64) —
-        its pointer stop moved with it (`back_control_stop_at`) — the title as `Name (year)` at 36
-        right of it, and the wall clock at 28 on the right from `ui::fmt::wall_clock`. The kicker
-        keeps its line above the title for an episode.
-      - Transport row: DONE (widths 76/108/76/76/76 + 72px tools, cluster at `SB_X` because the
-        5% overscan frame is 96, not the mock's 56/64 — recorded deviation). What landed:
-        `Icon::SeekBack/SeekForward/ChapterBack/ChapterNext` (four new assets, the "no rewind
-        button" rule reversed where it was written), `DiscAction::{SeekBack,SeekForward,
-        PrevChapter,NextChapter}`, `disc_rect(idx, next)` as the one geometry, `tool_count`,
-        `chapter_target` (pure, tested), the two catalog keys in es/en/be, and the seek dispatch
-        through `player::request_seek` + `scrub_clamp_target`. `Stop` and `Next` stay as tool
-        discs so no capability was lost. The title block moved to the TOP (36px) with a 220px top
-        ramp, because a bottom-left title and a bottom-left transport cannot coexist.
-        STILL OWED: back disc at the top LEFT, the wall clock at the top right, and the year in
-        the title (`Name (year)`).
-      - The reference's own numbers, for the record, LEFT-aligned at x 56, over a 360px bottom gradient: rewind-10 (76), play
-        (108, accent disc), forward-10 (76), previous chapter (76), next chapter (76), then
-        `Termina a las HH:MM` (26) and the chapter name (24), a spacer, and four tool discs (72) on
-        the right. Today the row is 64px discs pinned to the RIGHT edge (`CTRL_Y = SCR_H - 288`,
-        `CTRL_RIGHT = SCR_W - MARGIN_X`) with no times and no chapter discs.
-        **What this row needs, in order, so it is not re-derived:**
-        1. Four marks that do not exist: rewind-10, forward-10, previous chapter, next chapter.
-           `ui/icons.rs` has `Rewind`/`FastForward` as a double triangle and the design system
-           FORBIDS them as buttons ("there is no rewind BUTTON in this app", written where they are
-           declared). The reference draws a circular arrow with a 10 and a bar+triangle pair for the
-           chapters, so the marks are new `path` data, and the rule must be reversed with its
-           reason the way the rail's "no marks" call was.
-        2. `DiscAction` gains `SeekBack10`, `SeekFwd10`, `PrevChapter`, `NextChapter`, and the row
-           table grows to 9 items (10 with next episode). `Stop` and `Next` have nowhere in the
-           reference: keep them as tool discs at the right (`Next`, `Stop`, `Subtitles`, `Audio`,
-           `More`) so no capability is lost, and record that deviation.
-        3. `btn_x`/`disc_hit_rect`/`icon_hit`/`item_rect` must move to one `disc_rect(idx, next)`
-           that knows a per-action WIDTH (76 / 108 / 72) and a shared vertical centre, because the
-           row is no longer uniform. `CTRL_RIGHT`, `CTRL_ROW_W` and the menus that align to them do
-           not move: the tool cluster keeps that edge.
-        4. `app/playback.rs` dispatches the four new actions through `crate::player::request_seek`
-           (10s each way, clamped to `[0, duration]`, and the chapter index from
-           `playing_chapters()` + the playhead via `marker_at`-style lookup).
-        5. Two new catalog keys (`widgets.player.ends_at`, `widgets.player.chapter_now`) in es/en/be,
-           and the two texts are drawn between the transport cluster and the tools, never focusable.
-        6. Vertical placement stays where it is: the reference stacks transport over progress and
-           nothing else, but the app keeps its Info/Capítulos tabs under the bar, so `SB_Y` and
-           `BTN_Y` do not move (recorded deviation).
-      - Progress row UNDER the transport: DONE. Elapsed (26, 110 wide) at the left, the bar (8
-        tall, radius 4) with ACCENT progress, chapter TICKS (3x20, white 70%) at every chapter start
-        (`chapter_tick_x`, first chapter skipped) and a 28px white KNOB at the playhead, then the
-        duration (26, 110, right). `SB_BAR_X`/`sb_w()` leave room for the two clocks and the grab
-        band and `scrub_frac_x` moved with them. The old remaining-time label and its collision
-        guard are gone. NOTE the chapter ticks reverse the old "the rail carries NO marks" call,
-        on the reference's own authority (the reason is written where that call lived).
-      - The scrubber's grab band (`SCRUB_BAND`, `SCRUB_HOT`) and `sb_fraction` are computed from
-        `SB_X`/`sb_w()`, so narrowing the bar for the two clocks moves the hit math with it.
-      - Skip pill (right 64, bottom 300, 72 tall) and the up-next card (right 64, bottom 300, 520
-        wide, 20 pad, accent border, 200x112 still) already exist as `skip_pill`/`up_next`.
+      - Today: seasons are still a horizontal `TabStrip` (`season.rs`, `StripLay`), and episodes are
+        now a vertical full-width list (the owner's #498 pass, 2026-12-16: a landscape still on the
+        left, its text on the right). The season COLUMN beside that list is what is still missing.
+      - Order: (1) the side-by-side block in the layout (season column beside the episode list), so
+        the flow change lands alone and gated; (2) the season column; (3) the episode list beside
+        it. Each with its own capture, `make check` and `make check-replay`.
 
 ### In Progress
 
@@ -154,7 +87,7 @@ updated: "2026-12-07"
 - [x] Capture: `evidence/phase-4-details-table.png` <!-- completed: 2026-12-07 -->
 
 - [x] **Phase 4, the Detail frame**: the reference's poster (440x660, gap 64), the copy column solved
-      from it (1224 wide), and the reference's ORDER — title, meta, rating row, **the action row,
+      from it (1224 wide), and the reference's ORDER - title, meta, rating row, **the action row,
       then the prose**. The actions used to sit under the cast line at the far right of the column;
       they now hang under the rating line, left-aligned with the title they act on. `HeroChain::foot`
       is the hero's own foot (poster, prose or cast line, whichever is lowest) and the below-hero
@@ -208,7 +141,7 @@ updated: "2026-12-07"
       6 replays / 0 failures, all `verdict=SAME` <!-- completed: 2026-12-07 -->
 - [x] Capture: `evidence/phase-3-control-row.png` <!-- completed: 2026-12-07 -->
 
-- [x] **The Library's tab band**: `screens/library/tabs.rs` (58px tabs, `gap` 12, radius 16 via
+- [x] **The Library's tab band**: `screens/library/mod.rs` (`library_capsules`) (58px tabs, `gap` 12, radius 16 via
       `TabPill::selected`, `padding 0 26`), `GRID_HEAD_H` + 78, its own focus row with
       `STRIP.Down → band → chips → grid`, and activation: Películas → `LibraryType::Primary`,
       Colecciones → `LibraryType::Collections` (only where the section offers it), Favoritos →
@@ -309,6 +242,19 @@ updated: "2026-12-07"
 - [x] Captures: `evidence/phase-1-bar-progress.png`, `phase-1-bar-wordmark.png`,
       `phase-1-bar-random-disc.png`, `phase-1-bar-final.png` <!-- completed: 2026-12-07 -->
 
+- [x] **Search (Buscar) landed** - the two-column layout below is in as the production
+      `screens/search/` (`layout.rs`, `render.rs`, `draft.rs`); capture
+      `evidence/phase-3-search-layout.png`. <!-- completed: 2026-12-08 -->
+- [x] **Settings (Ajustes) landed** - the four-section rail and the Apariencia section (themes,
+      accent, text size) are in `screens/settings/page.rs`; captures
+      `evidence/phase-6-settings-picker.png`, `evidence/phase-6-settings-rail.png`,
+      `evidence/phase-6-settings-subtitle-picker.png`. <!-- completed: 2026-12-09 -->
+
+### Resolved planning notes (Search and Settings, both landed)
+
+The Buscar and Ajustes notes below were the open design; both have landed and are kept for the
+record, not as pending work.
+
 - **Buscar's two-column layout needs an ASYMMETRIC shelf viewport, and the shared one is
   symmetric.** `ui/card_row.rs:321` sizes a row's viewport as `SCR_W - 2 * margin_x`, so a row can
   only be centred; the reference puts the results column between x 656 (600-wide aside + 56) and
@@ -322,7 +268,7 @@ updated: "2026-12-07"
      `recent()` at `FIELD.x`, and `style()` setting `margin_x: MAIN_X` + `viewport_w: MAIN_W`.
   3. `screens/search/render.rs`: the group headings and tiles move from `MARGIN_X` to `MAIN_X`, the
      RECENTES label and chips to `FIELD.x`; the summary line (`{n} resultados para «q» en todas las
-     bibliotecas`, 26px secondary) is new and needs one catalog key in es/en/be — `browse.search.count`
+     bibliotecas`, 26px secondary) is new and needs one catalog key in es/en/be - `browse.search.count`
      already gives the count, no new plural rule.
   4. NOT an in-app keyboard: **the owner's decision of 2026-12-08 is "system keyboard always"**, so
      the reference's 36-key grid is deliberately not implemented and the aside holds the field and
@@ -331,7 +277,7 @@ updated: "2026-12-07"
      column (that loses the two-column structure the reference draws), and faking the left edge with
      `margin_x` (the viewport would still be symmetric).
 
-- **Ajustes (`reference/project/Ajustes.dc.html`) — the owner's decision of 2026-12-08 is the FULL
+- **Ajustes (`reference/project/Ajustes.dc.html`) - the owner's decision of 2026-12-08 is the FULL
   screen, themes included.** Facts measured before starting:
   - `locales/en/settings.json` holds 389 keys and **none** about theme/accent/appearance; the accent
     is `theme::ACCENT` / `theme::CHROME_ACCENT`, both compile-time constants (`ui/theme.rs:316` and
@@ -341,7 +287,7 @@ updated: "2026-12-07"
     of groups on one screen (`screens/settings/page.rs`), with no rail and no sections model.
   - Order that keeps every step shippable: (1) the `Appearance { theme, accent }` setting persisted
     like every other preference, with `theme::accent()` returning today's violet when unset and
-    `make check-replay` proving `SAME` — no pixels move; (2) the four backgrounds as theme tokens
+    `make check-replay` proving `SAME` - no pixels move; (2) the four backgrounds as theme tokens
     behind the same setting, again with the default identical to today; (3) the rail + sections
     model over the EXISTING settings rows; (4) the theme cards, accent discs and segmented/toggle
     controls drawn from the mock, wired to (1) and (2).
@@ -364,7 +310,7 @@ updated: "2026-12-07"
     page has only three today: `settings.servers_group`, `settings.playback_section`,
     `settings.audio_title`).
   - The rail's labels go at `MARGIN_X` (not the reference's 72) for the same 5% overscan reason the
-    Buscar field did — `ui::consts`' safe-area audit is what catches it.
+    Buscar field did - `ui::consts`' safe-area audit is what catches it.
 
 - **Ajustes step 3, AS BUILT (2026-12-09): four sections, not the reference's seven.** Supersedes the
   "five un-modelled sections are honest empty states" line above, which was the wrong call once the
@@ -432,6 +378,19 @@ blocker: the flow is unchanged, only what it draws.
   UP step in `DetailScreen::neighbour` and let the arrows walk the page in the order it is drawn.
 
 ## Changelog
+
+### 2026-12-20
+
+- Reconciled the plan against `main` after the 43 commits that followed `b18522391`. Phases 1-3, 5
+  and 6 have all landed with evidence; only the Series screen of Phase 4 remains open. Active Phase
+  moved from 2 to 4.
+- Search and Settings recorded as landed: Search as the production `screens/search/`
+  (`evidence/phase-3-search-layout.png`), Settings rail + Apariencia
+  (`evidence/phase-6-settings-*.png`). The mislabelled evidence was renumbered to the plan's phases:
+  Search is Phase 3 (not 6), Settings is Phase 6 (not 7).
+- Removed the Player item from Pending (the top, transport and progress rows all landed; the "STILL
+  OWED" back disc/clock/year arrived with `2a4640e86`).
+- Dropped the stale `/tmp/opencode/handoff-2026-12-06-litefin.md` pointer (tmpfs, gone).
 
 ### 2026-12-07
 

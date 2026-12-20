@@ -4,7 +4,7 @@ entity: plan
 plan: "litefin-redesign"
 status: active
 created: "2026-12-06"
-updated: "2026-12-06"
+updated: "2026-12-20"
 ---
 
 # Plan: litefin-redesign
@@ -140,14 +140,24 @@ capture gates green on the committed tree.
 
 | Phase | Title | Contribution | Why Separate | Detail | Status |
 |-------|-------|--------------|--------------|--------|--------|
-| 1 | Type, tokens and the shared bar | Establishes Poppins, the palette tokens and the 112 px bar with five destinations | Every later screen sits under it, and it is the only phase that changes global type metrics | [Phase](phases/phase-1.md) | pending |
-| 2 | Home | The framed hero, the four category cards and the shelf geometry | Visually the largest single surface and the reference for card and shelf tokens | [Phase](phases/phase-2.md) | pending |
-| 3 | Library, Genre and Search | Tabs, filters, the A to Z index, the six-column grid, the genre screen and the search keyboard | Shares the grid and chip widgets, and adds the first new route | [Phase](phases/phase-3.md) | pending |
-| 4 | Detail and Series | The full-screen detail with a floating back disc, and the new series screen | Needs its own focus model because the bar is absent | [Phase](phases/phase-4.md) | pending |
-| 5 | Player OSD | The new transport row, the track panel and the secondary actions | Playback presentation with its own state and device validation | [Phase](phases/phase-5.md) | pending |
-| 6 | Settings and Apariencia | The split view, the seven rail entries and the appearance preferences | The only phase with new persisted product settings | [Phase](phases/phase-6.md) | pending |
+| 1 | Type, tokens and the shared bar | Establishes Poppins, the palette tokens and the 112 px bar with five destinations | Every later screen sits under it, and it is the only phase that changes global type metrics | [Phase](phases/phase-1.md) | complete |
+| 2 | Home | The framed hero, the four category cards and the shelf geometry | Visually the largest single surface and the reference for card and shelf tokens | [Phase](phases/phase-2.md) | complete |
+| 3 | Library, Genre and Search | Tabs, filters, the A to Z index, the six-column grid, the genre screen and the search keyboard | Shares the grid and chip widgets, and adds the first new route | [Phase](phases/phase-3.md) | complete |
+| 4 | Detail and Series | The full-screen detail with a floating back disc, and the new series screen | Needs its own focus model because the bar is absent | [Phase](phases/phase-4.md) | in progress |
+| 5 | Player OSD | The new transport row, the track panel and the secondary actions | Playback presentation with its own state and device validation | [Phase](phases/phase-5.md) | complete |
+| 6 | Settings and Apariencia | The split view, the seven rail entries and the appearance preferences | The only phase with new persisted product settings | [Phase](phases/phase-6.md) | complete |
 
 ## Changelog
+
+### 2026-12-20
+
+The phase table said `pending` for all six phases while five of them had landed, which is the
+same defect `todo.md` carried (see issue #602). The `Status` column now states what the tree
+shows: phases 1, 2, 3, 5 and 6 are complete, each with its `evidence/` capture, and phase 4 is
+in progress because Detail landed but the Series screen did not (`screens/detail/season.rs` is
+still a horizontal `TabStrip`, and there is no `screens/series/`). Nothing else in the table
+changed: the contribution and rationale columns are the plan's own history.
+
 
 ### 2026-12-06
 
