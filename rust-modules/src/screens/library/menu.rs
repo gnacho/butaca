@@ -308,7 +308,14 @@ pub(crate) struct LibraryMenu {
     identities: Vec<String>,
     table: TableView,
     stamp: Vec<u8>,
+    /// What the last built draft was read from, so a Tick that moved nothing can be answered
+    /// without building one. Both are handles and scalars, not copies of the rows.
+    drafted_from: Option<(
+        crate::stores::browse::ListingSnapshot,
+        crate::stores::browse::DirectorySnapshot,
+    )>,
     #[cfg(test)] draft_rebuilds: usize,
+    #[cfg(test)] drafts_built: usize,
 }
 
 impl LibraryMenu {
@@ -321,7 +328,9 @@ impl LibraryMenu {
             identities: Vec::new(),
             table: TableView::new(),
             stamp: Vec::new(),
+            drafted_from: None,
             #[cfg(test)] draft_rebuilds: 0,
+            #[cfg(test)] drafts_built: 0,
         }
     }
     fn frame(&self) -> Rect {
@@ -345,7 +354,24 @@ impl LibraryMenu {
 
     fn refresh<H: LibraryLike>(&mut self, cx: &Cx<'_, H>) {
         let listing = H::listing(cx);
-        let draft = self.draft(listing, H::directory(cx));
+        let directory = H::directory(cx);
+        // The stamp is compared in `apply_draft`, which is too late: a Tick arrives every frame
+        // while the popover is on the stack, and `draft` materialises every Section and Row with
+        // its per-genre Strings (and, for Sources, a clone of the whole source table) before the
+        // stamp gets to say nothing moved. Ask the publications first, which is pointer identity
+        // and scalars, and only build when one of them answers that it did.
+        if self.drafted_from.as_ref().is_some_and(|(seen_listing, seen_directory)| {
+            listing.same_menu_inputs(seen_listing.view())
+                && directory.same_publication(seen_directory)
+        }) {
+            return;
+        }
+        #[cfg(test)]
+        {
+            self.drafts_built += 1;
+        }
+        let draft = self.draft(listing, directory);
+        self.drafted_from = Some((listing.retain(), directory.retain()));
         self.apply_draft(draft);
     }
 

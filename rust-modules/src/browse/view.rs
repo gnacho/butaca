@@ -200,6 +200,31 @@ impl<'a> ListingView<'a> {
             _ => false,
         }
     }
+    /// Everything the Library menu popovers draft from, and nothing else: identity, the
+    /// immutable list handles, and the scalars their rows read.
+    ///
+    /// Pointer identity is sound here because these four lists are only ever **replaced**
+    /// (`Arc::new`) when the store answers, never edited through `Arc::make_mut` the way
+    /// `items.pages` and the section hubs are. `library_type` is in the comparison because
+    /// [`genres_on`](Self::genres_on) and [`unwatched`](Self::unwatched) report as applied,
+    /// which is gated on [`LibraryType::filters`](super::LibraryType::filters).
+    pub(crate) fn same_menu_inputs(self, other: ListingView<'_>) -> bool {
+        match (&self.0.data, &other.0.data) {
+            (Some(a), Some(b)) => {
+                a.id == b.id
+                    && a.library_type == b.library_type
+                    && a.sort_idx == b.sort_idx
+                    && a.sort_desc == b.sort_desc
+                    && a.unwatched == b.unwatched
+                    && Arc::ptr_eq(&a.sorts, &b.sorts)
+                    && Arc::ptr_eq(&a.genres, &b.genres)
+                    && Arc::ptr_eq(&a.genres_on, &b.genres_on)
+                    && Arc::ptr_eq(&a.suggestions, &b.suggestions)
+            }
+            (None, None) => true,
+            _ => false,
+        }
+    }
     /// Changed immutable page handles for the same listing identity and total. Comparing the
     /// table is O(total / PAGE); visiting the returned ranges is O(changed page slots).
     pub(crate) fn changed_page_ranges<'b>(
@@ -551,6 +576,18 @@ impl<'a> DirectoryView<'a> {
     pub(crate) fn empty_for_test() -> DirectoryView<'static> {
         static EMPTY: std::sync::OnceLock<DirectorySnapshot> = std::sync::OnceLock::new();
         DirectoryView(EMPTY.get_or_init(DirectorySnapshot::default))
+    }
+
+    /// The counterpart of [`ListingView::retain`]: the source prose a frame drafted from, kept
+    /// so the next frame can ask [`DirectorySnapshot::same_publication`] whether it moved. The
+    /// table itself is an `Arc`, so this clones handles and scalars rather than the rows.
+    pub(crate) fn retain(self) -> DirectorySnapshot {
+        self.0.clone()
+    }
+
+    /// Whether a retained snapshot is still this publication, without cloning one to ask.
+    pub(crate) fn same_publication(self, other: &DirectorySnapshot) -> bool {
+        self.0.same_publication(other)
     }
 
     #[allow(dead_code)] // Wave 0 publication contract; consumer lanes take these accessors.
