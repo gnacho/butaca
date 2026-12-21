@@ -1102,7 +1102,15 @@ check-localization:
 	python3 ci/test_check_localization.py
 	python3 ci/check-localization.py
 
-check-unlocked: lint check-localization
+# The plans track the work and NOTHING looked at them: #602 found `plans/litefin-redesign/todo.md`
+# five phases behind the tree while #449 pointed at it for what remained. Pure Python and no
+# toolchain, so it also runs on its own: `make check-plans`.
+.PHONY: check-plans
+check-plans:
+	python3 ci/test_check_plans.py
+	python3 ci/check-plans.py
+
+check-unlocked: lint check-localization check-plans
 	python3 ci/test_ass_composite.py
 	python3 ci/test_ass_regions.py
 	@# EVERY host test runs in a THROWAWAY runtime root, and that is a correctness fix rather than
