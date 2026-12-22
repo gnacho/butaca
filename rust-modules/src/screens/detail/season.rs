@@ -165,6 +165,17 @@ impl Metrics {
             return;
         }
         self.fingerprint = fp;
+        // A film has no column, so it must not pay for one. `sections()` only makes the Season
+        // section live when `is_show && !seasons.is_empty()`, yet this runs on EVERY landed detail,
+        // so measuring the eyebrow and the card body here charges `Cap 22` and `Cap 26` to a film
+        // whose screen never reads either. That is not merely waste: a replay fixture recorded on a
+        // film refuses with `replay measurement table miss`, because its ledger never saw a `Cap 22`.
+        if d.seasons.is_empty() {
+            self.head_h = 0.0;
+            self.card_h = 0.0;
+            self.cards.clear();
+            return;
+        }
         self.head_h = head_h(measure);
         self.card_h = card_h(measure);
         self.cards = d
@@ -298,6 +309,54 @@ pub(crate) fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Counts every question put to a measurement capability. That count is exactly what a replay
+    /// fixture's ledger has to contain: a key the recording never saw refuses the whole replay.
+    struct CountingMeasure(std::cell::Cell<u32>);
+
+    impl Measure for CountingMeasure {
+        fn width(&self, s: &std::ffi::CStr, sz: i32, bold: bool) -> f32 {
+            self.0.set(self.0.get() + 1);
+            crate::ui::fixture::FixtureMeasure.width(s, sz, bold)
+        }
+        fn cap_h(&self, sz: i32) -> f32 {
+            self.0.set(self.0.get() + 1);
+            crate::ui::fixture::FixtureMeasure.cap_h(sz)
+        }
+        fn line_h(&self, sz: i32) -> f32 {
+            self.0.set(self.0.get() + 1);
+            crate::ui::fixture::FixtureMeasure.line_h(sz)
+        }
+    }
+
+    #[test]
+    fn a_detail_with_no_seasons_asks_the_measure_nothing() {
+        let counter = CountingMeasure(std::cell::Cell::new(0));
+        let mut film = detail();
+        film.seasons.clear();
+
+        let mut metrics = Metrics::new();
+        metrics.update(&film, &counter);
+        assert_eq!(
+            counter.0.get(),
+            0,
+            "a film has no column, so it must not charge the column's metrics to a ledger that \
+             never recorded them"
+        );
+        assert_eq!(metrics.len(), 0);
+        assert!(metrics.rect(0, 0.0).is_none());
+        assert_eq!(block_h(&film, &counter), 0.0);
+        assert_eq!(counter.0.get(), 0, "an empty block is 0 without measuring either");
+
+        // The same capability still answers once there IS a column, so this cannot be satisfied by
+        // a guard that simply never measures.
+        let mut metrics = Metrics::new();
+        metrics.update(&detail(), &counter);
+        assert!(
+            counter.0.get() > 0,
+            "a show still measures its eyebrow and card body"
+        );
+    }
 
     #[test]
     fn all_frozen_season_keys_round_trip() {
