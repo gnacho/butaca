@@ -11,10 +11,9 @@ updated: "2026-12-22"
 
 ## Active Phase: 4 - Detail and Series
 
-Phases 1 (Type/bar), 2 (Home), 3 (Library, Genre and Search), 5 (Player OSD) and 6 (Settings and
-Apariencia) have landed, each with its `evidence/` capture; the plan is in follow-up. The only
-structural work still open was the Series screen in Phase 4 (Detail itself is done); its
-two-column block has landed, so what remains there is the header, not the structure.
+All six phases have landed, each with its `evidence/` capture. Phase 4 was the last one open: its
+Series screen now has the two-column block, the header, the meta row and a reviewed capture of both
+the hero and the episode list, so the phase is complete and the plan is in follow-up.
 
 ### Phase Context
 
@@ -33,6 +32,32 @@ two-column block has landed, so what remains there is the header, not the struct
 - None
 
 ### Completed
+
+- [x] **The Series screen's capture, and the defect it found.** Phase 4's acceptance owed "captures
+      of both screens" and the Detail half had been standing alone since the phase opened. Two
+      scenes went into `tests/screenshots/scenes.json` (`series` and `series-seasons`, on the demo
+      catalog's `sherlock-holmes`, whose second chapter is part-watched) so the figure is produced by
+      the same declarative driver as every other one and re-renders with the screen.
+
+      Taking it is what found #617: the episode list stacks its rows on a CONSTANT 226 px pitch taken
+      from the still while MEASURING their text, which came out 276 px with a three-line synopsis. A
+      row's air date was painted over the next episode's `EPISODIO N` kicker, every date one row down
+      read as if it belonged to the episode below it, and the two text hit boxes overlapped by 82 px,
+      so a pointer in that band was over two episodes at once. Three of the five demo chapters hit it.
+
+      The fix is the reference's own row rather than a nudge: `1. Regreso` puts the number INSIDE the
+      heading, the meta line moves ABOVE the synopsis, and the separate kicker line - the fourth
+      stacked line the row could not afford - goes. The summary then takes however many lines are
+      left inside the still's 180 px, up to three, so a title that wraps costs the third line of
+      synopsis instead of the row below it. Measured with the fixture metric: 174 px of block in both
+      shapes, a 206 px hit box on a 226 px pitch, 20 px of air. Pinned by a measurement, not a
+      capture, because no replay fixture opens a show detail at all (#612).
+
+      One more thing the capture exposed, in the capture tool rather than the app: `tests/mock_jf.py`
+      answered 200 with its 1x1 placeholder for a clearLogo the item does not have, where a real
+      Jellyfin 404s and the hero falls back to title text (`poster.rs::logo_key` says so in as many
+      words). The scrolled page's compact title was therefore a white box. The mock 404s Logo and Art
+      now, and the figure reads `Sherlock Holmes`.
 
 - [x] **Library: the A-Z rail's door.** The rail stays the vertical `MasterDetail` MASTER
       (`MasterSide::Right`), not the reference's horizontal band under the Géneros card - the
