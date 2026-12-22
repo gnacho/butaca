@@ -339,6 +339,7 @@ fn detail_from_dto(it: &BaseItemDto, sid: ServerId) -> Detail {
         aspect_ratio: 0.0,
         video: None,
         hdr: false,
+        video_range: String::new(),
         // `fill_streams` derives the DV layering from `VideoRangeType` (like `part`/`vcodec`).
         dovi: Default::default(),
         art: if it.backdrop_tags.is_empty() {
@@ -478,6 +479,10 @@ fn fill_streams(it: &BaseItemDto, d: &mut Detail) {
                         .video_range_type
                         .as_deref()
                         .is_some_and(|t| !t.eq_ignore_ascii_case("sdr"));
+                    // The range's NAME, kept whole: `hdr` and `dovi` below each answer one question
+                    // about it and discard which HDR it actually is, which is the one thing the meta
+                    // row's badge has to say.
+                    d.video_range = st.video_range_type.clone().unwrap_or_default();
                     d.dovi = dovi_from_range(st.video_range_type.as_deref());
                     d.video = Some(s);
                 }
