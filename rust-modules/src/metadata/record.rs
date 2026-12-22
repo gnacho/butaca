@@ -410,6 +410,36 @@ mod tests {
         assert!(checked > 0, "fixture 12 carries no metadata replies");
     }
 
+    /// The other half of the round trip `skip_serializing_if` buys: keeping a zero off the wire must
+    /// not keep a REAL value off it. A finished show's end year has to survive persistence, or the
+    /// identity line would read `2021` again after a restart.
+    #[test]
+    fn a_skipped_zero_never_costs_a_real_end_year() {
+        let round = |end_year: i64| -> (serde_json::Value, i64) {
+            let d = crate::metadata::Detail {
+                is_show: true,
+                year: 2021,
+                end_year,
+                ..Default::default()
+            };
+            let v = serde_json::to_value(&d).expect("Detail serializes");
+            let back: crate::metadata::Detail =
+                serde_json::from_value(v.clone()).expect("Detail round trips");
+            (v, back.end_year)
+        };
+
+        let (json, back) = round(2024);
+        assert_eq!(json["end_year"], 2024, "a real end year must reach the wire");
+        assert_eq!(back, 2024, "a real end year must survive the round trip");
+
+        let (json, back) = round(0);
+        assert!(
+            json.get("end_year").is_none(),
+            "a zero must stay off the wire, or every committed fixture reply goes noncanonical"
+        );
+        assert_eq!(back, 0);
+    }
+
     /// Staged through `controlled()`, which boots the synthetic Jellyfin home; refused without
     /// the feature.
     #[test]

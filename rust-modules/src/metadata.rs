@@ -941,6 +941,10 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
+fn is_zero(v: &i64) -> bool {
+    *v == 0
+}
+
 impl Stream {
     /// Can the CLIENT draw this sidecar on direct play? Only a TEXT format: `player::sidecar`
     /// preserves ASS/SSA scripts for native styled rendering and asks server for other formats
@@ -1481,7 +1485,12 @@ pub(crate) struct Detail {
     /// Lives here rather than being derived at draw time because the identity line's year is also
     /// what [`crate::screens::detail::hero::hero_year`] measures, and a width that disagrees with the
     /// string drawn is the defect that class of code keeps producing.
-    #[serde(default)]
+    ///
+    /// `skip_serializing_if` for the same reason `language_tag` carries it: the committed fixtures
+    /// were recorded before this field existed and `metadata::record::validate` demands that a
+    /// recorded reply reserialize to the EXACT bytes it was recorded as, so emitting a zero here
+    /// would retire every detail reply in fixture 12 as noncanonical.
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub(crate) end_year: i64,
     pub(crate) rating: String, // contentRating
     pub(crate) summary: String,
