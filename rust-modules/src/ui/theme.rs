@@ -1256,6 +1256,11 @@ pub const TABLE_CARD_FILL: [f32; 4] = with_a(WHITE, 0.05);
 /// `background: rgba(255,255,255,0.1); border-radius: 12px`. A step above the panel rather than a
 /// colour, like [`TABLE_CARD_FILL`]: the chip is an object on the page, not a tint of it.
 pub const CHIP_FILL: [f32; 4] = with_a(WHITE, 0.10);
+/// **An idle season card in the detail page's season column** (the Litefin reference's
+/// `background: rgba(255,255,255,0.06)`): the card sits over the page, unselected, while the ACTIVE
+/// card is filled with the accent. A step above the panel, like [`TABLE_CARD_FILL`] and
+/// [`CHIP_FILL`].
+pub const SEASON_CARD_FILL: [f32; 4] = with_a(WHITE, 0.06);
 
 
 /// The focused card's edge, drawn as a ring on the same tone.

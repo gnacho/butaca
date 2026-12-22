@@ -445,6 +445,10 @@
     },
     "description": "browse detail seasons"
   },
+  "browse.detail.seasons_heading": {
+    "value": "SEASONS",
+    "description": "The detail page's season column eyebrow, over the season cards"
+  },
   "browse.detail.starring": {
     "value": "Starring",
     "description": "browse detail starring"

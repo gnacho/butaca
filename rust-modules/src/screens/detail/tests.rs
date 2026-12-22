@@ -116,7 +116,6 @@ fn bare(_guard: &crate::testlock::Serial, sid: ServerId, rk: &str) -> DetailScre
         scroll: Spring::at(0.0),
         scroll_target: 0.0,
         episode_scroll: Spring::at(0.0),
-        tab_scroll: Spring::at(0.0),
         episode_scale: [Spring::at(1.0); EP_SCALE_MAX],
         related: CardRow::new(),
         extras: CardRow::new(),
@@ -124,8 +123,6 @@ fn bare(_guard: &crate::testlock::Serial, sid: ServerId, rk: &str) -> DetailScre
         guest_stars: CardRow::new(),
         season_rail: CardRow::new(),
         rail_seated: false,
-        tabs: TabStrip::new(),
-        season_pop: CtlPop::new(),
         ctl_pop: CtlPop::new(),
         disc_verb_a: Spring::at(0.0),
         season_metrics: season::Metrics::new(),
@@ -2607,23 +2604,26 @@ fn cached_section_tops_match_the_stacking_walk() {
     // carries its own label band, so what follows it is `UNDER_LABEL_AIR` and not a second full
     // region gap stacked on top of it. Hard-coding `SECTION_GAP` here is what made this test read
     // the layout as 42px out when the shelves stopped double-spacing.
-    let gap = |above: i32, below: i32| DetailScreen::section_gap(above, Some(below));
-    assert_eq!(gap(4, 3), crate::ui::consts::UNDER_LABEL_AIR, "a shelf brings its own band");
-    assert_eq!(gap(2, 4), super::SECTION_GAP, "a bare list does not");
+    let gap = |above: i32| DetailScreen::section_gap(above);
+    assert_eq!(gap(4), crate::ui::consts::UNDER_LABEL_AIR, "a shelf brings its own band");
+    assert_eq!(gap(2), super::SECTION_GAP, "a bare list does not");
 
     assert_eq!(seasons, screen.content_top(&measure, test_store().view()));
-    assert_eq!(episodes, seasons + season::ROW_H + super::TAB_EP_GAP);
+    // Issue #449: the season column and the episode list share ONE top, side by side.
+    assert_eq!(episodes, seasons);
     assert_eq!(
         cast_first,
-        episodes + screen.block_h(2, detail, &measure) + gap(2, 4)
+        episodes
+            + screen.block_h(1, detail, &measure).max(screen.block_h(2, detail, &measure))
+            + gap(2)
     );
     assert_eq!(
         related,
-        cast_first + screen.block_h(4, detail, &measure) + gap(4, 3)
+        cast_first + screen.block_h(4, detail, &measure) + gap(4)
     );
     assert_eq!(
         about,
-        related + screen.block_h(3, detail, &measure) + gap(3, 5)
+        related + screen.block_h(3, detail, &measure) + gap(3)
     );
     clear();
 }
