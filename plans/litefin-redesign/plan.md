@@ -4,7 +4,7 @@ entity: plan
 plan: "litefin-redesign"
 status: active
 created: "2026-12-06"
-updated: "2026-12-20"
+updated: "2026-12-22"
 ---
 
 # Plan: litefin-redesign
@@ -148,6 +148,13 @@ capture gates green on the committed tree.
 | 6 | Settings and Apariencia | The split view, the seven rail entries and the appearance preferences | The only phase with new persisted product settings | [Phase](phases/phase-6.md) | complete |
 
 ## Changelog
+
+### 2026-12-22
+
+The Series screen's two-column block landed (#611): the season `TabStrip` became the reference's
+320px vertical card column and the episode list moved beside it, which made `build_layout` grow a
+side-by-side pair and retired `TAB_EP_GAP`. Phase 4 stays active: what is left on that screen is the
+header, not the structure.
 
 ### 2026-12-20
 

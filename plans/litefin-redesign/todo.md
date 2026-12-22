@@ -2,7 +2,7 @@
 type: planning
 entity: todo
 plan: "litefin-redesign"
-updated: "2026-12-20"
+updated: "2026-12-22"
 ---
 
 # Todo: litefin-redesign
@@ -382,6 +382,12 @@ blocker: the flow is unchanged, only what it draws.
   UP step in `DetailScreen::neighbour` and let the arrows walk the page in the order it is drawn.
 
 ## Changelog
+
+### 2026-12-22
+
+The Series two-column block landed (#611), so it moved from Pending to Completed and the Pending
+entry was rewritten to only what is still open there: the year range the wire does not carry and the
+`Continuar T2:E3` label `hero_widths` measures its capsule from.
 
 ### 2026-12-20
 
