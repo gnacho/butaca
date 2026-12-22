@@ -88,6 +88,41 @@
       "outputs": [{"file": "ux-detail.jpg", "size": "1920x1080"}]
     },
     {
+      "name": "series",
+      "state": "The detail page of Sherlock Holmes (`@sherlock-holmes`), a part-watched SHOW: the meta row states a year range and a season count rather than a runtime, the primary control names the episode it would resume, and the season column stands beside the episode list.",
+      "triggers": {
+        "server": "0",
+        "detail": "@sherlock-holmes"
+      },
+      "expect": [
+        "detail: sid=0 rk=@sherlock-holmes"
+      ],
+      "outputs": [
+        {
+          "file": "ux-series.jpg",
+          "size": "1920x1080"
+        }
+      ]
+    },
+    {
+      "name": "series-seasons",
+      "state": "The same show scrolled onto its two-column block: the season cards at the left and the episode list beside them.",
+      "triggers": {
+        "server": "0",
+        "detail": "@sherlock-holmes",
+        "detailsec": "1"
+      },
+      "expect": [
+        "detail: sid=0 rk=@sherlock-holmes"
+      ],
+      "outputs": [
+        {
+          "file": "ux-series-seasons.jpg",
+          "size": "1920x1080"
+        }
+      ]
+    },
+    {
       "name": "signin",
       "state": "The sign-in screen with no server configured: the manual form on the right (server address focused with its placeholder, then user and password) and, under it, Connect and Sign in with a code. No `butaca-jellyfin` is written for this scene, so boot lands here; it arms no origin either, and the QR half of sign-in needs one, so the capture shows the form rather than a code nobody could scan.",
       "triggers": {"login": ""},

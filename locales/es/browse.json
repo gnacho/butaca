@@ -61,7 +61,7 @@
   "browse.detail.direct_play": "Reproducción directa",
   "browse.detail.direct_stream": "Transmisión directa",
   "browse.detail.directed_by": "Dirección",
-  "browse.detail.episode_number": "EPISODIO {number}",
+  "browse.detail.episode_numbered_title": "{number}. {title}",
   "browse.detail.episodes": {
     "one": "{count} episodio",
     "many": "{count} episodios",

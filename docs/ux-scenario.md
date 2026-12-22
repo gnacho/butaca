@@ -376,7 +376,26 @@ the shelf is, and OK on a headshot opens that person's page, from which their ot
 back into more detail pages. Then the Related shelf, and Extras when the item has any. The BACK trail
 unwinds the whole chain.
 
-For a series, the page carries its seasons and episodes rather than a single action row.
+For a series the page carries its seasons and episodes rather than a single action row, and its
+header describes the chapter you are on rather than the show.
+
+![A show's detail page](screenshots/ux-series.jpg)
+
+The identity line states the air date and the runtime of the episode you would resume, because that
+is what a viewer plans around. A show with nothing started states its own span instead, `2021-2024`
+for one that has finished and the single year while it is still running, with a season count where a
+film puts its runtime. The primary control names that episode as well, `T1:E2`, so the page says
+which chapter Play means before it is pressed, and the line under the control row spells the same
+episode out with its title and its synopsis.
+
+![The season column beside the episode list](screenshots/ux-series-seasons.jpg)
+
+Under the hero the page is two columns: the season column at the left, one card per season with its
+own counts, and the chosen season's episodes beside it, headed by how many chapters the season holds
+and how many are watched. An episode is a row: the still, then its heading with the chapter's number
+in it (`3. The Case of Lady Beryl`), its air date, and its synopsis. The still plays the episode and
+the text block opens the episode's own page, so the row has two destinations and the focus ring says
+which one OK would take.
 
 ### 5.9 The root press
 
