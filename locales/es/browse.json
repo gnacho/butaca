@@ -95,6 +95,7 @@
   "browse.detail.related": "Relacionados",
   "browse.detail.released": "Estreno",
   "browse.detail.resume": "Reanudar",
+  "browse.detail.season_episode_short": "T{season}:E{episode}",
   "browse.detail.runtime": "Duración",
   "browse.detail.sdh": "Los subtítulos para personas sordas o con dificultades auditivas (SDH) incluyen el diálogo en el idioma original e información sobre sonidos relevantes.",
   "browse.detail.season_number": "Temporada {number}",

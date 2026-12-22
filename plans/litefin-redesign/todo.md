@@ -38,10 +38,9 @@ two-column block has landed, so what remains there is the header, not the struct
       - The year RANGE of the meta row has landed (see Completed). Against the reference's
         `2021-2024 · 3 temporadas · TV-14 · 4K · HDR10 · Drama · Misterio`, what the row still does
         not state is the resolution and dynamic-range pills and the genre list.
-      - The primary control reads `Continuar T2:E3`. Ours is a capsule that says the elapsed minutes
-        for a film and nothing for a show, and its WIDTH is measured from that same string
-        (`hero::hero_widths` takes `resume_ms`), so naming the episode means threading the label (or
-        the Detail) through `hero_widths` and its six call sites, plus a new message.
+      - The meta row's resolution and dynamic-range pills (`4K`, `HDR10`) and the genre list are
+        still missing from it, against the reference's `2021-2024 · 3 temporadas · TV-14 · 4K ·
+        HDR10 · Drama · Misterio`.
       - The reference's 300x450 series poster is NOT pending: both kinds draw the Detail frame's
         440x660, a deviation already recorded with that frame.
 
@@ -50,6 +49,17 @@ two-column block has landed, so what remains there is the header, not the struct
 - None
 
 ### Completed
+
+- [x] **The primary control names the episode a started show would resume** (`T2:E3`). The label
+      and the capsule's WIDTH now come from one function, `hero::play_label`, threaded through
+      `hero_widths` and its eight call sites, so the capsule cannot be sized for one string and
+      drawn with another. Two corrections the plan owed: the capsule did NOT say "nothing for a
+      show" - a show mid-episode printed the episode's elapsed minutes, measured - and the
+      reference's `Continuar` verb is NOT drawn, because measured with the fixture's own metric
+      `Continuar T2:E3` leaves 5.8 px of the row's 1824 and `Continuar T12:E13` overruns it by
+      18.2, i.e. any two-digit episode. Jellyfin's own client draws no text there at all, only a
+      play icon with a `Continuar` tooltip, and names the episode in a separate `A continuación`
+      row as `S2:E3`, leaving the initials untranslated in every language.
 
 - [x] **The Series meta row states a finished run as a range** (`2021-2024`). `Detail` grew an
       `end_year` fed from the DTO's `EndDate`, which was already on the wire and read by nothing
@@ -396,8 +406,9 @@ The Series two-column block landed (#611), so it moved from Pending to Completed
 entry was rewritten to only what is still open there. Then the year range landed too, and with it a
 correction this file owed: it claimed the end year was one "the wire does not carry". That was wrong.
 `EndDate` has been in the DTO all along (`jellyfin/dto.rs`, commented there as "a series' end"), read
-by nothing but a person's death date. What is still open on that screen is the `Continuar T2:E3`
-label and the meta row's resolution, dynamic-range and genre pills.
+by nothing but a person's death date. Then the primary control learned to name the episode, with
+the verb deliberately left out after measuring that it does not fit a two-digit episode. What is
+still open on that screen is the meta row's resolution, dynamic-range and genre pills.
 
 ### 2026-12-20
 

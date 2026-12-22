@@ -420,6 +420,14 @@
     "value": "Resume",
     "description": "browse detail resume"
   },
+  "browse.detail.season_episode_short": {
+    "value": "S{season}:E{episode}",
+    "args": {
+      "season": "i64",
+      "episode": "i64"
+    },
+    "description": "The episode a started show would resume, named compactly inside the primary control. Jellyfin's own clients write this as S2:E3 and leave the two letters in English in every language; translate them only where the initials of your words for season and episode are actually distinct."
+  },
   "browse.detail.runtime": {
     "value": "Run Time",
     "description": "browse detail runtime"
