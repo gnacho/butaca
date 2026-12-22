@@ -26,15 +26,31 @@ two-column block has landed, so what remains there is the header, not the struct
 
 ### Pending
 
-- [ ] **Library: the A-Z rail's door.** The rail stays the vertical `MasterDetail` MASTER
+- None
+
+### In Progress
+
+- None
+
+### Completed
+
+- [x] **Library: the A-Z rail's door.** The rail stays the vertical `MasterDetail` MASTER
       (`MasterSide::Right`), not the reference's horizontal band under the Géneros card - the
       owner's 2026-12-15 call, recorded in `library/layout.rs`. The horizontal band is a recorded
-      deviation, not pending work. Still open: the row's RIGHT edge no longer exits to the rail (it
-      grew by two pills, and the row's own edge is a Stop), so decide whether the control row
-      declares its own door to the rail.
+      deviation, not pending work.
+
+      The question this bullet held open - "decide whether the control row declares its own door to
+      the rail" - was answered by reading the code: **it already declares one**, and has since
+      `adbd25068`, long before the bullet was written. The row's own edge IS a `Stop`, which is the
+      half the bullet got right; `Link { from: toolbar, dir: Right, to: master }` is what crosses it.
+      Verified by probe and then pinned: RIGHT from the row's last control enters the rail at the
+      alphabet's head, and LEFT returns to the exact control it left, not to the row's first one.
+      Both halves fail if the link is removed. Pinned rather than noted because the row keeps being
+      reshaped - Géneros became a section, and Sugerencias and the paging chevrons went with the
+      vertical scroll - and the next reshape could close the door without anyone noticing.
 
 - [x] **Series detail** (`reference/project/Serie.dc.html`). The two-column block, the header and the
-      meta row all landed; see Completed. Two entries of the reference's
+      meta row all landed; the entries below carry each piece. Two entries of the reference's
       `2021-2024 · 3 temporadas · TV-14 · 4K · HDR10 · Drama · Misterio` are recorded DEVIATIONS
       rather than pending work, and two claims this plan made about the row were simply false:
       - **`4K` was never missing.** The resolution pill has been drawn in that row all along
@@ -47,12 +63,6 @@ two-column block has landed, so what remains there is the header, not the struct
         to be drawn. Putting them back would retire their focus group to match a static mockup.
       - The reference's 300x450 series poster is NOT pending: both kinds draw the Detail frame's
         440x660, a deviation already recorded with that frame.
-
-### In Progress
-
-- None
-
-### Completed
 
 - [x] **The meta row names WHICH HDR a picture is** (`4K · HDR10`). The server has named it all
       along in `VideoRangeType`; `Detail::hdr` kept a yes/no of it and `dovi` kept the layering,

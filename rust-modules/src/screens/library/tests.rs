@@ -861,11 +861,52 @@ fn section_grid_memories_do_not_overwrite_one_another() {
     engine.enter(OWNER, &page, FocusTarget::ContainerGroup(group_a), None, &fixture.cx(engine.current(OWNER)));
     assert_eq!(engine.current(OWNER), Some(card_a), "Remembered seating restores the exact section card");
     // Enter the rail through a toolbar: projection must consult only this section's grid memory.
-    // The row's RIGHT end is the last control; one more DOWN leaves the row into the grid.
+    // DOWN is the row's door to the GRID (its door to the rail is RIGHT, pinned on its own below).
     engine.set(OWNER, page.key(*page.toolbar_elems().last().unwrap()), Some(page.toolbar_group()), By::Dir);
     direction(&mut page, &mut engine, &fixture, Dir::Down);
     assert!(page.pair.detail.elems.contains(&engine.current(OWNER).unwrap().elem),
         "the row's DOWN door reaches this section's grid");
+}
+
+/// **The control row's own door to the alphabet rail, and the way back in through it.**
+///
+/// This was the plan's last open question on the library: whether the row needed a door declared,
+/// because the row "grew by two pills" and its right edge is a Stop. The premise went stale before
+/// the question was answered - Géneros became a section and Sugerencias and the paging chevrons went
+/// with the vertical scroll (owner, 2026-12-16), which left three icon-only controls ending at
+/// x=330 with nothing between them and the rail. The spatial move crosses on its own, and no door
+/// needs declaring. What this pins is that the next reshape of the row cannot close it by accident.
+#[test]
+fn the_control_row_already_opens_onto_the_rail_and_comes_back_to_the_same_control() {
+    let _guard = crate::testlock::serial();
+    let fixture = Fixture::new();
+    let mut page = fixture.screen();
+    let mut engine = FocusEngine::new();
+    let last = page.key(*page.toolbar_elems().last().unwrap());
+    engine.set(OWNER, last, Some(page.toolbar_group()), By::Dir);
+
+    direction(&mut page, &mut engine, &fixture, Dir::Right);
+    let in_rail = engine.current(OWNER).unwrap();
+    assert_eq!(
+        engine.current_group(OWNER),
+        Some(page.pair.groups_config().master),
+        "RIGHT from the row's last control has to reach the rail, not die on the row's edge"
+    );
+    assert_eq!(
+        page.pair.master.start_for_elem(in_rail.elem),
+        Some(0),
+        "it enters at the alphabet's head, the same letter the grid's own RIGHT enters by"
+    );
+
+    // A door that does not come back is a trap: the control the viewer left from is the control the
+    // viewer returns to, not the row's first one.
+    direction(&mut page, &mut engine, &fixture, Dir::Left);
+    assert_eq!(engine.current(OWNER), Some(last), "LEFT returns to the exact control it left");
+    assert_ne!(
+        page.toolbar_elems().first(),
+        page.toolbar_elems().last(),
+        "a one-control row would make the assertion above vacuous"
+    );
 }
 
 #[test]
