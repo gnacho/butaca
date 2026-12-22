@@ -287,12 +287,13 @@
     "value": "Directed by",
     "description": "browse detail directed_by"
   },
-  "browse.detail.episode_number": {
-    "value": "EPISODE {number}",
+  "browse.detail.episode_numbered_title": {
+    "value": "{number}. {title}",
     "args": {
-      "number": "i64"
+      "number": "i64",
+      "title": "str"
     },
-    "description": "browse detail episode_number"
+    "description": "An episode's heading in the season's list: its number and its title on ONE line, the way the reference draws it. Keep the number first unless your language reads a list item the other way round; the separator is yours to set."
   },
   "browse.detail.episodes": {
     "value": {

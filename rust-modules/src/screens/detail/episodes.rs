@@ -1,7 +1,8 @@
 //! Episode-list state, geometry and painting for [`super::DetailScreen`].
 //!
 //! The owner's #498 pass turned the horizontal filmstrip into a VERTICAL list: each episode is a
-//! row (a landscape still on the left, its kicker/title/synopsis/date on the right), stacked down
+//! row (a landscape still on the left, its numbered title, meta line and synopsis on the right,
+//! in the reference's order), stacked down
 //! the page and scrolled vertically. Issue #449 then moved that list BESIDE the season column: the
 //! row's origin is `LIST_X` (the column's width plus the 48px side gap), the still shrank to the
 //! reference's 320x180, and the text column plus a trailing play chevron take the rest. A row keeps
@@ -52,11 +53,12 @@ const CHEV_MARGIN: f32 = 16.0;
 const CHEV_X: f32 = crate::ui::consts::SCR_W - crate::ui::consts::MARGIN_X - CHEV_MARGIN - CHEV_W;
 /// The text column's width, from its left edge to the chevron, which it leaves room for.
 const TEXT_W: f32 = CHEV_X - TEXT_GAP - TEXT_X;
-const TITLE_DY: f32 = 46.0;
 const TITLE_LEAD: f32 = 34.0;
 const SUMMARY_LEAD: f32 = 34.0;
 const SUMMARY_MAX_LINES: usize = 3;
-const META_BOTTOM_PAD: f32 = 24.0;
+/// The air between the three blocks of the text column (the reference's `flex-direction: column;
+/// gap: 8px`).
+const TEXT_GAP_Y: f32 = theme::space::XS;
 const TEXT_PAD_X: f32 = theme::space::XS;
 const TEXT_PAD_Y: f32 = theme::space::SM;
 pub(crate) const STALE_ALPHA: f32 = 0.35;
@@ -159,43 +161,83 @@ fn draw_header(p: Painter, d: &Detail, top: f32, measure: &dyn crate::ui::machin
     let _ = measure;
 }
 
-/// The text block's line offsets, relative to the text column's own top: `(date_y, summary_y,
-/// bottom)` where `bottom` is the block's measured height plus [`META_BOTTOM_PAD`].
-pub(crate) fn meta_layout(ep: &Episode, width: f32, measure: &dyn crate::ui::machine::Measure) -> (f32, f32, f32) {
-    let title_h = TextView::new(&ep.title, theme::size::BODY, theme::TEXT_PRIMARY)
+/// **An episode's heading: its number and its title on one line.** The reference writes the row as
+/// `1. Regreso`, with no separate `EPISODE N` kicker above it. An episode whose number the server
+/// never stated keeps the bare title rather than printing a zero.
+fn title_line(ep: &Episode) -> String {
+    if ep.index > 0 {
+        crate::i18n::msg::browse_detail_episode_numbered_title(ep.index, &ep.title)
+    } else {
+        ep.title.clone()
+    }
+}
+
+/// Whether the row has a meta line at all: the air date, the rating chip, or both.
+fn has_meta(ep: &Episode) -> bool {
+    !ep.aired.is_empty() || !ep.rating.is_empty()
+}
+
+/// **The text column's own stack**, offset from its top. The reference lays the column out as a
+/// flex column with `gap: 8px` over three blocks in this order: the numbered title, the meta line,
+/// and the synopsis. The air date therefore sits ABOVE the summary, not under it.
+///
+/// The stack is bounded by the still's height [`H`], because the list places every row on the
+/// CONSTANT pitch `ROW_H + GAP`. The old stack measured itself freely and a three-line synopsis
+/// came out 276px tall on a 226px pitch, so the date landed on the next episode's kicker and the
+/// two text hit boxes overlapped by 82px (#617). The summary now takes however many lines are left
+/// inside the budget, up to [`SUMMARY_MAX_LINES`]: a title that wraps to two lines costs the third
+/// line of synopsis rather than the row below it.
+pub(crate) struct TextLayout {
+    /// The meta line's own top. Meaningless when [`TextLayout::meta`] is false.
+    pub(crate) meta_y: f32,
+    pub(crate) summary_y: f32,
+    /// How many lines of synopsis fit under the blocks above it — zero when there is no synopsis.
+    pub(crate) summary_lines: usize,
+    pub(crate) meta: bool,
+    /// The block's full height, which never exceeds [`H`].
+    pub(crate) h: f32,
+}
+
+pub(crate) fn meta_layout(ep: &Episode, width: f32, measure: &dyn crate::ui::machine::Measure) -> TextLayout {
+    let title_h = TextView::new(&title_line(ep), theme::size::BODY, theme::TEXT_PRIMARY)
         .bold()
         .with_measure(measure)
         .leading(TITLE_LEAD)
         .max_lines(2)
         .measure_h(width)
         .max(TITLE_LEAD);
-    let summary_y = TITLE_DY + title_h + theme::space::MD;
-    let summary_h = if ep.summary.is_empty() {
+    let meta = has_meta(ep);
+    let meta_y = title_h + TEXT_GAP_Y;
+    let above_summary = if meta {
+        meta_y + theme::size::MICRO as f32
+    } else {
+        title_h
+    };
+    let summary_y = above_summary + TEXT_GAP_Y;
+    let summary_lines = if ep.summary.is_empty() {
+        0
+    } else {
+        (((H - summary_y) / SUMMARY_LEAD).floor().max(0.0) as usize).min(SUMMARY_MAX_LINES)
+    };
+    let summary_h = if summary_lines == 0 {
         0.0
     } else {
         TextView::new(&ep.summary, theme::size::CAPTION, theme::TEXT_SECONDARY)
             .with_measure(measure)
             .leading(SUMMARY_LEAD)
-            .max_lines(SUMMARY_MAX_LINES)
+            .max_lines(summary_lines)
             .measure_h(width)
     };
-    let date_y = summary_y
-        + summary_h
-        + if ep.aired.is_empty() {
-            0.0
-        } else {
-            theme::space::MD
-        };
-    let bottom = if ep.aired.is_empty() {
+    let h = if summary_h > 0.0 {
         summary_y + summary_h
     } else {
-        date_y + theme::size::MICRO as f32
+        above_summary
     };
-    (date_y, summary_y, bottom + META_BOTTOM_PAD)
+    TextLayout { meta_y, summary_y, summary_lines, meta, h }
 }
 
 pub(crate) fn meta_rect(ep: &Episode, i: usize, top: f32, scroll: f32, measure: &dyn crate::ui::machine::Measure) -> Rect {
-    let (_, _, h) = meta_layout(ep, TEXT_W, measure);
+    let h = meta_layout(ep, TEXT_W, measure).h;
     Rect::new(
         TEXT_X - TEXT_PAD_X,
         top + HEAD_H + row_y(i) - scroll + ROW_PAD - TEXT_PAD_Y,
@@ -391,7 +433,7 @@ fn draw_cell(
 
     let text_top = y + ROW_PAD;
     let dim = theme::TEXT_TERTIARY;
-    let (date_y, summary_y, h) = meta_layout(ep, TEXT_W, measure);
+    let lay = meta_layout(ep, TEXT_W, measure);
     if row == Some(Row::Text) {
         // The text block's own row-relative frame: `p` is already translated to the list's origin,
         // so the highlight must not re-add the heading or the scroll (`meta_rect` is screen-space).
@@ -401,23 +443,12 @@ fn draw_cell(
                 TEXT_X - TEXT_PAD_X,
                 text_top - TEXT_PAD_Y,
                 TEXT_W + 2.0 * TEXT_PAD_X,
-                h + 2.0 * TEXT_PAD_Y,
+                lay.h + 2.0 * TEXT_PAD_Y,
             ),
         );
     }
-    if let Ok(kicker) = CString::new(crate::i18n::msg::browse_detail_episode_number(ep.index as i64)) {
-        p.text(
-            kicker.as_ptr(),
-            TEXT_X,
-            text_top,
-            theme::size::CAPTION,
-            dim,
-            0,
-            1,
-        );
-    }
     TextView::new(
-        &ep.title,
+        &title_line(ep),
         theme::size::BODY,
         if row.is_some() {
             theme::TEXT_PRIMARY
@@ -429,8 +460,33 @@ fn draw_cell(
     .with_measure(measure)
     .leading(TITLE_LEAD)
     .max_lines(2)
-    .draw(p, Rect::new(TEXT_X, text_top + TITLE_DY, TEXT_W, 0.0));
-    if !ep.summary.is_empty() {
+    .draw(p, Rect::new(TEXT_X, text_top, TEXT_W, 0.0));
+    if lay.meta {
+        let date = crate::ui::fmt::pretty_date(&ep.aired, 0);
+        if let Ok(date) = CString::new(date) {
+            let width = p.text(
+                date.as_ptr(),
+                TEXT_X,
+                text_top + lay.meta_y,
+                theme::size::MICRO,
+                dim,
+                0,
+                0,
+            );
+            if !ep.rating.is_empty() {
+                let (top, baseline) = crate::text::text_cap_band(theme::size::MICRO, 0);
+                crate::ui::widgets::keyline_chip(
+                    p,
+                    TEXT_X + width + if width > 0.0 { theme::space::SM } else { 0.0 },
+                    text_top + lay.meta_y + (top + baseline) * 0.5,
+                    &ep.rating,
+                    dim,
+                    measure,
+                );
+            }
+        }
+    }
+    if lay.summary_lines > 0 {
         TextView::new(
             &ep.summary,
             theme::size::CAPTION,
@@ -442,31 +498,8 @@ fn draw_cell(
         )
         .with_measure(measure)
         .leading(SUMMARY_LEAD)
-        .max_lines(SUMMARY_MAX_LINES)
-        .draw(p, Rect::new(TEXT_X, text_top + summary_y, TEXT_W, 0.0));
-    }
-    let date = crate::ui::fmt::pretty_date(&ep.aired, 0);
-    if let Ok(date) = CString::new(date) {
-        let width = p.text(
-            date.as_ptr(),
-            TEXT_X,
-            text_top + date_y,
-            theme::size::MICRO,
-            dim,
-            0,
-            0,
-        );
-        if !ep.rating.is_empty() {
-            let (top, baseline) = crate::text::text_cap_band(theme::size::MICRO, 0);
-            crate::ui::widgets::keyline_chip(
-                p,
-                TEXT_X + width + theme::space::SM,
-                text_top + date_y + (top + baseline) * 0.5,
-                &ep.rating,
-                dim,
-                measure,
-            );
-        }
+        .max_lines(lay.summary_lines)
+        .draw(p, Rect::new(TEXT_X, text_top + lay.summary_y, TEXT_W, 0.0));
     }
     // The reference's trailing play chevron (40px, `opacity:.85`), vertically centred in the row.
     crate::ui::icons::draw(
@@ -480,6 +513,112 @@ fn draw_cell(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **A row's text never reaches the pitch the next row is placed on.** The list stacks rows on
+    /// a CONSTANT pitch taken from the still, while the text column measures itself, and for a year
+    /// nothing reconciled the two: a three-line synopsis measured 276px against a 226px pitch, so
+    /// the air date was painted over the next episode's heading and the two text hit boxes
+    /// overlapped by 82px, which handed a pointer in that band to whichever episode the hit test
+    /// visited first (#617).
+    ///
+    /// The relation that was wrong is the one asserted here, over the shapes that produce the worst
+    /// block: a title that wraps, a synopsis long enough to clamp, and a meta line present. It is a
+    /// measurement rather than a capture because no replay fixture opens a show detail at all
+    /// (#612), so no graded frame draws this list.
+    #[test]
+    fn a_rows_text_never_reaches_the_next_rows_pitch() {
+        let measure = crate::ui::fixture::FixtureMeasure;
+        let long_summary = "A rare antique firearm becomes the center of a theft and murder \
+                            investigation that Holmes must untangle from a web of collectors and \
+                            forgers, each with a reason of their own to want it kept out of the papers.";
+        let cases = [
+            ("a title on one line", "The Case of the Pennsylvania Gun", long_summary, "1954-10-25"),
+            (
+                "a title that wraps to two",
+                "The Case of the Pennsylvania Gun and the Several Other Matters That Followed It Home",
+                long_summary,
+                "1954-10-25",
+            ),
+            ("no synopsis", "The Case of Lady Beryl", "", "1954-11-01"),
+            ("no meta line", "The Belligerent Ghost", long_summary, ""),
+        ];
+        for (name, title, summary, aired) in cases {
+            let ep = Episode {
+                index: 2,
+                title: title.into(),
+                summary: summary.into(),
+                aired: aired.into(),
+                ..Default::default()
+            };
+            let lay = meta_layout(&ep, TEXT_W, &measure);
+            assert!(
+                lay.h <= H,
+                "{name}: the text block is {}px against the still's {H}px",
+                lay.h
+            );
+            let this = meta_rect(&ep, 0, 0.0, 0.0, &measure);
+            let next = meta_rect(&ep, 1, 0.0, 0.0, &measure);
+            assert!(
+                this.y + this.h <= next.y,
+                "{name}: the hit box runs {}px into the next row",
+                this.y + this.h - next.y
+            );
+            if !summary.is_empty() {
+                assert!(lay.summary_lines >= 1, "{name}: the synopsis lost every line");
+            }
+            // The meta line stands ABOVE the synopsis, which is the reference's order and the half
+            // of the defect that made every air date read as the next episode's.
+            if lay.meta && lay.summary_lines > 0 {
+                assert!(lay.meta_y < lay.summary_y, "{name}: the meta line fell under the synopsis");
+            }
+        }
+    }
+
+    /// **OK on an episode's still plays THAT episode, and OK on its text opens its page.** The
+    /// phase's acceptance is that the list resumes the in-progress chapter: the resume itself is
+    /// the stored-progress rule both play paths bake in
+    /// (`restart_drops_the_resume_both_play_paths_bake_in`), and this is the half that says the
+    /// list reaches it - `Action::Play(i)` is dispatched as `play_episode_at(i, false, ..)`, the
+    /// non-restarting arm. A row owns two destinations and nothing else in the suite says which
+    /// key means which.
+    #[test]
+    fn ok_on_a_part_watched_still_plays_that_episode_and_its_text_opens_the_page() {
+        let mut d = Detail { sid: crate::registry::ServerId::UNSET, ..Default::default() };
+        d.episodes = (1..=3)
+            .map(|i| Episode {
+                index: i,
+                rk: format!("ep{i}"),
+                dur_ms: 100_000,
+                // The second chapter is the part-watched one, as in the demo catalog.
+                resume_ms: if i == 2 { 48_000 } else { 0 },
+                ..Default::default()
+            })
+            .collect();
+        let still = elem(1, Row::Still).unwrap();
+        let text = elem(1, Row::Text).unwrap();
+        assert_eq!(state(&d.episodes[1]).progress.map(|f| (f * 100.0) as i32), Some(48));
+        assert_eq!(action(&d, still, false), Action::Play(1));
+        assert_eq!(
+            action(&d, text, false),
+            Action::OpenDetail(crate::registry::ServerId::UNSET, "ep2".into())
+        );
+        // A season still arriving answers neither: the row under the finger is not the row the
+        // landed season will put there.
+        assert_eq!(action(&d, still, true), Action::None);
+    }
+
+    /// **An episode's number is part of its heading**, as `2. The Case of…`, rather than a kicker
+    /// line of its own over the title: that fourth stacked line is what the row could not afford.
+    #[test]
+    fn the_heading_carries_the_episode_number() {
+        let ep = Episode { index: 2, title: "The Case of Lady Beryl".into(), ..Default::default() };
+        let line = title_line(&ep);
+        assert!(line.contains("2"), "the heading dropped the number: {line}");
+        assert!(line.ends_with("The Case of Lady Beryl"), "the heading dropped the title: {line}");
+        // A server that stated no number prints no zero.
+        let unnumbered = Episode { index: 0, title: "Pilot".into(), ..Default::default() };
+        assert_eq!(title_line(&unnumbered), "Pilot");
+    }
 
     #[test]
     fn still_and_text_have_distinct_stable_keys() {

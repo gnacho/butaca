@@ -61,7 +61,7 @@
   "browse.detail.direct_play": "Прамое прайграванне",
   "browse.detail.direct_stream": "Прамы паток",
   "browse.detail.directed_by": "Рэжысёр",
-  "browse.detail.episode_number": "СЕРЫЯ {number}",
+  "browse.detail.episode_numbered_title": "{number}. {title}",
   "browse.detail.episodes": {
     "one": "{count} серыя",
     "few": "{count} серыі",
