@@ -45,7 +45,7 @@ use crate::ui::screen::{
     Seat, Step, Stop,
 };
 use crate::ui::widgets::{
-    AmbientWash, Button, CircleButton, ControlGround, ControlPalette, CtlPop, PosterMark, TabStrip,
+    AmbientWash, Button, CircleButton, ControlGround, ControlPalette, CtlPop, PosterMark,
 };
 use crate::ui::{hero_alpha, theme, Env, Painter, Rect, Spring, View};
 use std::borrow::Cow;
@@ -56,7 +56,10 @@ use super::registry::{AppFx, AppMsg, ContentArg, ContentLike, ContentReq, PageMe
 const FIRST_ITEM_ELEM: u32 = 2048;
 
 const SECTION_GAP: f32 = theme::space::XL;
-const TAB_EP_GAP: f32 = theme::space::MD;
+// The season column and the episode list are ONE side-by-side block now (issue #449): the old
+// `TAB_EP_GAP` (the tabs hugging their episodes) is no longer a vertical gap; it became the
+// 48px horizontal gap between the column and the list, `episodes::SIDE_GAP`, folded into
+// `episodes::LIST_X`.
 /// How present the pinned compact title is: the hero's own fade brings it IN, and the first block
 /// below the hero taking its first stretch of travel takes it out again.
 ///
@@ -227,7 +230,6 @@ pub(crate) struct DetailScreen {
     scroll: Spring,
     scroll_target: f32,
     episode_scroll: Spring,
-    tab_scroll: Spring,
     episode_scale: [Spring; EP_SCALE_MAX],
     related: CardRow,
     extras: CardRow,
@@ -237,8 +239,6 @@ pub(crate) struct DetailScreen {
     /// Whether the season rail has already been centred on the episode being viewed. Presentation
     /// only (not hashed): the rail opens centred once, then the viewer's own scrolling wins.
     rail_seated: bool,
-    tabs: TabStrip,
-    season_pop: CtlPop<1>,
     ctl_pop: CtlPop<8>,
     /// The focused disc's verb caption - a spring on the word's alpha, not on any control's
     /// geometry: the discs are fixed (`ui::widgets::CircleButton`), and this is where the label
@@ -484,7 +484,6 @@ impl DetailScreen {
             scroll: Spring::at(0.0),
             scroll_target: 0.0,
             episode_scroll: Spring::at(0.0),
-            tab_scroll: Spring::at(0.0),
             episode_scale: [Spring::at(1.0); EP_SCALE_MAX],
             related: CardRow::new(),
             extras: CardRow::new(),
@@ -492,8 +491,6 @@ impl DetailScreen {
             guest_stars: CardRow::new(),
             season_rail: CardRow::new(),
             rail_seated: false,
-            tabs: TabStrip::new(),
-            season_pop: CtlPop::new(),
             ctl_pop: CtlPop::new(),
             disc_verb_a: Spring::at(0.0),
             season_metrics: season::Metrics::new(),
@@ -746,11 +743,9 @@ impl DetailScreen {
                 f.painter
                     .translate(0.0, self.section_top(1, d, measure) - self.scroll.pos),
                 &self.season_metrics,
-                self.tabs,
                 d.cur_season,
                 Some(i),
-                self.tab_scroll.pos,
-                self.season_pop.scale(0),
+                measure,
             ),
             Some(Located::Episode(i, row)) => episodes::draw_focused(
                 f.painter,
@@ -946,7 +941,7 @@ impl DetailScreen {
         measure: &dyn crate::ui::machine::Measure,
     ) -> f32 {
         match section {
-            1 => season::ROW_H,
+            1 => season::block_h(d, measure),
             2 => episodes::block_h(d, measure),
             3 => related::block_h(0.0),
             4 => cast::block_h(),
@@ -992,9 +987,8 @@ impl DetailScreen {
     /// this page's `SECTION_GAP` on top of it. Stacking the two is what made every gap below the
     /// hero read as a hole: 18px of collapsed band plus 64 of region gap, 42px looser than the same
     /// two objects anywhere else in the app.
-    fn section_gap(section: i32, next: Option<i32>) -> f32 {
+    fn section_gap(section: i32) -> f32 {
         match section {
-            1 if next == Some(2) => TAB_EP_GAP,
             3 | 4 | 5 | 6 | 7 => crate::ui::consts::UNDER_LABEL_AIR,
             _ => SECTION_GAP,
         }
@@ -1024,7 +1018,28 @@ impl DetailScreen {
         let mut block = [0.0f32; section::SLOTS];
         let mut seen = 0u8;
         let mut y = content_top;
-        for (pos, &sec) in live.iter().enumerate().skip(1) {
+        let mut pos = 1;
+        while pos < n {
+            let sec = live[pos];
+            // **Issue #449: the season column and the episode list are ONE side-by-side block.** A
+            // show with both draws them on a shared `top`; the flow advances by the TALLER of the
+            // two, then takes the ordinary gap after the pair. Both keep their own slots, so the
+            // spot memory and every `Spot` walk stay indexed by the discriminant.
+            if sec == section::SectionId::Season.raw()
+                && live.get(pos + 1) == Some(&section::SectionId::Episode.raw())
+            {
+                let h1 = Self::section_block_h(section::SectionId::Season.raw(), d, measure);
+                let h2 = Self::section_block_h(section::SectionId::Episode.raw(), d, measure);
+                top[section::SectionId::Season.raw() as usize] = y;
+                top[section::SectionId::Episode.raw() as usize] = y;
+                seen |= 1 << section::SectionId::Season.raw() as usize;
+                seen |= 1 << section::SectionId::Episode.raw() as usize;
+                block[section::SectionId::Season.raw() as usize] = h1;
+                block[section::SectionId::Episode.raw() as usize] = h2;
+                y += h1.max(h2) + Self::section_gap(section::SectionId::Episode.raw());
+                pos += 2;
+                continue;
+            }
             let si = sec as usize;
             if si < section::SLOTS {
                 top[si] = y;
@@ -1034,7 +1049,8 @@ impl DetailScreen {
             if si < section::SLOTS {
                 block[si] = h;
             }
-            y += h + Self::section_gap(sec, live.get(pos + 1).copied());
+            y += h + Self::section_gap(sec);
+            pos += 1;
         }
         LayoutCache {
             stamp,
@@ -1377,15 +1393,20 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
             match section {
                 1 => out.push(GroupSpec {
                     id: season::SEASON_GROUP,
-                    kind: GroupKind::Row { wrap: false },
+                    // **Issue #449: a vertical COLUMN of cards.** Up/Down walk the seasons; the
+                    // LEFT edge stops (there is nothing left of the content edge) and the RIGHT edge
+                    // is geometric so it reaches the episode list through the search.
+                    kind: GroupKind::Column,
                     seat: Seat::Nearest,
                     reachable: AxisMask::BOTH,
-                    edge: [EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Stop, EdgeRule::Stop],
+                    edge: [EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Stop, EdgeRule::Geometric],
+                    // The extent IS the drawn column: `MARGIN_X`, `COL_W` wide, the column's full
+                    // block height, so the pointer hit column and the drawn cards cannot disagree.
                     extent: Rect::new(
                         crate::ui::consts::MARGIN_X,
                         top,
-                        crate::ui::consts::SCR_W - 2.0 * crate::ui::consts::MARGIN_X,
-                        season::ROW_H,
+                        season::COL_W,
+                        self.block_h(1, d, measure),
                     ),
                     len: d.seasons.len().min(64),
                     elem: ElemKind::Card,
@@ -1398,11 +1419,13 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                     },
                     seat: Seat::Nearest,
                     reachable: AxisMask::BOTH,
-                    edge: [EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Stop, EdgeRule::Stop],
+                    // **Issue #449:** LEFT reaches the season column beside it; RIGHT stays a stop.
+                    edge: [EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Stop],
+                    // The extent IS the drawn list: from `LIST_X` to the safe right edge.
                     extent: Rect::new(
-                        crate::ui::consts::MARGIN_X,
+                        episodes::LIST_X,
                         top,
-                        crate::ui::consts::SCR_W - 2.0 * crate::ui::consts::MARGIN_X,
+                        crate::ui::consts::SCR_W - episodes::LIST_X - crate::ui::consts::MARGIN_X,
                         self.block_h(2, d, measure),
                     ),
                     len: d.episodes.len().min(episodes::MAX_ITEMS) * 2,
@@ -1564,8 +1587,14 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                 }
             }
             Located::Season(i) => {
-                row_move(i, self.detail(meta).map(|d| d.seasons.len()).unwrap_or(0), dir)
-                    .and_then(season::elem)
+                // A COLUMN walks up/down (issue #449); left/right fall through to the group's edge
+                // rule, so RIGHT reaches the episode list through the geometric search.
+                let n = self.detail(meta).map(|d| d.seasons.len()).unwrap_or(0);
+                match dir {
+                    Dir::Up if i > 0 => season::elem(i - 1),
+                    Dir::Down if i + 1 < n => season::elem(i + 1),
+                    _ => None,
+                }
             }
             Located::Episode(i, row) => match dir {
                 Dir::Right if row == episodes::Row::Still => episodes::elem(i, episodes::Row::Text),
@@ -1659,13 +1688,10 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                 let base = self.season_metrics.rect(
                     i,
                     self.section_top_at(1, d?, measure, at) - vertical,
-                    self.tab_scroll.pos,
                 )?;
-                (
-                    base.scaled(self.season_pop.scale(0)),
-                    base.scaled(crate::ui::widgets::CTRL_FOCUS_SCALE),
-                    Some(i as u32),
-                )
+                // The column card does not scale on focus: its focus is a rim drawn in
+                // `season::draw`, so the drawn and rest rects are the same card frame.
+                (base, base, Some(i as u32))
             }
             Located::Episode(i, row) => {
                 let d = d?;
@@ -1853,7 +1879,7 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                 n,
                 from_i,
             );
-            let row = if from.rect.cx() > crate::ui::consts::MARGIN_X + episodes::W + episodes::GAP {
+            let row = if from.rect.cx() > episodes::TEXT_X {
                 episodes::Row::Text
             } else {
                 episodes::Row::Still
@@ -2493,14 +2519,12 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Screen<H> for Deta
                     1 => season::draw(
                         below_hero.translate(0.0, top),
                         &self.season_metrics,
-                        self.tabs,
                         d.cur_season,
                         match focus {
                             Some(Located::Season(i)) => Some(i),
                             _ => None,
                         },
-                        self.tab_scroll.pos,
-                        self.season_pop.scale(0),
+                        f.measure,
                     ),
                     2 => {
                         episodes::draw(
@@ -3659,11 +3683,17 @@ impl DetailScreen {
         let Some(detail) = self.detail(meta) else { return };
         self.scroll_target = if located.section() == 0 { 0.0 } else {
             // An episode reveals its own ROW, not just the section top: the list is vertical now
-            // (issue #498), so walking up/down must keep the focused row in view.
+            // (issue #498), so walking up/down must keep the focused row in view. The season COLUMN
+            // (issue #449) is the same shape: reveal the focused CARD, not merely the column's top.
             let top = match located {
                 Located::Episode(i, _) => {
                     self.section_top_settled(2, detail, measure) + episodes::row_y(i)
                 }
+                Located::Season(i) => self
+                    .season_metrics
+                    .rect(i, self.section_top_settled(1, detail, measure))
+                    .map(|r| r.y)
+                    .unwrap_or_else(|| self.section_top_settled(1, detail, measure)),
                 _ => self.section_top_settled(located.section(), detail, measure),
             };
             let want = (top - crate::ui::detail_layout::TOP_MARGIN).max(0.0);
@@ -3763,8 +3793,6 @@ impl DetailScreen {
             _ => None,
         };
         self.ctl_pop.step(hero_index, dt);
-        self.season_pop
-            .step(matches!(focused, Some(Located::Season(_))).then_some(0), dt);
         let named = match focused {
             Some(Located::Hero(c)) => {
                 let favorited = self.detail(meta).map(|d| d.is_favorite).unwrap_or(false);
@@ -3825,22 +3853,8 @@ impl DetailScreen {
 
             // The episode list is VERTICAL now (issue #498): its rows ride the page's own scroll,
             // so `reveal_focus` keeps the focused row in view and `episode_scroll` stays parked at 0.
+            // The season COLUMN (issue #449) rides the same page scroll and needs no strip scroll.
             self.episode_scroll.step(0.0, K_STRIP_SCROLL, dt);
-            let tab_focus = match focused {
-                Some(Located::Season(i)) => Some(i),
-                _ => None,
-            };
-            if let Some(i) = tab_focus {
-                let target = self.season_metrics.scroll_target(self.tab_scroll.pos, i);
-                self.tab_scroll.step(target, K_STRIP_SCROLL, dt);
-            }
-            season::update_tabs(
-                &mut self.tabs,
-                &self.season_metrics,
-                Some(d.cur_season),
-                tab_focus,
-                dt,
-            );
             let target = if d.has_blur && crate::route::blurred_backdrop() {
                 AmbientWash::blue_keyed(d.blur, [AmbientWash::GROUND_W; 4])
             } else {
@@ -3881,7 +3895,6 @@ impl DetailScreen {
 
         let moving = self.scroll.vel.abs() > 0.01
             || self.episode_scroll.vel.abs() > 0.01
-            || self.tab_scroll.vel.abs() > 0.01
             || self.disc_verb_a.vel.abs() > 0.01;
         if !meta.detail_loading()
             && !meta.season_loading()

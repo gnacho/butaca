@@ -104,7 +104,6 @@ fn bare(sid: ServerId, rk: &str) -> DetailScreen {
         scroll: Spring::at(0.0),
         scroll_target: 0.0,
         episode_scroll: Spring::at(0.0),
-        tab_scroll: Spring::at(0.0),
         episode_scale: [Spring::at(1.0); EP_SCALE_MAX],
         related: CardRow::new(),
         extras: CardRow::new(),
@@ -112,8 +111,6 @@ fn bare(sid: ServerId, rk: &str) -> DetailScreen {
         guest_stars: CardRow::new(),
         season_rail: CardRow::new(),
         rail_seated: false,
-        tabs: TabStrip::new(),
-        season_pop: CtlPop::new(),
         ctl_pop: CtlPop::new(),
         disc_verb_a: Spring::at(0.0),
         season_metrics: season::Metrics::new(),
@@ -335,7 +332,7 @@ fn assert_strip_hit_geometry(screen: &DetailScreen, elems: &[u32], measure: &cra
 }
 
 #[test]
-fn detail_focus_navigation_walks_the_filmstrip_through_tabs_and_both_rows() {
+fn detail_focus_navigation_walks_the_filmstrip_through_the_column_and_both_rows() {
     let sid = ServerId::UNSET;
     let _guard = install(fixture(sid));
     let mut screen = bare(sid, "show");
@@ -345,14 +342,16 @@ fn detail_focus_navigation_walks_the_filmstrip_through_tabs_and_both_rows() {
     let context = cx(&measure, None);
     let owner = InputOwner::Entry(EntryId(8));
     let mut engine = FocusEngine::new();
-    let tab = FocusKey { entry: EntryId(8), elem: screen.engine_key(season::elem(0).unwrap()).unwrap() };
+    let season_card = FocusKey { entry: EntryId(8), elem: screen.engine_key(season::elem(0).unwrap()).unwrap() };
     let still = FocusKey { entry: EntryId(8), elem: screen.engine_key(episodes::elem(0, episodes::Row::Still).unwrap()).unwrap() };
     let text = FocusKey { entry: EntryId(8), elem: screen.engine_key(episodes::elem(0, episodes::Row::Text).unwrap()).unwrap() };
 
-    assert!(matches!(engine.set(owner, tab, Some(season::SEASON_GROUP), By::Restore), Outcome::Moved { .. }));
+    // Issue #449: the season COLUMN sits LEFT of the episode list, so RIGHT enters the list and
+    // LEFT from the still returns to the column.
+    assert!(matches!(engine.set(owner, season_card, Some(season::SEASON_GROUP), By::Restore), Outcome::Moved { .. }));
     let got_still = expect_move(
-        move_dir(&mut engine, &screen, owner, Dir::Down, &context),
-        "season tabs must enter the list",
+        move_dir(&mut engine, &screen, owner, Dir::Right, &context),
+        "the season column's RIGHT must enter the episode list",
     );
     assert_eq!(got_still, still);
     let got_text = expect_move(
@@ -365,11 +364,11 @@ fn detail_focus_navigation_walks_the_filmstrip_through_tabs_and_both_rows() {
         "the text block must return to its still",
     );
     assert_eq!(got_still_again, still);
-    let back_tab = expect_move(
-        move_dir(&mut engine, &screen, owner, Dir::Up, &context),
-        "the first episode's still must return to season tabs",
+    let back_column = expect_move(
+        move_dir(&mut engine, &screen, owner, Dir::Left, &context),
+        "the first episode's still must return to the season column",
     );
-    assert_eq!(back_tab, tab);
+    assert_eq!(back_column, season_card);
 
     // DOWN from the LAST episode leaves the list for the next section (no trap at the bottom).
     let last = FocusKey { entry: EntryId(8), elem: screen.engine_key(episodes::elem(11, episodes::Row::Still).unwrap()).unwrap() };
@@ -460,11 +459,11 @@ fn fixture_with_seasons(sid: ServerId, season_count: usize, cur_season: usize) -
 }
 
 #[test]
-fn detail_focus_up_from_filmstrip_lands_on_the_selected_season_not_the_nearest_tab() {
+fn detail_focus_left_from_the_list_lands_on_the_selected_season_not_the_nearest_card() {
     let sid = ServerId::UNSET;
 
-    // cur_season is the LEFTMOST tab; focus starts on the first episode's still, whose x sits near
-    // the leftmost tab — the selected one here, so this arm only proves UP exits the list.
+    // cur_season is the TOP card; focus starts on the first episode's still, whose y sits near the
+    // top card — the selected one here, so this arm only proves LEFT exits the list.
     {
         let _guard = install(fixture_with_seasons(sid, 5, 0));
         let mut screen = bare(sid, "show");
@@ -474,7 +473,7 @@ fn detail_focus_up_from_filmstrip_lands_on_the_selected_season_not_the_nearest_t
         let context = cx(&measure, None);
         let owner = InputOwner::Entry(EntryId(8));
         let mut engine = FocusEngine::new();
-        let selected_tab = FocusKey {
+        let selected_card = FocusKey {
             entry: EntryId(8),
             elem: screen.engine_key(season::elem(0).unwrap()).unwrap(),
         };
@@ -486,20 +485,20 @@ fn detail_focus_up_from_filmstrip_lands_on_the_selected_season_not_the_nearest_t
             engine.set(owner, far_episode, Some(episodes::EPISODES_GROUP), By::Restore),
             Outcome::Moved { .. }
         ));
-        let up = expect_move(
-            move_dir(&mut engine, &screen, owner, Dir::Up, &context),
-            "UP from the first episode must reach the season strip",
+        let left = expect_move(
+            move_dir(&mut engine, &screen, owner, Dir::Left, &context),
+            "LEFT from the first episode must reach the season column",
         );
         assert_eq!(
-            up, selected_tab,
-            "UP must land on the SELECTED season (index 0), not whichever tab is nearest the episode's x"
+            left, selected_card,
+            "LEFT must land on the SELECTED season (index 0), not whichever card is nearest the episode's y"
         );
         clear();
     }
 
-    // cur_season is the RIGHTMOST tab; focus starts on the FIRST episode, whose still's x
-    // position is nearest the leftmost (unselected) tab — the strong case: the seat must pick the
-    // selected tab, not the geometric nearest.
+    // cur_season is the BOTTOM card; focus starts on the FIRST episode, whose still's y position is
+    // nearest the top (unselected) card — the strong case: the seat must pick the selected card, not
+    // the geometric nearest.
     {
         let _guard = install(fixture_with_seasons(sid, 5, 4));
         let mut screen = bare(sid, "show");
@@ -509,7 +508,7 @@ fn detail_focus_up_from_filmstrip_lands_on_the_selected_season_not_the_nearest_t
         let context = cx(&measure, None);
         let owner = InputOwner::Entry(EntryId(8));
         let mut engine = FocusEngine::new();
-        let selected_tab = FocusKey {
+        let selected_card = FocusKey {
             entry: EntryId(8),
             elem: screen.engine_key(season::elem(4).unwrap()).unwrap(),
         };
@@ -521,13 +520,13 @@ fn detail_focus_up_from_filmstrip_lands_on_the_selected_season_not_the_nearest_t
             engine.set(owner, first_episode, Some(episodes::EPISODES_GROUP), By::Restore),
             Outcome::Moved { .. }
         ));
-        let up = expect_move(
-            move_dir(&mut engine, &screen, owner, Dir::Up, &context),
-            "UP from the first episode must reach the season strip",
+        let left = expect_move(
+            move_dir(&mut engine, &screen, owner, Dir::Left, &context),
+            "LEFT from the first episode must reach the season column",
         );
         assert_eq!(
-            up, selected_tab,
-            "UP must land on the SELECTED season (index 4), not the tab nearest the first episode's x"
+            left, selected_card,
+            "LEFT must land on the SELECTED season (index 4), not the card nearest the first episode's y"
         );
         clear();
     }

@@ -1,12 +1,15 @@
 //! Episode-list state, geometry and painting for [`super::DetailScreen`].
 //!
 //! The owner's #498 pass turned the horizontal filmstrip into a VERTICAL list: each episode is a
-//! full-width row (a landscape still on the left, its kicker/title/synopsis/date on the right),
-//! stacked down the page and scrolled vertically. A row keeps the two element identities the
-//! strip had — the still plays (and may be held for its item menu), while the text block opens the
-//! episode's own detail page.
+//! row (a landscape still on the left, its kicker/title/synopsis/date on the right), stacked down
+//! the page and scrolled vertically. Issue #449 then moved that list BESIDE the season column: the
+//! row's origin is `LIST_X` (the column's width plus the 48px side gap), the still shrank to the
+//! reference's 320x180, and the text column plus a trailing play chevron take the rest. A row keeps
+//! the two element identities the strip had: the still plays (and may be held for its item menu),
+//! while the text block opens the episode's own detail page.
 
 use std::ffi::CString;
+use std::os::raw::c_int;
 
 use crate::metadata::{Detail, Episode};
 use crate::ui::machine::GroupId;
@@ -20,20 +23,35 @@ pub(crate) const EPISODES_GROUP: GroupId = GroupId(2);
 
 pub(crate) const MAX_ITEMS: usize =
     ((EPISODES_ELEM_RANGE_END - EPISODES_ELEM_RANGE_START) / 2) as usize;
-/// The still's own size (16:9): **40% of the 1920 screen's width** (owner, 2026-12-16), so the
-/// episode list reads as the stills it is about.
-pub(crate) const W: f32 = 768.0;
-pub(crate) const H: f32 = 432.0;
-/// The still↔text gap and the row↔row gap — one pitch, the way the horizontal strip used one.
-pub(crate) const GAP: f32 = 28.0;
-/// A row's full height: the still plus the same 44px of air above and below it it always had.
-pub(crate) const ROW_H: f32 = 520.0;
-/// The still sits vertically centred in its row by this much air on each side.
-const ROW_PAD: f32 = (ROW_H - H) * 0.5;
+/// The still's own size (16:9): the reference's `flex: 0 0 320px; height:180px`.
+pub(crate) const W: f32 = 320.0;
+pub(crate) const H: f32 = 180.0;
+/// Air between two rows (the reference's section `gap:14px`).
+pub(crate) const GAP: f32 = 14.0;
+/// The row's inner padding (the reference's `padding:16px`), above and below the still.
+const ROW_PAD: f32 = 16.0;
+/// A row's full height: the still plus [`ROW_PAD`] above and below it.
+pub(crate) const ROW_H: f32 = H + 2.0 * ROW_PAD;
+/// The row's corner radius (the reference's `border-radius:18px`).
+const ROW_RAD: f32 = 18.0;
+/// The still's corner radius (the reference's `border-radius:12px`).
+const STILL_RAD: f32 = 12.0;
+/// The still↔text gap (the reference's row `gap:32px`).
+const TEXT_GAP: f32 = 32.0;
+/// The side-by-side gap between the season column and this list (the reference's `gap:48px`),
+/// what the old `TAB_EP_GAP` became once the season tabs turned into a column beside the list.
+pub(crate) const SIDE_GAP: f32 = 48.0;
+/// The list's left edge: the season column's width plus [`SIDE_GAP`].
+pub(crate) const LIST_X: f32 = crate::ui::consts::MARGIN_X + super::season::COL_W + SIDE_GAP;
 /// The text column's left edge, right of the still.
-const TEXT_X: f32 = crate::ui::consts::MARGIN_X + W + GAP;
-/// The text column's width, from its left edge to the page's safe right edge.
-const TEXT_W: f32 = crate::ui::consts::SCR_W - TEXT_X - crate::ui::consts::MARGIN_X;
+pub(crate) const TEXT_X: f32 = LIST_X + ROW_PAD + W + TEXT_GAP;
+/// The play chevron's size and right margin (the reference's `flex:0 0 40px; margin-right:16px`).
+const CHEV_W: f32 = 40.0;
+const CHEV_MARGIN: f32 = 16.0;
+/// The chevron's left edge, anchored to the page's safe right edge.
+const CHEV_X: f32 = crate::ui::consts::SCR_W - crate::ui::consts::MARGIN_X - CHEV_MARGIN - CHEV_W;
+/// The text column's width, from its left edge to the chevron, which it leaves room for.
+const TEXT_W: f32 = CHEV_X - TEXT_GAP - TEXT_X;
 const TITLE_DY: f32 = 46.0;
 const TITLE_LEAD: f32 = 34.0;
 const SUMMARY_LEAD: f32 = 34.0;
@@ -44,7 +62,7 @@ const TEXT_PAD_Y: f32 = theme::space::SM;
 pub(crate) const STALE_ALPHA: f32 = 0.35;
 /// **The band over the list that says what is in it**: one caption line with how many chapters
 /// the season holds and how many are watched. It was two lines while the band repeated the
-/// season's title; the tabs above already name it (`draw_header`).
+/// season's title; the season column beside it already names the season (`draw_header`).
 pub(crate) const HEAD_H: f32 = 48.0;
 /// The heading's left inset: it stands over the first still, not on the page margin.
 const HEAD_INSET: f32 = 16.0;
@@ -102,7 +120,7 @@ pub(crate) fn row_y(i: usize) -> f32 {
 
 pub(crate) fn still_rect(i: usize, top: f32, scroll: f32) -> Rect {
     Rect::new(
-        crate::ui::consts::MARGIN_X,
+        LIST_X + ROW_PAD,
         top + HEAD_H + row_y(i) - scroll + ROW_PAD,
         W,
         H,
@@ -111,13 +129,20 @@ pub(crate) fn still_rect(i: usize, top: f32, scroll: f32) -> Rect {
 
 /// **The heading over the list**: how many chapters the season holds and how many are watched.
 ///
-/// It does NOT repeat the season's title. The season tabs directly above it are a selector whose
-/// lit pill already names the season being listed, so printing it again at the `HEADLINE` rung
-/// read as two headings for one list — on a one-season show, the page said "Season 1" twice with
+/// It does NOT repeat the season's title. The season column beside it is a selector whose lit
+/// (accent-filled) card already names the season being listed, so printing it again would read as
+/// two headings for one list: on a one-season show, the page would say "Season 1" twice with
 /// nothing between them.
+///
+/// **RECORDED DEVIATION (issue #449):** the reference's `Capítulos` heading is a 36px season title
+/// (`{{seasonTitle}}`) plus a 22px sub line. That 36px title is deliberately not drawn: it is the
+/// one thing the season column already names, so the reference's heading is followed only as far
+/// as the sub line, here at `CAPTION`. Were the title ever restored, 36px is equidistant from
+/// `size::HEADLINE` (32) and `size::TITLE` (40), and the ROLE (a section header over the list)
+/// picks `size::HEADLINE` (32).
 fn draw_header(p: Painter, d: &Detail, top: f32, measure: &dyn crate::ui::machine::Measure) {
     let Some(season) = d.seasons.get(d.cur_season) else { return };
-    let x = crate::ui::consts::MARGIN_X + HEAD_INSET;
+    let x = LIST_X + HEAD_INSET;
     // The counts come off the season the server sent, and fall back to what is loaded when it sent
     // none: a heading that states a number nobody can check is worse than the list itself.
     let leaf = if season.leaf_count > 0 { season.leaf_count } else { d.episodes.len() as i64 };
@@ -301,14 +326,30 @@ fn draw_cell(
     let y = row_y(i);
     let row = focused.filter(|(at, _)| *at == i).map(|(_, row)| row);
     let still_focused = row == Some(Row::Still);
-    let card = Rect::new(crate::ui::consts::MARGIN_X, y + ROW_PAD, W, H);
+    let st = state(ep);
+    // The reference's `.ep` row: a quiet plate behind a partial episode (`{{e.rowBg}}`, white at
+    // 0.06), the row's own 18px radius.
+    if st.progress.is_some() {
+        p.rrect(
+            Rect::new(
+                LIST_X,
+                y,
+                crate::ui::consts::SCR_W - LIST_X - crate::ui::consts::MARGIN_X,
+                ROW_H,
+            ),
+            ROW_RAD,
+            ROW_RAD,
+            theme::SEASON_CARD_FILL,
+        );
+    }
+    let card = Rect::new(LIST_X + ROW_PAD, y + ROW_PAD, W, H);
     widgets::draw_card(
         p,
         card,
         d.sid,
         &ep.thumb,
-        (768, 432),
-        12.0,
+        (W as c_int, H as c_int),
+        STILL_RAD,
         still_focused || scale > 1.001,
         scale,
     );
@@ -322,16 +363,15 @@ fn draw_cell(
         let out = crate::ui::theme::ROW_FOCUS_OFFSET + crate::ui::theme::ROW_FOCUS_W * 0.5;
         p.rring(
             drawn.inset(-out),
-            12.0 + out,
+            STILL_RAD + out,
             crate::ui::theme::ROW_FOCUS_W,
             crate::ui::theme::card_focus_ring(),
         );
     }
-    let st = state(ep);
     widgets::art_scrim(
         p,
         drawn,
-        12.0,
+        STILL_RAD,
         widgets::STILL_SCRIM_H_1,
         widgets::STILL_SCRIM_A,
     );
@@ -346,7 +386,7 @@ fn draw_cell(
         measure,
     );
     if let Some(frac) = st.progress {
-        widgets::progress_bar(p, drawn, 12.0, 5.0, frac, crate::ui::theme::RESUME_FILL, true);
+        widgets::progress_bar(p, drawn, STILL_RAD, 5.0, frac, crate::ui::theme::RESUME_FILL, true);
     }
 
     let text_top = y + ROW_PAD;
@@ -428,6 +468,13 @@ fn draw_cell(
             );
         }
     }
+    // The reference's trailing play chevron (40px, `opacity:.85`), vertically centred in the row.
+    crate::ui::icons::draw(
+        p.alpha(0.85),
+        crate::ui::icons::Icon::Play,
+        Rect::new(CHEV_X, y + (ROW_H - CHEV_W) * 0.5, CHEV_W, CHEV_W),
+        theme::TEXT_PRIMARY,
+    );
 }
 
 #[cfg(test)]
@@ -553,10 +600,38 @@ mod tests {
 
     #[test]
     fn the_text_column_sits_right_of_the_still_and_stays_inside_the_page() {
-        assert_eq!(TEXT_X, crate::ui::consts::MARGIN_X + W + GAP);
+        assert_eq!(TEXT_X, LIST_X + ROW_PAD + W + TEXT_GAP);
         assert!(
             TEXT_X + TEXT_W <= crate::ui::consts::SCR_W - crate::ui::consts::MARGIN_X,
-            "the text column ends at the safe edge"
+            "the text column ends before the chevron and the safe edge"
+        );
+    }
+
+    /// **Issue #449: the row's still and text sit right of the season column, inside the list's own
+    /// extent**: the list starts at the column's width plus the 48px side gap, and everything it
+    /// draws (still, text, chevron) stays inside `[LIST_X, SCR_W - MARGIN_X]`.
+    #[test]
+    fn an_episode_rows_still_and_text_sit_right_of_the_column_inside_the_list() {
+        let extent_right = crate::ui::consts::SCR_W - crate::ui::consts::MARGIN_X;
+        assert_eq!(
+            LIST_X,
+            crate::ui::consts::MARGIN_X + super::super::season::COL_W + SIDE_GAP,
+            "the list clears the whole column plus the side gap"
+        );
+        let still = still_rect(0, 0.0, 0.0);
+        assert!(still.x >= LIST_X, "the still is right of the column");
+        assert!(
+            still.x + still.w <= extent_right,
+            "the still is inside the list extent"
+        );
+        assert!(TEXT_X >= LIST_X, "the text starts right of the column");
+        assert!(
+            TEXT_X + TEXT_W <= extent_right,
+            "the text ends inside the list extent"
+        );
+        assert!(
+            CHEV_X + CHEV_W <= extent_right,
+            "the chevron ends at the page's safe edge"
         );
     }
 }

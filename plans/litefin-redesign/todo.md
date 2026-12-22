@@ -2,7 +2,7 @@
 type: planning
 entity: todo
 plan: "litefin-redesign"
-updated: "2026-12-20"
+updated: "2026-12-22"
 ---
 
 # Todo: litefin-redesign
@@ -13,7 +13,8 @@ updated: "2026-12-20"
 
 Phases 1 (Type/bar), 2 (Home), 3 (Library, Genre and Search), 5 (Player OSD) and 6 (Settings and
 Apariencia) have landed, each with its `evidence/` capture; the plan is in follow-up. The only
-structural work still open is the Series screen in Phase 4 (Detail itself is done).
+structural work still open was the Series screen in Phase 4 (Detail itself is done); its
+two-column block has landed, so what remains there is the header, not the structure.
 
 ### Phase Context
 
@@ -32,34 +33,37 @@ structural work still open is the Series screen in Phase 4 (Detail itself is don
       grew by two pills, and the row's own edge is a Stop), so decide whether the control row
       declares its own door to the rail.
 
-- [ ] **Series detail** (`reference/project/Serie.dc.html`), a structural change and not a skin.
-      What the reference draws, measured against today:
-      - Header: poster 300x450 (ours is 440x660 for both kinds), title 72, meta
-        `2021-2024 · 3 temporadas · TV-14 · 4K · HDR10 · Drama · Misterio`. We already print
-        `year · N capítulos · N temporadas · rating`; the year RANGE needs an end year the wire does
-        not carry (`Detail` has one `year`).
+- [ ] **Series detail, what is left of it** (`reference/project/Serie.dc.html`). The two-column block
+      landed (see Completed); the HEADER did not:
+      - The meta row reads `2021-2024 · 3 temporadas · TV-14 · 4K · HDR10 · Drama · Misterio`. We print
+        `year · N capitulos · N temporadas · rating`, so the year RANGE is the gap: it needs an end
+        year the wire does not carry (`Detail` has one `year`).
       - The primary control reads `Continuar T2:E3`. Ours is a capsule that says the elapsed minutes
         for a film and nothing for a show, and its WIDTH is measured from that same string
         (`hero::hero_widths` takes `resume_ms`), so naming the episode means threading the label (or
         the Detail) through `hero_widths` and its six call sites, plus a new message.
-      - **The block is two columns**: a 320px sticky column of season cards (name plus
-        `N capítulos · M vistos`, the active one filled with the accent) BESIDE a vertical list of
-        episodes (320x180 still, `n. title`, an `EN CURSO` pill, meta, synopsis, a play chevron).
-        This app's sections are a VERTICAL flow (`build_layout` stacks Season then Episodes), so the
-        pair needs that flow to grow a side-by-side block: `section_top`, `block_h`, the section gaps
-        and the spot memory all read it today.
-      - Today: seasons are still a horizontal `TabStrip` (`season.rs`, `StripLay`), and episodes are
-        now a vertical full-width list (the owner's #498 pass, 2026-12-16: a landscape still on the
-        left, its text on the right). The season COLUMN beside that list is what is still missing.
-      - Order: (1) the side-by-side block in the layout (season column beside the episode list), so
-        the flow change lands alone and gated; (2) the season column; (3) the episode list beside
-        it. Each with its own capture, `make check` and `make check-replay`.
+      - The reference's 300x450 series poster is NOT pending: both kinds draw the Detail frame's
+        440x660, a deviation already recorded with that frame.
 
 ### In Progress
 
 - None
 
 ### Completed
+
+- [x] **The seasons sit BESIDE their episodes** (`detail/season.rs`, `episodes.rs`, `mod.rs`): the
+      horizontal `TabStrip` became the reference's 320px vertical column of season cards (eyebrow,
+      name over `N capitulos · M vistos`, the active one filled with the accent), and the episode
+      list moved to its right at `LIST_X = MARGIN_X + 320 + 48`. The flow is no longer a pure stack:
+      `build_layout` gives the Season and Episode sections a shared `top` and advances by the TALLER
+      of the two, which retired `TAB_EP_GAP` (its 48px is horizontal now). The season group became a
+      `GroupKind::Column` with a geometric RIGHT edge and the episode group stops on its RIGHT, so
+      the walk is Up/Down through the seasons and RIGHT/LEFT across the pair; both extents are the
+      real drawn rects, so reveal scrolls to the focused card. Deviations recorded at the code site:
+      the reference's 36px season title is not drawn (the active card already names the season) and
+      the `EN CURSO` pill is not added (the still carries the resume state in its progress bar and
+      time-left label). `make check` exit 0 on the committed tree: 4157 + 4198 + 102 tests
+      <!-- completed: 2026-12-22 -->
 
 - [x] **The Detail has no bar**: its own back disc at the header's corner (the reference's 64px
       circle, drawn by the page and turned into a real Back group by the dispatcher, so it is both
@@ -378,6 +382,12 @@ blocker: the flow is unchanged, only what it draws.
   UP step in `DetailScreen::neighbour` and let the arrows walk the page in the order it is drawn.
 
 ## Changelog
+
+### 2026-12-22
+
+The Series two-column block landed (#611), so it moved from Pending to Completed and the Pending
+entry was rewritten to only what is still open there: the year range the wire does not carry and the
+`Continuar T2:E3` label `hero_widths` measures its capsule from.
 
 ### 2026-12-20
 
