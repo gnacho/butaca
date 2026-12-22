@@ -1474,6 +1474,15 @@ pub(crate) struct Detail {
     pub(crate) index: i64,   // index — episode number, when an episode
     pub(crate) title: String,
     pub(crate) year: i64,
+    /// **The other bookend of a show's run** (`EndDate`), as a year. Zero for a film, for an episode
+    /// and for a show the server has not declared finished, which is exactly how an ONGOING series
+    /// reads: the identity line prints one year, not a range with an open end.
+    ///
+    /// Lives here rather than being derived at draw time because the identity line's year is also
+    /// what [`crate::screens::detail::hero::hero_year`] measures, and a width that disagrees with the
+    /// string drawn is the defect that class of code keeps producing.
+    #[serde(default)]
+    pub(crate) end_year: i64,
     pub(crate) rating: String, // contentRating
     pub(crate) summary: String,
     /// The marketing one-liner (`tagline`) — *"Everyone deserves the chance to fly."*

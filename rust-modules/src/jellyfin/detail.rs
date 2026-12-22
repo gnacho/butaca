@@ -307,6 +307,13 @@ fn detail_from_dto(it: &BaseItemDto, sid: ServerId) -> Detail {
         index: it.index_number.unwrap_or(0) as i64,
         title: it.name.clone(),
         year: it.year.unwrap_or(0) as i64,
+        // `EndDate` is the run's other bookend and the server sends it only for a finished show, so
+        // an ongoing series lands a zero here and keeps printing a single year.
+        end_year: it
+            .end_date
+            .as_deref()
+            .and_then(crate::ui::fmt::year_of)
+            .unwrap_or(0),
         rating: it.official_rating.clone().unwrap_or_default(),
         summary: it.overview.clone().unwrap_or_default(),
         tagline: it.taglines.first().cloned().unwrap_or_default(),
@@ -976,6 +983,29 @@ mod tests {
         assert_eq!(resolution_class(0, 1080), "1080");
         assert_eq!(resolution_class(0, 720), "720");
         assert_eq!(resolution_class(0, 0), "sd");
+    }
+
+    #[test]
+    fn a_finished_series_carries_the_year_its_run_ended() {
+        // `EndDate` is what a 10.11 server sends for a show whose run is over, in the same ISO shape
+        // as `PremiereDate`. Until now the only reader was a person's death date.
+        let finished = DETAIL_JSON
+            .replace(r#""Type": "Movie""#, r#""Type": "Series""#)
+            .replace(
+                r#""ProductionYear": 2008,"#,
+                r#""ProductionYear": 2021, "EndDate": "2024-11-08T00:00:00.0000000Z","#,
+            );
+        let it: BaseItemDto = serde_json::from_str(&finished).unwrap();
+        let d = detail_from_dto(&it, ServerId::from_raw(0));
+        assert!(d.is_show);
+        assert_eq!(d.year, 2021);
+        assert_eq!(d.end_year, 2024, "EndDate did not reach the detail");
+
+        // A show still running sends no EndDate, which must read as zero and not as the premiere.
+        let ongoing = DETAIL_JSON.replace(r#""Type": "Movie""#, r#""Type": "Series""#);
+        let it: BaseItemDto = serde_json::from_str(&ongoing).unwrap();
+        let d = detail_from_dto(&it, ServerId::from_raw(0));
+        assert_eq!(d.end_year, 0);
     }
 
     #[test]

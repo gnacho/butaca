@@ -35,9 +35,9 @@ two-column block has landed, so what remains there is the header, not the struct
 
 - [ ] **Series detail, what is left of it** (`reference/project/Serie.dc.html`). The two-column block
       landed (see Completed); the HEADER did not:
-      - The meta row reads `2021-2024 · 3 temporadas · TV-14 · 4K · HDR10 · Drama · Misterio`. We print
-        `year · N capitulos · N temporadas · rating`, so the year RANGE is the gap: it needs an end
-        year the wire does not carry (`Detail` has one `year`).
+      - The year RANGE of the meta row has landed (see Completed). Against the reference's
+        `2021-2024 · 3 temporadas · TV-14 · 4K · HDR10 · Drama · Misterio`, what the row still does
+        not state is the resolution and dynamic-range pills and the genre list.
       - The primary control reads `Continuar T2:E3`. Ours is a capsule that says the elapsed minutes
         for a film and nothing for a show, and its WIDTH is measured from that same string
         (`hero::hero_widths` takes `resume_ms`), so naming the episode means threading the label (or
@@ -50,6 +50,13 @@ two-column block has landed, so what remains there is the header, not the struct
 - None
 
 ### Completed
+
+- [x] **The Series meta row states a finished run as a range** (`2021-2024`). `Detail` grew an
+      `end_year` fed from the DTO's `EndDate`, which was already on the wire and read by nothing
+      but a person's death date. `hero_year` prints the range only for a show whose end year is
+      strictly later than its start: an ongoing show has no end to state, a one-year run would
+      read `2019-2019` which says less than `2019`, and an end before the start is a server
+      contradiction rather than a range.
 
 - [x] **The seasons sit BESIDE their episodes** (`detail/season.rs`, `episodes.rs`, `mod.rs`): the
       horizontal `TabStrip` became the reference's 320px vertical column of season cards (eyebrow,
@@ -386,8 +393,11 @@ blocker: the flow is unchanged, only what it draws.
 ### 2026-12-22
 
 The Series two-column block landed (#611), so it moved from Pending to Completed and the Pending
-entry was rewritten to only what is still open there: the year range the wire does not carry and the
-`Continuar T2:E3` label `hero_widths` measures its capsule from.
+entry was rewritten to only what is still open there. Then the year range landed too, and with it a
+correction this file owed: it claimed the end year was one "the wire does not carry". That was wrong.
+`EndDate` has been in the DTO all along (`jellyfin/dto.rs`, commented there as "a series' end"), read
+by nothing but a person's death date. What is still open on that screen is the `Continuar T2:E3`
+label and the meta row's resolution, dynamic-range and genre pills.
 
 ### 2026-12-20
 

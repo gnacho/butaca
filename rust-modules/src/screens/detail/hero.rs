@@ -632,6 +632,13 @@ pub(crate) fn hero_year(d: &Detail) -> String {
         return crate::ui::fmt::pretty_date(&ep.aired, 0);
     }
     if d.year > 0 {
+        // A finished show states a RANGE, which is the fact the reference's meta row leads with
+        // (`2021-2024 . 3 temporadas . ...`). An ongoing one has no end year to state, and a show
+        // that ran inside one year would print `2019-2019`, which says less than `2019`: both keep
+        // the single year. An end year BEFORE the start is a server contradiction, not a range.
+        if d.is_show && d.end_year > d.year {
+            return format!("{}-{}", d.year, d.end_year);
+        }
         return d.year.to_string();
     }
     String::new()
@@ -674,6 +681,34 @@ pub(crate) fn community_score(d: &Detail) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_finished_show_states_its_run_as_a_range() {
+        let show = |year: i64, end_year: i64| Detail {
+            is_show: true,
+            year,
+            end_year,
+            ..Default::default()
+        };
+        assert_eq!(hero_year(&show(2021, 2024)), "2021-2024");
+        // An ongoing show has no end year to state.
+        assert_eq!(hero_year(&show(2021, 0)), "2021");
+        // One year is not a range, and `2019-2019` says less than `2019`.
+        assert_eq!(hero_year(&show(2019, 2019)), "2019");
+        // A server contradiction is not a range either.
+        assert_eq!(hero_year(&show(2021, 2019)), "2021");
+        // A film carries the field too (zero), and must never grow a range.
+        assert_eq!(
+            hero_year(&Detail {
+                is_show: false,
+                year: 2008,
+                end_year: 2010,
+                ..Default::default()
+            }),
+            "2008"
+        );
+        assert_eq!(hero_year(&show(0, 2024)), "");
+    }
 
     // TEST ONLY: this module's few call sites still read/write metadata as free functions, a
     // shape written for the old crate-global statics. A thread-confined store (same pattern as
