@@ -97,6 +97,7 @@
   "browse.detail.related": "Падобнае",
   "browse.detail.released": "Дата выхаду",
   "browse.detail.resume": "Працягнуць",
+  "browse.detail.season_episode_short": "S{season}:E{episode}",
   "browse.detail.runtime": "Працягласць",
   "browse.detail.sdh": "Субцітры для глухіх і людзей са зніжаным слыхам (SDH) перадаюць дыялогі на мове арыгінала і важныя гукі, якія не з’яўляюцца маўленнем.",
   "browse.detail.season_number": "Сезон {number}",

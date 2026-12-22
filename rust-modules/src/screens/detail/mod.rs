@@ -1313,7 +1313,7 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
         let meta = H::metadata(cx);
         let measure = cx.measure;
         let set = self.hero_set(meta);
-        let widths = hero::hero_widths(cx.measure, self.resume_ms(meta));
+        let widths = hero::hero_widths(cx.measure, &self.play_label(meta));
         let (_, hero_n) = hero::visible_ctls(set, self.full_trailer());
         let hero_y = self.hero_chain(measure, meta).btn_y;
         let hero_last = hero::hero_btn_rect_at(set, hero_n.saturating_sub(1), hero_y, widths);
@@ -1662,7 +1662,7 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
             Located::Hero(ctl) => {
                 let set = self.hero_set(meta);
                 let i = hero::index_of(set, ctl)?;
-                let widths = hero::hero_widths(cx.measure, self.resume_ms(meta));
+                let widths = hero::hero_widths(cx.measure, &self.play_label(meta));
                 let base =
                     hero::hero_btn_rect_at(set, i, self.hero_chain(measure, meta).btn_y - vertical, widths);
                 (
@@ -3105,7 +3105,7 @@ impl DetailScreen {
     fn draw_buttons<H: ContentLike + crate::screens::registry::MetadataLike>(&self, p: Painter, cx: &Cx<'_, H>, y: f32, nav_page_alpha: f32) {
         let meta = H::metadata(cx);
         let set = self.hero_set(meta);
-        let widths = hero::hero_widths(cx.measure, self.resume_ms(meta));
+        let widths = hero::hero_widths(cx.measure, &self.play_label(meta));
         let current = cx.focus.current.map(|k| k.elem);
         // Deliberately `hero_ctls`, not `hero::visible_ctls`: the row's FOCUSABLE extent narrows
         // to Play the instant `full_trailer()` flips (that gate lives in `valid`/`focusable` and
@@ -3146,13 +3146,13 @@ impl DetailScreen {
             let row_alpha = if focused { 1.0 } else { 0.82 };
             match ctl {
                 hero::HeroCtl::Play => {
-                    // With a resume point the capsule carries the ELAPSED MINUTES inside it
-                    // ("46m"), so the primary control answers "how far in am I" without a second
-                    // label. Without one it is a plain disc with only its icon ("quitamos el
-                    // texto reproducir"), and the row's caption still names the verb.
-                    let resume = self.resume_ms(meta);
-                    let elapsed = if resume > 0 { hero::play_elapsed(resume) } else { String::new() };
-                    let Ok(label) = std::ffi::CString::new(elapsed) else { return };
+                    // The capsule carries, INSIDE it, the one thing the primary control is for:
+                    // the elapsed minutes of a film ("46m") or the episode a started show would
+                    // resume ("T2:E3"). With nothing to say it is a plain disc with only its icon
+                    // ("quitamos el texto reproducir"). This asks the SAME function the width came
+                    // from - `hero_widths` is measured from `play_label` too - so the capsule can
+                    // never be sized for one string and drawn with another.
+                    let Ok(label) = std::ffi::CString::new(self.play_label(meta)) else { return };
                     Button::new(label.as_ptr(), theme::size::CAPTION, rect)
                         .icon(crate::ui::icons::Icon::Play)
                         .focused(focused)
@@ -4193,8 +4193,10 @@ impl DetailScreen {
 
     /// How far into the item the Play control's resume point is, in ms — 0 when there is none. The
     /// Play disc widens to carry the elapsed minutes when there is.
-    fn resume_ms(&self, meta: crate::metadata::MetadataView<'_>) -> i64 {
-        self.detail(meta).map(hero::hero_resume_ns).unwrap_or(0) / 1_000_000
+    /// What the Play capsule says, asked ONCE per pass: the measuring path and the drawing path
+    /// both call this, so the capsule cannot be a different width from the string inside it.
+    fn play_label(&self, meta: crate::metadata::MetadataView<'_>) -> String {
+        self.detail(meta).map(hero::play_label).unwrap_or_default()
     }
 
     fn hero_set(&self, meta: crate::metadata::MetadataView<'_>) -> hero::HeroSet {
@@ -4424,7 +4426,7 @@ impl DetailScreen {
                 let versions = ctl == hero::HeroCtl::Version;
                 let set = self.hero_set(meta);
                 if let Some(i) = hero::index_of(set, ctl) {
-                    let widths = hero::hero_widths(cx.measure, self.resume_ms(meta));
+                    let widths = hero::hero_widths(cx.measure, &self.play_label(meta));
                     let mut rect = hero::hero_btn_rect_at(set, i, self.hero_chain(measure, meta).btn_y, widths);
                     rect.y -= self.scroll.pos;
                     // The ANCHOR travels on the argument, bit for bit, so the surface places
@@ -4444,7 +4446,7 @@ impl DetailScreen {
                 let audio = ctl == hero::HeroCtl::Audio;
                 let set = self.hero_set(meta);
                 let Some(i) = hero::index_of(set, ctl) else { return };
-                let widths = hero::hero_widths(cx.measure, self.resume_ms(meta));
+                let widths = hero::hero_widths(cx.measure, &self.play_label(meta));
                 let mut rect = hero::hero_btn_rect_at(set, i, self.hero_chain(measure, meta).btn_y, widths);
                 rect.y -= self.scroll.pos;
                 let chosen = if audio {
@@ -4467,7 +4469,7 @@ impl DetailScreen {
             hero::HeroCtl::Artwork => {
                 let set = self.hero_set(meta);
                 let Some(i) = hero::index_of(set, ctl) else { return };
-                let widths = hero::hero_widths(cx.measure, self.resume_ms(meta));
+                let widths = hero::hero_widths(cx.measure, &self.play_label(meta));
                 let mut rect = hero::hero_btn_rect_at(set, i, self.hero_chain(measure, meta).btn_y, widths);
                 rect.y -= self.scroll.pos;
                 self.content(
@@ -4559,7 +4561,7 @@ impl DetailScreen {
         }
         let set = self.hero_set(meta);
         let Some(i) = hero::index_of(set, hero::HeroCtl::Play) else { return };
-        let widths = hero::hero_widths(cx.measure, self.resume_ms(meta));
+        let widths = hero::hero_widths(cx.measure, &self.play_label(meta));
         let mut rect = hero::hero_btn_rect_at(set, i, self.hero_chain(cx.measure, meta).btn_y, widths);
         rect.y -= self.scroll.pos;
         self.content(

@@ -433,16 +433,46 @@ fn pill_w(measure: &dyn Measure, label: &CStr, sz: i32, icon: bool, trailing: bo
     isz + gap + measure.width(label, sz, true) + tgap + tsz + crate::ui::widgets::BTN_PILL_AIR
 }
 
-/// The PLAY control's width. With nothing watched it is a plain disc, the same diameter as the rest
-/// of the row ("el botón de play al mismo tamaño que el resto"). With a resume point it WIDENS into
-/// a capsule that carries the elapsed minutes INSIDE it ("46m"), so the primary control answers
-/// "how far in am I" without a second label anywhere (the owner's 2026-11-10 pass).
-pub(crate) fn hero_pill_w_for(measure: &dyn Measure, resume_ms: i64) -> f32 {
+/// **What the PLAY control carries inside it**, which is the one string both its width and its
+/// drawing must agree on.
+///
+/// A film states how far in it is ("46m"), the owner's 2026-11-10 pass. A STARTED show states the
+/// episode instead ("T2:E3"), because on a series the question the primary control answers is not
+/// "how far in am I" but "which one is next" - and it states it whether or not that episode has
+/// progress of its own, which is the case the capsule used to leave blank: finish an episode and the
+/// next one has no resume point, so there was nothing to say.
+///
+/// The reference writes the verb too ("Continuar T2:E3"). It is not drawn: measured with the
+/// fixture's own metric that label leaves 5.8px of the row's 1824 and overruns by 18.2 as soon as
+/// the episode reaches two digits, which is the ordinary case. Jellyfin's own client draws no text
+/// in that control at all.
+///
+/// Empty means a plain disc: a film with no resume point, a show never opened, and a show whose run
+/// the viewer has finished (no on-deck episode).
+pub(crate) fn play_label(d: &Detail) -> String {
+    if let Some(ep) = hero_episode(d) {
+        // NOTE the argument order: the generated signature is (episode, season), alphabetical,
+        // NOT the order the template writes them in.
+        return crate::i18n::msg::browse_detail_season_episode_short(ep.index, ep.season);
+    }
+    let resume_ms = hero_resume_ns(d) / 1_000_000;
     if resume_ms < 60_000 {
+        return String::new();
+    }
+    play_elapsed(resume_ms)
+}
+
+/// The PLAY control's width. With nothing to say it is a plain disc, the same diameter as the rest
+/// of the row ("el botón de play al mismo tamaño que el resto"). Otherwise it WIDENS into a capsule
+/// around [`play_label`].
+///
+/// Takes the LABEL rather than a resume point on purpose: deriving the string twice, once to measure
+/// and once to draw, is how a capsule ends up a different width from its own contents.
+pub(crate) fn hero_pill_w_for(measure: &dyn Measure, label: &str) -> f32 {
+    if label.is_empty() {
         return CD;
     }
-    let label = play_elapsed(resume_ms);
-    let text = measure.width_str(&label, theme::size::CAPTION, true);
+    let text = measure.width_str(label, theme::size::CAPTION, true);
     // Icon box + gap + the run + the capsule's own air, never narrower than a plain disc.
     (CD * 0.55 + 10.0 + text + CD * 0.45).max(CD)
 }
@@ -520,9 +550,9 @@ pub(crate) fn disc_caps() -> [f32; 8] {
 /// The live widths, combining [`hero_pill_w`]/[`alt_pill_w`]/[`disc_caps`] — the one function
 /// `DetailScreen`'s `Focusable` queries and `draw` both call, so they can never drift (mirrors
 /// `ui/detail.rs::hero_widths`, over `Measure` instead of `crate::text` directly).
-pub(crate) fn hero_widths(measure: &dyn Measure, resume_ms: i64) -> HeroWidths {
+pub(crate) fn hero_widths(measure: &dyn Measure, label: &str) -> HeroWidths {
     HeroWidths {
-        pill: hero_pill_w_for(measure, resume_ms),
+        pill: hero_pill_w_for(measure, label),
         alt: alt_pill_w(measure),
         disc: disc_caps(),
     }
@@ -681,6 +711,88 @@ pub(crate) fn community_score(d: &Detail) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_capsule_names_the_episode_a_started_show_would_resume() {
+        let ep = |season: i64, index: i64, resume_ms: i64| crate::metadata::Episode {
+            rk: "e".into(),
+            index,
+            season,
+            resume_ms,
+            dur_ms: 3_600_000,
+            ..Default::default()
+        };
+        let show = |on_deck: Option<crate::metadata::Episode>| Detail {
+            is_show: true,
+            on_deck,
+            ..Default::default()
+        };
+
+        // Mid-episode: the episode, not the minutes - and season 2 episode 3, never the swap. The
+        // generated signature takes (episode, season) ALPHABETICALLY, not in template order, so
+        // getting it backwards would be silent. Asserted in all three shipped languages because the
+        // initials are a translation: Spanish abbreviates "Temporada", English "Season", and
+        // Belarusian keeps the Latin pair because Сезон and Серыя share an initial.
+        let mid = show(Some(ep(2, 3, 2_760_000)));
+        for (preference, want) in [
+            (crate::i18n::Preference::En, "S2:E3"),
+            (crate::i18n::Preference::Es, "T2:E3"),
+            (crate::i18n::Preference::Be, "S2:E3"),
+        ] {
+            let _guard = crate::i18n::language_on_this_thread_for_test(preference);
+            assert_eq!(play_label(&mid), want, "{preference:?}");
+        }
+
+        // Between episodes the show is still started (the server's on-deck moved on) and the next
+        // episode has no resume point of its own. This is the case that used to say NOTHING.
+        let mut started = show(Some(ep(2, 4, 0)));
+        started.seasons = vec![crate::metadata::Season {
+            rk: "s2".into(),
+            index: 2,
+            title: "Season 2".into(),
+            leaf_count: 10,
+            viewed_leaf_count: 3,
+        }];
+        assert_eq!(play_label(&started), "S2:E4");
+
+        // Never opened: no on-deck progress anywhere, so a plain disc.
+        assert_eq!(play_label(&show(Some(ep(1, 1, 0)))), "");
+        assert_eq!(play_label(&show(None)), "");
+
+        // A film keeps stating how far in it is, and a sub-minute position is not a position.
+        let film = |resume_ms: i64| Detail {
+            is_show: false,
+            resume_ms,
+            dur_ms: 3_600_000,
+            ..Default::default()
+        };
+        assert_eq!(play_label(&film(2_760_000)), "46m");
+        assert_eq!(play_label(&film(30_000)), "");
+    }
+
+    #[test]
+    fn the_capsule_is_measured_from_the_string_it_draws() {
+        // The defect this guards: a width derived from one string and contents drawn from another.
+        // Both paths go through `play_label` now, so the only way to drift is to measure something
+        // else entirely.
+        let measure = crate::ui::fixture::FixtureMeasure;
+        for label in ["", "46m", "T2:E3", "T12:E13"] {
+            let widths = hero_widths(&measure, label);
+            assert_eq!(widths.pill, hero_pill_w_for(&measure, label));
+            if label.is_empty() {
+                assert_eq!(widths.pill, CD, "nothing to say is a plain disc");
+            } else {
+                let text = measure.width_str(label, theme::size::CAPTION, true);
+                assert!(
+                    widths.pill >= text,
+                    "{label:?}: capsule {} is narrower than its own text {text}",
+                    widths.pill
+                );
+            }
+        }
+        // A longer label is a wider capsule, or the measurement is not reading the label at all.
+        assert!(hero_pill_w_for(&measure, "T12:E13") > hero_pill_w_for(&measure, "T2:E3"));
+    }
 
     #[test]
     fn a_finished_show_states_its_run_as_a_range() {
@@ -1267,14 +1379,21 @@ mod tests {
                                 for artwork in [false, true] {
                                     let set = HeroSet { restart, trailer, alt, mark, favorite: Some(false), audio, subs, artwork, version: true };
                                     let (_, n) = hero_ctls(set);
-                                    let widths = hero_widths(&measure, if restart { 2_760_000 } else { 0 });
-                                    let last = hero_btn_rect_at(set, n - 1, 0.0, widths);
-                                    assert!(
-                                        last.x + last.w <= crate::ui::consts::SCR_W - crate::ui::consts::MARGIN_X + 0.01,
-                                        "{set:?} ends at {}",
-                                        last.x + last.w
-                                    );
-                                    assert_eq!(widths.disc, [CD; 8], "a disc is its own diameter");
+                                    // Every label the capsule can carry, widest cases included: a
+                                    // long film's run, and an episode deep into a long-running
+                                    // show. The capsule is the only part of the row that is not a
+                                    // fixed disc, so it is the only way the row can reach the
+                                    // column.
+                                    for label in ["", "46m", "205m", "T2:E3", "T12:E13", "T25:E1000"] {
+                                        let widths = hero_widths(&measure, if restart { label } else { "" });
+                                        let last = hero_btn_rect_at(set, n - 1, 0.0, widths);
+                                        assert!(
+                                            last.x + last.w <= crate::ui::consts::SCR_W - crate::ui::consts::MARGIN_X + 0.01,
+                                            "{set:?} with {label:?} ends at {}",
+                                            last.x + last.w
+                                        );
+                                        assert_eq!(widths.disc, [CD; 8], "a disc is its own diameter");
+                                    }
                                 }
                             }
                         }
