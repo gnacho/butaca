@@ -3023,34 +3023,19 @@ impl DetailScreen {
             }
             x += theme::space::SM;
         }
-        if let Some(res) = crate::ui::fmt::resolution(&d.video_resolution, d.width, d.height) {
+        // **One tag style per meta line**, and one list: the resolution, the dynamic range, and the
+        // accessibility tags are all `hero::meta_badges`, measured by the width gate from the same
+        // function that is drawn here.
+        for label in hero::meta_badges(d) {
             x += crate::ui::widgets::badge(
                 p,
                 x,
                 cy,
-                &res,
+                &label,
                 None,
                 crate::ui::widgets::BadgeStyle::Filled,
                 measure,
             ) + theme::space::XS;
-        }
-        for (present, label) in [
-            (!d.subs.is_empty(), crate::i18n::msg::widgets_badge_cc()),
-            (d.subs.iter().any(|s| s.sdh), crate::i18n::msg::widgets_badge_sdh()),
-            (d.audio.iter().any(|s| s.ad), crate::i18n::msg::widgets_badge_ad()),
-        ] {
-            if present {
-                // The same outlined tag as the resolution beside it: one tag style per meta line.
-                x += crate::ui::widgets::badge(
-                    p,
-                    x,
-                    cy,
-                    label,
-                    None,
-                    crate::ui::widgets::BadgeStyle::Filled,
-                    measure,
-                ) + theme::space::XS;
-            }
         }
         // **The genres and the studios are NOT here any more.** The reference puts them in the
         // details table under the hero (`table`), with a key per row, and that move is what gives

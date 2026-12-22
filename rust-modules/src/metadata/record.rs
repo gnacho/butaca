@@ -440,6 +440,34 @@ mod tests {
         assert_eq!(back, 0);
     }
 
+    /// The same trip for the picture's range. An HDR10 film that came back from disk as an empty
+    /// string would badge `HDR` instead of `HDR10`, or nothing at all once `hdr` goes with it.
+    #[test]
+    fn a_skipped_empty_range_never_costs_a_real_one() {
+        let round = |range: &str| -> (serde_json::Value, String) {
+            let d = crate::metadata::Detail {
+                video_range: range.into(),
+                hdr: !range.is_empty(),
+                ..Default::default()
+            };
+            let v = serde_json::to_value(&d).expect("Detail serializes");
+            let back: crate::metadata::Detail =
+                serde_json::from_value(v.clone()).expect("Detail round trips");
+            (v, back.video_range)
+        };
+
+        let (json, back) = round("HDR10");
+        assert_eq!(json["video_range"], "HDR10", "a real range must reach the wire");
+        assert_eq!(back, "HDR10", "a real range must survive the round trip");
+
+        let (json, back) = round("");
+        assert!(
+            json.get("video_range").is_none(),
+            "an empty range must stay off the wire, or every committed fixture reply goes noncanonical"
+        );
+        assert_eq!(back, "");
+    }
+
     /// Staged through `controlled()`, which boots the synthetic Jellyfin home; refused without
     /// the feature.
     #[test]

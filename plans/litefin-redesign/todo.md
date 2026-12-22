@@ -33,14 +33,18 @@ two-column block has landed, so what remains there is the header, not the struct
       grew by two pills, and the row's own edge is a Stop), so decide whether the control row
       declares its own door to the rail.
 
-- [ ] **Series detail, what is left of it** (`reference/project/Serie.dc.html`). The two-column block
-      landed (see Completed); the HEADER did not:
-      - The year RANGE of the meta row has landed (see Completed). Against the reference's
-        `2021-2024 · 3 temporadas · TV-14 · 4K · HDR10 · Drama · Misterio`, what the row still does
-        not state is the resolution and dynamic-range pills and the genre list.
-      - The meta row's resolution and dynamic-range pills (`4K`, `HDR10`) and the genre list are
-        still missing from it, against the reference's `2021-2024 · 3 temporadas · TV-14 · 4K ·
-        HDR10 · Drama · Misterio`.
+- [x] **Series detail** (`reference/project/Serie.dc.html`). The two-column block, the header and the
+      meta row all landed; see Completed. Two entries of the reference's
+      `2021-2024 · 3 temporadas · TV-14 · 4K · HDR10 · Drama · Misterio` are recorded DEVIATIONS
+      rather than pending work, and two claims this plan made about the row were simply false:
+      - **`4K` was never missing.** The resolution pill has been drawn in that row all along
+        (`draw_identity_line`, off `ui::fmt::resolution`). Checked in the source before writing a
+        line of it.
+      - **`HDR10` was**, and is the one thing this bullet really owed. Landed.
+      - **The genres are not coming back to this row.** They were MOVED out of it into the details
+        table under the hero, deliberately, because in the meta row they were pointer-only stops
+        that the remote could see and never reach - the comment recording that sits where they used
+        to be drawn. Putting them back would retire their focus group to match a static mockup.
       - The reference's 300x450 series poster is NOT pending: both kinds draw the Detail frame's
         440x660, a deviation already recorded with that frame.
 
@@ -49,6 +53,15 @@ two-column block has landed, so what remains there is the header, not the struct
 - None
 
 ### Completed
+
+- [x] **The meta row names WHICH HDR a picture is** (`4K · HDR10`). The server has named it all
+      along in `VideoRangeType`; `Detail::hdr` kept a yes/no of it and `dovi` kept the layering,
+      and both threw away the one thing a badge has to say, so a 4K HDR10 file looked exactly
+      like a 4K SDR one. `hdr` also had NO reader left: the facts-row tone-mapping warning its
+      doc comment described went with the Plex Pass surfaces in `17d339de1`, and the comment
+      outlived it. The resolution and the accessibility tags were a hand-rolled badge followed by
+      a three-entry loop; they are one `hero::meta_badges` now, which is what makes the row's
+      width measurable at all - the widest run is 392 px of a 1224 px column, leaving 121 px.
 
 - [x] **The primary control names the episode a started show would resume** (`T2:E3`). The label
       and the capsule's WIDTH now come from one function, `hero::play_label`, threaded through
@@ -408,7 +421,9 @@ correction this file owed: it claimed the end year was one "the wire does not ca
 `EndDate` has been in the DTO all along (`jellyfin/dto.rs`, commented there as "a series' end"), read
 by nothing but a person's death date. Then the primary control learned to name the episode, with
 the verb deliberately left out after measuring that it does not fit a two-digit episode. What is
-still open on that screen is the meta row's resolution, dynamic-range and genre pills.
+then the meta row learned to name which HDR the picture is, which closes that screen: of the
+reference's meta row, `4K` turned out to have been drawn all along and the genres are a recorded
+deviation, living in the details table where they have a focus group.
 
 ### 2026-12-20
 

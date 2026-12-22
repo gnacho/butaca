@@ -1553,13 +1553,28 @@ pub(crate) struct Detail {
     /// place its profile, bit depth, chroma and per-stream bitrate live. `None` for a show
     /// container that never got an episode backfill, and for an audio-only part.
     pub(crate) video: Option<Stream>,
-    /// the video stream is HDR (PQ/HLG transfer or Dolby Vision) — with [`Self::hdr`] true AND
-    /// the item facing a real RE-ENCODE (`route::Preview::Converts`, **not** merely "not
-    /// direct-playable": a container-only remux copies the picture and keeps HDR10 intact) AND the
-    /// server known Pass-less, the facts row warns that the transcode will be HDR→SDR without
-    /// tone-mapping (a server feature that may be absent). Any weaker
-    /// combination shows nothing.
+    /// **The video stream is HDR of some kind** (a PQ/HLG transfer or Dolby Vision), which is every
+    /// `VideoRangeType` the server names except `SDR`.
+    ///
+    /// The doc this carried described a facts-row HDR→SDR tone-mapping warning gated on a Pass-less
+    /// server. That reader was retired with the Plex Pass surfaces (`17d339de1`) and the field sat
+    /// unread until the meta row started badging the range. Kept as a bool, rather than folded into
+    /// [`Self::video_range`], because a reply recorded before that field existed carries `hdr` and
+    /// nothing else: see [`dynamic_range`](crate::screens::detail::hero::dynamic_range).
     pub(crate) hdr: bool,
+    /// **The server's own name for that range**, verbatim: `HDR10`, `HDR10Plus`, `HLG`, `DOVI`,
+    /// `DOVIWithHDR10`… `SDR` and the empty string both mean "nothing to badge".
+    ///
+    /// [`Self::hdr`] and [`Self::dovi`] are both derived from this string at parse time, and both
+    /// throw away which HDR it is — the one thing the meta row's badge has to say (`HDR10`, not a
+    /// generic `HDR`). Stored rather than re-derived because the parse happens once, on the wire,
+    /// and the badge is drawn on every frame.
+    ///
+    /// `skip_serializing_if` for the same reason `end_year` and `language_tag` carry it: the
+    /// committed fixtures demand an exact round trip of every recorded reply, and a reply made
+    /// before this field existed must not grow a key when it is re-serialized.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) video_range: String,
     /// The video stream's Dolby Vision layering. [`Self::hdr`] answers "should the facts row warn
     /// about tone mapping"; this answers the harder one the PLAY path needs — whether the base
     /// layer alone is a correct picture, i.e. whether direct play is honest for this file. Read by

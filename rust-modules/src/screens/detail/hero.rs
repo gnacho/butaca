@@ -708,9 +708,123 @@ pub(crate) fn community_score(d: &Detail) -> Option<f64> {
         .filter(|v| v.is_finite() && *v > 0.0)
 }
 
+/// **The identity line's technical tags, in the order they are drawn**: the resolution, the dynamic
+/// range, then what the item offers a viewer who needs it (`CC`, `SDH`, `AD`).
+///
+/// Pure and in one place, for the same reason [`play_label`] is: this used to be a resolution drawn
+/// by hand followed by a three-entry loop, so the tags' ORDER and the conditions that produce them
+/// could only be read off the drawing code, and their total width could not be measured at all
+/// without a GL context. `Cow`, because only the resolution is built per call; the rest are the
+/// catalog's own `&'static str`s and must not be copied once a frame.
+pub(crate) fn meta_badges(d: &Detail) -> Vec<std::borrow::Cow<'static, str>> {
+    use std::borrow::Cow;
+    let mut out: Vec<Cow<'static, str>> = Vec::new();
+    if let Some(res) = crate::ui::fmt::resolution(&d.video_resolution, d.width, d.height) {
+        out.push(Cow::Owned(res));
+    }
+    if let Some(range) = crate::ui::fmt::dynamic_range(&d.video_range, d.hdr) {
+        out.push(Cow::Borrowed(range));
+    }
+    for (present, label) in [
+        (!d.subs.is_empty(), crate::i18n::msg::widgets_badge_cc()),
+        (d.subs.iter().any(|s| s.sdh), crate::i18n::msg::widgets_badge_sdh()),
+        (d.audio.iter().any(|s| s.ad), crate::i18n::msg::widgets_badge_ad()),
+    ] {
+        if present {
+            out.push(Cow::Borrowed(label));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_meta_row_tags_name_which_hdr_it_is_in_the_order_they_are_drawn() {
+        let film = |range: &str, hdr: bool| Detail {
+            video_resolution: "4k".into(),
+            width: 3840,
+            height: 2160,
+            video_range: range.into(),
+            hdr,
+            ..Default::default()
+        };
+        let tags = |d: &Detail| {
+            meta_badges(d).iter().map(|c| c.to_string()).collect::<Vec<_>>()
+        };
+
+        // The resolution leads and the range follows it, which is the pair the reference's meta row
+        // opens its technical half with. A 4K HDR10 file used to look exactly like a 4K SDR one:
+        // `Detail::hdr` was parsed and read by nobody, and the range's NAME was thrown away.
+        assert_eq!(tags(&film("HDR10", true)), ["4K", "HDR10"]);
+        assert_eq!(tags(&film("SDR", false)), ["4K"]);
+        assert_eq!(tags(&film("DOVIWithHDR10", true)), ["4K", "DV"]);
+
+        // The accessibility tags come after both, and each states a fact about the tracks rather
+        // than about the picture.
+        let mut full = film("HDR10", true);
+        full.subs = vec![
+            crate::metadata::Stream::default(),
+            crate::metadata::Stream { sdh: true, ..Default::default() },
+        ];
+        full.audio = vec![crate::metadata::Stream { ad: true, ..Default::default() }];
+        assert_eq!(tags(&full), ["4K", "HDR10", "CC", "SDH", "AD"]);
+
+        // A show container has no video stream of its own, so it badges no picture at all - not a
+        // zero resolution and not an SDR range.
+        assert!(tags(&Detail { is_show: true, ..Default::default() }).is_empty());
+    }
+
+    #[test]
+    fn the_meta_row_tags_leave_room_for_the_identity_text_beside_them() {
+        // The copy column is the whole budget, and the tags are its right-hand end. The text half is
+        // unbounded in principle (an episode prints its show's title), so what this gates is the
+        // half that IS bounded: every tag present, each at its widest spelling, still has to leave
+        // room for the identity line a long-running show writes.
+        let measure = crate::ui::fixture::FixtureMeasure;
+        // The widest run the DRAWING can produce, asked of `meta_badges` itself rather than typed
+        // out here: a resolution class that spells out its scan lines, the longest range name, and
+        // every accessibility tag. A tag added to that function tomorrow is measured by this gate
+        // without anyone remembering to list it.
+        let widest = Detail {
+            video_resolution: "1440".into(),
+            video_range: "HDR10Plus".into(),
+            hdr: true,
+            subs: vec![crate::metadata::Stream { sdh: true, ..Default::default() }],
+            audio: vec![crate::metadata::Stream { ad: true, ..Default::default() }],
+            ..Default::default()
+        };
+        let drawn = meta_badges(&widest);
+        let tags: f32 = drawn
+            .iter()
+            .map(|t| crate::ui::widgets::badge_w(t, None, &measure) + theme::space::XS)
+            .sum();
+
+        // Measured the way `dotted_run` lays the line out: each part, with `SM . SM` between them.
+        let parts = ["2021-2024", "3 seasons, 24 episodes", "TV-MA"];
+        let text: f32 = parts
+            .iter()
+            .map(|p| measure.width_str(p, theme::size::BODY, false))
+            .sum::<f32>()
+            + (parts.len() - 1) as f32
+                * (2.0 * theme::space::SM + measure.width_str("\u{b7}", theme::size::BODY, false));
+        // And the audience score that sits between the text and the tags: a 24px star, its gap, the
+        // number, and the run's own trailing air.
+        let score = 24.0
+            + theme::space::XS
+            + measure.width_str("8.4", theme::size::LABEL, true)
+            + theme::space::SM;
+
+        assert!(
+            text + score + tags <= crate::ui::detail_layout::HERO_TEXT_W,
+            "text {text} + score {score} + tags {tags} overruns the {} copy column",
+            crate::ui::detail_layout::HERO_TEXT_W
+        );
+        // Last, so that a run which grew WIDER fails the budget above rather than this line.
+        assert_eq!(drawn, ["1440p", "HDR10+", "CC", "SDH", "AD"], "the widest run changed shape");
+    }
 
     #[test]
     fn the_capsule_names_the_episode_a_started_show_would_resume() {
