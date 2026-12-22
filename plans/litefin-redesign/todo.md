@@ -9,7 +9,7 @@ updated: "2026-12-22"
 
 > Tracking [litefin-redesign](plan.md)
 
-## Active Phase: 4 - Detail and Series
+## Active Phase: none - every phase has landed
 
 All six phases have landed, each with its `evidence/` capture. Phase 4 was the last one open: its
 Series screen now has the two-column block, the header, the meta row and a reviewed capture of both

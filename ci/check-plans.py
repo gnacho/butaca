@@ -20,7 +20,9 @@ reading the code, and it has nothing to say about prose.
               captures that had no `phases/phase-7.md` are what made the drift visible at all.
   Agreement   The `Status` column in `plan.md` and the `Active Phase` in `todo.md` do not
               contradict each other: the active phase is in progress, and no other phase claims to
-              be. #602 read `pending` for all six phases with phase 2 declared active.
+              be. #602 read `pending` for all six phases with phase 2 declared active. A plan whose
+              phases have all landed writes `Active Phase: none`, which only holds while every row
+              of the table reads `complete`.
   Freshness   `updated:` is not older than the last commit that touched the plan directory. That
               single rule would have caught #602 on the day it started being wrong.
 
@@ -72,7 +74,7 @@ FRONT_MATTER = re.compile(r'\A---\n(.*?)\n---\n', re.DOTALL)
 MD_LINK = re.compile(r'\[[^\]]*\]\(([^)]+)\)')
 BACKTICK = re.compile(r'`([^`]+)`')
 TABLE_ROW = re.compile(r'^\|\s*(\d+)\s*\|(.*)\|\s*$')
-ACTIVE_PHASE = re.compile(r'^##\s*Active Phase:\s*(\d+)', re.MULTILINE)
+ACTIVE_PHASE = re.compile(r'^##\s*Active Phase:\s*(\d+|none)', re.MULTILINE | re.IGNORECASE)
 EVIDENCE_PHASE = re.compile(r'^phase-(\d+)-')
 
 
@@ -256,8 +258,19 @@ def check_agreement(root: Path, plan: Path) -> list[Finding]:
     if not match:
         findings.append(Finding(todo_rel, 0, 'agreement', 'declares no active phase'))
         return findings
-    active = int(match.group(1))
     active_line = todo_text[:match.start()].count('\n') + 1
+    # A plan whose phases have ALL landed has no phase to declare, and the rule above would force
+    # the file to lie the other way round from #602: naming a finished phase active to keep the
+    # gate quiet. `Active Phase: none` is the way to say it, and it is only true when the table
+    # agrees - a plan with work left in it cannot reach for it.
+    if match.group(1).lower() == 'none':
+        unfinished = [p for p, (_, st) in sorted(statuses.items()) if st != 'complete']
+        if unfinished:
+            findings.append(Finding(todo_rel, active_line, 'agreement',
+                                    'declares no active phase while %s reads %r for phase %d'
+                                    % (plan_rel, statuses[unfinished[0]][1], unfinished[0])))
+        return findings
+    active = int(match.group(1))
     if active not in statuses:
         findings.append(Finding(todo_rel, active_line, 'agreement',
                                 f'declares phase {active} active and the plan has no such phase'))

@@ -168,6 +168,27 @@ class PlanTrackingTests(unittest.TestCase):
         self.assertEqual(self.details('agreement'),
                          ['declares phase 9 active and the plan has no such phase'])
 
+    def test_a_finished_plan_declares_no_active_phase(self):
+        """Every row `complete` and `Active Phase: none`: the one shape in which a plan has no
+        phase to name. Without this the gate forced the opposite lie from #602 - calling a landed
+        phase active so the check would keep quiet."""
+        plan = self.plan / 'plan.md'
+        plan.write_text(plan.read_text().replace('| in progress |', '| complete |'), encoding='utf-8')
+        todo = self.plan / 'todo.md'
+        todo.write_text(todo.read_text().replace('Active Phase: 2 - Two', 'Active Phase: none'),
+                        encoding='utf-8')
+        self.assertEqual(self.details('agreement'), [])
+
+    def test_no_active_phase_with_work_left_is_a_contradiction(self):
+        """`none` is a claim about the table, not a way out of it: a plan with an unfinished phase
+        cannot reach for it, and the finding names the phase that is still open."""
+        todo = self.plan / 'todo.md'
+        todo.write_text(todo.read_text().replace('Active Phase: 2 - Two', 'Active Phase: none'),
+                        encoding='utf-8')
+        self.assertEqual(self.details('agreement'),
+                         ["declares no active phase while plans/demo/plan.md reads "
+                          "'in progress' for phase 2"])
+
     def test_a_todo_that_tracks_another_plan_is_a_contradiction(self):
         todo = self.plan / 'todo.md'
         todo.write_text(todo.read_text().replace('plan: "demo"', 'plan: "litefin-redesign"'), encoding='utf-8')
