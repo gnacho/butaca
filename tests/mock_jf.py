@@ -1438,6 +1438,14 @@ class Handler(BaseHTTPRequestHandler):
         kind = kind_path.split("/")[0]
         found = lib.image_bytes(item_id, kind)
         if found is None:
+            # A clearLogo the item does not have is a 404 on a real server, and the app says so in
+            # as many words (`app/adapters/poster.rs::logo_key`: "the fetch just 404s and the hero
+            # falls back to title text"). Answering 200 with the 1x1 instead handed every hero a
+            # one-white-pixel logotype, which the band then scaled into a blank white box over the
+            # title it was standing in for — visible in any capture of a scrolled detail page.
+            # The placeholder stays for the kinds seed mode advertises and has no bytes for.
+            if kind in ("Logo", "Art"):
+                return self._send_json(404, {})
             return self._send_bytes(200, JPEG_1X1, "image/jpeg")
         return self._send_bytes(200, found[1], found[0])
 
