@@ -724,8 +724,8 @@ pub(crate) fn exit_player(
 }
 
 /// The episode is OVER — drained to EOS, or the user skipped a `final` credits marker.
-/// Starts the queued episode when the show has one, else leaves the player exactly as
-/// `exit_player` would. There is no interstitial: "always the next episode".
+/// Starts the queued episode when the show has one and the user lets it start by itself
+/// (`Countdown::continues_at_end`), else leaves the player exactly as `exit_player` would.
 ///
 /// Returns whether playback was handed off to Up Next (`true`) or the player was left (`false`).
 /// `exit_player`'s `PopTo` only PARKS the navigation (`Dispatcher::request`, applied at the next
@@ -739,7 +739,9 @@ pub(crate) fn finish_playback(
     pages: &mut crate::ui::dispatch::Dispatcher<super::bridge::AppHost>,
     bridge: &mut super::bridge::Bridge,
 ) -> bool {
-    if play_up_next(ps, pa, HUD_LINGER_MS, pages, bridge) {
+    let auto = crate::route::up_next_auto_advances();
+    let goes_on = super::bridge::player(pages).is_some_and(|p| p.up_next.continues_at_end(auto));
+    if goes_on && play_up_next(ps, pa, HUD_LINGER_MS, pages, bridge) {
         return true;
     }
     exit_player(ps, pa, refresh_hubs_at, pages);
