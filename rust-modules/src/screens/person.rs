@@ -76,10 +76,17 @@ enum Located {
 // geometry constants — the shared person header, biography and compact Filmography action
 // -------------------------------------------------------------------------------------------
 
-/// 320 until the header moved below Back (#629): at 264 the first shelf still fits at rest.
+/// The portrait's HEIGHT. 320 until the header moved below Back (#629): at 264 the first shelf
+/// still fits at rest.
 const PORTRAIT_EXP: f32 = 264.0;
 const PORTRAIT_BARE: f32 = 220.0;
-const PORTRAIT_RES: (std::os::raw::c_int, std::os::raw::c_int) = (300, 300);
+/// The cast card's own request, so arriving from one finds its picture already decoded.
+const PORTRAIT_RES: (std::os::raw::c_int, std::os::raw::c_int) = (300, 450);
+/// The portrait wears the cast card's 2:3 shape: the photos are 2:3, and the circle it used to be
+/// cut a third of each one away, which read as zoomed in on the face.
+const fn portrait_w(h: f32) -> f32 {
+    h * RowStyle::CAST.w / RowStyle::CAST.h
+}
 // Clear of the Back disc, which stands in the same corner. The mock of 2026-09-19 put the portrait
 // on the page's top margin, before the page drew a Back of its own, and the disc covered it (#629).
 const HEADER_TOP: f32 = crate::ui::consts::MARGIN_Y + crate::ui::widgets::BACK_DISC_D + theme::space::SM;
@@ -97,7 +104,7 @@ const LIFE_GAP: f32 = theme::space::MD;
 const BIO_GAP: f32 = theme::space::MD + HL_PAD_Y;
 const SHELF_COUNT_GAP: f32 = theme::space::SM;
 const fn text_w_const(d: f32) -> f32 {
-    SCR_W - MARGIN_X - (MARGIN_X + d + BAND_GAP)
+    SCR_W - MARGIN_X - (MARGIN_X + portrait_w(d) + BAND_GAP)
 }
 const BIO_W: f32 = text_w_const(PORTRAIT_EXP);
 /// **The header shows the WHOLE biography** (the owner's 2026-11-10 pass: "la bio completa sin
@@ -278,7 +285,7 @@ fn text_w(d: f32) -> f32 {
 }
 
 fn col_x(d: f32) -> f32 {
-    MARGIN_X + d + BAND_GAP
+    MARGIN_X + portrait_w(d) + BAND_GAP
 }
 
 fn cstr_elide(s: &str, w: f32, sz: std::os::raw::c_int, bold: std::os::raw::c_int, measure: &dyn Measure) -> CString {
@@ -890,7 +897,7 @@ impl PersonScreen {
     /// **Regression (phase-7 port): the pill belongs in the TEXT column.** Before the port
     /// (`894f20f8^:rust-modules/src/ui/person.rs`'s `draw_entry`) it drew at `col_x`, the same x
     /// the name and roles start at; the port dropped that and both this rect and the draw call
-    /// below fell back to bare `MARGIN_X` — under the circular portrait. `col_x(self.header.
+    /// below fell back to bare `MARGIN_X` — under the portrait. `col_x(self.header.
     /// exp_d)` is the one expression both read, so the drawn pill and its focus/hit rect cannot
     /// disagree about where it sits.
     /// The Filmography entry: the shared linked-heading control, titled from the catalog.
@@ -1143,7 +1150,7 @@ impl PersonScreen {
     fn draw_header(&self, p: Painter, person: &Person, focus_elem: Option<u32>, measure: &dyn crate::ui::machine::Measure) {
         let flow = self.header;
         let d = flow.exp_d;
-        let portrait = Rect::new(MARGIN_X, flow.portrait_y, d, d);
+        let portrait = Rect::new(MARGIN_X, flow.portrait_y, portrait_w(d), d);
         crate::ui::widgets::card(
             p,
             portrait,
@@ -1152,7 +1159,7 @@ impl PersonScreen {
                 key: &person.thumb,
                 res: PORTRAIT_RES,
             },
-            d * 0.5,
+            RowStyle::CAST.radius,
             false,
             1.0,
             0.0,
@@ -2261,7 +2268,7 @@ mod tests {
             let biography_top = flow.bio_y.expect("biography or its placeholder is present");
             let biography_h = if pending { BIO_LEAD * BIO_LINES as f32 }
                 else { bio_view(bio, 1.0, &measure).measure_h(BIO_W) };
-            assert!(col_x(flow.exp_d) >= MARGIN_X + flow.exp_d + BAND_GAP,
+            assert!(col_x(flow.exp_d) >= MARGIN_X + portrait_w(flow.exp_d) + BAND_GAP,
                 "the action must sit under the text, not the portrait");
             assert!((entry_y - biography_top - biography_h - ENTRY_GAP).abs() < 0.01);
             assert!(flow.exp_h >= entry_y + LinkedHeading::HEIGHT, "the next shelf clears the action");
@@ -3317,6 +3324,18 @@ mod tests {
     fn the_portrait_stands_clear_of_the_back_disc() {
         let back = crate::ui::widgets::back_control_frame();
         assert!(HEADER_TOP >= back.y + back.h);
+    }
+
+    /// A 2:3 photo is drawn whole, at both header sizes.
+    #[test]
+    fn the_portrait_shows_the_whole_photo() {
+        for h in [PORTRAIT_BARE, PORTRAIT_EXP] {
+            let uv = Rect::new(0.0, 0.0, portrait_w(h), h).cover_uv(
+                PORTRAIT_RES.0 as f32, PORTRAIT_RES.1 as f32, crate::ui::Crop::Headshot);
+            for (got, want) in uv.iter().zip(crate::gfx::UV_FULL) {
+                assert!((got - want).abs() < 1e-3, "{uv:?} crops the photo at height {h}");
+            }
+        }
     }
 
     #[test]
