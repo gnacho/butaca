@@ -1122,6 +1122,18 @@ fn remembered_subtitle(
     Some((subs[hit].id, ord))
 }
 
+/// Did the viewer say no to subtitles, in the window before playback or the last time they watched
+/// this show? Off is a choice as much as a language is, so neither the server's embedded pick nor
+/// the sidecar `apply_plan` restores gets to bring them back.
+pub(super) fn starts_without_subtitles(
+    start: StartTracks, remembered: Option<&crate::server::session::SeriesTracks>,
+) -> bool {
+    match start.subtitle() {
+        Some(sid) => sid == 0,
+        None => remembered.is_some_and(|m| m.sub_index == 0 && m.sub_lang.is_empty()),
+    }
+}
+
 /// The subtitle the pre-playback window chose, as `(stream id, render ordinal)` — or `None` for an
 /// explicit Off and for a pick the client renderer cannot draw (a sidecar: it has no container
 /// ordinal, and a transcode is the only way to show it).
@@ -1634,7 +1646,6 @@ fn build_stream_jellyfin(
         .filter(|&v| v > 0)
         .unwrap_or(src_kbps);
     plan.contract.ceiling = env.quality.ceiling();
-    plan.subtitle_explicit_off = env.start_tracks.subtitle() == Some(0);
     let dovi = chosen
         .as_ref()
         .map(|v| v.dovi)
@@ -1660,6 +1671,7 @@ fn build_stream_jellyfin(
         .playing
         .as_ref()
         .and_then(|p| crate::route::series_tracks(&p.show_rk));
+    plan.subtitle_explicit_off = starts_without_subtitles(env.start_tracks, remembered.as_ref());
     // **The pre-playback window's pick outranks everything** (issue #367): the viewer named this
     // track on a surface whose whole point is that the film has not started yet. A pick this TV
     // cannot decode still wins, and costs a transcode — the alternative is starting with a track
@@ -1701,10 +1713,8 @@ fn build_stream_jellyfin(
     ));
     if directplay {
         // Mirror of the retired direct-play branch: source codecs on the Load payload, fps off the
-        // store, the picked track fed by CONTAINER ordinal. Subtitles start OFF on this backend:
-        // Jellyfin's per-item selection indexes live on the PlaybackInfo answer, which a direct
-        // play never asks for — the file's own default embedded subtitle is the read-back half
-        // of the contract (the track menu's writes are the other).
+        // store, the picked track fed by CONTAINER ordinal. The subtitle is the one the server names
+        // for this user on the media source (`DefaultSubtitleStreamIndex`).
         let (aidx, achosen, asid) = audio_sel.unwrap_or((-1, acodec.to_string(), 0));
         plan.fps = chosen
             .as_ref()
@@ -1727,10 +1737,9 @@ fn build_stream_jellyfin(
                 aidx as usize,
             ));
         }
-        // The read-back half of the subtitle contract, Jellyfin flavour: the file's default
-        // subtitle comes up on a direct play exactly as it did on the wire backend (which read
-        // the server's per-part selection instead, this backend has none). `apply_plan` installs
-        // it on the main thread, the client renderer takes the embedded-subtitle ordinal.
+        // The server's own pick for this user (`Stream::selected`): its profile's subtitle mode and
+        // language, or the selection it remembered. `apply_plan` installs it on the main thread, the
+        // client renderer takes the embedded-subtitle ordinal.
         //
         // **The pre-playback window answers for this item when it was open** (#367), and its
         // answer is final in both directions: a named track wins, and an explicit Off is not
@@ -1747,9 +1756,7 @@ fn build_stream_jellyfin(
                     )
                 };
                 match remembered.as_ref() {
-                    // Subtitles off is a choice as much as a language is: this show was watched
-                    // with them off, so the file's default does not get to bring them back.
-                    Some(m) if m.sub_index == 0 && m.sub_lang.is_empty() => None,
+                    _ if plan.subtitle_explicit_off => None,
                     Some(m) => remembered_subtitle(subs, m).or_else(fallback),
                     None => fallback(),
                 }
