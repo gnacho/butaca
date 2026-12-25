@@ -602,6 +602,10 @@ impl<H: PlayerLike + crate::screens::registry::MetadataLike> Machine<H> for Play
                 self.up_next.tick(self.slot, tick.ms, crate::route::up_next_auto_advances(),
                     remaining_ms);
                 if !was_armed && self.up_next.armed() {
+                    // The card went up when the credits began, and the HUD has hidden since if they
+                    // run longer than its linger. An unseen countdown is refused by the cancel rule
+                    // on the next frame, so the player would close instead of going on.
+                    self.hud.raise_for_offer(tick.ms, self.slot.primary_btn());
                     if let Some(next) = crate::route::up_next(H::session(cx)) {
                         // The tile went up: the only moment the app commits to an auto-advance.
                         // The screenshot scenes assert on this instead of guessing from pixels.
@@ -2348,6 +2352,25 @@ mod scrub_ownership_tests {
 
     fn tick(page: &mut PlayerScreen, ms: u32) -> (Handled, Vec<PlayerReq>) {
         run(page, ScreenEvent::Tick(Tick { ms, dt_us: 16_000 }))
+    }
+
+    /// Credits longer than the HUD's linger: the card has hidden by the time the countdown arms, so
+    /// arming brings it back with the ring on *Next episode*, or the cancel rule refuses it.
+    #[test]
+    fn a_countdown_that_arms_behind_a_hidden_hud_brings_the_card_back() {
+        use crate::metadata::{Marker, MarkerKind};
+        let _g = crate::testlock::serial();
+        let mut page = PlayerScreen::new(crate::ui::machine::EntryId(1));
+        page.slot = player_hud::slot_for(Some(Marker {
+            kind: MarkerKind::Credits, start_ms: 1_000, end_ms: 60_000, final_seg: true,
+        }), true);
+        page.hud.dismissed = true;
+        assert_eq!(page.hud.nav.focus, 0, "the hidden HUD rests on the scrubber");
+        tick(&mut page, 50_000);
+        assert!(page.up_next.armed(), "the countdown is running");
+        assert!(!page.hud.dismissed && page.hud.until > 50_000, "and it can be seen");
+        assert!(crate::ui::up_next::countdown_may_run(
+            true, page.hud.nav.focus == 1, page.hud.nav.btn), "the next frame would refuse it");
     }
 
     /// Every request that MOVES THE PLAYHEAD, whichever variant carries it — so a case counts

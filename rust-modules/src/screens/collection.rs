@@ -121,8 +121,15 @@ fn head_alpha(scroll: f32, grid_top: f32) -> f32 {
     (1.0 - scroll / (grid_top - CONTENT_TOP)).clamp(0.0, 1.0)
 }
 
-/// The header's meta line — "Collection · N items", or the kind alone ([`meta_key`]).
+/// The header's meta line — "Collection · N items", or the kind alone ([`meta_key`]). A listing
+/// (favorites, a genre, a studio) is not a collection, so it says only how many items it has.
 fn meta_line(collection: &Collection) -> CString {
+    if collection.id.is_listing() {
+        return match meta_key(collection) {
+            (_, true) => CString::default(),
+            (count, false) => CString::new(crate::ui::fmt::item_count(count)).unwrap_or_default(),
+        };
+    }
     match meta_key(collection) {
         (_, true) => crate::i18n::msg::browse_collection_kind_c().to_owned(),
         (count, false) => CString::new(crate::i18n::msg::browse_collection_meta(&crate::ui::fmt::item_count(count)))
@@ -402,6 +409,8 @@ impl CollectionScreen {
     pub(crate) fn status_overlay<'a>(collection: Option<&'a Collection>, tick: u32,
         measure: &dyn crate::ui::machine::Measure, favorites: bool) -> StatusOverlay<'a> {
         match collection.map(|c| c.status).unwrap_or(CollectionStatus::Loading) {
+            CollectionStatus::Loading if favorites => StatusOverlay::new(Self::status_frame(favorites), crate::i18n::msg::browse_library_loading_c(), StatusKind::Working).phase(tick),
+            CollectionStatus::Empty if favorites => StatusOverlay::new(Self::status_frame(favorites), crate::i18n::msg::browse_listing_empty_c(), StatusKind::Empty),
             CollectionStatus::Loading => StatusOverlay::new(Self::status_frame(favorites), crate::i18n::msg::browse_collection_loading_c(), StatusKind::Working).phase(tick),
             CollectionStatus::Empty => StatusOverlay::new(Self::status_frame(favorites), crate::i18n::msg::browse_collection_empty_c(), StatusKind::Empty),
             CollectionStatus::Unavailable => StatusOverlay::new(Rect::FULL, crate::i18n::msg::browse_collection_unavailable_c(), StatusKind::Failed)
@@ -1134,6 +1143,25 @@ mod tests {
         let f = overlay.frame;
         assert_eq!((f.x, f.y, f.w, f.h), (96.0, 460.0, 1728.0, 475.0));
         assert_eq!(overlay.caption, crate::i18n::msg::browse_collection_empty_c());
+    }
+
+    /// Favorites, a genre or a studio is a listing: it never calls itself a collection (#661).
+    #[test]
+    fn a_listing_never_calls_itself_a_collection() {
+        let (mut store, _) = seeded();
+        store.edit_for_test(|c| {
+            c.id = crate::collection::CollectionRef::favorites(c.id.sid, "Favorites");
+            c.child_count = 0;
+            c.total = 3;
+        });
+        let c = store.view().current().unwrap();
+        assert_eq!(meta_line(c).to_str().unwrap(), crate::ui::fmt::item_count(3));
+        for status in [CollectionStatus::Loading, CollectionStatus::Empty] {
+            store.edit_for_test(|c| c.status = status);
+            let c = store.view().current().unwrap();
+            let listing = CollectionScreen::status_overlay(Some(c), 0, &FixtureMeasure, true).caption.to_owned();
+            assert_ne!(listing, CollectionScreen::status_overlay(Some(c), 0, &FixtureMeasure, false).caption.to_owned());
+        }
     }
 
     /// C4b: an unavailable collection is the page-filling Failed verdict at the shared anchor

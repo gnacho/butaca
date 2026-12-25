@@ -17,7 +17,7 @@ pub(crate) const LABEL_H: f32 = crate::ui::consts::TITLE_DY + crate::ui::consts:
 /// The shelf's own landscape style. The owner's #501 pass moved Related off portrait posters onto
 /// the item's backdrop (16:9), so this is the shared episode-still style's geometry — 420x236, the
 /// same landscape lattice every other 16:9 shelf in the app uses.
-const STYLE: RowStyle = RowStyle::EPISODE;
+pub(crate) const STYLE: RowStyle = RowStyle::EPISODE;
 
 pub(crate) fn elem(index: usize) -> Option<u32> {
     (index < (RELATED_ELEM_RANGE_END - RELATED_ELEM_RANGE_START) as usize)

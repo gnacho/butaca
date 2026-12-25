@@ -2335,6 +2335,27 @@ pub(crate) fn audio_ordinal(audio: &[Stream], i: usize) -> i32 {
         .count() as i32
 }
 
+/// The [`Stream::id`] standing for the stream the server numbers **0**.
+///
+/// The player reads id 0 as "no track", in every pick, menu and saved choice. Jellyfin numbers the
+/// files beside a film before the streams inside it, so its first external subtitle IS stream 0.
+/// That one stream takes an id no real index reaches; every other id is the index itself.
+/// Going in it is [`stream_id_of`], going back out to the server [`stream_index_of`].
+const STREAM_ZERO_ID: i64 = i32::MAX as i64;
+
+/// The app's id for the stream the server calls `index`. Never 0.
+pub(crate) fn stream_id_of(index: i32) -> i64 {
+    if index == 0 { STREAM_ZERO_ID } else { i64::from(index) }
+}
+
+/// The server's index for a stream id, or `None` when the id names no stream (0 or below).
+pub(crate) fn stream_index_of(id: i64) -> Option<i32> {
+    match id {
+        STREAM_ZERO_ID => Some(0),
+        _ => i32::try_from(id).ok().filter(|index| *index > 0),
+    }
+}
+
 /// The external subtitle the SERVER already has selected for this part and that this client can
 /// draw itself — the one `player::sidecar::restore_server_selection` switches on at a direct-play
 /// landing. ONE definition, because two readers must agree on it: the restore that turns it on,

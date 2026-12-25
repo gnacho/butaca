@@ -572,10 +572,9 @@ pub const CONTROL_SPENT_FILL: [f32; 4] = mix(WARM_100, WARM_1000, 1.0 - CONTROL_
 /// to the state that still has the caret to help it — see `field::draw`'s `ink_target`.
 pub const FIELD_EDITING_INK: [f32; 4] = TEXT_PRIMARY;
 
-/// The cool-tinted selected-row fill while a table field accepts text. Reuses [`COOL_150`]
-/// rather than the default near-white [`ACCENT`], so editing is visibly distinct without a stroke or
-/// a new palette stop; the existing near-black accent ink remains legible over it.
-pub const TABLE_FIELD_EDITING_FILL: [f32; 4] = WARM_0;
+/// The row fill while a table field accepts text: a dark well, drawn inside an [`ACCENT`] outline.
+/// The row keeps its light ink while editing, so this can never be a light tone (#648).
+pub const TABLE_FIELD_EDITING_FILL: [f32; 4] = WARM_900;
 
 /// The Search query field's **focused-but-not-editing** ink — the `hot` cross-fade's bright
 /// endpoint for the one state that has no caret, no keyboard and (since 2026-09-04) no plate to
@@ -1134,15 +1133,12 @@ pub const INK_ON_RESUME: [f32; 4] = WARM_1000;
 
 // ── A list row's trailing VALUE read-out ─────────────────────────────────────
 /// The word at a row's trailing edge that says what it is SET to (`On`/`Off`, "English"), over the
-/// FOCUSED row's near-white pill. One step behind the label so the label is what you read and the
-/// value is what you check — and an ALPHA of the pill's own ink rather than a grey, because a grey
-/// over near-white goes muddy where black at a weight stays clean. Unfocused rows use
-/// [`TEXT_SECONDARY`] (and [`TEXT_TERTIARY`] when quietened), which need no token of their own,
-/// and [`ROW_VALUE_INK_DIM`] on a dim row.
-pub const ROW_VALUE_INK_ON: [f32; 4] = with_a(BLACK, 0.60);
-/// The same read-out a further step back — see [`ROW_VALUE_INK_ON`]. Derived from [`ACCENT_INK`]
-/// rather than black: at .38 the ink is thin enough that its HUE starts to show, and the pill's own
-/// near-black is the one this must not look tinted against.
+/// FOCUSED row's plate ([`FOCUS_PLATE`]), and a focused row's detail line. One step behind the label
+/// so the label is what you read and the value is what you check. The plate is dark, so this is an
+/// alpha of its light ink. Unfocused rows use [`TEXT_SECONDARY`] (and [`TEXT_TERTIARY`] when
+/// quietened), which need no token of their own, and [`ROW_VALUE_INK_DIM`] on a dim row.
+pub const ROW_VALUE_INK_ON: [f32; 4] = with_a(ACCENT_INK, 0.78);
+/// The same read-out a further step back — see [`ROW_VALUE_INK_ON`].
 pub const ROW_VALUE_INK_ON_DIM: [f32; 4] = with_a(ACCENT_INK, 0.38);
 /// An unfocused **dim** row's read-out (`table::Row::dim` — an unavailable step, a limit reached).
 /// The dim row's label is already [`TEXT_TERTIARY`], and the value keeps its one step behind the

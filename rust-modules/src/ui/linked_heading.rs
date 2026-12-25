@@ -267,7 +267,7 @@ impl<'a> LinkedHeading<'a> {
                         theme::size::LABEL,
                         false,
                         if focused {
-                            theme::ROW_VALUE_INK_ON
+                            theme::with_a(theme::ink_on_accent(), 0.78)
                         } else {
                             theme::TEXT_TERTIARY
                         },

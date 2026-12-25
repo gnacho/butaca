@@ -1130,16 +1130,23 @@ impl TableView {
         // **The second comp's focus plate is white at 16%** (`.sm-server.is-focused`, and the same
         // weight on its cards), not the violet `#7373cb` the app lit its menus with. One token for
         // every table in the app: a menu, a picker and a list all light the same way.
-        self.draw_with_selection_fill(p, frame, measure, theme::ROW_FOCUS_FILL);
+        // On a page the plate also wears the accent's edge (#629), like every focused control.
+        self.draw_with_selection(p, frame, measure, theme::ROW_FOCUS_FILL, true);
     }
 
-    /// Draw with an owner-supplied selected-row fill, keeping all other table states shared.
-    pub(crate) fn draw_with_selection_fill(
+    /// The same table over a playing film: the focused row is the plate alone, with no coloured edge
+    /// on a moving picture.
+    pub(crate) fn draw_over_video(&self, p: Painter, frame: Rect, measure: &dyn crate::ui::machine::Measure) {
+        self.draw_with_selection(p, frame, measure, theme::ROW_FOCUS_FILL, false);
+    }
+
+    fn draw_with_selection(
         &self,
         p: Painter,
         frame: Rect,
         measure: &dyn crate::ui::machine::Measure,
         selection_fill: [f32; 4],
+        edge: bool,
     ) {
         if self.n_rows() == 0 {
             Label::new(
@@ -1229,6 +1236,9 @@ impl TableView {
                 gp.rring(card, card_rad, CARD_RING_W, focus_ring);
             } else {
                 gp.rrect(pill, PILL_RAD, PILL_RAD, selection_fill);
+                if edge {
+                    gp.rring(pill, PILL_RAD, theme::CONTROL_FOCUS_W, theme::control_focus_ring());
+                }
             }
         }
 
@@ -1540,7 +1550,7 @@ impl TableView {
             // occupies the sub-line's band too, and an unbounded sub-line would run under it.
             if !row.detail.is_empty() {
                 let sub = if focused && !cards {
-                    theme::scrim_black(0.6)
+                    theme::ROW_VALUE_INK_ON
                 } else if row.dim {
                     dimc
                 } else {
@@ -1623,8 +1633,7 @@ impl TableView {
 /// read-out takes the quiet rung.
 fn row_value_ink(row: &Row, focused: bool, cards: bool) -> [f32; 4] {
     if cards {
-        // Over a card's wash the value is a step behind the label, not knocked out of a bright
-        // plate: `ROW_VALUE_INK_ON` is near-black and would vanish here.
+        // Over a card's wash the value keeps the resting inks, a step behind the label.
         return match (row.dim, row.value_dim) {
             (true, _) => theme::TEXT_TERTIARY,
             (false, false) => theme::TEXT_SECONDARY,
@@ -1743,6 +1752,16 @@ mod tests {
         // over the focused pill a dim row's read-out takes the quiet rung
         let dim_plain = Row::new("Audio").value("English").dim(true);
         assert_eq!(row_value_ink(&dim_plain, true, false), theme::ROW_VALUE_INK_ON_DIM);
+    }
+
+    /// The focus plate is dark, so what a focused row prints beside or under its label is light
+    /// (#651). It was black at .6 from the days of the near-white pill, and could not be read.
+    #[test]
+    fn a_focused_rows_second_ink_reads_on_the_focus_plate() {
+        let ink = theme::ROW_VALUE_INK_ON;
+        let seen = theme::mix(theme::FOCUS_PLATE, theme::with_a(ink, 1.0), ink[3]);
+        let ratio = crate::ui::widgets::contrast(seen, theme::FOCUS_PLATE);
+        assert!(ratio >= 4.5, "contrast {ratio:.2}");
     }
 
     #[test]

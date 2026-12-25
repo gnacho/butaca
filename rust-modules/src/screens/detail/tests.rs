@@ -2795,6 +2795,10 @@ fn extras_sit_after_cast_and_crew_and_do_not_move_the_compact_title() {
     let hide_at = first_top - crate::ui::detail_layout::TOP_MARGIN;
     assert_eq!(super::compact_title_alpha(hide_at, first_top, 0.0), 1.0);
     assert_eq!(super::compact_title_alpha(hide_at + 400.0, first_top, 0.0), 0.0);
+    // The veil under the header (#652): nothing while the first block rests, whole once it travels.
+    assert_eq!(super::header_veil_alpha(hide_at, first_top), 0.0);
+    assert_eq!(super::header_veil_alpha(hide_at + 30.0, first_top), 1.0);
+    assert_eq!(super::header_veil_alpha(400.0, f32::MAX), 0.0, "a page with no blocks has no veil");
 
     let mut spot = crate::metadata::Spot::default();
     spot.section = 6;
@@ -3586,5 +3590,50 @@ fn the_episode_strip_sits_under_a_heading_that_names_its_season() {
     assert!((text.y - still.y).abs() < episodes::ROW_H, "the text shares the still's row");
     // …and the block the layout reserves is the heading plus the stacked rows.
     assert!(episodes::block_h(d, &measure) >= episodes::HEAD_H + episodes::ROW_H);
+    clear();
+}
+
+/// Related draws landscape cards, so it scrolls by their pitch and not by a poster's (#656).
+#[test]
+fn walking_the_related_shelf_keeps_the_focused_card_on_screen() {
+    let sid = ServerId::UNSET;
+    let mut d = detail(sid, "show");
+    d.related = (0..12)
+        .map(|i| crate::catalog::CatalogMovie { sid, rk: format!("r{i}"), ..Default::default() })
+        .collect();
+    let _guard = install(d);
+    let mut screen = bare(&_guard, sid, "show");
+    let tick = ScreenEvent::Tick(crate::ui::machine::Tick { ms: 16, dt_us: 16_667 });
+    for i in 0..12 {
+        for _ in 0..180 {
+            step(&mut screen, &tick, Some(related::elem(i).unwrap()));
+        }
+        let r = related::rect(&screen.related, i, 0.0, true);
+        assert!(r.x >= 0.0 && r.x + r.w <= crate::ui::consts::SCR_W, "card {i} at {}..{}", r.x, r.x + r.w);
+    }
+    clear();
+}
+
+/// Back onto a page whose item another title replaced in the store: until the refetch it queued is
+/// admitted, the store says nothing about this page, and the focus must still wait for it (#658).
+#[test]
+fn coming_back_waits_for_the_refetch_it_has_just_queued() {
+    let sid = ServerId::UNSET;
+    let _guard = crate::testlock::serial();
+    test_store().run(MetadataCmd::Clear);
+    let mut d = detail(sid, "show");
+    d.related = vec![crate::catalog::CatalogMovie { sid, rk: "r0".into(), ..Default::default() }];
+    crate::metadata::set_current_for_test(test_store().state_mut(), Some(d));
+    let mut left = bare(&_guard, sid, "show");
+    left.sync_keys(test_store().view());
+    let card = FocusKey { entry: EntryId(7), elem: left.engine_key(related::elem(0).unwrap()).unwrap() };
+    let crate::screens::registry::PageMemory::Detail(memory) = Screen::<TestHost>::memory_at(&left, Some(card)) else { unreachable!() };
+
+    crate::metadata::set_current_for_test(test_store().state_mut(), Some(detail(sid, "other")));
+    assert_eq!(test_store().view().detail_request_status(sid, "show"), None);
+    let mut screen = bare(&_guard, sid, "show");
+    screen.restore_memory(&memory, test_store().view());
+    let measure = crate::ui::fixture::FixtureMeasure;
+    assert_eq!(Focusable::<TestHost>::reconcile(&screen, card, &cx(&measure, None)), card);
     clear();
 }
