@@ -260,10 +260,6 @@ fn extras_from_dto(items: Vec<BaseItemDto>) -> Vec<Extra> {
         })
         .collect()
 }
-/// The date part of Jellyfin's ISO timestamp — the only part the UI draws ("1976-11-12").
-fn date_part(iso: &str) -> String {
-    iso.split('T').next().unwrap_or(iso).to_string()
-}
 
 /// The detail record itself. Field by field the same meaning as `metadata::fetch_detail`'s
 /// mapping; where Jellyfin simply does not have the datum the field gets its honest zero and a
@@ -320,7 +316,7 @@ fn detail_from_dto(it: &BaseItemDto, sid: ServerId) -> Detail {
         aired: it
             .premiere_date
             .as_deref()
-            .map(date_part)
+            .map(crate::ui::fmt::day_of)
             .unwrap_or_default(),
         dur_ms: it.run_time_ticks.unwrap_or(0) / 10_000,
         resume_ms,
@@ -408,11 +404,13 @@ fn detail_from_dto(it: &BaseItemDto, sid: ServerId) -> Detail {
 pub(crate) fn versions_from_dto(it: &BaseItemDto) -> Vec<crate::metadata::SourceVersion> {
     it.media_sources
         .as_ref()
-        .map(|sources| sources.iter().filter_map(source_version_from_dto).collect())
+        .map(|sources| sources.iter().filter_map(|src| source_version_from_dto(&it.id, src)).collect())
         .unwrap_or_default()
 }
 
-fn source_version_from_dto(src: &super::dto::MediaSourceDto) -> Option<crate::metadata::SourceVersion> {
+fn source_version_from_dto(
+    item: &str, src: &super::dto::MediaSourceDto,
+) -> Option<crate::metadata::SourceVersion> {
     if src.streams.is_empty() {
         return None;
     }
@@ -436,9 +434,9 @@ fn source_version_from_dto(src: &super::dto::MediaSourceDto) -> Option<crate::me
                 if v.acodec.is_empty() {
                     v.acodec = st.codec.clone().unwrap_or_default();
                 }
-                v.audio.push(convert_stream(st));
+                v.audio.push(convert_stream(item, &src.id, st));
             }
-            "Subtitle" => v.subs.push(convert_stream(st)),
+            "Subtitle" => v.subs.push(convert_stream(item, &src.id, st)),
             _ => {}
         }
     }
@@ -463,7 +461,7 @@ fn fill_streams(it: &BaseItemDto, d: &mut Detail) {
     d.size = src.size.unwrap_or(0);
     d.bitrate = src.bitrate.unwrap_or(0) / 1_000; // wire is bps, Detail is kbps
     for st in &src.streams {
-        let s = convert_stream(st);
+        let s = convert_stream(&it.id, &src.id, st);
         match st.kind.as_str() {
             "Video" => {
                 if d.video.is_none() {
@@ -585,11 +583,11 @@ fn parse_aspect(s: &str) -> Option<f64> {
 
 /// One `MediaStream` → the app's `Stream`. `id` mirrors `index`: Jellyfin addresses streams by
 /// source-relative index alone, so there is no second numbering to preserve.
-fn convert_stream(st: &super::dto::MediaStreamDto) -> Stream {
+fn convert_stream(item: &str, source: &str, st: &super::dto::MediaStreamDto) -> Stream {
     Stream {
         id: st.index.unwrap_or(0) as i64,
         index: st.index.unwrap_or(0) as i64,
-        key: String::new(),
+        key: subtitle_path(item, source, st),
         can_normalize_loudness: false,
         language_tag: st.language.clone().unwrap_or_default(),
         // The Language column is the ISO code on both backends; the human line ("English") is
@@ -611,6 +609,23 @@ fn convert_stream(st: &super::dto::MediaStreamDto) -> Stream {
         external: st.is_external,
         selected: false, // the play path arms the server's default, not the listing's
     }
+}
+
+/// Where the server hands over a TEXT subtitle as a file of its own, whether it lies beside the film
+/// or inside it (the server extracts that one). Empty for everything else. An ASS/SSA script is
+/// asked for as itself, because a conversion would lose its styling; the rest come as SubRip.
+fn subtitle_path(item: &str, source: &str, st: &super::dto::MediaStreamDto) -> String {
+    let (Some(index), Some(codec)) = (st.index, st.codec.as_deref()) else { return String::new() };
+    if st.kind != "Subtitle" || item.is_empty() || !crate::metadata::is_text_subtitle(codec) {
+        return String::new();
+    }
+    let source = crate::route::media_source_id_for(item, source);
+    let ext = match codec.to_ascii_lowercase().as_str() {
+        "ass" => "ass",
+        "ssa" => "ssa",
+        _ => "srt",
+    };
+    format!("/Videos/{item}/{source}/Subtitles/{index}/0/Stream.{ext}")
 }
 
 /// Actor rows, in server order. The headshot is the person's own Primary image — a
@@ -725,7 +740,7 @@ fn episode_from_dto(it: &BaseItemDto) -> Episode {
         aired: it
             .premiere_date
             .as_deref()
-            .map(date_part)
+            .map(crate::ui::fmt::day_of)
             .unwrap_or_default(),
         dur_ms: it.run_time_ticks.unwrap_or(0) / 10_000,
         thumb: match it.image_tags.get("Primary") {
@@ -1070,6 +1085,20 @@ mod tests {
         assert!(d.audio[0].default);
         assert_eq!(d.subs.len(), 1);
         assert!(d.subs[0].external);
+        assert!(d.subs[0].sidecar_renderable(), "an external text track can be picked on direct play");
+        assert_eq!(d.subs[0].key, "/Videos/m1/ms1/Subtitles/2/0/Stream.srt");
+        assert!(d.audio[0].key.is_empty());
+    }
+
+    #[test]
+    fn a_subtitle_path_keeps_a_script_styled_and_skips_what_is_not_text() {
+        let path = |json: &str| subtitle_path("m1", "", &serde_json::from_str(json).unwrap());
+        assert_eq!(
+            path(r#"{"Type":"Subtitle","Codec":"ass","Index":4}"#),
+            "/Videos/m1/m1/Subtitles/4/0/Stream.ass"
+        );
+        assert!(path(r#"{"Type":"Subtitle","Codec":"pgssub","Index":4}"#).is_empty());
+        assert!(path(r#"{"Type":"Audio","Codec":"aac","Index":1}"#).is_empty());
     }
 
     #[test]

@@ -239,7 +239,7 @@ fn field<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '_, H>, p: 
         22.0,
         theme::SURFACE_PANEL,
         theme::SURFACE_PANEL,
-        if screen.editing { theme::CHROME_LIT } else { theme::HAIRLINE },
+        if screen.editing { theme::accent() } else { theme::HAIRLINE },
         0.0,
     );
     // **One vertical centre for the field's ink, keyboard up or down.** The box does not move

@@ -1401,8 +1401,9 @@ class Handler(BaseHTTPRequestHandler):
                           for s in item.get("_studios", [])]
         row["Tags"] = tags_of(item)
         if "Trickplay" in (query.get("Fields") or [""])[0] and item["Type"] == "Movie":
-            # One tile-width entry, exactly the shape trickplay_info() parses.
-            row["Trickplay"] = {"320": {"0": {
+            # Jellyfin's own nesting: media source id, then thumbnail width.
+            source = (item.get("MediaSources") or [{"Id": item_id}])[0]["Id"]
+            row["Trickplay"] = {source: {"320": {
                 "Width": 320, "Height": 180, "TileWidth": 10, "TileHeight": 10,
                 "ThumbnailCount": 100, "Interval": 10000, "Bandwidth": 123456}}}
         return self._send_json(200, row)
@@ -1661,7 +1662,7 @@ def selftest(catalog=None):
     assert detail["People"][0]["Type"] in ("Actor", "Director", "Writer")
     trickplay = request("GET", "/Users/%s/Items/%s?Fields=Trickplay" % (uid, movie["Id"]),
                         token=token)
-    sheet = trickplay["Trickplay"]["320"]["0"]
+    sheet = trickplay["Trickplay"][movie["MediaSources"][0]["Id"]]["320"]
     assert sheet["TileWidth"] == 10 and sheet["Interval"] == 10000
 
     series_id = lib.series[1]  # index 2 — a STARTED series

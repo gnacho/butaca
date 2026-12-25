@@ -594,7 +594,7 @@ impl<H: AppLike<Memory = crate::screens::registry::PageMemory> + MetadataLike> S
                 // the kind the grid is showing, the ring is where the remote stands.
                 if focused_tab {
                     p.rrect(tab, 12.0, 12.0, theme::CHIP_FILL);
-                    p.rring(tab, 12.0, theme::DISC_FOCUS_W, theme::CONTROL_FOCUS_OUTLINE);
+                    p.rring(tab, 12.0, theme::DISC_FOCUS_W, theme::control_focus_ring());
                 }
                 let ink = if lit || focused_tab { theme::CHROME_LIT } else { theme::TEXT_SECONDARY };
                 if let Ok(cs) = std::ffi::CString::new(kind.label()) {

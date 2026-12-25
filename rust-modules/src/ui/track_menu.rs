@@ -417,7 +417,7 @@ impl TrackMenuState {
                 let sidecar = tracks(meta)
                     .filter(|_| new_sub >= 0)
                     .and_then(|t| t.subs.get(new_sub as usize))
-                    .filter(|s| s.sidecar_renderable());
+                    .filter(|s| s.text_fetchable());
                 TrackOk::Commit {
                     commit: TrackCommit::Subtitle {
                         render_ordinal: ridx,
@@ -497,7 +497,7 @@ impl TrackMenuState {
     fn layout(&self, ps: &crate::route::PlaybackSession, meta: metadata::MetadataView<'_>) -> (Vec<Section>, Vec<RowTarget>) {
         let item = tracks(meta);
         let subs: &[metadata::Stream] = item.map(|t| t.subs.as_slice()).unwrap_or(&[]);
-        let offered = visible_subs(ps, meta);
+        let offered = visible_subs(meta);
         let names = crate::player::SHARED.track_names.lock().unwrap();
         let model = sub_layout::sub_sections(
             subs,
@@ -762,17 +762,15 @@ fn tracks<'a>(meta: metadata::MetadataView<'a>) -> Option<&'a metadata::PlayingI
 fn n_audio(meta: metadata::MetadataView<'_>) -> c_int {
     tracks(meta).map(|t| t.audio.len()).unwrap_or(0) as c_int
 }
-/// Subtitle rows offered on this route: text sidecars can be drawn on direct play;
-/// all sidecars are offered during transcoding, when the server burns them.
-fn visible_subs(ps: &crate::route::PlaybackSession, meta: metadata::MetadataView<'_>) -> Vec<usize> {
+/// Subtitle rows offered: every embedded track, and the external ones that are text. An external
+/// image file has nothing that could show it, on either route: the server never burns one.
+fn visible_subs(meta: metadata::MetadataView<'_>) -> Vec<usize> {
     tracks(meta)
         .map(|t| {
             t.subs
                 .iter()
                 .enumerate()
-                .filter(|(_, s)| {
-                    !s.external || s.sidecar_renderable() || crate::route::is_transcoding(ps)
-                })
+                .filter(|(_, s)| !s.external || s.sidecar_renderable())
                 .map(|(i, _)| i)
                 .collect()
         })

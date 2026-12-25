@@ -1379,7 +1379,7 @@ impl HomeScreen {
         let heading = crate::i18n::msg::browse_home_my_media_c();
         Label::new(heading.as_ptr(), theme::size::TITLE, theme::TEXT_PRIMARY)
             .bold()
-            .draw(p, Rect::new(MARGIN_X, crate::ui::landing_hero::libraries_top(), 0.0, 0.0));
+            .draw(p, Rect::new(crate::ui::consts::MARGIN_ART_X, crate::ui::landing_hero::libraries_top(), 0.0, 0.0));
         for (index, card) in self.libraries.iter().enumerate() {
             let base = crate::ui::landing_hero::library_card(index);
             // The mockup's `.fc` focus: accent outline at 4px offset AND `transform: scale(1.03)`.
@@ -1513,7 +1513,7 @@ impl HomeScreen {
         // is the small zoom and the mockup's accent focus ring, never a white repaint (owner,
         // 2026-12-16 and 2026-12-17: the white highlight on Continuar and Info is not the mockup).
         let primary = focus == Some(Located::Hero(0));
-        let (fill, ink) = (theme::accent(), theme::ACCENT_INK);
+        let (fill, ink) = (theme::accent(), theme::ink_on_accent());
         let primary_scale = pop(0);
         Button::new(label.as_ptr(), theme::size::CAPTION, pill)
             .icon(Icon::Play)

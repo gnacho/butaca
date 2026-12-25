@@ -730,7 +730,10 @@ impl TableView {
 
     /// replace the contents and re-anchor selection. `slide=false` snaps the pill to the new
     /// selection (use when the whole list changed, e.g. Audio↔Subtitles); `true` lets it glide.
+    /// The scroll goes back to the top only when the selection moved: the same row again is a list
+    /// that was re-read in place, and [`Self::update`] keeps that row in view from where it is.
     pub fn set_sections(&mut self, sections: Vec<Section>, sel: i32, slide: bool) {
+        let was = self.sel;
         self.sections = sections;
         let n = self.n_rows();
         self.sel = if n == 0 { 0 } else { self.settle_sel(sel) };
@@ -739,7 +742,9 @@ impl TableView {
             self.hl_top.jump(top + PILL_INSET);
             self.hl_bot
                 .jump(top + self.row_height(self.sel) - PILL_INSET);
-            self.scroll.jump(0.0);
+            if self.sel != was {
+                self.scroll.jump(0.0);
+            }
         }
     }
 
@@ -1371,12 +1376,12 @@ impl TableView {
             if self.radio {
                 let d = 26.0f32;
                 let ring = Rect::new(content_x + (CHECK_W - d) * 0.5, cyc - d * 0.5, d, d);
-                let rim = if row.checked { theme::ACCENT } else { theme::with_a(base, 0.55) };
+                let rim = if row.checked { theme::accent() } else { theme::with_a(base, 0.55) };
                 p.rring(ring, d * 0.5, 2.5, rim);
                 if row.checked {
                     let dot = 12.0f32;
                     let r = Rect::new(ring.x + (d - dot) * 0.5, ring.y + (d - dot) * 0.5, dot, dot);
-                    p.rrect(r, dot * 0.5, dot * 0.5, theme::ACCENT);
+                    p.rrect(r, dot * 0.5, dot * 0.5, theme::accent());
                 }
             }
             let lead = if self.radio {
@@ -1391,7 +1396,7 @@ impl TableView {
                 let cr = Rect::new(content_x + (CHECK_W - cs) * 0.5, cyc - cs * 0.5, cs, cs);
                 // The ACTIVE option's tick is the accent's ink at rest (2026-12-14): selection is
                 // violet, focus is the lavender plate; on the plate it takes the row's own ink.
-                let tick = if row.checked && !focused { theme::ACCENT_TEXT } else { base };
+                let tick = if row.checked && !focused { theme::accent_text() } else { base };
                 crate::ui::icons::draw(p, li, cr, tick);
             }
             // trailing accessory (SVG)
@@ -1976,6 +1981,25 @@ mod tests {
              (frame_h={frame_h}, content_h={content_h}, scroll={})",
             t.scroll_pos()
         );
+    }
+
+    /// Changing a value rebuilds the list around the same row. It must not travel back to the top.
+    #[test]
+    fn a_list_rebuilt_around_the_same_row_keeps_its_scroll() {
+        let _serial = crate::testlock::serial();
+        let section = || (0..20).fold(Section::new("S"), |s, i| s.row(Row::new(format!("row {i}"))));
+        let mut t = TableView::new();
+        t.set_sections(vec![section()], 0, false);
+        t.move_sel(15);
+        for _ in 0..300 {
+            t.update(1.0 / 60.0, 300.0);
+        }
+        let at = t.scroll_pos();
+        assert!(at > 0.0);
+        t.set_sections(vec![section()], t.sel, false);
+        assert_eq!(t.scroll_pos(), at);
+        t.set_sections(vec![section()], 0, false);
+        assert_eq!(t.scroll_pos(), 0.0, "another row is another place");
     }
 
     /// Owner reports: the Settings table (issue 10) and the player's Quality popover (its last

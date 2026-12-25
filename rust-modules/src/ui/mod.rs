@@ -865,7 +865,7 @@ impl Painter {
         self.rect_rimmed_w(r, rad, top, bot, rim, rim_top, theme::CARD_SHEEN_W)
     }
     /// [`rect_rimmed`](Self::rect_rimmed) with the rim's WIDTH named too — for the one edge in the
-    /// app that is not the 1px card constant ([`theme::CONTROL_RIM_FOCUS_UNKEYED_W`], the focused
+    /// app that is not the 1px card constant ([`theme::CONTROL_RIM_IDLE_UNKEYED_W`], the idle
     /// control face over the video plane). Same single pass; `rect_rimmed` is this at
     /// [`theme::CARD_SHEEN_W`], so the two cannot drift.
     pub fn rect_rimmed_w(

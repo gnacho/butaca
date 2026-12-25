@@ -414,6 +414,35 @@ pub(crate) fn year_of(iso: &str) -> Option<i64> {
     (1000..=9999).contains(&year).then_some(year)
 }
 
+/// The calendar day of a Jellyfin timestamp, `YYYY-MM-DD`.
+///
+/// A premiere is a DAY, but the server sends it as an instant: its own midnight converted to UTC.
+/// A server in Madrid therefore says `2008-05-29T22:00:00Z` for 30 May and one in New York
+/// `2008-05-30T04:00:00Z`. The nearest UTC midnight is the day meant in both, whatever the
+/// television's own zone is, so the afternoon belongs to the next day.
+pub(crate) fn day_of(iso: &str) -> String {
+    let (day, time) = iso.split_once('T').unwrap_or((iso, ""));
+    let afternoon = time.get(..2).and_then(|h| h.parse::<u32>().ok()).is_some_and(|h| h >= 12);
+    if afternoon { next_day(day) } else { None }.unwrap_or_else(|| day.to_string())
+}
+
+fn next_day(day: &str) -> Option<String> {
+    let mut parts = day.split('-').map(|p| p.parse::<u32>().ok());
+    let (y, m, d) = (parts.next()??, parts.next()??, parts.next()??);
+    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+    let last = match m {
+        2 => 28 + u32::from(leap),
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    let (y, m, d) = match (m, d) {
+        (12, d) if d >= last => (y + 1, 1, 1),
+        (m, d) if d >= last => (y, m + 1, 1),
+        (m, d) => (y, m, d + 1),
+    };
+    Some(format!("{y:04}-{m:02}-{d:02}"))
+}
+
 /// The current calendar year, from the system clock. Display arithmetic only: a biography's age is
 /// not a domain date, so there is no injected clock to thread here.
 pub(crate) fn current_year() -> Option<i64> {
@@ -520,6 +549,19 @@ fn the_wall_clock_wraps_and_pads_where_a_duration_would_not() {
 #[cfg(test)]
 mod year_tests {
     use super::*;
+
+    #[test]
+    fn a_premiere_is_the_day_the_server_meant_in_any_zone() {
+        assert_eq!(day_of("2008-05-30T00:00:00.0000000Z"), "2008-05-30");
+        assert_eq!(day_of("2008-05-29T22:00:00.0000000Z"), "2008-05-30", "Madrid, summer");
+        assert_eq!(day_of("2008-05-30T04:00:00.0000000Z"), "2008-05-30", "New York");
+        assert_eq!(day_of("2023-12-31T23:00:00Z"), "2024-01-01");
+        assert_eq!(day_of("2024-02-28T23:00:00Z"), "2024-02-29");
+        assert_eq!(day_of("2023-02-28T23:00:00Z"), "2023-03-01");
+        assert_eq!(day_of("1976-11-12"), "1976-11-12");
+        assert_eq!(day_of(""), "");
+        assert_eq!(day_of("unknownT23"), "unknown");
+    }
 
     #[test]
     fn year_of_reads_the_leading_year_of_both_server_shapes() {

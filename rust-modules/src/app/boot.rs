@@ -529,6 +529,9 @@ pub(crate) fn deeplink_item_id(params: &str) -> Option<String> {
         ["jellyfinItemId", "itemId"]
             .into_iter()
             .find_map(|key| v.get(key).and_then(|x| x.as_str()))
+            // Any app on the television can launch this one with parameters, and the id goes into a
+            // request path. One that is not id-shaped is treated as absent: Home, no request.
+            .filter(|id| crate::jellyfin::valid_id(id))
             .map(str::to_owned)
     };
     as_id(&value).or_else(|| value.get("parameters").and_then(as_id))
@@ -537,6 +540,18 @@ pub(crate) fn deeplink_item_id(params: &str) -> Option<String> {
 #[cfg(test)]
 mod deeplink_tests {
     use super::deeplink_item_id;
+
+    /// The launcher is another app: an id that could reshape the request is no id at all.
+    #[test]
+    fn an_id_that_is_not_id_shaped_is_dropped() {
+        for bad in ["", "../Users", "a b", "a?x=1", "x HTTP/1.1\\r\\nHost: h", "a%0d%0a"] {
+            for key in ["jellyfinItemId", "itemId"] {
+                let params = format!("{{\"parameters\":{{\"{key}\":\"{bad}\"}}}}");
+                assert!(serde_json::from_str::<serde_json::Value>(&params).is_ok(), "{params}");
+                assert_eq!(deeplink_item_id(&params), None, "{bad:?} through {key}");
+            }
+        }
+    }
 
     #[test]
     fn parses_a_plain_item_id() {
@@ -615,6 +630,9 @@ pub(super) fn activate_server_owned(
     let _ = bridge.hubs_run(crate::stores::hubs::HubsCmd::Reset).changed;
     bridge.person_run(crate::stores::person::PersonCmd::Reset);
     bridge.collection_run(crate::stores::collection::CollectionCmd::Reset);
+    // Every Jellyfin server shares one `sid`, so without this the page reopens on the previous
+    // server's playlists (and a removal goes to the new server with the old one's ids).
+    bridge.playlists_run(crate::stores::playlists::PlaylistsCmd::Close);
     bridge.viewstate_run(crate::stores::viewstate::ViewStateCmd::Reset);
     bridge.metadata_run(crate::stores::metadata::MetadataCmd::Reset);
     let _ = bridge.hubs_run(crate::stores::hubs::HubsCmd::RefetchHubs);

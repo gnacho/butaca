@@ -322,13 +322,13 @@ pub(super) fn draw(p: Painter, links: &Links, focus: Option<u32>) {
         }
         for chip in &line.chips {
             let focused = chip.elem.is_some() && focus == chip.elem;
-            // A chip is a LINK, and the reference draws it as a `.cb`: `outline: 3px solid #fff;
+            // A chip is a LINK, and the reference draws it as a `.cb`: `outline: 3px solid;
             // outline-offset: 3px; transform: scale(1.06)` - the small zoom is the hover effect.
             let r = if focused { chip.rect.scaled(theme::DISC_FOCUS_SCALE) } else { chip.rect };
             p.rrect(r, CHIP_RAD, CHIP_RAD, theme::CHIP_FILL);
             if focused {
                 let out = theme::DISC_FOCUS_OFFSET + theme::DISC_FOCUS_W * 0.5;
-                p.rring(r.inset(-out), CHIP_RAD + out, theme::DISC_FOCUS_W, theme::CONTROL_FOCUS_OUTLINE);
+                p.rring(r.inset(-out), CHIP_RAD + out, theme::DISC_FOCUS_W, theme::control_focus_ring());
             }
             crate::ui::label::Label::new(chip.label.as_ptr(), theme::size::CAPTION, theme::TEXT_PRIMARY)
                 .h(crate::ui::label::HAlign::Center)

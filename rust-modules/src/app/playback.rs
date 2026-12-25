@@ -498,11 +498,11 @@ pub(crate) fn commit_track(
             crate::route::commit_subtitle_selection(ps, render_ordinal, stream_id, client_renderable);
             // An EXTERNAL pick has no demuxer ordinal (`render_ordinal` is -1, so the embedded
             // renderer is off) — on direct play `player::sidecar` fetches and draws it instead.
-            // While transcoding the commit above already asked for a burn and the sidecar draw
-            // is silenced for as long as that is true, so selecting here is harmless and means
-            // the line survives the playback going BACK to direct play.
+            // The menu also hands over the file of an EMBEDDED text track, which is what a transcode
+            // draws: its HLS stream carries no subtitles and the server never burns one.
+            let embedded = render_ordinal >= 0;
             match sidecar_key {
-                Some(key) => crate::player::sidecar::select(crate::route::cur_sid(ps), stream_id, key, sidecar_codec),
+                Some(key) => crate::player::sidecar::select(crate::route::cur_sid(ps), stream_id, key, sidecar_codec, embedded),
                 None => crate::player::sidecar::deselect(),
             }
         }
@@ -724,8 +724,8 @@ pub(crate) fn exit_player(
 }
 
 /// The episode is OVER — drained to EOS, or the user skipped a `final` credits marker.
-/// Starts the queued episode when the show has one, else leaves the player exactly as
-/// `exit_player` would. There is no interstitial: "always the next episode".
+/// Starts the queued episode when the show has one and the user lets it start by itself
+/// (`Countdown::continues_at_end`), else leaves the player exactly as `exit_player` would.
 ///
 /// Returns whether playback was handed off to Up Next (`true`) or the player was left (`false`).
 /// `exit_player`'s `PopTo` only PARKS the navigation (`Dispatcher::request`, applied at the next
@@ -739,7 +739,9 @@ pub(crate) fn finish_playback(
     pages: &mut crate::ui::dispatch::Dispatcher<super::bridge::AppHost>,
     bridge: &mut super::bridge::Bridge,
 ) -> bool {
-    if play_up_next(ps, pa, HUD_LINGER_MS, pages, bridge) {
+    let auto = crate::route::up_next_auto_advances();
+    let goes_on = super::bridge::player(pages).is_some_and(|p| p.up_next.continues_at_end(auto));
+    if goes_on && play_up_next(ps, pa, HUD_LINGER_MS, pages, bridge) {
         return true;
     }
     exit_player(ps, pa, refresh_hubs_at, pages);

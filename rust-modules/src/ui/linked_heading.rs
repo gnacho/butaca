@@ -11,7 +11,7 @@ use super::screen::{
 };
 use super::theme;
 use super::widgets::{self, ControlGround};
-use super::{Painter, Rect, ACCENT, ACCENT_INK};
+use super::{Painter, Rect};
 
 const FACE_H: f32 = 60.0;
 const SIDE_PAD: f32 = theme::space::MD;
@@ -220,7 +220,7 @@ impl<'a> LinkedHeading<'a> {
                 p,
                 face,
                 if focused {
-                    ACCENT
+                    theme::accent()
                 } else {
                     theme::CONTROL_IDLE_FILL
                 },
@@ -242,7 +242,7 @@ impl<'a> LinkedHeading<'a> {
                     theme::size::LABEL,
                     true,
                     if focused {
-                        ACCENT_INK
+                        theme::ink_on_accent()
                     } else {
                         theme::TEXT_PRIMARY
                     },
@@ -275,7 +275,7 @@ impl<'a> LinkedHeading<'a> {
                 }
             }
             Presentation::Heading if !m.runs.is_empty() => {
-                let ink = |own: [f32; 4]| if focused { ACCENT_INK } else { own };
+                let ink = |own: [f32; 4]| if focused { theme::ink_on_accent() } else { own };
                 for r in &m.runs {
                     draw_cap(p, &r.text, content_x + r.dx, y, r.size, r.bold != 0, ink(r.ink));
                 }
@@ -296,7 +296,7 @@ impl<'a> LinkedHeading<'a> {
                             cap_y,
                             size,
                             bold != 0,
-                            if focused { ACCENT_INK } else { ink },
+                            if focused { theme::ink_on_accent() } else { ink },
                         )
                     },
                 );
@@ -314,7 +314,7 @@ impl<'a> LinkedHeading<'a> {
                 CHEVRON_SIZE,
             ),
             match (self.presentation, focused) {
-                (_, true) => ACCENT_INK,
+                (_, true) => theme::ink_on_accent(),
                 (Presentation::Entry, false) => theme::TEXT_PRIMARY,
                 (Presentation::Heading, false) => theme::TEXT_TERTIARY,
             },
