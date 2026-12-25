@@ -2794,6 +2794,10 @@ fn extras_sit_after_cast_and_crew_and_do_not_move_the_compact_title() {
     let hide_at = first_top - crate::ui::detail_layout::TOP_MARGIN;
     assert_eq!(super::compact_title_alpha(hide_at, first_top, 0.0), 1.0);
     assert_eq!(super::compact_title_alpha(hide_at + 400.0, first_top, 0.0), 0.0);
+    // The veil under the header (#652): nothing while the first block rests, whole once it travels.
+    assert_eq!(super::header_veil_alpha(hide_at, first_top), 0.0);
+    assert_eq!(super::header_veil_alpha(hide_at + 30.0, first_top), 1.0);
+    assert_eq!(super::header_veil_alpha(400.0, f32::MAX), 0.0, "a page with no blocks has no veil");
 
     let mut spot = crate::metadata::Spot::default();
     spot.section = 6;

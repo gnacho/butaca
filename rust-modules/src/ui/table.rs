@@ -1550,7 +1550,7 @@ impl TableView {
             // occupies the sub-line's band too, and an unbounded sub-line would run under it.
             if !row.detail.is_empty() {
                 let sub = if focused && !cards {
-                    theme::scrim_black(0.6)
+                    theme::ROW_VALUE_INK_ON
                 } else if row.dim {
                     dimc
                 } else {
@@ -1633,8 +1633,7 @@ impl TableView {
 /// read-out takes the quiet rung.
 fn row_value_ink(row: &Row, focused: bool, cards: bool) -> [f32; 4] {
     if cards {
-        // Over a card's wash the value is a step behind the label, not knocked out of a bright
-        // plate: `ROW_VALUE_INK_ON` is near-black and would vanish here.
+        // Over a card's wash the value keeps the resting inks, a step behind the label.
         return match (row.dim, row.value_dim) {
             (true, _) => theme::TEXT_TERTIARY,
             (false, false) => theme::TEXT_SECONDARY,
@@ -1753,6 +1752,18 @@ mod tests {
         // over the focused pill a dim row's read-out takes the quiet rung
         let dim_plain = Row::new("Audio").value("English").dim(true);
         assert_eq!(row_value_ink(&dim_plain, true, false), theme::ROW_VALUE_INK_ON_DIM);
+    }
+
+    /// The focus plate is dark, so what a focused row prints beside or under its label is light
+    /// (#651). It was black at .6 from the days of the near-white pill, and could not be read.
+    #[test]
+    fn a_focused_rows_second_ink_reads_on_the_focus_plate() {
+        let ink = theme::ROW_VALUE_INK_ON;
+        let seen = theme::mix(theme::FOCUS_PLATE, theme::with_a(ink, 1.0), ink[3]);
+        let lin = |c: f32| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+        let luma = |c: [f32; 4]| 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+        let ratio = (luma(seen) + 0.05) / (luma(theme::FOCUS_PLATE) + 0.05);
+        assert!(ratio >= 4.5, "contrast {ratio:.2}");
     }
 
     #[test]
