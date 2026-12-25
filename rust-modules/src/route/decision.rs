@@ -6379,10 +6379,9 @@ pub(crate) fn retranscode_for(ps: &mut PlaybackSession, expected: &WorkerTicket,
     jellyfin_retranscode_as(ps, expected, offset_secs)
 }
 
-/// The audio track to name in a re-cut. `None` when nothing was chosen: the unset value is 0, and in
-/// most files stream 0 is the VIDEO.
+/// The audio track to name in a re-cut. `None` when nothing was chosen (the unset id is 0).
 fn chosen_audio_index(ps: &PlaybackSession) -> Option<i32> {
-    i32::try_from(cur_audio_sid(ps)).ok().filter(|index| *index > 0)
+    crate::metadata::stream_index_of(cur_audio_sid(ps))
 }
 
 /// The `MediaSource` being played: the picked version's id, else the item's own.

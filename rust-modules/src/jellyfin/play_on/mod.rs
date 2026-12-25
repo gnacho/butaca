@@ -361,6 +361,12 @@ mod tests {
         assert_eq!(prepared.start_position_ns, 4_000_000_000);
         assert_eq!(prepared.tracks.audio_sid, 7);
         assert_eq!(prepared.tracks.sub_sid, 0);
+
+        // Stream 0 is a real subtitle when it lies beside the film (#646): it must not arrive as Off.
+        let request = super::protocol::PlayRequest { subtitle_stream_index: Some(0), ..request };
+        let prepared = super::prepare::from_dto(&item, &request, Vec::new()).unwrap();
+        assert_ne!(prepared.tracks.sub_sid, 0);
+        assert_eq!(crate::route::playback_info_subtitle_index(prepared.tracks), Some(0));
     }
 
     #[test]

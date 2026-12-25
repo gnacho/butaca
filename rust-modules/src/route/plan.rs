@@ -1154,7 +1154,7 @@ fn chosen_subtitle(subs: &[crate::metadata::Stream], sid: i64) -> Option<(i64, i
 }
 
 pub(crate) fn playback_info_subtitle_index(tracks: StartTracks) -> Option<i32> {
-    tracks.subtitle().map(|sid| if sid == 0 { -1 } else { sid as i32 })
+    tracks.subtitle().map(|sid| crate::metadata::stream_index_of(sid).unwrap_or(-1))
 }
 
 pub(crate) fn requested_subtitle_requires_transcode(
@@ -1791,7 +1791,7 @@ fn build_stream_jellyfin(
             plan.contract.ceiling,
             0,
             msid,
-            audio.map(|sid| sid as i32),
+            audio.and_then(crate::metadata::stream_index_of),
             subtitle_index,
         ),
     };
