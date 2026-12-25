@@ -1,5 +1,9 @@
 # Butaca
 
+[![Release](https://img.shields.io/github/v/release/gnacho/butaca)](https://github.com/gnacho/butaca/releases)
+[![Downloads](https://img.shields.io/github/downloads/gnacho/butaca/total)](https://github.com/gnacho/butaca/releases)
+[![License](https://img.shields.io/github/license/gnacho/butaca)](LICENSE)
+
 A Jellyfin client for LG webOS televisions, and nothing else. It speaks Jellyfin, it runs natively on the set, and it is written in Rust: the interface is drawn straight on the GPU and video goes to the television's own decoder. No Chromium, no JavaScript, no web view.
 
 What it does not do is as deliberate as what it does: **no telemetry**, no account with its author, and **no Plex client code**. It is built on the playback engine of the earlier plx-native client, rewritten end to end for Jellyfin — everything above that engine is Jellyfin's, which is why Jellyfin-only work has no Plex design to fight.
