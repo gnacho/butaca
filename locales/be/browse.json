@@ -517,6 +517,11 @@
   },
   "browse.person.library_both": "{films} і {shows} у гэтай бібліятэцы",
   "browse.person.library_one": "{titles} у гэтай бібліятэцы",
+  "browse.person.job.acting": "Ролі",
+  "browse.person.job.directing": "Рэжысура",
+  "browse.person.job.music": "Музыка",
+  "browse.person.job.production": "Прадзюсаванне",
+  "browse.person.job.writing": "Сцэнарый",
   "browse.person.other": "Іншае",
   "browse.person.shows": {
     "one": "{count} серыял",

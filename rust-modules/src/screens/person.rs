@@ -819,7 +819,7 @@ impl PersonScreen {
                 n => CString::new(crate::i18n::current().number(n as i64)).unwrap_or_default(),
             };
         }
-        self.entry_count_c = match crate::person::filmography_total(p) {
+        self.entry_count_c = match crate::person::filmography_titles(p) {
             0 => CString::default(),
             n => CString::new(crate::i18n::current().number(n as i64)).unwrap_or_default(),
         };

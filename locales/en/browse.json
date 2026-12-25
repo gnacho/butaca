@@ -2248,6 +2248,26 @@
     },
     "description": "browse person library_one"
   },
+  "browse.person.job.acting": {
+    "value": "Acting",
+    "description": "Tab on a person's Filmography: the titles where their job was acting. A short noun."
+  },
+  "browse.person.job.directing": {
+    "value": "Directing",
+    "description": "Tab on a person's Filmography: the titles where their job was directing. A short noun."
+  },
+  "browse.person.job.music": {
+    "value": "Music",
+    "description": "Tab on a person's Filmography: the titles where their job was music. A short noun."
+  },
+  "browse.person.job.production": {
+    "value": "Production",
+    "description": "Tab on a person's Filmography: the titles where their job was production. A short noun."
+  },
+  "browse.person.job.writing": {
+    "value": "Writing",
+    "description": "Tab on a person's Filmography: the titles where their job was writing. A short noun."
+  },
   "browse.person.other": {
     "value": "Other",
     "description": "Filmography tab on a person page that gathers the departments with only a few credits."

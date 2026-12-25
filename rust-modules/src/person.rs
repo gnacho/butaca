@@ -39,10 +39,10 @@
 //!   fanning it out would be the same request N times for one answer.
 //! * **[`F_CREDITS`]** - the filmography. It was the global credits read on that same host
 //!   (`…/library/people/{tagKey}/credits` → `types::CreditGroup[]`), and its availability JOIN
-//!   rode on the [`K_MEDIA`] answers this page already makes. There is no counterpart on the
-//!   Jellyfin backend: the filmography IS the per-source shelves, so this mailbox asks for
-//!   nothing there. The screen is [`crate::ui::filmography`] and the display model it draws is
-//!   [`filmography`].
+//!   rode on the [`K_MEDIA`] answers this page already makes. On Jellyfin this mailbox
+//!   asks for nothing: the groups come from each title's `People[].Type`, which the
+//!   [`K_ROLES`] answer already carries (`jf_jobs`). The screen is
+//!   [`crate::ui::filmography`] and the display model it draws is [`filmography`].
 //!
 //! Every fetch's plumbing is indexed by ONE flat key ([`fx`]/[`un_fx`]): its mailbox and its
 //! single-flight claim as one [`Fetch`] ([`FETCH`]), its retry countdown beside them ([`RETRY_CD`],
@@ -468,6 +468,11 @@ pub(crate) struct MediaLanding {
 pub(crate) struct RolesLanding {
     keys: Vec<String>,
     pairs: Vec<(String, String)>,
+    /// The person's titles grouped by what they did, off the same answer. `None` only in a
+    /// recording made before the groups existed, and left out when written so that such a recording
+    /// still reads back as the bytes it holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    jobs: Option<Vec<types::CreditGroup>>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -1179,6 +1184,7 @@ fn src_of(p: &Person, i: usize) -> Option<(ServerId, usize)> {
 
 /// Install ONE landing on the open person. Returns whether anything actually changed.
 fn apply_landing(state: &mut PersonState, i: usize, what: Landing) -> bool {
+    let seeded = state.dev_held != usize::MAX;
     let Some(p) = state.current.as_mut() else {
         return false;
     };
@@ -1259,7 +1265,7 @@ fn apply_landing(state: &mut PersonState, i: usize, what: Landing) -> bool {
             p.credited = true;
             true
         }
-        Landing::Roles(Some(RolesLanding { keys, pairs })) => {
+        Landing::Roles(Some(RolesLanding { keys, pairs, jobs })) => {
             let Some((_, si)) = src_of(p, i) else {
                 return false;
             };
@@ -1291,6 +1297,11 @@ fn apply_landing(state: &mut PersonState, i: usize, what: Landing) -> bool {
                         .collect();
                 }
                 s.roled = true;
+            }
+            // A seeded filmography is a capture's fixed input, so a real answer leaves it alone.
+            if let Some(jobs) = jobs.filter(|_| !seeded) {
+                p.credits = jobs;
+                p.credited = true;
             }
             resettle(p);
             true
@@ -1455,7 +1466,7 @@ fn maybe_spawn(state: &mut PersonState, adapter: &Arc<PersonAdapter>, i: usize) 
                         catch_unwind(|| person_media_jf(sid, &arg[0])).unwrap_or(None),
                     ),
                     _ => Landing::Roles(
-                        catch_unwind(|| person_roles_jf(&pkey, &arg)).unwrap_or(None),
+                        catch_unwind(|| person_roles_jf(sid, &pkey, &arg)).unwrap_or(None),
                     ),
                 };
                 worker_adapter.land(i, generation, what);
@@ -1579,14 +1590,69 @@ fn person_media_jf(sid: ServerId, person_id: &str) -> Option<MediaLanding> {
     })
 }
 
+/// The jobs that get a tab of their own, as `People[].Type` spells them. Everything else a server
+/// can name (creator, lyricist, editor...) shares the last tab.
+const JOBS: [&str; 5] = ["Actor", "Director", "Writer", "Producer", "Composer"];
+
+/// The display name of one of [`JOBS`], or `None` for a group that arrived with its own.
+fn job_title(kind: &str) -> Option<&'static str> {
+    use crate::i18n::msg;
+    Some(match kind {
+        "Actor" => msg::browse_person_job_acting(),
+        "Director" => msg::browse_person_job_directing(),
+        "Writer" => msg::browse_person_job_writing(),
+        "Producer" => msg::browse_person_job_production(),
+        "Composer" => msg::browse_person_job_music(),
+        _ => return None,
+    })
+}
+
+/// Group a person's titles by what they did in each, most titles first. A title sits under every
+/// job the person had in it, once per job even when the server lists the same job twice.
+fn jf_jobs(items: &[crate::jellyfin::BaseItemDto], person_id: &str, sid: ServerId) -> Vec<types::CreditGroup> {
+    let mut groups: Vec<types::CreditGroup> = JOBS
+        .iter()
+        .chain(["other"].iter())
+        .map(|kind| types::CreditGroup { kind: kind.to_string(), ..Default::default() })
+        .collect();
+    for it in items {
+        let Some(row) = crate::jellyfin::movie_from_dto(it, sid, 0) else { continue };
+        for part in it.people.iter().filter(|p| p.id == person_id) {
+            let kind = if part.kind == "GuestStar" { "Actor" } else { part.kind.as_str() };
+            let at = JOBS.iter().position(|j| *j == kind).unwrap_or(JOBS.len());
+            let credits = &mut groups[at].credits;
+            if credits.last().and_then(|c| c.item.as_ref()).is_some_and(|i| i.rating_key == it.id) {
+                continue;
+            }
+            // "Director" under Directing says nothing; "Screenplay" or a character name does.
+            let role = part.role.clone().filter(|r| !r.eq_ignore_ascii_case(&part.kind)).unwrap_or_default();
+            credits.push(types::Credit {
+                order: 0,
+                role,
+                item: Some(types::CreditItem {
+                    kind: it.kind.clone(),
+                    title: row.title.clone(),
+                    year: row.year as i64,
+                    rating_key: it.id.clone(),
+                    thumb: row.thumb.clone(),
+                }),
+            });
+        }
+    }
+    groups.retain(|g| !g.credits.is_empty());
+    groups.sort_by_key(|g| (g.kind == "other", std::cmp::Reverse(g.credits.len())));
+    groups
+}
+
 /// WORKER THREAD: the Jellyfin credit rows, off one filmography page that asks for `People`.
-fn person_roles_jf(person_id: &str, keys: &[String]) -> Option<RolesLanding> {
+fn person_roles_jf(sid: ServerId, person_id: &str, keys: &[String]) -> Option<RolesLanding> {
     let c = crate::jellyfin::client()?;
     let res = c.person_items(person_id, "Movie,Series", "People")?;
     let key_refs: Vec<&str> = keys.iter().map(String::as_str).collect();
     Some(RolesLanding {
         keys: keys.to_vec(),
         pairs: jf_roles(&res.items, person_id, &key_refs),
+        jobs: Some(jf_jobs(&res.items, person_id, sid)),
     })
 }
 
@@ -1680,7 +1746,10 @@ pub(crate) fn filmography(p: &Person) -> Vec<Department> {
             })
             .collect();
         Department {
-            title: pretty_department(raw),
+            // A group that names itself keeps its name; a Jellyfin job carries only its kind.
+            title: job_title(raw)
+                .filter(|_| g.title.is_empty())
+                .map_or_else(|| pretty_department(raw), str::to_string),
             total: (g.size.max(0) as usize).max(rows.len()),
             rows,
         }
@@ -1688,7 +1757,9 @@ pub(crate) fn filmography(p: &Person) -> Vec<Department> {
     // "Other" is the provider's own group name, so a group already called that folds with the thin
     // ones rather than sitting beside a second Other.
     let is_thin = |g: &types::CreditGroup, d: &Department| {
-        d.total < FOLD || g.kind.eq_ignore_ascii_case("other")
+        // A Jellyfin job keeps its tab however few titles it holds: a home library rarely has five
+        // films by one director, and folding them would hide exactly what the tabs are for.
+        (d.total < FOLD && !g.title.is_empty()) || g.kind.eq_ignore_ascii_case("other")
     };
     let mut kept: Vec<Department> = Vec::new();
     let mut other = Department {
@@ -1736,6 +1807,23 @@ pub(crate) fn filmography_total(p: &Person) -> usize {
         .iter()
         .map(|g| (g.size.max(0) as usize).max(g.credits.len()))
         .sum()
+}
+
+/// The number the Filmography entry states: TITLES, so a film somebody wrote and directed counts
+/// once and the row agrees with the shelves beside it. Groups that state a size of their own keep
+/// it, since they may have sent fewer rows than they count.
+pub(crate) fn filmography_titles(p: &Person) -> usize {
+    if p.credits.iter().any(|g| g.size > 0) {
+        return filmography_total(p);
+    }
+    let ids: std::collections::HashSet<&str> = p
+        .credits
+        .iter()
+        .flat_map(|g| &g.credits)
+        .filter_map(|c| c.item.as_ref())
+        .map(|i| i.rating_key.as_str())
+        .collect();
+    ids.len()
 }
 
 /// Which registered server holds `guid`, and under which key — the availability join, over every
@@ -2418,6 +2506,55 @@ mod tests {
     /// the profile mapping turns into a DEFAULT profile. That is an answer, not a failure: it must
     /// settle `profiled` (so the page stops asking) and arm NO backoff - while a real failure does
     /// the opposite. Getting this backwards is a page that re-requests a biography forever.
+    fn credited_title(id: &str, title: &str, year: i64, people: &[(&str, &str, Option<&str>)]) -> crate::jellyfin::BaseItemDto {
+        let people: Vec<_> = people
+            .iter()
+            .map(|(id, kind, role)| serde_json::json!({"Id": id, "Name": id, "Type": kind, "Role": role}))
+            .collect();
+        serde_json::from_value(serde_json::json!({
+            "Id": id, "Name": title, "Type": "Movie", "ProductionYear": year, "People": people,
+        }))
+        .expect("a listing row")
+    }
+
+    /// One director with three films, who also wrote one and played a part in another: every job is
+    /// its own tab, however short, and a title sits under each job it was done for.
+    #[test]
+    fn a_jellyfin_filmography_is_one_tab_per_job() {
+        let _serial = crate::testlock::serial();
+        let items = [
+            credited_title("a", "Alpha", 1990, &[("p", "Director", Some("Director")), ("p", "Writer", Some("Screenplay")), ("p", "Writer", Some("Story"))]),
+            credited_title("b", "Beta", 2001, &[("q", "Actor", Some("Nobody")), ("p", "Director", None)]),
+            credited_title("c", "Gamma", 1995, &[("p", "GuestStar", Some("Man in Hat")), ("p", "Director", None), ("p", "Editor", None)]),
+        ];
+        let mut owner = Owner::default();
+        owner.open(S0, "p", "", "Somebody", "");
+        let gen = owner.gen();
+        owner.land(at(S0, K_MEDIA), gen, media(vec![movie_on(S0, "a"), movie_on(S0, "b"), movie_on(S0, "c")], vec![]));
+        owner.hold_off();
+        assert!(owner.pump());
+        let keys = ["a", "b", "c"].map(str::to_string).to_vec();
+        let jobs = Some(jf_jobs(&items, "p", S0));
+        owner.land(at(S0, K_ROLES), gen, Landing::Roles(Some(RolesLanding { keys, pairs: vec![], jobs })));
+        owner.hold_off();
+        assert!(owner.pump());
+
+        let page = owner.current().expect("open");
+        assert_eq!((filmography_titles(page), filmography_total(page)), (3, 6));
+        let tabs = filmography(page);
+        let seen: Vec<(String, Vec<(&str, &str)>)> = tabs
+            .iter()
+            .map(|d| (d.title.clone(), d.rows.iter().map(|r| (r.title.as_str(), r.role.as_str())).collect()))
+            .collect();
+        use crate::i18n::msg;
+        assert_eq!(seen, vec![
+            (msg::browse_person_job_directing().to_string(), vec![("Beta", ""), ("Gamma", ""), ("Alpha", "")]),
+            (msg::browse_person_job_acting().to_string(), vec![("Gamma", "Man in Hat")]),
+            (msg::browse_person_job_writing().to_string(), vec![("Alpha", "Screenplay")]),
+            (msg::browse_person_other().to_string(), vec![("Gamma", "")]),
+        ]);
+    }
+
     #[test]
     fn an_unknown_person_settles_the_profile_while_a_failure_backs_off() {
         let mut owner = Owner::default();
@@ -2483,6 +2620,7 @@ mod tests {
         let stale = RolesLanding {
             keys: vec!["9999".to_string()],
             pairs: vec![("9999".to_string(), "Nobody".to_string())],
+            jobs: None,
         };
         owner.land(fr, gen, Landing::Roles(Some(stale)));
         owner.hold_off();
@@ -2506,7 +2644,7 @@ mod tests {
             ("2005".to_string(), "Wallace / Hutch (voice)".to_string()),
             ("1971".to_string(), "Wallace (voice)".to_string()),
         ];
-        owner.land(fr, gen, Landing::Roles(Some(RolesLanding { keys, pairs })));
+        owner.land(fr, gen, Landing::Roles(Some(RolesLanding { keys, pairs, jobs: None })));
         owner.hold_off();
         assert!(owner.pump(), "a caption landing is a change the screen must see");
         let p = owner.current().unwrap();
