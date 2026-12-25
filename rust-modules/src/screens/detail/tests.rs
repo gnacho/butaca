@@ -3551,3 +3551,27 @@ fn walking_the_related_shelf_keeps_the_focused_card_on_screen() {
     }
     clear();
 }
+
+/// Back onto a page whose item another title replaced in the store: until the refetch it queued is
+/// admitted, the store says nothing about this page, and the focus must still wait for it (#658).
+#[test]
+fn coming_back_waits_for_the_refetch_it_has_just_queued() {
+    let sid = ServerId::UNSET;
+    let _guard = crate::testlock::serial();
+    test_store().run(MetadataCmd::Clear);
+    let mut d = detail(sid, "show");
+    d.related = vec![crate::catalog::CatalogMovie { sid, rk: "r0".into(), ..Default::default() }];
+    crate::metadata::set_current_for_test(test_store().state_mut(), Some(d));
+    let mut left = bare(&_guard, sid, "show");
+    left.sync_keys(test_store().view());
+    let card = FocusKey { entry: EntryId(7), elem: left.engine_key(related::elem(0).unwrap()).unwrap() };
+    let crate::screens::registry::PageMemory::Detail(memory) = Screen::<TestHost>::memory_at(&left, Some(card)) else { unreachable!() };
+
+    crate::metadata::set_current_for_test(test_store().state_mut(), Some(detail(sid, "other")));
+    assert_eq!(test_store().view().detail_request_status(sid, "show"), None);
+    let mut screen = bare(&_guard, sid, "show");
+    screen.restore_memory(&memory, test_store().view());
+    let measure = crate::ui::fixture::FixtureMeasure;
+    assert_eq!(Focusable::<TestHost>::reconcile(&screen, card, &cx(&measure, None)), card);
+    clear();
+}
