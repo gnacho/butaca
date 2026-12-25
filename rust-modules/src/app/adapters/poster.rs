@@ -561,11 +561,14 @@ fn built_key(srv: ServerId, path: &str, w: c_int, h: c_int, png: bool) -> Option
         let s = memo.get_or_build(srv.raw(), path, w, h, png, rev, || {
             // A metadata provider's remote image (*Edit images*, issue #369) arrives as an
             // absolute URL on the provider's own host. There is no image path to build and no
-            // token to add: `get_bytes` dials it as it stands, headerless.
-            if crate::jellyfin::client::absolute_http_url(path).is_some() {
-                return path.to_owned();
-            }
+            // token to add: `get_bytes` dials it as it stands, headerless. Nor is there a server to
+            // scale it, so the box rides along as a fragment and the worker reduces the picture to
+            // it ([`provider_box`]): a dozen originals would overrun the texture budget between
+            // them and be fetched again for as long as they stayed on screen.
             let n = crate::surface::render_scale() as i64;
+            if crate::jellyfin::client::absolute_http_url(path).is_some() {
+                return format!("{path}#{}x{}", w as i64 * n, h as i64 * n);
+            }
             let mut key = c.image_path(path, w as i64 * n, h as i64 * n, png).unwrap_or_default();
             if rev > 0 && !key.is_empty() {
                 key.push_str(&format!("&rev={rev}"));
@@ -581,6 +584,19 @@ fn built_key(srv: ServerId, path: &str, w: c_int, h: c_int, png: bool) -> Option
     // The retired arm (`registry::client_for` + the `/photo/:/transcode` path builder) went with
     // the wire layer: the Jellyfin slot is the only server this adapter can ever be handed.
     None
+}
+
+/// A provider key's two halves: the URL to dial, and the box its picture is reduced to. A server
+/// path has no box, since the server already scaled what it sends.
+fn provider_box(key: &str) -> (&str, Option<(u32, u32)>) {
+    if crate::jellyfin::client::absolute_http_url(key).is_none() {
+        return (key, None);
+    }
+    let parsed = key.rsplit_once('#').and_then(|(url, size)| {
+        let (w, h) = size.split_once('x')?;
+        Some((url, (w.parse().ok()?, h.parse().ok()?)))
+    });
+    parsed.map_or((key, None), |(url, fit)| (url, Some(fit)))
 }
 
 /// A refused key logs ONCE per process, with both ceilings and the length that missed them.
@@ -1461,9 +1477,9 @@ fn poster_worker() {
         let jellyfin_slot = false;
         if jellyfin_slot {
             match crate::jellyfin::client() {
-                Some(client) => match client.get_bytes(&key_s) {
+                Some(client) => { let (url, fit) = provider_box(&key_s); match client.get_bytes(url) {
                     Ok(b) if !b.is_empty() => {
-                        px = img::img_decode_rgba(b.as_ptr(), b.len() as c_int, &mut w, &mut h);
+                        px = img::img_decode_rgba(b.as_ptr(), b.len() as c_int, fit, &mut w, &mut h);
                     }
                     Ok(_) => {
                         transient = true;
@@ -1474,7 +1490,7 @@ fn poster_worker() {
                         refused = is_refusal(status);
                         warn_fetch_failed(srv, ArtFail::NoResponse);
                     }
-                },
+                } },
                 None => {
                     transient = cache_gen == crate::imgcache::generation();
                     warn_fetch_failed(srv, ArtFail::NoServer);
@@ -1569,6 +1585,14 @@ mod tests {
     //! server in the registry, which is a crate global. They still touch no socket and no GL —
     //! `poster_key` only formats a string.
     use super::*;
+
+    #[test]
+    fn a_provider_key_dials_its_url_and_keeps_the_box() {
+        assert_eq!(provider_box("https://img.example/a.jpg?x=1#295x166"),
+            ("https://img.example/a.jpg?x=1", Some((295, 166))));
+        assert_eq!(provider_box("https://img.example/a.jpg"), ("https://img.example/a.jpg", None));
+        assert_eq!(provider_box("/Items/1/Images/Primary?fillWidth=9"), ("/Items/1/Images/Primary?fillWidth=9", None));
+    }
 
     #[test]
     fn demand_waits_for_decoded_bytes_in_both_queues_to_drain() {
