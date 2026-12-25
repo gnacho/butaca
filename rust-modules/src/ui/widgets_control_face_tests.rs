@@ -572,3 +572,18 @@ fn a_selected_player_tab_keeps_its_quiet_face_under_focus() {
     let focused = pill().focused(true).face();
     assert_eq!(focused, selected, "the ring says focus, the face still says selected");
 }
+
+/// The countdown fills with whichever accent was picked, and the label can be read over it.
+#[test]
+fn the_countdown_sweep_is_the_picked_accent_with_an_ink_that_reads_on_it() {
+    let _serial = crate::testlock::serial();
+    let was = theme::accent_index();
+    for (i, accent) in theme::ACCENTS.iter().enumerate() {
+        theme::set_accent_index(i as u8);
+        let (fill, ink) = Button::sweep();
+        assert_eq!(fill, *accent, "accent {i}");
+        // White on Jellyfin's blue is 2.86, the app-wide `ink_on_accent` pairing.
+        assert!(contrast(fill, ink) >= 2.8, "accent {i}: {}", contrast(fill, ink));
+    }
+    theme::set_accent_index(was);
+}

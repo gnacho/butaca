@@ -260,9 +260,9 @@ const CAP_GAP: f32 = theme::space::XS;
 /// …and the buttons are separate actionable objects, so they get more air. Unequal gaps are what
 /// create the grouping; an earlier 8/8 left the caption belonging to neither.
 const BTN_GAP: f32 = theme::space::MD;
-/// between the two buttons — the design's `--space-sm`, tighter than the gap to the caption above
-/// so the pair reads as one row before it reads as two controls
-const PILL_GAP: f32 = theme::space::SM;
+/// Between the two buttons. It has to hold the focused primary's growth: at `SM` its accent sweep
+/// ran into Cancel.
+const PILL_GAP: f32 = theme::space::MD;
 const CAPTION_H: f32 = 30.0;
 
 
@@ -635,6 +635,8 @@ mod tests {
             "Cancel is drawn LEFT of the primary, so LEFT reaches it"
         );
         assert_eq!(n.x - (c.x + c.w), PILL_GAP);
+        let grown = n.scaled(crate::ui::widgets::CTRL_FOCUS_SCALE);
+        assert!(grown.x >= c.x + c.w + 8.0, "focused primary at {} over Cancel's end {}", grown.x, c.x + c.w);
         assert_eq!(c.y, n.y, "the pair shares a baseline");
         assert_eq!(c.h, n.h);
         // stacked bottom-up with the unequal gaps that do the grouping
