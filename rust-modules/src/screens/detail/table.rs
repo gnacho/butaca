@@ -204,10 +204,10 @@ fn facts(d: &Detail, top: f32, measure: &dyn crate::ui::machine::Measure) -> Vec
     let right = left + crate::ui::detail_layout::HERO_TEXT_W;
     let mut out: Vec<Line> = Vec::new();
     let mut y = top;
-    for fields in rows {
+    for (row, fields) in rows.into_iter().enumerate() {
         let mut line = Line::default();
         let mut x = left;
-        for (key, values) in fields {
+        for (field, (key, values)) in fields.into_iter().enumerate() {
             let Ok(key) = CString::new(key) else { continue };
             let key_w = measure.width(&key, theme::size::CAPTION, false);
             let mut first = true;
@@ -221,6 +221,10 @@ fn facts(d: &Detail, top: f32, measure: &dyn crate::ui::machine::Measure) -> Vec
                     (false, false) => CHIP_GAP,
                 };
                 let mut chip_x = x + lead;
+                // Genres and studios are ONE line: a further studio that does not fit is left out.
+                if (row, field) == (1, 1) && !first && chip_x + w > right {
+                    continue;
+                }
                 // What does not fit wraps, and a key travels with its first value: neither a word
                 // off the screen nor a heading left behind on the line above its answer.
                 if chip_x + w > right && !line.chips.is_empty() {

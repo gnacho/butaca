@@ -588,3 +588,18 @@ fn the_remote_walks_through_the_linked_facts_both_ways() {
         assert_eq!(word(&screen, up), "Ana", "the credits are one step back up");
     }
 }
+
+/// Genres and studios are one line: a further studio that does not fit is left out, linked or not,
+/// and a shorter one after it still takes its place.
+#[test]
+fn a_studio_that_does_not_fit_never_opens_a_second_line() {
+    let measure = crate::ui::fixture::FixtureMeasure;
+    let film = super::tests::linked_film(ServerId::UNSET, "film");
+    let one = Detail { studios: vec!["A24".into()], studio_ids: vec!["s0".into()], ..film.clone() };
+    let long = "Studio ".repeat(40);
+    for middle in ["s1", ""] {
+        let many = Detail { studios: vec!["A24".into(), long.clone(), "BBC".into()],
+            studio_ids: vec!["s0".into(), middle.into(), "s2".into()], ..film.clone() };
+        assert_eq!(table::facts_h(&many, &measure), table::facts_h(&one, &measure));
+    }
+}

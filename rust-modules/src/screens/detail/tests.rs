@@ -3515,11 +3515,11 @@ fn a_long_facts_line_wraps_inside_the_copy_column() {
     use crate::ui::detail_layout::{HERO_TEXT_W, HERO_TEXT_X};
     let sid = ServerId::UNSET;
     let mut d = linked_film(sid, "wrap");
-    let long = "A Company With A Remarkably Long Registered Name";
-    d.studios = vec![long.into(), long.into(), long.into()];
-    d.studio_ids = vec!["a".into(), "b".into(), "c".into()];
+    let writer = d.crew[1].clone();
+    d.crew.extend((0..3).map(|i| crate::metadata::Cast {
+        tag: format!("A Writer With A Remarkably Long Name {i}"), tag_key: format!("w{i}"), ..writer.clone() }));
     let links = super::table::Links::of(&d, 500.0, 1000.0, &crate::ui::fixture::FixtureMeasure);
-    assert!(links.facts.len() > 2, "premise: the studios do not fit beside the genres");
+    assert!(links.facts.len() > 2, "premise: the writers do not fit beside the director");
     for line in &links.facts {
         let mut x = HERO_TEXT_X;
         for (_, key) in &line.keys {
