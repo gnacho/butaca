@@ -578,8 +578,8 @@ fn parse_aspect(s: &str) -> Option<f64> {
     }
 }
 
-/// One `MediaStream` → the app's `Stream`. `id` mirrors `index`: Jellyfin addresses streams by
-/// source-relative index alone, so there is no second numbering to preserve.
+/// One `MediaStream` → the app's `Stream`. `id` is the server's `index`, except that stream 0 gets
+/// an id of its own ([`crate::metadata::stream_id_of`]): the player reads id 0 as "no track".
 fn convert_stream(
     item: &str, src: &super::dto::MediaSourceDto, st: &super::dto::MediaStreamDto,
 ) -> Stream {
@@ -589,7 +589,7 @@ fn convert_stream(
         _ => None,
     };
     Stream {
-        id: st.index.unwrap_or(0) as i64,
+        id: st.index.map_or(0, crate::metadata::stream_id_of),
         index: st.index.unwrap_or(0) as i64,
         key: subtitle_path(item, &src.id, st),
         can_normalize_loudness: false,
@@ -876,6 +876,32 @@ mod tests {
             {"Type": "Audio", "Codec": "aac", "Index": 1, "Language": "spa"}
         ]}]
     }"#;
+
+    /// Jellyfin numbers the files beside a film first, so the first external subtitle is stream 0
+    /// (#646). It must be a track the player can hold, since id 0 is its "no track", while the file
+    /// is still asked for by the server's own number.
+    #[test]
+    fn an_external_subtitle_at_stream_zero_is_a_track_and_not_off() {
+        let it: BaseItemDto = serde_json::from_str(
+            r#"{"Id": "m1", "Name": "Film", "Type": "Movie", "MediaSources": [{
+                "Id": "m1", "Container": "mkv", "DefaultSubtitleStreamIndex": 0, "MediaStreams": [
+                    {"Type": "Subtitle", "Codec": "subrip", "Index": 0, "Language": "eng", "IsExternal": true},
+                    {"Type": "Video", "Codec": "h264", "Index": 1},
+                    {"Type": "Audio", "Codec": "ac3", "Index": 2, "Language": "spa"},
+                    {"Type": "Subtitle", "Codec": "subrip", "Index": 3, "Language": "spa"}
+                ]}]}"#,
+        )
+        .unwrap();
+        let versions = versions_from_dto(&it);
+        let external = &versions[0].subs[0];
+        assert!(external.selected, "the server names this one for the user");
+        assert!(external.id > 0, "id 0 would read as Off");
+        assert_eq!(external.key, "/Videos/m1/m1/Subtitles/0/0/Stream.srt");
+        assert_eq!(crate::metadata::stream_index_of(external.id), Some(0));
+        assert_eq!((versions[0].audio[0].id, versions[0].subs[1].id), (2, 3), "the rest keep their number");
+        assert_eq!(crate::metadata::stream_index_of(0), None, "no track names no stream");
+        assert_eq!(crate::metadata::stream_index_of(-1), None);
+    }
 
     /// The extras shelf reads Jellyfin's own kind names into the app's subtypes, and an extra with
     /// no media source still plays by its item id.
