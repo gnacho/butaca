@@ -72,6 +72,10 @@ pub(crate) struct Countdown {
     /// because `tick` runs every frame and would otherwise re-arm the countdown the very next one.
     /// Cleared when the segment ends, so the next episode's credits get their own chance.
     cancelled: bool,
+    /// The last countdown was refused, and none has armed since. Unlike `cancelled` it outlives
+    /// the segment: a credits marker can stop short of the end of the file, and the end of the
+    /// stream still has to honour the refusal ([`Self::continues_at_end`]).
+    refused: bool,
 }
 
 /// Whether this owns the control row this frame. The precedence itself lives in ONE place —
@@ -100,7 +104,8 @@ pub(crate) fn tick(&mut self, slot: crate::ui::player_hud::ControlSlot, now: u32
     if !is_shown(slot) {
         // segment over (or the queue emptied): drop the deadline AND the cancel latch, so the
         // next episode's credits arm normally instead of inheriting this one's refusal
-        self.reset();
+        self.deadline = 0;
+        self.cancelled = false;
         return;
     }
     if auto && self.deadline == 0 && !self.cancelled {
@@ -110,6 +115,7 @@ pub(crate) fn tick(&mut self, slot: crate::ui::player_hud::ControlSlot, now: u32
             None => COUNTDOWN_MS,
         };
         self.deadline = now.wrapping_add(wait).max(1);
+        self.refused = false;
     }
 }
 }
@@ -142,6 +148,13 @@ impl Countdown {
 pub(crate) fn cancel(&mut self) {
     self.deadline = 0;
     self.cancelled = true;
+    self.refused = true;
+}
+
+/// Does the end of the stream start the next episode? Only when the user's setting says so and
+/// they have not just turned the countdown down. Otherwise the player closes, as after a film.
+pub(crate) fn continues_at_end(&self, auto: bool) -> bool {
+    auto && !self.refused
 }
 
 /// True while the countdown is running (drives holding the HUD up, so the timer is never invisible).
@@ -191,8 +204,7 @@ pub(crate) fn take(&mut self, ps: &crate::route::PlaybackSession) -> Option<UpNe
 /// Per-session reset — a new playback must not inherit the previous episode's countdown OR its
 /// cancel latch.
 pub(crate) fn reset(&mut self) {
-    self.deadline = 0;
-    self.cancelled = false;
+    *self = Self::default();
 }
 }
 
@@ -417,6 +429,37 @@ mod tests {
         c.tick(credits, 70_000, true, None);
         assert!(c.armed(), "the automatic policy is what arms it");
         assert!(c.expired(80_000));
+    }
+
+    /// The end of the stream reads the same two answers the countdown does: the setting, and
+    /// whether this playback's countdown was turned down.
+    #[test]
+    fn the_end_of_the_stream_honours_the_setting_and_a_refusal() {
+        use crate::ui::player_hud::ControlSlot;
+        let credits = ControlSlot::UpNext(crate::metadata::Marker {
+            kind: crate::metadata::MarkerKind::Credits,
+            start_ms: 0,
+            end_ms: 60_000,
+            final_seg: true,
+        });
+        let mut up = Countdown::default();
+        assert!(up.continues_at_end(true), "a file too short for the card still goes on");
+        assert!(!up.continues_at_end(false), "ask and off never start an episode by themselves");
+
+        up.tick(credits, 1_000, true, Some(5_000));
+        assert!(up.armed() && up.continues_at_end(true));
+        up.cancel();
+        assert!(!up.continues_at_end(true));
+        // the credits marker ends before the file does
+        up.tick(ControlSlot::Discs { next: true }, 2_000, true, Some(4_000));
+        assert!(!up.continues_at_end(true), "Cancel holds to the end of the file");
+        // seeking back and letting a second countdown run is a new answer
+        up.tick(credits, 3_000, true, Some(5_000));
+        assert!(up.armed() && up.continues_at_end(true));
+
+        up.cancel();
+        up.reset();
+        assert!(up.continues_at_end(true), "the next playback starts clean");
     }
 
     /// The overlay term, which no focus state can stand in for: an open panel never moves the ring,
