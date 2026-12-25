@@ -64,8 +64,8 @@ fn wrap(s: &str, max: usize) -> Vec<String> {
 ///
 /// TWO producers, one renderer: an external (sidecar) selection is asked first — it is no
 /// demuxer track, so `desired_sub_idx` is -1 while one is up and the embedded store answers
-/// nothing — then the embedded cue store. `transcoding` silences the sidecar, because a
-/// transcode BURNS the selection into the picture and drawing it too would double the line.
+/// nothing; then the embedded cue store. `transcoding` admits the text of an EMBEDDED track the
+/// server extracted: a transcode's stream carries no subtitles, a direct play already has them.
 pub(crate) fn draw_subtitles(hud_up: bool, transcoding: bool) {
     let now_ns = crate::player::playpos_ns();
     // the sidecar is looked up on the SUBTITLE clock (the playhead less the viewer's timing
@@ -2135,15 +2135,15 @@ pub(crate) fn draw_hud(
         let mut bar = Playbar::live(ps, busy, focus, row.since_play_ms(now), now, meta.playing_chapters());
         // Trickplay preview (issue #463): asked for while the playhead is a live scrub, answered
         // from a worker, drawn only when the still on the GPU is the one THIS position maps to.
-        // The signed-in Jellyfin client is the only server whose sheets can be addressed here, and
-        // the media source is the item id in every single-version item.
+        // The signed-in Jellyfin client is the only server whose sheets can be addressed here.
         if bar.scrubbing
             && crate::jellyfin::client().is_some()
             && crate::route::cur_sid(ps) == crate::jellyfin::SERVER_ID
         {
             let item = crate::route::cur_rk(ps);
             let ms = (bar.pos_ns / 1_000_000).max(0);
-            let seq = crate::ui::trickplay_preview::request(&item, &item, ms);
+            let source = crate::route::cur_media_source_id(ps);
+            let seq = crate::ui::trickplay_preview::request(&item, &source, ms);
             crate::ui::trickplay_preview::prepare();
             bar.preview = crate::ui::trickplay_preview::texture_for(seq);
         }
