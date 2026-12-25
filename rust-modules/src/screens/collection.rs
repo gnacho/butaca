@@ -833,6 +833,9 @@ impl<H: ContentLike + CollectionLike> Screen<H> for CollectionScreen {
         // the Favourites page wears no disc: it is a root, not a page you left
         (!self.id.is_listing()).then(crate::ui::widgets::back_control_frame)
     }
+    fn settings_control(&self) -> Option<crate::ui::Rect> {
+        (!self.id.is_listing()).then_some(crate::ui::detail_layout::SETTINGS_DISC)
+    }
     fn prepare(&mut self, _budget: &mut crate::ui::frame::Budget, _cx: &Cx<'_, H>) {}
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, H>) {
         let p = f.painter.alpha(f.page_alpha);

@@ -1372,7 +1372,7 @@ pub(crate) const HEADER_SETTINGS: u32 = 0x4000_0203;
 /// The shared bar's Settings gear (owner, 2026-12-16: "buscador junto con ajustes"): a strip
 /// control at the same stable-id namespace as its pills, inside the block the library row keeps
 /// free (7 is its Back mark, 16.. its own tabs).
-pub(crate) const CHROME_SETTINGS_ELEM: u32 = crate::ui::dispatch::STRIP_BASE + 8;
+pub(crate) const CHROME_SETTINGS_ELEM: u32 = crate::ui::dispatch::SETTINGS_KEY;
 
 const _: () = assert!(
     HEADER_CRUMB == crate::ui::table_screen::CRUMB_ELEM

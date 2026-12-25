@@ -292,6 +292,13 @@ pub trait Screen<H: Host>: Machine<H, Ev = ScreenEvent<H>> + Focusable<H> {
     fn back_control(&self, _cx: &Cx<'_, H>) -> Option<Rect> {
         None
     }
+    /// Where a page without the shared bar draws its own Settings disc under
+    /// `dispatch::SETTINGS_KEY`. The dispatcher puts it in the Back control's group, so it is a
+    /// stop only where [`Self::back_control`] is one. A disc that is only drawn and published as a
+    /// pointer stop never lights: the engine repairs a focus key no group holds.
+    fn settings_control(&self) -> Option<Rect> {
+        None
+    }
     /// RENDER resources only.
     fn prepare(&mut self, b: &mut Budget, cx: &Cx<'_, H>);
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, H>);
