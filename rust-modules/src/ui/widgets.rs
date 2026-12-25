@@ -863,7 +863,7 @@ pub(crate) fn draw_watched_disc(p: Painter, card: Rect, s: f32) {
     let glyph = d * 0.56;
     crate::ui::icons::draw(p, crate::ui::icons::Icon::Check,
         Rect::new(disc.x + (d - glyph) * 0.5, disc.y + (d - glyph) * 0.5, glyph, glyph),
-        theme::ACCENT_INK);
+        theme::ink_on_accent());
 }
 
 /// The same three states asked as the **write-verb** question: which ends of the watch range can

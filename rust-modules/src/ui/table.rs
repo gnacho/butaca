@@ -1376,12 +1376,12 @@ impl TableView {
             if self.radio {
                 let d = 26.0f32;
                 let ring = Rect::new(content_x + (CHECK_W - d) * 0.5, cyc - d * 0.5, d, d);
-                let rim = if row.checked { theme::ACCENT } else { theme::with_a(base, 0.55) };
+                let rim = if row.checked { theme::accent() } else { theme::with_a(base, 0.55) };
                 p.rring(ring, d * 0.5, 2.5, rim);
                 if row.checked {
                     let dot = 12.0f32;
                     let r = Rect::new(ring.x + (d - dot) * 0.5, ring.y + (d - dot) * 0.5, dot, dot);
-                    p.rrect(r, dot * 0.5, dot * 0.5, theme::ACCENT);
+                    p.rrect(r, dot * 0.5, dot * 0.5, theme::accent());
                 }
             }
             let lead = if self.radio {
@@ -1396,7 +1396,7 @@ impl TableView {
                 let cr = Rect::new(content_x + (CHECK_W - cs) * 0.5, cyc - cs * 0.5, cs, cs);
                 // The ACTIVE option's tick is the accent's ink at rest (2026-12-14): selection is
                 // violet, focus is the lavender plate; on the plate it takes the row's own ink.
-                let tick = if row.checked && !focused { theme::ACCENT_TEXT } else { base };
+                let tick = if row.checked && !focused { theme::accent_text() } else { base };
                 crate::ui::icons::draw(p, li, cr, tick);
             }
             // trailing accessory (SVG)
