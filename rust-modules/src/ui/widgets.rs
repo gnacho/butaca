@@ -7689,10 +7689,19 @@ fn control_rim(
     ground: ControlGround,
 ) {
     let (rim, top, w) = control_rim_spec(focused, ground);
+    let outline = face_outline(r);
+    if focused {
+        // Two passes: the shader ADDS a rim to its fill, which is right for a white sheen and wrong
+        // for a hue. Over the video film (translucent white) the accent saturated to white.
+        const NONE: [f32; 4] = [0.0; 4];
+        p.face_rimmed(r, rad, outline.as_ref(), top_face, body_face, NONE, 0.0, 0.0, None);
+        p.face_rimmed(r, rad, outline.as_ref(), NONE, NONE, rim, top, w, None);
+        return;
+    }
     p.face_rimmed(
         r,
         rad,
-        face_outline(r).as_ref(),
+        outline.as_ref(),
         top_face,
         body_face,
         rim,
@@ -8036,19 +8045,25 @@ impl Button {
         content_run(sz, icon, advance, trailing).w + BTN_PILL_AIR
     }
 
-    /// Turn the pill into its own countdown: `frac` of its width is filled with
-    /// [`theme::CONTROL_SPENT_FILL`], the rest with the button's normal face, so time reads as a
-    /// sweep across the control itself instead of a separate rail beside it.
+    /// Turn the pill into its own countdown: `frac` of its width is filled with the accent the
+    /// install picked, the rest with the button's normal face, so time reads as a sweep across the
+    /// control itself instead of a separate rail beside it.
     ///
     /// **Progress and focus are separate channels, deliberately.** The first version drew the
     /// filled part as the FOCUSED face and the rest as the idle one, which collapsed the two: a
     /// focused counting button was pixel-identical to an unfocused idle one at t=0, and the label's
     /// ink flipped at the sweep line — bisecting a word with a hard edge, which from a couch reads
     /// as a torn glyph atlas rather than a timer. Now the face is drawn once, at its true focus
-    /// state, and only the FILL BEHIND the label changes — the ink never inverts.
+    /// state, and only the FILL BEHIND the label changes. The ink holds too, except over the light
+    /// accents (lime, amber), where white cannot be read: see [`Button::sweep`].
     pub fn progress(mut self, frac: f32) -> Self {
         self.progress = Some(frac);
         self
+    }
+
+    /// The countdown sweep's `(fill, ink)`: the accent, and the ink that reads on it.
+    fn sweep() -> ([f32; 4], [f32; 4]) {
+        (theme::accent(), theme::ink_on_accent())
     }
 
     /// The pill's filled background, including the countdown sweep when one is set. Takes the rect
@@ -8092,7 +8107,7 @@ impl Button {
         // sweep is drawn to the same OUTLINE with no edge of its own: a stadium here would spill
         // outside the capsule at the ends, which is precisely where a countdown is watched.
         p.clip(Rect::new(b.x, b.y, w, b.h));
-        let spent = face.spent;
+        let (spent, _) = Self::sweep();
         p.face_rimmed(
             b,
             rad,
@@ -8176,7 +8191,24 @@ impl View for Button {
                 ink,
             );
         }
-        p.text(self.label, gl + run.label, ty, self.sz, ink, 0, 1); // left-aligned after the icon
+        let (_, sweep_ink) = Self::sweep();
+        match self.progress {
+            Some(frac) if sweep_ink != ink => {
+                // Split at the same x the plate splits at, so each half stands on its own fill.
+                let b = face_box(r);
+                let w = b.w * frac.clamp(0.0, 1.0);
+                for (x, w, ink) in [(b.x, w, sweep_ink), (b.x + w, b.w - w, ink)] {
+                    if w > 0.0 {
+                        p.clip(Rect::new(x, b.y, w, b.h));
+                        p.text(self.label, gl + run.label, ty, self.sz, ink, 0, 1);
+                        p.clip_clear();
+                    }
+                }
+            }
+            _ => {
+                p.text(self.label, gl + run.label, ty, self.sz, ink, 0, 1); // left-aligned after the icon
+            }
+        }
         if let (Some(acc), Some((at, sz))) = (self.trailing, run.trailing) {
             crate::ui::icons::draw(
                 p,
