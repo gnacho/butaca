@@ -101,7 +101,7 @@ impl Links {
         self.lines().flat_map(|l| &l.chips).filter_map(|c| c.elem)
     }
 
-    /// The first link of the first line: what DOWN lands on from the action row.
+    /// The first link of the first line: what DOWN lands on from the action row of a page with no shelf.
     pub(super) fn first(&self) -> Option<u32> {
         self.stops().next()
     }
@@ -109,13 +109,6 @@ impl Links {
     /// The first link of the last line: what UP lands on from the shelf below.
     pub(super) fn last_line_head(&self) -> Option<u32> {
         self.lines().rev().find_map(Line::head)
-    }
-
-    /// Whether the item links into the CATALOGUE and not only to its credits. The people are also
-    /// on the cast shelf right below, so a band of nothing but credits is not worth a step on the
-    /// way down; a genre, a studio or a tag is only reachable here.
-    pub(super) fn opens_catalogue(&self) -> bool {
-        self.stops().any(|e| !(DIRECTOR_ELEM_BASE..STUDIO_ELEM_BASE).contains(&e))
     }
 
     /// One arrow inside the bands: along a line, or to the nearest chip of the next line. `None`

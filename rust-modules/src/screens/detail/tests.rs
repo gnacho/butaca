@@ -1452,7 +1452,21 @@ fn a_shows_hero_still_outranks_every_other_art() {
 }
 
 #[test]
-fn a_long_synopsis_keeps_the_first_section_one_region_gap_below_the_buttons() {
+fn the_page_opens_on_the_hero_alone_with_no_slice_of_the_first_shelf() {
+    let sid = ServerId::UNSET;
+    let measure = crate::ui::fixture::FixtureMeasure;
+    for d in [linked_film(sid, "show"), detail(sid, "show")] {
+        let _guard = install(d);
+        let screen = bare(&_guard, sid, "show");
+        assert!(screen.hero_chain(&measure, test_store().view()).foot() + theme::space::XL < crate::ui::consts::SCR_H,
+            "a hero short enough to leave room under it");
+        assert!(screen.content_top(&measure, test_store().view()) >= crate::ui::consts::SCR_H);
+        clear();
+    }
+}
+
+#[test]
+fn a_long_synopsis_never_runs_into_the_first_section() {
     let sid = ServerId::UNSET;
     let mut d = detail(sid, "show");
     d.summary = "A long synopsis whose wrapped lines make the hero taller. ".repeat(20);
@@ -1468,10 +1482,10 @@ fn a_long_synopsis_keeps_the_first_section_one_region_gap_below_the_buttons() {
     let detail = screen.detail(test_store().view()).unwrap();
     let chain = screen.hero_chain(&crate::ui::fixture::FixtureMeasure, test_store().view());
     // The flow starts at the hero's FOOT — the poster, the prose or the cast line, whichever is
-    // lowest — never at the action row, which is one line near the top of the column now.
+    // lowest, never at the action row, and never above the fold.
     assert_eq!(
         screen.section_top(1, detail, &crate::ui::fixture::FixtureMeasure),
-        chain.foot() + theme::space::XL
+        (chain.foot() + theme::space::XL).max(crate::ui::consts::SCR_H)
     );
     assert_eq!(screen.content_top(&crate::ui::fixture::FixtureMeasure, test_store().view()), screen.section_top(1, detail, &crate::ui::fixture::FixtureMeasure));
     clear();

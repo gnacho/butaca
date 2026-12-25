@@ -1028,7 +1028,9 @@ impl DetailScreen {
         // column puts the buttons above the prose, so the last hero row can be the synopsis or the
         // cast line. `HeroChain::foot` is that answer, in one place.
         let hero_foot = chain.foot();
-        let content_top = hero_foot + theme::space::XL;
+        // And never above the fold: the page opens on the hero alone, with no slice of the first
+        // shelf cut off along the bottom edge.
+        let content_top = (hero_foot + theme::space::XL).max(crate::ui::consts::SCR_H);
         let (sections, n) = self.sections(Some(d));
         let live = &sections[..n];
         let mut top = [0.0f32; section::SLOTS];
@@ -1561,12 +1563,10 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
         let Some(located) = self.locate(key.elem, meta).filter(|l| self.valid(*l, meta, cx.measure)) else {
             return Step::Edge;
         };
-        // **The two ways onto the linked facts.** UP from any card of the first shelf lands on the
-        // line right above it. DOWN from the action row lands on their first link when the item has
-        // one into the CATALOGUE (a genre, a studio, a tag), or when there is no shelf to go to. A
-        // band of nothing but credits is stepped over on the way down: the same people are on the
-        // cast shelf it would delay. Answered here rather than as a `Link` because this is the only
-        // place with a `Cx` to ask the item, and the step is conditional on WHICH shelf is first.
+        // **The ways onto the linked facts.** UP from any card of the first shelf lands on the line
+        // right above it. DOWN from the action row scrolls the page to that shelf and does not stop
+        // at the links, unless there is no shelf to go to. Answered here rather than as a `Link`
+        // because this is the only place with a `Cx` to ask the item.
         let links = self.links(meta, cx.measure);
         let first_shelf = self.first_section_group(meta);
         // The season column and the episode list are vertical and side by side: UP inside either is
@@ -1580,7 +1580,7 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
             links.last_line_head()
         } else if dir == Dir::Down
             && matches!(located, Located::Hero(_))
-            && (first_shelf.is_none() || links.opens_catalogue())
+            && first_shelf.is_none()
         {
             links.first()
         } else {
