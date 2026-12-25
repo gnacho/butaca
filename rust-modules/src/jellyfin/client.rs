@@ -1076,9 +1076,11 @@ impl JfClient {
     /// or whatever host the provider named. Sending this client's credentials there would leak the
     /// household's token to a third party, so the absolute arm sends no headers at all — it is a
     /// plain public GET, which is exactly what the provider's own client does.
-    pub(crate) fn get_bytes(&self, built_path: &str) -> Option<Vec<u8>> {
+    ///
+    /// The error is the status the server refused with, `None` when nothing answered.
+    pub(crate) fn get_bytes(&self, built_path: &str) -> Result<Vec<u8>, Option<i32>> {
         if let Some((origin, path)) = absolute_http_url(built_path) {
-            let reply = http::request(&origin, path, http::Method::Get, &[], None)?;
+            let reply = http::request(&origin, path, http::Method::Get, &[], None).ok_or(None)?;
             let ok = reply.ok();
             // **One line per provider fetch, and it is the only evidence there is.** The tiles of
             // *Edit images* have no other read-out: a failed fetch reaches the log as `net: curl
@@ -1091,10 +1093,10 @@ impl JfClient {
                 reply.status,
                 reply.body.len()
             ));
-            return ok.then_some(reply.body);
+            return if ok { Ok(reply.body) } else { Err(Some(reply.status)) };
         }
-        let reply = http::request(&self.origin, built_path, http::Method::Get, &[], None)?;
-        reply.ok().then_some(reply.body)
+        let reply = http::request(&self.origin, built_path, http::Method::Get, &[], None).ok_or(None)?;
+        if reply.ok() { Ok(reply.body) } else { Err(Some(reply.status)) }
     }
 
     /// One authed GET whose body is bytes, not JSON: a trickplay sprite sheet, a
@@ -2404,7 +2406,7 @@ mod tests {
         client.authenticate_by_name("demo", "").unwrap();
 
         let url = format!("http://127.0.0.1:{}/t/p/w300/a.jpg", target.port);
-        assert_eq!(client.get_bytes(&url).as_deref(), Some(b"JPEGBYTES".as_slice()));
+        assert_eq!(client.get_bytes(&url).as_deref(), Ok(b"JPEGBYTES".as_slice()));
 
         let reqs = target.finish();
         assert_eq!(reqs.len(), 1);

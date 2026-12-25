@@ -237,6 +237,9 @@ impl Pslot {
 /// plaintext window, which is over within a second — and the cap keeps a server that is really
 /// down from being asked more than twice a minute per tile.
 fn retry_backoff(attempts: u8) -> Duration {
+    if attempts == REFUSED {
+        return Duration::from_secs(600);
+    }
     let secs = 1u64 << attempts.saturating_sub(1).min(5);
     Duration::from_secs(secs.min(30))
 }
@@ -359,9 +362,23 @@ fn invalidate_due_evictions(slots: &mut [Pslot; PT_CAP], now: u32) {
     }
 }
 
-/// Park one transient result and request the draw that assigns its main-thread deadline.
-fn park_retry(s: &mut Pslot) {
-    s.attempts = s.attempts.saturating_add(1);
+/// [`Pslot::attempts`] of a picture the server said it does not have. It is asked for again after
+/// minutes rather than never, because a logo's address does not change when one is added.
+const REFUSED: u8 = u8::MAX;
+
+/// Is this answer about the picture itself? Anything else (no answer, a 401, a 5xx) can change on
+/// its own and keeps the short ladder.
+fn is_refusal(status: Option<i32>) -> bool {
+    matches!(status, Some(400 | 404 | 410))
+}
+
+/// Park one failed fetch and request the draw that assigns its main-thread deadline.
+fn park_retry(s: &mut Pslot, refused: bool) {
+    s.attempts = match s.attempts {
+        _ if refused => REFUSED,
+        REFUSED => 1,
+        n => (n + 1).min(REFUSED - 1),
+    };
     s.retry_at = None;
     s.retry_wake_sent = false;
     s.state = P_RETRY;
@@ -1344,7 +1361,7 @@ fn warn_fetch_failed(srv: ServerId, cause: ArtFail) {
     // the one that flipped the bit may write the line.
     if word.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
         crate::log(&format!(
-            "posters: art fetch FAILED on server {} - {} (permanent responses are final; transient failures retry with backoff while the tile is on screen; further ones like this are silent)",
+            "posters: art fetch FAILED on server {} - {} (asked again while the tile is on screen, after minutes when the server has no such picture; further ones like this are silent)",
             srv.raw(),
             cause.why()
         ));
@@ -1400,6 +1417,7 @@ fn poster_worker() {
         let mut px: *mut std::os::raw::c_uchar = std::ptr::null_mut();
 
         let mut transient = false;
+        let mut refused = false;
         // The Jellyfin slot fetches through ITS client: the key was built by `image_path` and is
         // already a complete token-bearing path, which is what `get_bytes` dials as-is. The
         // installed-client guard is `built_key`'s: slot 0 alone must not pick this arm (a host
@@ -1411,15 +1429,16 @@ fn poster_worker() {
         if jellyfin_slot {
             match crate::jellyfin::client() {
                 Some(client) => match client.get_bytes(&key_s) {
-                    Some(b) if !b.is_empty() => {
+                    Ok(b) if !b.is_empty() => {
                         px = img::img_decode_rgba(b.as_ptr(), b.len() as c_int, &mut w, &mut h);
                     }
-                    Some(_) => {
+                    Ok(_) => {
                         transient = true;
                         warn_fetch_failed(srv, ArtFail::Empty);
                     }
-                    None => {
+                    Err(status) => {
                         transient = true;
+                        refused = is_refusal(status);
                         warn_fetch_failed(srv, ArtFail::NoResponse);
                     }
                 },
@@ -1445,7 +1464,7 @@ fn poster_worker() {
                     s.state = P_DECODED;
                     true
                 } else {
-                    if transient && cache_gen == crate::imgcache::generation() { park_retry(s); }
+                    if transient && cache_gen == crate::imgcache::generation() { park_retry(s, refused); }
                     else { s.state = P_FAILED; }
                     false
                 }
@@ -2782,12 +2801,29 @@ mod tests {
             ..Pslot::ZERO
         };
 
-        park_retry(&mut s);
+        park_retry(&mut s, false);
 
         assert_eq!(s.state, P_RETRY);
         assert_eq!(s.attempts, 3);
         assert_eq!(s.retry_at, None, "only a draw may read the loop clock and schedule");
         assert_eq!(crate::ui::idle::take_local_damage(), 1);
+    }
+
+    /// A picture the server does not have is left alone for minutes, not asked for every half
+    /// minute while its card is on screen. A television that lost the network still recovers fast.
+    #[test]
+    fn a_missing_picture_waits_far_longer_than_a_lost_connection() {
+        let _g = crate::testlock::serial();
+        assert!([400, 404, 410].iter().all(|s| is_refusal(Some(*s))));
+        assert!(![None, Some(401), Some(429), Some(503)].iter().any(|s| is_refusal(*s)));
+        let mut s = Pslot { state: P_LOADING, attempts: REFUSED - 1, ..Pslot::ZERO };
+        park_retry(&mut s, false);
+        assert_eq!(retry_backoff(s.attempts), Duration::from_secs(30), "the ladder never becomes a refusal");
+        park_retry(&mut s, true);
+        assert_eq!(retry_backoff(s.attempts), Duration::from_secs(600));
+        park_retry(&mut s, false);
+        assert_eq!(retry_backoff(s.attempts), Duration::from_secs(1));
+        crate::ui::idle::reset_for_test();
     }
 
     /// **The test the whole prefetch rests on.** `Touch::Warm` writes `use_ = 0` and a frame stamp

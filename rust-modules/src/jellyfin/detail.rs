@@ -260,10 +260,6 @@ fn extras_from_dto(items: Vec<BaseItemDto>) -> Vec<Extra> {
         })
         .collect()
 }
-/// The date part of Jellyfin's ISO timestamp — the only part the UI draws ("1976-11-12").
-fn date_part(iso: &str) -> String {
-    iso.split('T').next().unwrap_or(iso).to_string()
-}
 
 /// The detail record itself. Field by field the same meaning as `metadata::fetch_detail`'s
 /// mapping; where Jellyfin simply does not have the datum the field gets its honest zero and a
@@ -320,7 +316,7 @@ fn detail_from_dto(it: &BaseItemDto, sid: ServerId) -> Detail {
         aired: it
             .premiere_date
             .as_deref()
-            .map(date_part)
+            .map(crate::ui::fmt::day_of)
             .unwrap_or_default(),
         dur_ms: it.run_time_ticks.unwrap_or(0) / 10_000,
         resume_ms,
@@ -732,7 +728,7 @@ fn episode_from_dto(it: &BaseItemDto) -> Episode {
         aired: it
             .premiere_date
             .as_deref()
-            .map(date_part)
+            .map(crate::ui::fmt::day_of)
             .unwrap_or_default(),
         dur_ms: it.run_time_ticks.unwrap_or(0) / 10_000,
         thumb: match it.image_tags.get("Primary") {
