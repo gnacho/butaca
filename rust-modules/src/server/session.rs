@@ -549,6 +549,10 @@ pub struct Session {
     /// segment (credits detection is a server feature). Skipped on write while at its default.
     #[serde(default, deserialize_with = "de_soft_up_next_window", skip_serializing_if = "Option::is_none")]
     pub(crate) up_next_window_s: Option<i64>,
+    /// Episodes that may start by themselves with nobody at the remote before the Up Next card
+    /// asks. `0` never asks, and is the omission. See [`STILL_WATCHING_STEPS`].
+    #[serde(default, deserialize_with = "de_soft_u8", skip_serializing_if = "is_zero_u8")]
+    pub(crate) still_watching: u8,
     /// **What a server-marked intro or credits segment does when the playhead reaches it**
     /// (issue #370): `Ask` puts the Skip control up and waits, `Auto` takes it without drawing it.
     /// Skipped on write while `Ask`, so a session persisted before the field existed round-trips
@@ -697,6 +701,8 @@ struct CanonicalSessionPreferences {
     up_next_policy: UpNextPolicy,
     #[serde(default, deserialize_with = "de_soft_up_next_window", skip_serializing_if = "Option::is_none")]
     up_next_window_s: Option<i64>,
+    #[serde(default, deserialize_with = "de_soft_u8", skip_serializing_if = "is_zero_u8")]
+    still_watching: u8,
     #[serde(default, deserialize_with = "de_soft_marker_policy", skip_serializing_if = "MarkerPolicy::is_ask")]
     marker_policy: MarkerPolicy,
     /// #297: the Library's opt-in Recently Added shelf. Absent means off.
@@ -759,6 +765,7 @@ impl Default for CanonicalSessionPreferences {
             accent_index: 0,
             up_next_policy: UpNextPolicy::default(),
             up_next_window_s: None,
+            still_watching: 0,
             marker_policy: MarkerPolicy::default(),
             show_recently_added: false,
             auto_sign_in: false,
@@ -819,6 +826,7 @@ fn split_public(session: &Session) -> Result<crate::storage::state::PublicPayloa
         accent_index: session.accent_index,
         up_next_policy: session.up_next_policy,
         up_next_window_s: session.up_next_window_s,
+        still_watching: session.still_watching,
         marker_policy: session.marker_policy,
         show_recently_added: session.show_recently_added,
         auto_sign_in: session.auto_sign_in,
@@ -901,6 +909,7 @@ pub(crate) fn join_canonical(
         accent_index: preferences.accent_index,
         up_next_policy: preferences.up_next_policy,
         up_next_window_s: preferences.up_next_window_s,
+        still_watching: preferences.still_watching,
         marker_policy: preferences.marker_policy,
         show_recently_added: preferences.show_recently_added,
         auto_sign_in: preferences.auto_sign_in,
@@ -943,6 +952,7 @@ fn public_session(public: &crate::storage::state::PublicPayload) -> Session {
         accent_index: preferences.accent_index,
         up_next_policy: preferences.up_next_policy,
         up_next_window_s: preferences.up_next_window_s,
+        still_watching: preferences.still_watching,
         marker_policy: preferences.marker_policy,
         show_recently_added: preferences.show_recently_added,
         auto_sign_in: preferences.auto_sign_in,
@@ -1131,6 +1141,8 @@ impl MarkerPolicy {
 /// tenth of the runtime (owner, 2026-12-14). Ten is also the auto-advance countdown itself, so
 /// the button's fill and the episode's end land together. The value the file omits is this one.
 pub(crate) const UP_NEXT_WINDOW_DEFAULT_S: i64 = 10;
+/// The steps of [`Session::still_watching`], in episodes: the ones the official clients offer.
+pub(crate) const STILL_WATCHING_STEPS: [u8; 4] = [2, 3, 5, 8];
 /// The clamp the picker and the writer both obey: below it the card is a flash, above it the card
 /// covers a short episode.
 pub(crate) const UP_NEXT_WINDOW_MIN_S: i64 = 5;
@@ -2213,6 +2225,17 @@ impl Session {
     /// The configured window, or the default where none was written.
     pub(crate) fn up_next_window_s(&self) -> i64 {
         self.up_next_window_s.unwrap_or(UP_NEXT_WINDOW_DEFAULT_S)
+    }
+
+    /// The configured step, or `0` (never ask) for anything that is not one of them.
+    pub(crate) fn still_watching(&self) -> u8 {
+        if STILL_WATCHING_STEPS.contains(&self.still_watching) { self.still_watching } else { 0 }
+    }
+
+    pub(crate) fn with_still_watching(&self, episodes: u8) -> Self {
+        let mut next = self.clone();
+        next.still_watching = episodes;
+        next
     }
 
     /// Writing the default clears the key instead of storing it, so "never configured" and
@@ -5190,6 +5213,19 @@ mod up_next_preference_tests {
         })).unwrap();
         assert_eq!((back.text_scale, back.card_labels, back.backdrop_blur, back.show_clock),
             (Some(2), Some(2), false, false), "the canonical preferences object carries them");
+    }
+
+    #[test]
+    fn still_watching_is_off_by_default_and_round_trips() {
+        for value in [serde_json::json!({}), serde_json::json!({"still_watching": "soon"}), serde_json::json!({"still_watching": 4})] {
+            let session: Session = serde_json::from_value(value).unwrap();
+            assert_eq!(session.still_watching(), 0);
+        }
+        let encoded = serde_json::to_value(Session::default()).unwrap();
+        assert!(!encoded.as_object().unwrap().contains_key("still_watching"));
+        let encoded = serde_json::to_value(Session::default().with_still_watching(3)).unwrap();
+        let round: Session = serde_json::from_value(encoded).unwrap();
+        assert_eq!(round.still_watching(), 3);
     }
 
     #[test]
