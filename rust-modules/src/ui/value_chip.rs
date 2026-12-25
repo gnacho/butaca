@@ -39,17 +39,13 @@ impl<'a> ValueChip<'a> {
 
 impl View for ValueChip<'_> {
     fn draw(&self, _: &Env, p: Painter) {
-        // Focus is the lavender plate and its rim (2026-12-14), the same face as every other
-        // control; the violet fill it used read as "this filter is active".
-        let (fill, value_ink, name_ink) = if self.focused {
-            (theme::FOCUS_PLATE, theme::TEXT_PRIMARY, theme::TEXT_SECONDARY)
-        } else {
-            (theme::CONTROL_IDLE_FILL, theme::CONTROL_IDLE_INK, theme::TEXT_SECONDARY)
-        };
+        // Focus is the accent ring over the resting plate (#629), as on every other control.
+        let value_ink = if self.focused { theme::TEXT_PRIMARY } else { theme::CONTROL_IDLE_INK };
+        let (fill, name_ink) = (theme::CONTROL_IDLE_FILL, theme::TEXT_SECONDARY);
         let r = self.rect;
         p.rrect(r, r.h * 0.5, r.h * 0.5, fill);
         if self.focused {
-            p.rring(r, r.h * 0.5, theme::FOCUS_RIM_W, theme::FOCUS_RIM);
+            crate::ui::widgets::focus_ring(p, r, r.h * 0.5);
         }
         let y = crate::text::text_vcenter_y(theme::size::LABEL, 1, r.y + r.h * 0.5);
         let mut x = r.x + PAD;

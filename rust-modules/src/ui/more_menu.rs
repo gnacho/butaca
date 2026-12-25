@@ -219,7 +219,7 @@ impl MoreMenuState {
             .translate(0.0, 16.0 * (1.0 - appear));
         let r = self.panel_rect();
         p.rect(r, 24.0, theme::panel_top(), theme::panel_bot(), 0.0);
-        self.table.draw(p, r, measure);
+        self.table.draw_over_video(p, r, measure);
     }
 }
 

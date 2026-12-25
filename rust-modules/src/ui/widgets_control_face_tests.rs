@@ -471,11 +471,9 @@ fn the_ground_reaches_the_standalone_pill_and_stops_at_a_segment() {
         pill(ControlGround::Unkeyed, false).0,
         Some(theme::CONTROL_IDLE_FILL_UNKEYED)
     );
-    assert_eq!(
-        pill(ControlGround::Keyed, true),
-        pill(ControlGround::Unkeyed, true),
-        "this standalone tab has no ambient palette input, so only its idle ground treatment moves"
-    );
+    for ground in [ControlGround::Keyed, ControlGround::Unkeyed] {
+        assert_eq!(pill(ground, true).0, pill(ground, false).0, "focus is the ring, not the face (#629)");
+    }
 
     let seg = |g: ControlGround, selected: bool| {
         TabPill::new(c"Season 1".as_ptr(), theme::size::BODY, f)
@@ -565,12 +563,12 @@ fn the_focus_cast_is_a_contact_and_a_pool_at_twice_the_css_blur() {
 }
 
 #[test]
-fn a_selected_player_tab_keeps_a_quiet_face_until_it_owns_focus() {
+fn a_selected_player_tab_keeps_its_quiet_face_under_focus() {
     let pill = || TabPill::new(c"Chapters".as_ptr(), theme::size::BODY, Rect::new(0.0, 0.0, 200.0, 64.0))
         .ground(ControlGround::Unkeyed).selected(true);
     let selected = pill().face();
     assert_eq!(selected, (Some(theme::TAB_PLATE_SELECTED), theme::TEXT_PRIMARY, 1.0));
     assert_ne!(selected.0, Some(crate::ui::ACCENT));
     let focused = pill().focused(true).face();
-    assert_eq!(focused, (Some(theme::FOCUS_PLATE), theme::TEXT_PRIMARY, 1.0));
+    assert_eq!(focused, selected, "the ring says focus, the face still says selected");
 }

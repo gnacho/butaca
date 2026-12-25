@@ -1130,16 +1130,23 @@ impl TableView {
         // **The second comp's focus plate is white at 16%** (`.sm-server.is-focused`, and the same
         // weight on its cards), not the violet `#7373cb` the app lit its menus with. One token for
         // every table in the app: a menu, a picker and a list all light the same way.
-        self.draw_with_selection_fill(p, frame, measure, theme::ROW_FOCUS_FILL);
+        // On a page the plate also wears the accent's edge (#629), like every focused control.
+        self.draw_with_selection(p, frame, measure, theme::ROW_FOCUS_FILL, true);
     }
 
-    /// Draw with an owner-supplied selected-row fill, keeping all other table states shared.
-    pub(crate) fn draw_with_selection_fill(
+    /// The same table over a playing film: the focused row is the plate alone, with no coloured edge
+    /// on a moving picture.
+    pub(crate) fn draw_over_video(&self, p: Painter, frame: Rect, measure: &dyn crate::ui::machine::Measure) {
+        self.draw_with_selection(p, frame, measure, theme::ROW_FOCUS_FILL, false);
+    }
+
+    fn draw_with_selection(
         &self,
         p: Painter,
         frame: Rect,
         measure: &dyn crate::ui::machine::Measure,
         selection_fill: [f32; 4],
+        edge: bool,
     ) {
         if self.n_rows() == 0 {
             Label::new(
@@ -1229,6 +1236,9 @@ impl TableView {
                 gp.rring(card, card_rad, CARD_RING_W, focus_ring);
             } else {
                 gp.rrect(pill, PILL_RAD, PILL_RAD, selection_fill);
+                if edge {
+                    gp.rring(pill, PILL_RAD, theme::CONTROL_FOCUS_W, theme::control_focus_ring());
+                }
             }
         }
 

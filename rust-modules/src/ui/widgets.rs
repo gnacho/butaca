@@ -5122,8 +5122,10 @@ impl TabPill {
                 (fill, ink, sm.max(fm))
             }
             None => match self.style {
-                TabStyle::Button if self.focused => {
-                    (Some(theme::FOCUS_PLATE), theme::TEXT_PRIMARY, 1.0)
+                // Focus is the accent ring [`control_rim`] draws; the face stays at rest (#629), so
+                // an ON toggle still says so while the remote is on it.
+                TabStyle::Button if self.focused && !self.selected => {
+                    (Some(self.ground.idle_fill()), theme::TEXT_PRIMARY, 1.0)
                 }
                 TabStyle::Button if self.selected && self.ground == ControlGround::Unkeyed => {
                     // Over video the selected tab keeps the quiet plated tint: accent ink on a

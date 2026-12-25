@@ -76,13 +76,13 @@ enum Located {
 // geometry constants — the shared person header, biography and compact Filmography action
 // -------------------------------------------------------------------------------------------
 
-const PORTRAIT_EXP: f32 = 320.0;
+/// 320 until the header moved below Back (#629): at 264 the first shelf still fits at rest.
+const PORTRAIT_EXP: f32 = 264.0;
 const PORTRAIT_BARE: f32 = 220.0;
 const PORTRAIT_RES: (std::os::raw::c_int, std::os::raw::c_int) = (300, 300);
-// The owner's reference mock, 2026-09-19: the portrait's top sits on the page's ordinary top
-// margin, not 42px below it — the header is the top of the page's content, not a band offset
-// from it.
-const HEADER_TOP: f32 = crate::ui::consts::MARGIN_Y;
+// Clear of the Back disc, which stands in the same corner. The mock of 2026-09-19 put the portrait
+// on the page's top margin, before the page drew a Back of its own, and the disc covered it (#629).
+const HEADER_TOP: f32 = crate::ui::consts::MARGIN_Y + crate::ui::widgets::BACK_DISC_D + theme::space::SM;
 const BAND_GAP: f32 = theme::space::XL;
 // The owner's reference mock, 2026-09-19: name→roles measures one rung tighter than the shipped
 // `LG` — the header reads as one tight block rather than a loose stack.
@@ -3311,6 +3311,12 @@ mod tests {
             link.from == ENTRY_GROUP && link.dir == Dir::Down && link.to == SHELF_GROUP[0]
         }));
         store.run(PersonCmd::Close);
+    }
+
+    #[test]
+    fn the_portrait_stands_clear_of_the_back_disc() {
+        let back = crate::ui::widgets::back_control_frame();
+        assert!(HEADER_TOP >= back.y + back.h);
     }
 
     #[test]
