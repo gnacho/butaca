@@ -948,6 +948,18 @@ impl JfClient {
         ))
     }
 
+    /// One page of the items carrying a tag. `tag` is ALREADY percent-encoded: it is the listing
+    /// id's own spelling of the name (`CollectionRef::tagged`).
+    pub(crate) fn tag_items(&self, tag: &str, types: &str, start: i64, limit: i64) -> Option<ItemsResult> {
+        let user_id = self.user_id()?;
+        self.get_json(&format!(
+            "/Users/{user_id}/Items?Recursive=true&IncludeItemTypes={types}&Tags={tag}\
+             &SortBy=SortName&SortOrder=Ascending&StartIndex={start}&Limit={limit}\
+             &Fields={}&EnableImageTypes=Primary,Backdrop",
+            Self::LISTING_FIELDS
+        ))
+    }
+
     pub(crate) fn collection_children(
         &self,
         boxset_id: &str,
@@ -1142,7 +1154,7 @@ impl JfClient {
     /// [`Self::LISTING_FIELDS`]. Jellyfin answers a single-item GET as the bare `BaseItemDto`
     /// (no envelope), which is why this has its own method rather than sharing `items_page`'s.
     const DETAIL_FIELDS: &'static str =
-        "MediaSources,Overview,Genres,People,Chapters,Taglines,ProductionLocations,OfficialRating,CommunityRating";
+        "MediaSources,Overview,Genres,Studios,Tags,People,Chapters,Taglines,ProductionLocations,OfficialRating,CommunityRating";
 
     /// One item's full record (`GET /Users/{uid}/Items/{id}`) — the detail page's main fetch,
     /// and also how a show borrows its hero episode's streams.

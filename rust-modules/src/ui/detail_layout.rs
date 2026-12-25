@@ -95,14 +95,12 @@ pub(crate) fn hero_art(kind: i32) -> Rect {
 /// band is exactly one `size::HERO` line and its HEAD is the poster's head.
 pub(crate) const TITLE_BAND_H: f32 = theme::size::HERO as f32;
 pub(crate) const TITLE_BOTTOM: f32 = HERO_TOP + TITLE_BAND_H;
-/// The cast and crew band, which is now a BAND under the facts row rather than a column beside the
-/// copy. A 560-wide column at the right edge was what capped the copy at 943: the two shared a
+/// The linked-facts band (director, writers, genres, studios) under the synopsis: a BAND rather than a
+/// column beside the copy. A 560-wide column at the right edge was what capped the copy at 943: the two shared a
 /// horizontal strip, so widening the text meant running under the names. Stacked, each gets the
 /// full measure and the page has no dead corner.
-pub(crate) const PEOPLE_W: f32 = HERO_TEXT_W;
-pub(crate) const PEOPLE_LEAD: f32 = 32.0;
-pub(crate) const PEOPLE_MAX_LINES: usize = 4;
-pub(crate) const PEOPLE_INK: [f32; 4] = theme::TEXT_SECONDARY;
+pub(crate) const FACTS_W: f32 = HERO_TEXT_W;
+pub(crate) const CHIP_KEY_INK: [f32; 4] = theme::TEXT_SECONDARY;
 /// The facts row's ink, and the second time this trade has been made: at `TEXT_TERTIARY`
 /// (L=0.317) the row needed α≈0.79 of scrim for 4.5:1 — an essentially black hero corner — so
 /// `widgets_hero_scrim_tests` carried it at a lowered 2.6 floor and wrote the ink step down as
@@ -111,7 +109,7 @@ pub(crate) const PEOPLE_INK: [f32; 4] = theme::TEXT_SECONDARY;
 /// for cost 0.16 of contrast, which no scrim retune buys back cheaply — the ramp's own
 /// measurement says it is 97% of the drop, and steepening it darkens the artwork the hero exists
 /// to show. One ink step costs nothing on screen and takes the row to the ordinary 3.0 floor,
-/// exactly as [`PEOPLE_INK`] did for the people column.
+/// exactly as [`CHIP_KEY_INK`] did for the people column.
 pub(crate) const FACTS_INK: [f32; 4] = theme::TEXT_SECONDARY;
 pub(crate) const COMPACT_TITLE_BOT: f32 = MARGIN_Y + theme::logo::COMPACT_H_MAX;
 pub(crate) const TOP_MARGIN: f32 = COMPACT_TITLE_BOT + 26.0;
@@ -133,13 +131,13 @@ pub(crate) struct HeroChain {
     /// reference's order (what you can DO, then what the film IS).
     pub(crate) btn_y: f32,
     pub(crate) syn_y: f32,
-    /// Where the cast and crew band starts: under the synopsis, spanning the copy column.
-    pub(crate) people_y: f32,
+    /// Where the linked-facts band starts: under the synopsis, spanning the copy column.
+    pub(crate) facts_y: f32,
     /// The measured heights of the two rows that are not controls, so [`HeroChain::foot`] can
     /// answer where the hero ENDS: the page's flow starts under that, and neither the poster nor
     /// the action row is necessarily the tallest thing in the column any more.
     pub(crate) syn_h: f32,
-    pub(crate) people_h: f32,
+    pub(crate) facts_h: f32,
     /// The details table's top and its own height: `0` for both when the item earns no rows.
     pub(crate) table_y: f32,
     pub(crate) table_h: f32,
@@ -147,13 +145,13 @@ pub(crate) struct HeroChain {
 
 impl HeroChain {
     /// **The hero's own foot**, in page coordinates: the lowest thing it draws, whichever of the
-    /// poster, the synopsis or the cast line that is. The below-hero flow anchors here.
+    /// poster, the synopsis or the facts band that is. The below-hero flow anchors here.
     pub(crate) fn foot(&self) -> f32 {
         let prose = self.syn_y + self.syn_h;
-        let people = self.people_y + self.people_h;
+        let facts = self.facts_y + self.facts_h;
         let poster = POSTER_Y + POSTER_H;
         let table = self.table_y + self.table_h;
-        poster.max(prose).max(people).max(table)
+        poster.max(prose).max(facts).max(table)
     }
 }
 
@@ -187,7 +185,7 @@ impl HeroChain {
 pub(crate) fn hero_chain(
     syn_h: f32,
     has_ratings: bool,
-    people_h: f32,
+    facts_h: f32,
     table_h: f32,
     measure: &dyn crate::ui::machine::Measure,
 ) -> HeroChain {
@@ -221,32 +219,32 @@ pub(crate) fn hero_chain(
     // pill is a filled white capsule ~72 tall against a `CAPTION` line of ~18 — at an equal
     // mathematical gap the heavier object reads as CLOSER, because its mass crowds the air above
     // it. Equal by eye is what the page is judged on, and that is one rung more here.
-    // The people band sits between the facts row and the action row, so it is part of the chain
-    // and the buttons move down by its measured height. When there is no cast or crew the band
+    // The facts band sits under the synopsis, so it is part of the chain
+    // and the buttons move down by its measured height. With nothing to state the band
     // takes no space at all and the action row keeps the rung it always had.
-    let people_y = people_top(syn_y, syn_h.max(34.0));
+    let facts_y = facts_top(syn_y, syn_h.max(34.0));
     // **The details table is the hero's last band** (the reference puts it under the poster and the
     // copy, spanning the page): it starts one region rung under whichever column ends lower, and a
     // page without rows reserves nothing.
     let table_y = if table_h > 0.0 {
-        (POSTER_Y + POSTER_H).max(people_y + people_h) + theme::space::XL
+        (POSTER_Y + POSTER_H).max(facts_y + facts_h) + theme::space::XL
     } else {
         0.0
     };
     let _ = measure;
     HeroChain {
-        meta_y, ratings_y, btn_y, syn_y, people_y,
-        syn_h: syn_h.max(34.0), people_h,
+        meta_y, ratings_y, btn_y, syn_y, facts_y,
+        syn_h: syn_h.max(34.0), facts_h,
         table_y, table_h,
     }
 }
 
-/// The top of the cast and crew band: one `SM` under the block above it (the synopsis now that
+/// The top of the linked-facts band: one `MD` under the block above it (the synopsis now that
 /// the facts row is gone). It used to be anchored by its BOTTOM on the action row and grow
 /// upward, which is exactly what made it share a strip with the facts row; anchored by its top it
 /// can only ever sit below.
-pub(crate) fn people_top(above_y: f32, above_h: f32) -> f32 {
-    above_y + above_h + theme::space::SM
+pub(crate) fn facts_top(above_y: f32, above_h: f32) -> f32 {
+    above_y + above_h + theme::space::MD
 }
 
 pub(crate) fn base_scrim_a(y: f32, hero_vis: f32) -> f32 {
@@ -261,7 +259,7 @@ pub(crate) fn overscan_rects(out: &mut Vec<(&'static str, Rect)>) {
         Rect::new(MARGIN_X, COMPACT_TITLE_BOT - tall, SCR_W - 2.0 * MARGIN_X, tall)));
     out.push(("detail hero text column", Rect::new(HERO_TEXT_X, HERO_TOP, HERO_TEXT_W, 200.0)));
     out.push(("detail hero poster", Rect::new(MARGIN_X, POSTER_Y, POSTER_W, POSTER_H)));
-    out.push(("detail people band", Rect::new(HERO_TEXT_X, 700.0, HERO_TEXT_W, 100.0)));
+    out.push(("detail facts band", Rect::new(HERO_TEXT_X, 700.0, HERO_TEXT_W, 100.0)));
     out.push(("detail below-hero flow, at rest", Rect::new(MARGIN_X, TOP_MARGIN, SCR_W - 2.0 * MARGIN_X, 100.0)));
 }
 
@@ -269,44 +267,44 @@ pub(crate) fn overscan_rects(out: &mut Vec<(&'static str, Rect)>) {
 mod tests {
     use super::*;
 
-    /// The cast and crew band sits UNDER the facts row and spans the same column, so the two can
+    /// The linked-facts band sits UNDER the synopsis and spans the same column, so the two can
     /// no longer share a horizontal strip at any height — the reason the copy had to stay narrow.
     #[test]
-    fn the_people_band_sits_below_the_synopsis() {
+    fn the_facts_band_sits_below_the_synopsis() {
         let measure = crate::ui::fixture::FixtureMeasure;
         let ch = hero_chain(76.0, true, 0.0, 0.0, &measure);
         let syn_bot = ch.syn_y + 76.0;
         assert_eq!(
-            ch.people_y,
-            syn_bot + theme::space::SM,
+            ch.facts_y,
+            syn_bot + theme::space::MD,
             "the band starts one rung under the synopsis' measured bottom"
         );
         assert!(
-            ch.people_y > syn_bot,
+            ch.facts_y > syn_bot,
             "the band must start below the synopsis, never level with it"
         );
         // **The action row no longer sits under the band**: it sits under the rating line, above
         // the prose (the reference's order), so the band's height cannot move it.
-        let with_people = hero_chain(76.0, true, 64.0, 0.0, &measure);
-        assert_eq!(with_people.btn_y, ch.btn_y, "the band is below the actions, not above them");
+        let with_facts = hero_chain(76.0, true, 64.0, 0.0, &measure);
+        assert_eq!(with_facts.btn_y, ch.btn_y, "the band is below the actions, not above them");
         assert!(
-            with_people.foot() >= with_people.people_y + 64.0,
+            with_facts.foot() >= with_facts.facts_y + 64.0,
             "the hero's foot never rides above the band: {}",
-            with_people.foot()
+            with_facts.foot()
         );
     }
 
     /// The band spans the copy column, so a long credit wraps inside the same measure the
     /// synopsis uses instead of being squeezed into a right-hand strip.
     #[test]
-    fn the_people_band_spans_the_copy_column() {
-        assert_eq!(PEOPLE_W, HERO_TEXT_W, "the band is as wide as the copy column");
+    fn the_facts_band_spans_the_copy_column() {
+        assert_eq!(FACTS_W, HERO_TEXT_W, "the band is as wide as the copy column");
         assert!(
-            HERO_TEXT_X + PEOPLE_W <= SCR_W - MARGIN_X,
+            HERO_TEXT_X + FACTS_W <= SCR_W - MARGIN_X,
             "the band ends at the safe edge, never past it"
         );
         assert!(
-            people_top(400.0, 20.0) > 400.0 + 20.0,
+            facts_top(400.0, 20.0) > 400.0 + 20.0,
             "the band is measured downward from the facts row, not upward from the buttons"
         );
     }
@@ -327,7 +325,7 @@ mod tests {
             assert_eq!(long.syn_y, short.syn_y, "and so does the prose's own top");
             // The band hangs off the synopsis' own height, whose floor is one line (34).
             assert_eq!(
-                long.people_y - short.people_y, 108.0 - 34.0,
+                long.facts_y - short.facts_y, 108.0 - 34.0,
                 "a longer synopsis moves the rows under it, and only those"
             );
             assert_eq!(long.foot(), short.foot(),
@@ -381,7 +379,7 @@ mod tests {
             theme::space::MD,
             "action row -> synopsis"
         );
-        assert_eq!(some.people_y - (some.syn_y + some.syn_h), theme::space::SM, "synopsis -> people");
+        assert_eq!(some.facts_y - (some.syn_y + some.syn_h), theme::space::MD, "synopsis -> facts");
 
         // No ratings: the action row follows the meta line directly, off ITS measured bottom.
         let none = hero_chain(syn_h, false, 0.0, 0.0, &m);
@@ -447,7 +445,7 @@ mod tests {
                 Rect::new(MARGIN_X, POSTER_Y, POSTER_W, POSTER_H),
             ),
             (
-                "detail people band",
+                "detail facts band",
                 Rect::new(HERO_TEXT_X, 700.0, HERO_TEXT_W, 100.0),
             ),
             (

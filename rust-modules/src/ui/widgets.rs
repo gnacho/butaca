@@ -2417,7 +2417,7 @@ pub(crate) fn wordmark_tex() -> Option<(u32, f32, f32)> {
     *TEX.get_or_init(|| {
         let png = std::fs::read(crate::paths::in_app_dir("butaca-name.png")).ok()?;
         let (mut w, mut h): (std::os::raw::c_int, std::os::raw::c_int) = (0, 0);
-        let px = crate::img::img_decode_rgba(png.as_ptr(), png.len() as _, &mut w, &mut h);
+        let px = crate::img::img_decode_rgba(png.as_ptr(), png.len() as _, None, &mut w, &mut h);
         if px.is_null() {
             return None;
         }

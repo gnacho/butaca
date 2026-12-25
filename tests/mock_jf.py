@@ -712,6 +712,7 @@ class CatalogLibrary(Library):
             "DateCreated": self._pinned(3),
             "Genres": self._genre_names(rec),
             "People": self._credit_rows(rec),
+            "_studios": [rec["studio"]] if rec.get("studio") else [],
             "ImageTags": {"Primary": self._tag("movie", rec["id"])},
             "BackdropImageTags": [self._tag("moviebd", rec["id"])] if "Backdrop" in art else [],
             "MediaSources": [self._media_source(random.Random(item_id), item_id, minutes)],
@@ -746,6 +747,7 @@ class CatalogLibrary(Library):
             "DateCreated": iso_date("%04d-01-01" % rec["year"]),
             "Genres": genres,
             "People": self._credit_rows(rec),
+            "_studios": [rec["studio"]] if rec.get("studio") else [],
             "ChildCount": len(rec["seasons"]),
             "ImageTags": {"Primary": self._tag("series", rec["id"])},
             "BackdropImageTags": [self._tag("seriesbd", rec["id"])] if "Backdrop" in art else [],
@@ -957,7 +959,17 @@ SORT_KEYS = {
 
 LISTING_FIELDS = "Overview,MediaSources,OfficialRating,CommunityRating"
 DETAIL_FIELDS = ("MediaSources,Overview,Genres,People,Chapters,Taglines,"
-                 "ProductionLocations,OfficialRating,CommunityRating")
+                 "ProductionLocations,OfficialRating,CommunityRating,GenreItems,Studios,Tags")
+
+# The catalog's own words, reused as the metadata a real server adds: `Tags` are what a film's
+# genres and year say in the shape a tag has, so no catalog entry has to be edited to carry some.
+def tags_of(item):
+    """The free-form tags of one item, derived so a run answers the same ones twice."""
+    if item["Type"] not in ("Movie", "Series"):
+        return []
+    return ["%s %s" % (g.lower(), word) for g, word in
+            zip(item.get("Genres", []), ("classic", "festival", "night", "short"))] + \
+        ["the %ds" % (item["ProductionYear"] // 10 * 10)]
 
 
 def wire_row(item):
@@ -1245,6 +1257,12 @@ class Handler(BaseHTTPRequestHandler):
                                   "SupportsTranscoding": True}],
                 "PlaySessionId": sid(lib.seed, "ps", segs[1]),
             })
+        if len(segs) == 3 and segs[0] == "Items" and segs[2] == "RemoteImages" \
+                and method == "GET":
+            return self.remote_images(lib, segs[1], query)
+        if len(segs) == 4 and segs[0] == "Items" and segs[2:] == ["RemoteImages", "Download"] \
+                and method == "POST":
+            return self.remote_image_download(lib, segs[1], path, query)
         if len(segs) >= 4 and segs[0] == "Items" and segs[2] == "Images" and method == "GET":
             return self.item_image(lib, segs[1], segs[3], query)
         if len(segs) == 3 and segs[0] == "Items" and segs[2] in ("LocalTrailers",
@@ -1325,6 +1343,8 @@ class Handler(BaseHTTPRequestHandler):
         unwatched_only = any(v.lower() == "false" for v in query.get("IsPlayed", []))
         favorite_only = "IsFavorite" in (query.get("Filters") or [""])[0].split(",")
         genre_ids = [g for v in query.get("GenreIds", []) for g in v.split(",") if g]
+        studio_ids = [s for v in query.get("StudioIds", []) for s in v.split(",") if s]
+        tags = {t for v in query.get("Tags", []) for t in v.split("|") if t}
         starts = (query.get("NameStartsWith") or [None])[0]
         terms = (query.get("searchTerm") or [None])[0]
         person_ids = [p for v in query.get("PersonIds", []) for p in v.split(",") if p]
@@ -1348,6 +1368,11 @@ class Handler(BaseHTTPRequestHandler):
         if genre_ids:
             by_name = {lib.genres[g]["Name"] for g in genre_ids if g in lib.genres}
             pool = [it for it in pool if by_name.intersection(it.get("Genres", []))]
+        if studio_ids:
+            pool = [it for it in pool
+                    if any(sid(lib.seed, "studio", s) in studio_ids for s in it.get("_studios", []))]
+        if tags:
+            pool = [it for it in pool if tags.intersection(tags_of(it))]
         if starts:
             pool = [it for it in pool if it["Name"].lower().startswith(starts.lower())]
 
@@ -1370,6 +1395,11 @@ class Handler(BaseHTTPRequestHandler):
         if not item:
             return self._send_json(404, {})
         row = wire_row(item)
+        ids = {g["Name"]: g["Id"] for g in lib.genres.values()}
+        row["GenreItems"] = [{"Name": g, "Id": ids[g]} for g in item.get("Genres", []) if g in ids]
+        row["Studios"] = [{"Name": s, "Id": sid(lib.seed, "studio", s)}
+                          for s in item.get("_studios", [])]
+        row["Tags"] = tags_of(item)
         if "Trickplay" in (query.get("Fields") or [""])[0] and item["Type"] == "Movie":
             # Jellyfin's own nesting: media source id, then thumbnail width.
             source = (item.get("MediaSources") or [{"Id": item_id}])[0]["Id"]
@@ -1449,6 +1479,42 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(404, {})
             return self._send_bytes(200, JPEG_1X1, "image/jpeg")
         return self._send_bytes(200, found[1], found[0])
+
+    def remote_images(self, lib, item_id, query):
+        """What a metadata provider offers for *Edit images*: the OTHER films' artwork of that kind,
+        served by this same mock, so the picker has real pictures to show without the network."""
+        kind = (query.get("type") or ["Primary"])[0]
+        start = int((query.get("startIndex") or ["0"])[0] or 0)
+        limit = int((query.get("limit") or ["12"])[0] or 12)
+        # A thumbnail is a landscape still, which the demo library keeps as the backdrop.
+        source = "Backdrop" if kind == "Thumb" else kind
+        rows = []
+        for other in lib.movies:
+            if other == item_id or source not in getattr(lib, "images", {}).get(other, {}):
+                continue
+            url = "http://%s/Items/%s/Images/%s?api_key=%s" % (
+                self.headers.get("Host"), other, source, lib.token)
+            rows.append({"ProviderName": "Demo", "Url": url, "ThumbnailUrl": url, "Type": kind,
+                         "Width": 1000, "Height": 1500 if kind == "Primary" else 562})
+        return self._send_json(200, {"Images": rows[start:start + limit],
+                                     "TotalRecordCount": len(rows), "Providers": ["Demo"]})
+
+    def remote_image_download(self, lib, item_id, path, query):
+        """The server fetching a chosen picture: the item's own image of that kind changes, at the
+        address it already had."""
+        kind = (query.get("type") or ["Primary"])[0]
+        found = re.search(r"/Items/([^/]+)/Images/([A-Za-z]+)",
+                          (query.get("imageUrl") or [""])[0])
+        art = getattr(lib, "images", {}).get(found.group(1), {}).get(found.group(2)) \
+            if found else None
+        if art is None or item_id not in lib.images:
+            return self._send_json(404, {})
+        with self.server.lock:
+            lib.images[item_id] = dict(lib.images[item_id], **{kind: art})
+            if kind == "Primary":
+                lib.items[item_id]["ImageTags"] = {"Primary": sid(lib.seed, "img", found.group(1))}
+            self.server.write_log.append("POST %s" % path)
+        return self._send_json(204, None)
 
     def next_up(self, lib, query):
         limit = int((query.get("Limit") or ["1"])[0] or 1)

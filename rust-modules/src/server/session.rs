@@ -558,25 +558,12 @@ pub struct Session {
     /// Skipped on write while `Ask`, so a session persisted before the field existed round-trips
     /// byte-identical.
     ///
-    /// Like [`Self::show_recently_added`], **deliberately absent from the controlled-replay
+    /// **Deliberately absent from the controlled-replay
     /// initial-state digest** (`auth::owner`'s `write_persisted`): the digest's shape may not move
     /// while the committed fixtures cannot be re-recorded, and nothing in the replay domain opens
     /// a player. Absence means `Ask`, which is what every recording describes.
     #[serde(default, deserialize_with = "de_soft_marker_policy", skip_serializing_if = "MarkerPolicy::is_ask")]
     pub(crate) marker_policy: MarkerPolicy,
-    /// **Whether the Library shows the section's Recently Added shelf** above its grid. Off by
-    /// default: the owner asked for the shelf to stop leading Movies and TV Shows, and for the
-    /// shelf to be an opt-in setting instead. Install-wide like the playback preferences beside
-    /// it, and skipped on write while off so a session persisted before the field existed
-    /// round-trips byte-identical.
-    ///
-    /// **Deliberately absent from the controlled-replay initial-state digest** (`auth::owner`'s
-    /// `write_persisted`): that digest's shape may not move while the committed fixtures cannot be
-    /// re-recorded (`tests/fixtures/replay/README.md`). Nothing in the replay domain opens a
-    /// Library, and absence means off, which is what those recordings describe — so the omission
-    /// is stated here rather than left to be noticed.
-    #[serde(default, deserialize_with = "de_soft_bool", skip_serializing_if = "is_false")]
-    pub(crate) show_recently_added: bool,
     /// **Automatically Sign In** — skip the boot who's-watching picker and enter as
     /// [`Session::user`]. Install-wide, not per profile: the boot gate reads it before anyone is
     /// seated this run. Absence is **off**, which is today's picker. Enabling it from Settings
@@ -705,9 +692,6 @@ struct CanonicalSessionPreferences {
     still_watching: u8,
     #[serde(default, deserialize_with = "de_soft_marker_policy", skip_serializing_if = "MarkerPolicy::is_ask")]
     marker_policy: MarkerPolicy,
-    /// #297: the Library's opt-in Recently Added shelf. Absent means off.
-    #[serde(default, deserialize_with = "de_soft_bool", skip_serializing_if = "is_false")]
-    show_recently_added: bool,
     #[serde(default, deserialize_with = "de_soft_bool")]
     auto_sign_in: bool,
     #[serde(default, deserialize_with = "de_soft_vec")]
@@ -767,7 +751,6 @@ impl Default for CanonicalSessionPreferences {
             up_next_window_s: None,
             still_watching: 0,
             marker_policy: MarkerPolicy::default(),
-            show_recently_added: false,
             auto_sign_in: false,
             last_library: Vec::new(),
             library_sorts: Vec::new(),
@@ -828,7 +811,6 @@ fn split_public(session: &Session) -> Result<crate::storage::state::PublicPayloa
         up_next_window_s: session.up_next_window_s,
         still_watching: session.still_watching,
         marker_policy: session.marker_policy,
-        show_recently_added: session.show_recently_added,
         auto_sign_in: session.auto_sign_in,
         last_library: session.last_library.clone(),
         library_sorts: session.library_sorts.clone(),
@@ -911,7 +893,6 @@ pub(crate) fn join_canonical(
         up_next_window_s: preferences.up_next_window_s,
         still_watching: preferences.still_watching,
         marker_policy: preferences.marker_policy,
-        show_recently_added: preferences.show_recently_added,
         auto_sign_in: preferences.auto_sign_in,
         last_library: preferences.last_library,
         library_sorts: preferences.library_sorts,
@@ -954,7 +935,6 @@ fn public_session(public: &crate::storage::state::PublicPayload) -> Session {
         up_next_window_s: preferences.up_next_window_s,
         still_watching: preferences.still_watching,
         marker_policy: preferences.marker_policy,
-        show_recently_added: preferences.show_recently_added,
         auto_sign_in: preferences.auto_sign_in,
         last_library: preferences.last_library,
         library_sorts: preferences.library_sorts,
@@ -2027,12 +2007,6 @@ fn is_zero(v: &i64) -> bool {
     *v == 0
 }
 
-/// A boolean preference's skip condition: absence already means `false` (see
-/// [`Session::show_recently_added`]).
-fn is_false(v: &bool) -> bool {
-    !*v
-}
-
 /// The subtitle appearance steps read the same way as `de_soft_i64`: a value this build cannot
 /// interpret degrades to the built-in look rather than making the enclosing [`Session`] disappear.
 fn is_true(value: &bool) -> bool {
@@ -2243,18 +2217,6 @@ impl Session {
     pub(crate) fn with_up_next_window_s(&self, seconds: i64) -> Self {
         let mut next = self.clone();
         next.up_next_window_s = (seconds != UP_NEXT_WINDOW_DEFAULT_S).then_some(seconds);
-        next
-    }
-
-    /// Whether the Library leads with the section's Recently Added shelf. Off unless the viewer
-    /// opted in from Settings.
-    pub(crate) fn show_recently_added(&self) -> bool {
-        self.show_recently_added
-    }
-
-    pub(crate) fn with_show_recently_added(&self, on: bool) -> Self {
-        let mut next = self.clone();
-        next.show_recently_added = on;
         next
     }
 

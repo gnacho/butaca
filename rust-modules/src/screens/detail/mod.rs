@@ -49,7 +49,7 @@ use crate::ui::widgets::{
 };
 use crate::ui::{hero_alpha, theme, Env, Painter, Rect, Spring, View};
 use std::borrow::Cow;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use super::registry::{AppFx, AppMsg, ContentArg, ContentLike, ContentReq, PageMemory, DetailIdentity, DetailKey, DetailMemory, ContentPanel, DetailRefreshPhase};
 
@@ -100,9 +100,10 @@ const K_SCROLL: f32 = crate::ui::consts::K_SCROLL;
 const K_STRIP_SCROLL: f32 = 240.0;
 
 
-/// **The genre chips' elems** — one per chip, in a range of their own so the hero's identities,
-/// the sections' and these cannot collide. They are real focus stops: pressing one lands on the
-/// Library filtered by that genre.
+/// **The linked facts' elems** - one per chip, in a range of their own so the hero's identities,
+/// the sections' and these cannot collide. The genres open the range and `table` carves the
+/// directors, writers and studios out of the rest of its sixteen slots; the tags take the free
+/// slots just below it.
 ///
 /// **Below `FIRST_ITEM_ELEM`, in the slot the sections leave free.** The range was `0x2000`, which
 /// is inside the projection space (`FIRST_ITEM_ELEM..`): the page's own locator reads anything up
@@ -111,12 +112,6 @@ const K_STRIP_SCROLL: f32 = 240.0;
 /// this table closes. `cast` ends at 1664, `extras` occupies 1728..1760, and the space up to 2048
 /// is unclaimed.
 pub(crate) const GENRE_ELEM_BASE: u32 = 1792;
-pub(crate) fn genre_elem(i: usize) -> u32 {
-    GENRE_ELEM_BASE + i as u32
-}
-
-// The studios have no element range any more: they are drawn in the details table and go nowhere
-// (the app has no studio destination), so a stop for them would be a control that does nothing.
 
 pub(crate) const SHAPE: &str = "DetailScreen{return_pending:bool,next_elem:u32,keys:[DetailKey{identity:DetailIdentity,elem:u32}],sid:u32,rk:str,pending_season:opt<u32>,season_settle:f32,refresh:u32,restore:opt<RestoreIntent{spot:Spot{section:u32,col:u32,ep_text:bool,saved_col:[u32;8],season:opt<u64>},episode:opt<str>,season_requested:bool}>}";
 
@@ -278,6 +273,9 @@ pub(crate) struct DetailScreen {
     /// [`LayoutStamp`] no longer matches the live item (in-place season landings rewrite
     /// `CURRENT` at a stable address). Never hashed.
     layout: Cell<Option<LayoutCache>>,
+    /// The linked facts and the tags as [`Self::layout`] placed them: rebuilt with it, under the
+    /// same stamp.
+    links: RefCell<std::rc::Rc<table::Links>>,
     /// Set while ONE walk of this page ([`LayoutPin`]) holds the metadata borrow: the item cannot
     /// change under it, so [`ensure_layout`](Self::ensure_layout) serves the cache without
     /// re-deriving [`LayoutStamp`]. That derivation hashes every episode's text, and a walk asks
@@ -381,6 +379,13 @@ impl LayoutStamp {
             e.aired.hash(&mut hasher);
         }
         d.summary.hash(&mut hasher);
+        // The linked facts and the motto are laid out with the chain, so what they say is part of
+        // what the cached layout answers for.
+        d.tagline.hash(&mut hasher);
+        (&d.genres, &d.genre_ids, &d.studios, &d.studio_ids, &d.tags).hash(&mut hasher);
+        for c in &d.crew {
+            (&c.tag, &c.role, &c.tag_key, c.id).hash(&mut hasher);
+        }
         if let Some(e) = hero {
             e.title.hash(&mut hasher);
             e.summary.hash(&mut hasher);
@@ -508,6 +513,7 @@ impl DetailScreen {
             spin_ms: 0.0,
             spin_phase: crate::ui::motion::Phase::default(),
             layout: Cell::new(None),
+            links: RefCell::default(),
             layout_pinned: Cell::new(false),
             spot_facts: SpotFacts::default(),
             synopsis_open: false,
@@ -835,11 +841,12 @@ impl DetailScreen {
         // accordion is open. Only the truncation question is asked of the closed view, because
         // that is the view the mark belongs to.
         let view = self.synopsis_view(&synopsis, &lead, measure);
-        let mut synopsis_h = view.measure_h(crate::ui::detail_layout::HERO_TEXT_W);
+        let mut synopsis_h = view.measure_h(crate::ui::detail_layout::HERO_TEXT_W)
+            + d.map_or(0.0, |d| motto_block_h(d, measure));
         // **The `MORE` mark owns a row of its own.** It hangs one `SM` under the block, and the
-        // people band starts one `SM` under whatever this chain is told the synopsis ends at: the
-        // mark used to land INSIDE that gap and printed straight through the first line of cast
-        // names (measured on the panel, 2026-11-09). Reserving its cap band here is what gives it
+        // facts band starts one `MD` under whatever this chain is told the synopsis ends at: the
+        // mark used to land INSIDE that gap and printed straight through the first line under
+        // it (measured on the panel, 2026-11-09). Reserving its cap band here is what gives it
         // room without moving the mark itself.
         if !self.synopsis_open && view.truncates(crate::ui::detail_layout::HERO_TEXT_W) {
             synopsis_h += theme::space::SM + measure.cap_h(theme::size::CAPTION);
@@ -855,9 +862,9 @@ impl DetailScreen {
                     .iter()
                     .any(|r| r.art != crate::metadata::RatingArt::Community)
             }),
-            d.map_or(0.0, |detail| hero::people_h(detail, measure)),
+            d.map_or(0.0, |detail| table::facts_h(detail, measure)),
             d.map_or(0.0, |detail| {
-                table::height(detail, 0.0, measure)
+                table::tags_h(detail, measure)
             }),
             measure,
         )
@@ -899,7 +906,7 @@ impl DetailScreen {
         }
         let h = view.measure_h(crate::ui::detail_layout::HERO_TEXT_W);
         let chain = self.hero_chain(measure, meta);
-        let cy = chain.syn_y + h + theme::space::SM;
+        let cy = chain.syn_y + motto_block_h(d, measure) + h + theme::space::SM;
         let w = measure.width(crate::ui::text_view::more_mark(), theme::size::CAPTION, true);
         Some(Rect::new(
             crate::ui::detail_layout::HERO_TEXT_X,
@@ -935,6 +942,7 @@ impl DetailScreen {
             }
         }
         let c = self.build_layout(d, measure, stamp);
+        *self.links.borrow_mut() = std::rc::Rc::new(table::Links::of(d, c.chain.facts_y, c.chain.table_y, measure));
         self.layout.set(Some(c));
         c
     }
@@ -1020,7 +1028,9 @@ impl DetailScreen {
         // column puts the buttons above the prose, so the last hero row can be the synopsis or the
         // cast line. `HeroChain::foot` is that answer, in one place.
         let hero_foot = chain.foot();
-        let content_top = hero_foot + theme::space::XL;
+        // And never above the fold: the page opens on the hero alone, with no slice of the first
+        // shelf cut off along the bottom edge.
+        let content_top = (hero_foot + theme::space::XL).max(crate::ui::consts::SCR_H);
         let (sections, n) = self.sections(Some(d));
         let live = &sections[..n];
         let mut top = [0.0f32; section::SLOTS];
@@ -1166,20 +1176,24 @@ impl DetailScreen {
         Self::section_block_h(section, d, measure) + self.band_open(section)
     }
 
-    /// The detail table's genre row, when the item has one: its field and how many chips it
-    /// really holds. The ONE place the row's geometry is asked for, so `groups`, `seat`,
-    /// `neighbour` and the walk onto it cannot disagree about whether there is a row.
-    fn genre_row(
+    /// The page's linked facts and tags, placed. The ONE place their geometry is asked for, so
+    /// `groups`, `seat`, `neighbour`, `place` and the stops cannot disagree about a chip.
+    fn links(
         &self,
         meta: crate::metadata::MetadataView<'_>,
         measure: &dyn crate::ui::machine::Measure,
-    ) -> Option<(Rect, usize)> {
-        let d = self.detail(meta)?;
-        table::genre_field(d, self.hero_chain(measure, meta).table_y, measure)
+    ) -> std::rc::Rc<table::Links> {
+        match self.detail(meta) {
+            Some(d) => {
+                self.ensure_layout(d, measure);
+                self.links.borrow().clone()
+            }
+            None => Default::default(),
+        }
     }
 
     /// The focus group of the page's FIRST section below the table, if it has one. `UP` from its
-    /// head is the step that reaches the genre row (`neighbour`), so this is the one piece of the
+    /// head is the step that reaches the linked facts (`neighbour`), so this is the one piece of the
     /// page's own order the walk needs.
     fn first_section_group(&self, meta: crate::metadata::MetadataView<'_>) -> Option<GroupId> {
         let (sections, n) = self.sections(self.detail(meta));
@@ -1225,8 +1239,8 @@ impl DetailScreen {
         if elem == hero::ELEM_SYNOPSIS_MORE {
             return Some(Located::Synopsis);
         }
-        if elem >= genre_elem(0) && elem < genre_elem(table::GENRES_MAX) {
-            return Some(Located::Genre((elem - genre_elem(0)) as usize));
+        if table::is_link(elem) {
+            return Some(Located::Link(elem));
         }
         if let Some(i) = season::locate(elem) {
             return Some(Located::Season(i));
@@ -1372,23 +1386,19 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
         });
 
         let Some(d) = self.detail(meta) else { return };
-        // **The genres row walks.** The chips are LINKS into the catalogue, and a link the cursor
-        // cannot land on is a link only a pointer can use — which is what these were. The row sits
-        // between the action row and the first section, so it is a group of its own with the
-        // chips' field as its extent; the studios row beside it stays information and takes none
-        // (`table::genre_field` is the one place that distinction lives).
-        if let Some((field, len)) = self.genre_row(meta, measure) {
+        // **The linked facts walk.** A link the cursor cannot land on is a link only a pointer can
+        // use, so each band is a group with its chips' field as the extent.
+        //
+        // **HORIZONTAL, so the geometric search never LANDS here going up or down**: both ways in
+        // are answered by `neighbour`, which knows which chip each of them means. Leaving is an
+        // edge rule like any other row's.
+        let links = self.links(meta, measure);
+        for id in [table::FACTS_GROUP, table::TAGS_GROUP] {
+            let Some((field, len)) = links.extent(id) else { continue };
             out.push(GroupSpec {
-                id: table::GENRES_GROUP,
-                kind: GroupKind::Row { wrap: false },
+                id,
+                kind: GroupKind::Free,
                 seat: Seat::Nearest,
-                // **HORIZONTAL, so the geometric search never LANDS here going up or down.** The
-                // row is entered from the shelf below it (see `neighbour`); leaving it is an edge
-                // rule like any other row's. Landing on it downwards would put a fact row in the
-                // middle of the walk into the page, which is the route this page has never had and
-                // the one its recording pins: the shifted flow's single OK lands on a control the
-                // controlled recorder refuses, so the recording cannot follow it. The natural order
-                // (DOWN through the table) is written down in `plans/litefin-redesign/todo.md`.
                 reachable: AxisMask::HORIZONTAL,
                 edge: [EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Stop, EdgeRule::Stop],
                 extent: Rect::new(field.x, field.y - self.scroll_target, field.w, field.h),
@@ -1553,36 +1563,36 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
         let Some(located) = self.locate(key.elem, meta).filter(|l| self.valid(*l, meta, cx.measure)) else {
             return Step::Edge;
         };
-        // **UP from the first shelf lands on the genre row**, and on a page with no shelf at all
-        // DOWN from the action row does. The row sits above the sections and below the action row,
-        // and `groups` marks it horizontal-only so it is never LANDED on by the geometric search:
-        // the walk into the page keeps going straight to its shelves, and the links over them are
-        // one step back up — from ANY card of that first shelf, because the row is the thing
-        // directly above the shelf and not a corner of the page. Answered here rather than as a
-        // `Link` because this is the only place with a `Cx` to ask the item whether it has a row at
-        // all (`links` gets none), and because the step is conditional on WHICH shelf is first.
-        if self.genre_row(meta, cx.measure).is_some() {
-            let first_shelf = self.first_section_group(meta);
-            let from_the_shelf = dir == Dir::Up && Some(located.group()) == first_shelf;
-            let from_the_row_below = dir == Dir::Down
-                && matches!(located, Located::Hero(_))
-                && first_shelf.is_none();
-            if from_the_shelf || from_the_row_below {
-                return Step::Move(FocusKey {
-                    entry: key.entry,
-                    elem: genre_elem(0),
-                });
-            }
+        // **The ways onto the linked facts.** UP from any card of the first shelf lands on the line
+        // right above it. DOWN from the action row scrolls the page to that shelf and does not stop
+        // at the links, unless there is no shelf to go to. Answered here rather than as a `Link`
+        // because this is the only place with a `Cx` to ask the item.
+        let links = self.links(meta, cx.measure);
+        let first_shelf = self.first_section_group(meta);
+        // The season column and the episode list are vertical and side by side: UP inside either is
+        // its own, and the first row of BOTH stands right under the facts.
+        let under_the_facts = match located {
+            Located::Season(i) => i == 0,
+            Located::Episode(i, _) => i == 0,
+            _ => Some(located.group()) == first_shelf,
+        };
+        let onto = if dir == Dir::Up && under_the_facts {
+            links.last_line_head()
+        } else if dir == Dir::Down
+            && matches!(located, Located::Hero(_))
+            && first_shelf.is_none()
+        {
+            links.first()
+        } else {
+            None
+        };
+        if let Some(elem) = onto {
+            return Step::Move(FocusKey { entry: key.entry, elem });
         }
         let moved = match located {
-            // A genre chip walks its own row and nothing else: LEFT/RIGHT move between the names,
-            // and UP/DOWN are the group's geometric edges — back to the action row, on to the
-            // first section. The arrows reach the chips because the row is a group (`groups`);
-            // this is only where they go once they are on it.
-            Located::Genre(i) => {
-                let n = self.genre_row(meta, cx.measure).map_or(0, |(_, n)| n);
-                row_move(i, n, dir).map(genre_elem)
-            }
+            // Along its line, or to the nearest chip of the next one; off either end the group's
+            // geometric edges answer, back to the action row or on to the first shelf.
+            Located::Link(elem) => links.step(elem, dir),
             Located::Hero(ctl) => {
                 let set = self.hero_set(meta);
                 let Some(i) = hero::index_of(set, ctl) else {
@@ -1685,13 +1695,10 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                 let base = Rect::new(base.x, base.y - vertical, base.w, base.h);
                 (base, base, Some(0))
             }
-            Located::Genre(i) => {
-                let chain = self.hero_chain(measure, meta);
-                let d = d?;
-                let rows = table::rows(d, chain.table_y, measure);
-                let chip = rows.first()?.chips.get(i)?;
-                let base = Rect::new(chip.rect.x, chip.rect.y - vertical, chip.rect.w, chip.rect.h);
-                (base, base, Some(i as u32))
+            Located::Link(elem) => {
+                let r = self.links(meta, measure).chip(elem)?.rect;
+                let base = Rect::new(r.x, r.y - vertical, r.w, r.h);
+                (base, base, Some(0))
             }
             Located::Season(i) => {
                 let base = self.season_metrics.rect(
@@ -1954,14 +1961,12 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                 .unwrap_or(0)
                 .min(n.saturating_sub(1));
             season_rail::elem(cur).unwrap_or(season_rail::SEASON_RAIL_ELEM_RANGE_START)
-        } else if group == table::GENRES_GROUP {
-            // The row's head, and not the column projection: the field is a short line of links at
-            // the left of the page while the action row above it is CENTRED, so projecting the
-            // pill's own column across the chips would land on whichever one happens to sit under
-            // the pill — the last, for the usual three. Entering a link row should land on its
-            // first link. (Without an arm at all, the group fell through to Play and DOWN from the
-            // action row was a no-op, exactly as UP was before the synopsis mark got its own.)
-            genre_elem(0)
+        } else if group == table::FACTS_GROUP || group == table::TAGS_GROUP {
+            // The band's head, and not the column projection: entering a line of links should land
+            // on its first one. (Without an arm at all, the group fell through to Play.)
+            let links = self.links(meta, cx.measure);
+            let head = links.stops().find(|e| table::group_of(*e) == group);
+            head.unwrap_or(hero::ELEM_PLAY)
         } else if group == SYNOPSIS_GROUP {
             // One element, so there is nothing to pick: the landing IS the mark. Without this
             // arm the group fell through to Play and UP from the action row was a no-op.
@@ -1989,7 +1994,7 @@ impl DetailScreen {
                 hero::focusable(c, self.full_trailer()) && hero::index_of(self.hero_set(meta), c).is_some()
             }
             Located::Synopsis => self.synopsis_more_rect(measure, meta).is_some(),
-            Located::Genre(i) => d.is_some_and(|d| i < d.genres.len().min(table::GENRES_MAX)),
+            Located::Link(elem) => self.links(meta, measure).chip(elem).is_some(),
             Located::Season(i) => d.is_some_and(|d| i < d.seasons.len().min(64)),
             Located::Episode(i, _) => {
                 d.is_some_and(|d| i < d.episodes.len().min(episodes::MAX_ITEMS))
@@ -2793,7 +2798,7 @@ impl DetailScreen {
             crate::ui::widgets::hero_scrim(
                 p,
                 visible * self.preview_field,
-                d.is_some_and(hero::has_people),
+                d.is_some_and(table::has_facts),
             );
         }
         if self.scroll.pos > 0.0 && preview.picture {
@@ -2913,10 +2918,18 @@ impl DetailScreen {
             self.draw_identity_line(prose, d, chain.meta_y, cx.measure);
             self.draw_ratings(prose, d, chain.ratings_y, cx.measure);
         }
+        // **The motto opens the prose**: the title's own one-liner, over the synopsis it introduces.
+        let motto_h = d.map_or(0.0, |d| motto_block_h(d, measure));
+        if let Some(d) = d.filter(|_| motto_h > 0.0) {
+            motto_view(d, measure).draw(
+                synopsis_alpha,
+                Rect::new(crate::ui::detail_layout::HERO_TEXT_X, chain.syn_y, HERO_TEXT_W, 0.0),
+            );
+        }
         if !synopsis.is_empty() {
             synopsis_view.draw(
                 synopsis_alpha,
-                Rect::new(crate::ui::detail_layout::HERO_TEXT_X, chain.syn_y, HERO_TEXT_W, 0.0),
+                Rect::new(crate::ui::detail_layout::HERO_TEXT_X, chain.syn_y + motto_h, HERO_TEXT_W, 0.0),
             );
             // The accordion's mark, in the synopsis' own ink family: pressable text is a text
             // MARK in this app (`text_view::more_mark`), and it is drawn only while the blurb is
@@ -2939,18 +2952,10 @@ impl DetailScreen {
                 .draw(synopsis_alpha, rect);
             }
         }
-        if let Some(d) = d {
-            // The cast/crew band stays in the hero: it is what carries `Directed by` (and, for a
-            // show, `Created by`) and the first names, which is the only place the page names a
-            // DIRECTOR. The photo shelf further down is the browsable one.
-            hero::draw_people(chrome, d, chain.people_y, measure);
-            // **The details table**: the reference's key-plus-chips rows under both columns. Its
-            // genre chips are LINKS, and the row is a focus group of its own (`table::GENRES_GROUP`)
-            // — which is what makes them reachable with the remote for the first time.
-            if chain.table_h > 0.0 {
-                let rows = table::rows(d, chain.table_y, measure);
-                table::draw(chrome, &rows, 0.0, focus_now, measure);
-            }
+        // The linked facts under the prose and the tags across the page (`table`): the cast is not
+        // repeated here, its shelf is right below.
+        if d.is_some() {
+            table::draw(chrome, &self.links(meta, measure), focus_now);
         }
         // Full-trailer mode takes the action row with the rest of the page: the viewer asked for
         // the trailer and nothing else, and the transport drawn over the top
@@ -3299,13 +3304,10 @@ impl DetailScreen {
         if self.synopsis_more_rect(f.cx.measure, meta).is_some() {
             elems.push((hero::ELEM_SYNOPSIS_MORE, Activate::Press));
         }
-        // **The genre chips are links** to the Library filtered by that genre, and the pointer must
-        // be able to press them. They live in the details table now, which is also where their
-        // focus group is; the studios are drawn beside them and go nowhere, so they take no stop.
-        if let Some(d) = self.detail(meta) {
-            for i in 0..d.genres.len().min(table::GENRES_MAX) {
-                elems.push((genre_elem(i), Activate::Press));
-            }
+        // Every linked fact and tag, for the pointer: the same list the focus groups walk. Not in
+        // full-trailer mode, which draws none of them.
+        if !self.full_trailer() {
+            elems.extend(self.links(meta, f.cx.measure).stops().map(|e| (e, Activate::Press)));
         }
         if let Some(d) = self.detail(meta) {
             elems.extend(
@@ -3488,6 +3490,19 @@ fn hero_blurb<'a>(
     )
 }
 
+/// The motto over the synopsis: the prose's own size in the bold cut, two lines at most.
+fn motto_view<'a>(d: &'a Detail, measure: &'a dyn crate::ui::machine::Measure) -> crate::ui::text_view::TextView<'a> {
+    crate::ui::hero_synopsis(&d.tagline, "").with_measure(measure).bold().max_lines(2)
+}
+
+/// The motto's height and the air under it: what the synopsis moves down by. `0` without one.
+fn motto_block_h(d: &Detail, measure: &dyn crate::ui::machine::Measure) -> f32 {
+    if d.tagline.trim().is_empty() {
+        return 0.0;
+    }
+    motto_view(d, measure).measure_h(crate::ui::detail_layout::HERO_TEXT_W) + theme::space::SM
+}
+
 /// The synopsis accordion's own focus group: ONE element, the `MORE` mark under the prose. Its
 /// own group rather than a slot on the action row, because it is not a control in that row: it
 /// sits above it, in the copy column, and only exists while the blurb is cut.
@@ -3560,8 +3575,8 @@ enum Located {
     /// One of the page's own header discs (Home, Search, Settings).
     Header(HeaderCtl),
     Synopsis,
-    /// A genre chip in the details table — a LINK into the Library filtered by that genre.
-    Genre(usize),
+    /// A chip of the linked facts or the tags, by its element (see `table`).
+    Link(u32),
     Season(usize),
     Episode(usize, episodes::Row),
     Related(usize),
@@ -3577,7 +3592,7 @@ impl Located {
             Self::Hero(control) => Some(control.elem()),
             Self::Header(control) => Some(control.elem()),
             Self::Synopsis => Some(hero::ELEM_SYNOPSIS_MORE),
-            Self::Genre(index) => Some(genre_elem(index)),
+            Self::Link(elem) => Some(elem),
             Self::Season(index) => season::elem(index),
             Self::Episode(index, row) => episodes::elem(index, row),
             Self::Related(index) => related::elem(index),
@@ -3589,7 +3604,7 @@ impl Located {
     }
     fn section(self) -> i32 {
         match self {
-            Self::Hero(_) | Self::Synopsis | Self::Genre(_) | Self::Header(_) => 0,
+            Self::Hero(_) | Self::Synopsis | Self::Link(_) | Self::Header(_) => 0,
             Self::Season(_) => 1,
             Self::Episode(_, _) => 2,
             Self::Related(_) => 3,
@@ -3605,7 +3620,7 @@ impl Located {
             Self::Hero(_) => hero::HERO_GROUP,
             Self::Header(_) => HEADER_GROUP,
             Self::Synopsis => SYNOPSIS_GROUP,
-            Self::Genre(_) => table::GENRES_GROUP,
+            Self::Link(elem) => table::group_of(elem),
             Self::Season(_) => season::SEASON_GROUP,
             Self::Episode(_, _) => episodes::EPISODES_GROUP,
             Self::Related(_) => related::RELATED_GROUP,
@@ -3620,7 +3635,7 @@ impl Located {
         match self {
             Self::Hero(c) => c.elem() as usize,
             Self::Header(c) => c.index(),
-            Self::Synopsis | Self::Genre(_) => 0,
+            Self::Synopsis | Self::Link(_) => 0,
             Self::Season(i) | Self::Episode(i, _) | Self::Related(i) | Self::Extras(i) | Self::Cast(i)
             | Self::GuestStars(i) | Self::SeasonRail(i) => i,
         }
@@ -3710,7 +3725,12 @@ impl DetailScreen {
         if self.return_waiting(meta) { return; }
         let Some(located) = focus.filter(|key| key.entry == self.entry).and_then(|key| self.locate(key.elem, meta)) else { return };
         let Some(detail) = self.detail(meta) else { return };
-        self.scroll_target = if located.section() == 0 { 0.0 } else {
+        self.scroll_target = if let Located::Link(elem) = located {
+            // The hero rests at the top; a chip past the safe foot (a long synopsis pushes the
+            // facts down, and the tags sit under the poster) brings the page up just enough.
+            let foot = self.links(meta, measure).chip(elem).map_or(0.0, |c| c.rect.y + c.rect.h);
+            (foot + crate::ui::consts::MARGIN_Y - crate::ui::consts::SCR_H).max(0.0)
+        } else if located.section() == 0 { 0.0 } else {
             // An episode reveals its own ROW, not just the section top: the list is vertical now
             // (issue #498), so walking up/down must keep the focused row in view. The season COLUMN
             // (issue #449) is the same shape: reveal the focused CARD, not merely the column's top.
@@ -4308,9 +4328,9 @@ impl DetailScreen {
         let local = self.locate(elem, meta).and_then(Located::local_key).unwrap_or(elem);
         match self.locate(elem, meta) {
             Some(Located::Hero(ctl)) => self.activate_hero(ctl, cx, fx, meta),
-            Some(Located::Genre(i)) => {
-                if let Some(genre) = self.detail(meta).and_then(|d| d.genres.get(i).cloned()) {
-                    fx.push(Fx::App(AppFx::Library(crate::screens::registry::LibraryReq::OpenGenre(genre))));
+            Some(Located::Link(elem)) => {
+                if let Some(arg) = self.detail(meta).and_then(|d| table::target(d, elem)) {
+                    self.content(fx, ContentReq::Push(arg));
                 }
             }
             // The accordion is one-way: the press opens the whole blurb and the mark leaves with

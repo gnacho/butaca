@@ -137,6 +137,7 @@ fn bare(_guard: &crate::testlock::Serial, sid: ServerId, rk: &str) -> DetailScre
         spin_phase: crate::ui::motion::Phase::default(),
         layout: std::cell::Cell::new(None),
         layout_pinned: std::cell::Cell::new(false),
+        links: Default::default(),
         spot_facts: SpotFacts::default(),
         synopsis_open: false,
         audio_sid: None,
@@ -1451,7 +1452,21 @@ fn a_shows_hero_still_outranks_every_other_art() {
 }
 
 #[test]
-fn a_long_synopsis_keeps_the_first_section_one_region_gap_below_the_buttons() {
+fn the_page_opens_on_the_hero_alone_with_no_slice_of_the_first_shelf() {
+    let sid = ServerId::UNSET;
+    let measure = crate::ui::fixture::FixtureMeasure;
+    for d in [linked_film(sid, "show"), detail(sid, "show")] {
+        let _guard = install(d);
+        let screen = bare(&_guard, sid, "show");
+        assert!(screen.hero_chain(&measure, test_store().view()).foot() + theme::space::XL < crate::ui::consts::SCR_H,
+            "a hero short enough to leave room under it");
+        assert!(screen.content_top(&measure, test_store().view()) >= crate::ui::consts::SCR_H);
+        clear();
+    }
+}
+
+#[test]
+fn a_long_synopsis_never_runs_into_the_first_section() {
     let sid = ServerId::UNSET;
     let mut d = detail(sid, "show");
     d.summary = "A long synopsis whose wrapped lines make the hero taller. ".repeat(20);
@@ -1467,10 +1482,10 @@ fn a_long_synopsis_keeps_the_first_section_one_region_gap_below_the_buttons() {
     let detail = screen.detail(test_store().view()).unwrap();
     let chain = screen.hero_chain(&crate::ui::fixture::FixtureMeasure, test_store().view());
     // The flow starts at the hero's FOOT — the poster, the prose or the cast line, whichever is
-    // lowest — never at the action row, which is one line near the top of the column now.
+    // lowest, never at the action row, and never above the fold.
     assert_eq!(
         screen.section_top(1, detail, &crate::ui::fixture::FixtureMeasure),
-        chain.foot() + theme::space::XL
+        (chain.foot() + theme::space::XL).max(crate::ui::consts::SCR_H)
     );
     assert_eq!(screen.content_top(&crate::ui::fixture::FixtureMeasure, test_store().view()), screen.section_top(1, detail, &crate::ui::fixture::FixtureMeasure));
     clear();
@@ -3373,10 +3388,10 @@ fn pressing_more_opens_the_synopsis_in_place() {
         "the action row holds its line while the blurb opens"
     );
     assert!(
-        open.people_y > closed.people_y && open.foot() >= closed.foot(),
+        open.facts_y > closed.facts_y && open.foot() >= closed.foot(),
         "the rows under the blurb make room ({} -> {}, foot {} -> {})",
-        closed.people_y,
-        open.people_y,
+        closed.facts_y,
+        open.facts_y,
         closed.foot(),
         open.foot()
     );
@@ -3444,52 +3459,113 @@ fn the_detail_page_has_no_bar_and_its_own_back_disc() {
     clear();
 }
 
-/// **The details table is where a genre becomes reachable.** The reference puts the genre and
-/// studio chips under the hero with a key per row; before that they were drawn inside the identity
-/// line as pointer-only stops, in no focus group. This pins the three things that make the move
-/// real: the rows exist and carry the item's own values, the genre row is a focus group whose chips
-/// PLACE, and pressing one asks the Library for that genre.
-#[test]
-fn the_details_table_carries_genres_and_studios_and_its_genre_row_is_reachable() {
-    let sid = ServerId::UNSET;
-    let _guard = install(Detail {
+/// A film with every kind of linked fact: two directors' worth of crew, genres and studios with
+/// their ids, and tags (one of them holding the character the listing id splits on).
+pub(super) fn linked_film(sid: ServerId, rk: &str) -> Detail {
+    let credit = |tag: &str, role: &str| crate::metadata::Cast {
+        tag: tag.into(), role: role.into(), tag_key: format!("id-{tag}"), id: 0, thumb: String::new(),
+    };
+    Detail {
         sid,
-        rk: "table".into(),
+        rk: rk.into(),
         kind: "movie".into(),
-        genres: vec!["Animated".into(), "Short".into()],
-        studios: vec!["Studio One".into()],
+        tagline: "Watch out.".into(),
+        summary: "A film.".into(),
+        crew: vec![credit("Ana", "Director, Writer"), credit("Luis", "Writer")],
+        genres: vec!["Animated".into(), "Short".into(), "Family".into()],
+        genre_ids: vec!["g1".into(), "g2".into(), "g3".into()],
+        studios: vec!["Studio One".into(), "No Id".into()],
+        studio_ids: vec!["s1".into(), String::new()],
+        tags: vec!["heist".into(), "50/50".into()],
         ..Default::default()
-    });
-    let mut screen = bare(&_guard, sid, "table");
-    let measure = crate::ui::fixture::FixtureMeasure;
-    let d = screen.detail(test_store().view()).unwrap();
-    let chain = screen.compute_hero_chain(Some(d), &measure);
-    assert!(chain.table_h > 0.0, "the item earns a table");
-    let rows = super::table::rows(d, chain.table_y, &measure);
-    assert_eq!(rows.len(), 2, "one row for the genres, one for the studios");
-    assert_eq!(rows[0].chips.len(), 2, "both of the item's genres are drawn");
-    assert_eq!(rows[1].chips.len(), 1, "and its studio");
-    assert!(rows[0].chips.iter().all(|chip| chip.elem.is_some()), "a genre chip is a stop");
-    assert!(rows[1].chips.iter().all(|chip| chip.elem.is_none()),
-        "a studio goes nowhere, so it takes no stop");
-    // The table starts under the poster, never on top of it.
-    assert!(chain.table_y >= crate::ui::detail_layout::POSTER_Y + crate::ui::detail_layout::POSTER_H);
-    // Every genre chip has a frame, and the row's group holds exactly them.
-    for (i, _) in d.genres.iter().enumerate().take(super::table::GENRES_MAX) {
-        let key = super::genre_elem(i);
-        assert!(
-            <DetailScreen as Focusable<TestHost>>::place(&screen, &key,
-                &cx(&measure, None), At::Drawn).is_some(),
-            "genre chip {i} places"
-        );
     }
-    // A press asks the Library for the genre it names.
-    let (handled, out) = step(&mut screen, &ScreenEvent::Activate(super::genre_elem(0)), None);
-    assert_eq!(handled, Handled::Yes);
-    let asked = out.iter().any(|stamped| matches!(&stamped.fx,
-        Fx::App(AppFx::Library(crate::screens::registry::LibraryReq::OpenGenre(genre)))
-            if genre == "Animated"));
-    assert!(asked, "the chip opens the Library filtered by its genre");
+}
+
+/// **Every linked fact is a stop, and every stop opens what it names** (issue #620): the director
+/// and the writers on one line, genres and studios on the next, tags across the page. A value with
+/// no id is drawn and takes no stop.
+#[test]
+fn every_linked_fact_places_and_opens_what_it_names() {
+    use crate::screens::registry::ContentArg;
+    let sid = ServerId::UNSET;
+    let _guard = install(linked_film(sid, "links"));
+    let mut screen = bare(&_guard, sid, "links");
+    let measure = crate::ui::fixture::FixtureMeasure;
+    let links = screen.links(test_store().view(), &measure);
+    let words = |line: &super::table::Line| -> Vec<String> {
+        line.chips.iter().map(|c| c.label.to_str().unwrap().to_owned()).collect()
+    };
+    assert_eq!(links.facts.len(), 2, "two lines: people, then what it is");
+    assert_eq!(words(&links.facts[0]), ["Ana", "Ana", "Luis"], "the director, then both writers");
+    assert_eq!(links.facts[0].keys.len(), 2, "each field under its own key");
+    assert_eq!(links.facts[1].chips.len(), 5, "three genres and two studios share the line");
+    assert!(links.facts[1].chips[4].elem.is_none(), "a studio without an id goes nowhere");
+    let tags = links.tags.as_ref().expect("the tags row");
+    assert_eq!(words(tags), ["heist", "50/50"]);
+    let poster_foot = crate::ui::detail_layout::POSTER_Y + crate::ui::detail_layout::POSTER_H;
+    assert!(tags.chips[0].rect.y >= poster_foot, "the tags span the page under the poster");
+
+    let mut opened = Vec::new();
+    for elem in links.stops() {
+        assert!(<DetailScreen as Focusable<TestHost>>::place(&screen, &elem,
+            &cx(&measure, None), At::Drawn).is_some(), "chip {elem} places");
+        let (_, out) = step(&mut screen, &ScreenEvent::Activate(elem), None);
+        opened.push(out.iter().find_map(|stamped| match &stamped.fx {
+            Fx::App(AppFx::Content(crate::screens::registry::ContentReq::Push(arg))) => Some(match arg {
+                ContentArg::Person { key, .. } => key.clone(),
+                ContentArg::Collection(id) => {
+                    assert!(id.listing().is_some(), "{} is a listing the page can fetch", id.rk);
+                    id.rk.clone()
+                }
+                _ => String::new(),
+            }),
+            _ => None,
+        }).unwrap_or_default());
+    }
+    assert_eq!(opened, ["id-Ana", "id-Ana", "id-Luis", "@genre/g1/movie", "@genre/g2/movie",
+        "@genre/g3/movie", "@studio/s1/movie", "@tag/heist/movie", "@tag/50%2F50/movie"]);
+    clear();
+}
+
+/// A long list of facts wraps inside the copy column, with each key beside its first value.
+#[test]
+fn a_long_facts_line_wraps_inside_the_copy_column() {
+    use crate::ui::detail_layout::{HERO_TEXT_W, HERO_TEXT_X};
+    let sid = ServerId::UNSET;
+    let mut d = linked_film(sid, "wrap");
+    let writer = d.crew[1].clone();
+    d.crew.extend((0..3).map(|i| crate::metadata::Cast {
+        tag: format!("A Writer With A Remarkably Long Name {i}"), tag_key: format!("w{i}"), ..writer.clone() }));
+    let links = super::table::Links::of(&d, 500.0, 1000.0, &crate::ui::fixture::FixtureMeasure);
+    assert!(links.facts.len() > 2, "premise: the writers do not fit beside the director");
+    for line in &links.facts {
+        let mut x = HERO_TEXT_X;
+        for (_, key) in &line.keys {
+            assert!(key.x >= HERO_TEXT_X, "a key inside the column");
+            assert!(line.chips.iter().any(|c| c.rect.x > key.x && c.rect.y == key.y), "a key keeps its value");
+        }
+        for chip in &line.chips {
+            assert!(chip.rect.x >= x && chip.rect.x + chip.rect.w <= HERO_TEXT_X + HERO_TEXT_W + 0.01);
+            x = chip.rect.x + chip.rect.w;
+        }
+    }
+}
+
+/// The motto opens the prose and the synopsis moves down by exactly its block, facts included.
+#[test]
+fn the_motto_sits_over_the_synopsis_and_pushes_it_down() {
+    let sid = ServerId::UNSET;
+    let measure = crate::ui::fixture::FixtureMeasure;
+    let with = linked_film(sid, "motto");
+    let without = Detail { tagline: String::new(), ..linked_film(sid, "motto") };
+    let h = super::motto_block_h(&with, &measure);
+    assert!(h > 0.0);
+    assert_eq!(super::motto_block_h(&without, &measure), 0.0, "no motto, no gap");
+    let _guard = install(with.clone());
+    let screen = bare(&_guard, sid, "motto");
+    let (a, b) = (screen.compute_hero_chain(Some(&with), &measure), screen.compute_hero_chain(Some(&without), &measure));
+    assert_eq!(a.syn_y, b.syn_y, "the prose starts in one place");
+    assert!((a.facts_y - b.facts_y - h).abs() < 0.01, "and what follows moves by the motto's block");
     clear();
 }
 

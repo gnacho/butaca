@@ -24,7 +24,8 @@
   "chrome_text_destinations": "app/chrome.rs names every top-bar destination from locales/en/browse.json; browse.chrome.home, browse.chrome.search and browse.kind.favorites supply the fixed words Home, Search and Favorites beside the server-provided library names.",
   "settings_one_page": "locales/en/settings.json names the one Settings page of the owner's redesign mockup: its four group headers, the server row's value when nothing is signed in (settings.audio.not_set), the add-another-server row and its detail, and one short detail line per playback knob, plus the two playback values the old root never drew (skip intro and credits, Ask me). Each is the label or the detail line the table MEASURES through the Width metric records, so they join the alphabet by source-backed name rather than by harvesting the recording.",
   "account_dialog": "locales/es|en|be/settings.json settings.servers.change, settings.servers.change.detail, settings.servers.active_tag (drawn uppercased), settings.servers.add (drawn with the mockup's leading plus) and settings.servers.add.detail: the design mockup's own server dialog, which is the account menu's only content.",
-  "settings_subtitle_rows": "locales/en/settings.json settings.playback.subtitle_size, its .detail, settings.playback.subtitle_position, its .detail, settings.playback.subtitle_background and its .detail, plus the Smaller/Bottom edge values of the two pickers: the Settings page's subtitle rows that the 6-settings-family recording now reaches and measures."
+  "settings_subtitle_rows": "locales/en/settings.json settings.playback.subtitle_size, its .detail, settings.playback.subtitle_position, its .detail, settings.playback.subtitle_background and its .detail, plus the Smaller/Bottom edge values of the two pickers: the Settings page's subtitle rows that the 6-settings-family recording now reaches and measures.",
+  "film_facts": "locales/en, the labels screens/detail/table.rs measures for the film page's facts beside the existing Directed by: Written by, Genres, Studios and Tags. Fixed interface words, no library data."
  },
  "patterns": [
   "/library/metadata/people/[0-9]+/thumb/1",
@@ -503,6 +504,10 @@
   "Add server",
   "+ Add server",
   "Jellyfin address and account",
-  "Active"
+  "Active",
+  "Written by",
+  "Genres",
+  "Studios",
+  "Tags"
  ]
 }

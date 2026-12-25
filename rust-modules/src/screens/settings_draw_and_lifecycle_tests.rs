@@ -164,5 +164,5 @@ fn every_settings_row_carries_a_detail_that_fits_its_cell() {
             .elided_rows(RootPage::rows_frame().w, &ShippedMeasure, HEADROOM);
         assert!(over.is_empty(), "rows the television would elide:\n  {}", over.join("\n  "));
     }
-    assert!(checked >= 13, "expected the whole row set, got {checked}");
+    assert!(checked >= 12, "expected the whole row set, got {checked}");
 }

@@ -2373,6 +2373,12 @@ pub(crate) unsafe fn update(app: &mut App, fr: &mut Frame) {
         if app.bridge.metadata_pump_images() {
             crate::ui::idle::invalidate();
         }
+        // A replaced picture is stale on EVERY surface that draws the item - its page, the library
+        // grid, Home, a search - and they all resolve it through the one artwork store.
+        for item in app.bridge.metadata_take_changed_images() {
+            super::adapters::poster::image_changed(&item);
+            crate::ui::idle::invalidate();
+        }
         if app.bridge.metadata_pump_intros() {
             crate::ui::idle::invalidate();
         }

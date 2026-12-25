@@ -191,7 +191,7 @@ mod tests {
     #[test]
     fn the_guest_star_range_is_clear_of_extras_genre_and_the_projection_space() {
         assert!(GUEST_STARS_ELEM_RANGE_START > super::super::extras::EXTRAS_ELEM_RANGE_END);
-        assert!(GUEST_STARS_ELEM_RANGE_START >= super::super::genre_elem(16));
+        assert!(GUEST_STARS_ELEM_RANGE_START >= super::super::GENRE_ELEM_BASE + 16);
         assert!(GUEST_STARS_ELEM_RANGE_END <= 2048);
     }
 

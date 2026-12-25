@@ -24,11 +24,9 @@
 use std::ffi::CStr;
 
 use crate::metadata::{Detail, Episode, Extra};
-use crate::ui::label::HAlign;
 use crate::ui::machine::{GroupId, Measure};
-use crate::ui::text_view::TextView;
 use crate::ui::widgets::PosterMark;
-use crate::ui::{theme, Painter, Rect};
+use crate::ui::{theme, Rect};
 
 /// The hero's whole `u32` elem namespace. A later Detail package's own range must start here.
 pub(crate) const HERO_ELEM_RANGE_END: u32 = 64;
@@ -78,9 +76,6 @@ pub(crate) const K_DISC_VERB: f32 = 240.0;
 /// (`ui::widgets::CTRL_GAP`/`StatusOverlay::CTRL_H`), not a second copy of them.
 const CGAP: f32 = crate::ui::widgets::CTRL_GAP;
 pub(crate) const CD: f32 = crate::ui::widgets::StatusOverlay::CTRL_H;
-const PEOPLE_MAX_LINES: usize = 2;
-const PEOPLE_CAST: usize = 3;
-const PEOPLE_LABEL_INK: [f32; 4] = theme::TEXT_TERTIARY;
 /// The facts row runs to the safe edge: the people band is BELOW it, not beside it, so the row no
 /// longer has a column to stop short of (issue #323). The owner's 2026-11-10 pass justifies the
 /// whole action row to the RIGHT safe edge, so the two tests that hold the widest control set now
@@ -556,101 +551,6 @@ pub(crate) fn hero_widths(measure: &dyn Measure, label: &str) -> HeroWidths {
         alt: alt_pill_w(measure),
         disc: disc_caps(),
     }
-}
-
-pub(crate) fn hero_credit(d: &Detail) -> Option<(&'static str, Vec<&str>)> {
-    if d.is_show {
-        let names: Vec<&str> = d
-            .crew
-            .iter()
-            .filter(|credit| credit.role.contains("Writer"))
-            .map(|credit| credit.tag.as_str())
-            .collect();
-        return (!names.is_empty()).then_some((crate::i18n::msg::browse_detail_created_by(), names));
-    }
-    let names: Vec<&str> = d.directors.iter().map(String::as_str).collect();
-    (!names.is_empty()).then_some((crate::i18n::msg::browse_detail_directed_by(), names))
-}
-
-pub(crate) fn has_people(d: &Detail) -> bool {
-    !d.cast.is_empty() || hero_credit(d).is_some()
-}
-
-/// The height the cast and crew band will take, without painting it: the hero chain has to know it
-/// before the action row can be placed (issue #315/#323).
-pub(crate) fn people_h(d: &Detail, measure: &dyn Measure) -> f32 {
-    let mut h = 0.0;
-    if !d.cast.is_empty() {
-        let names: Vec<&str> = d
-            .cast
-            .iter()
-            .take(PEOPLE_CAST)
-            .map(|credit| credit.tag.as_str())
-            .collect();
-        h += people_line_h("", &names, measure);
-    }
-    if let Some((label, names)) = hero_credit(d) {
-        h += people_line_h(label, &names, measure);
-    }
-    h
-}
-
-pub(crate) fn draw_people(p: Painter, d: &Detail, top: f32, measure: &dyn Measure) {
-    let mut y = top;
-    if !d.cast.is_empty() {
-        let names: Vec<&str> = d
-            .cast
-            .iter()
-            .take(PEOPLE_CAST)
-            .map(|credit| credit.tag.as_str())
-            .collect();
-        y += people_line(p, "", &names, y, measure);
-    }
-    if let Some((label, names)) = hero_credit(d) {
-        people_line(p, label, &names, y, measure);
-    }
-}
-
-fn people_line(
-    p: Painter,
-    label: &str,
-    names: &[&str],
-    top: f32,
-    measure: &dyn Measure,
-) -> f32 {
-    use crate::ui::detail_layout::{HERO_TEXT_W, HERO_TEXT_X};
-    let joined = people_join(names);
-    let view = people_view(&joined, label, measure);
-    let h = view.measure_h(HERO_TEXT_W);
-    view.draw(p, Rect::new(HERO_TEXT_X, top, HERO_TEXT_W, 0.0));
-    h
-}
-
-fn people_join(names: &[&str]) -> String {
-    names
-        .iter()
-        .map(|name| name.replace(' ', "\u{a0}"))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-fn people_view<'a>(joined: &'a str, label: &'a str, measure: &'a dyn Measure) -> TextView<'a> {
-    use crate::ui::detail_layout::{PEOPLE_INK, PEOPLE_LEAD};
-    let view = TextView::new(joined, theme::size::CAPTION, PEOPLE_INK)
-        .with_measure(measure)
-        .leading(PEOPLE_LEAD)
-        .max_lines(PEOPLE_MAX_LINES)
-        .h(HAlign::Left);
-    if label.is_empty() {
-        view
-    } else {
-        view.lead_quiet(label, PEOPLE_LABEL_INK)
-    }
-}
-
-fn people_line_h(label: &str, names: &[&str], measure: &dyn Measure) -> f32 {
-    let joined = people_join(names);
-    people_view(&joined, label, measure).measure_h(crate::ui::detail_layout::HERO_TEXT_W)
 }
 
 /// **The item's own date, as the identity line says it**: the year alone for a film or a show, and
@@ -1215,23 +1115,15 @@ mod tests {
                 tag_key: String::new(),
             }
         }
-        let movie = Detail {
-            directors: vec!["Jane Doe".into()],
-            ..Default::default()
+        let keys = |d: &Detail| -> Vec<String> {
+            let links = super::super::table::Links::of(d, 0.0, 0.0, &crate::ui::fixture::FixtureMeasure);
+            links.facts.iter().flat_map(|l| &l.keys).map(|(k, _)| k.to_str().unwrap().to_owned()).collect()
         };
-        assert_eq!(hero_credit(&movie), Some(("Directed by", vec!["Jane Doe"])));
-        let show = Detail {
-            is_show: true,
-            crew: vec![
-                credit("Pilot Director", "Director"),
-                credit("Kerry Ehrin", "Writer"),
-            ],
-            ..Default::default()
-        };
-        assert_eq!(
-            hero_credit(&show),
-            Some(("Created by", vec!["Kerry Ehrin"]))
-        );
+        let crew = vec![credit("Jane Doe", "Director"), credit("Kerry Ehrin", "Writer")];
+        let movie = Detail { crew: crew.clone(), ..Default::default() };
+        assert_eq!(keys(&movie), ["Directed by", "Written by"]);
+        let show = Detail { is_show: true, crew, ..Default::default() };
+        assert_eq!(keys(&show), ["Directed by", "Created by"], "a show's writers created it");
     }
 
     #[test]

@@ -342,9 +342,7 @@ apply to that item; for an in-progress movie on the deck:
 The **gear** at the right edge of the shared bar. It opens the Settings root as a centred block of
 titled groups, two entries per line: **Select server**, **Quick connect**, **Video & playback** and
 **Disconnect**. The last one is marked destructive and uses the same disconnect flow as the server
-picker. *Video & playback* holds the app's playback defaults and, at the tail of its list, the
-**Show recently added** switch, off by default: while it is off, a library opens without the
-section's Recently Added shelf.
+picker. *Video & playback* holds the app's playback defaults.
 
 The old account chip at the top left is gone. Its account menu is retired: settings, server choice
 and signing out all live behind the gear, so there is no second entry point to keep in step.
@@ -356,7 +354,7 @@ and signing out all live behind the gear, so there is no second entry point to k
 Opened by OK on a card (or the hero's ⓘ). Full-bleed backdrop with the item's poster at the left
 margin, and the title treatment aligned to the poster's head. Under it one identity line says what
 the item is and how long it runs: **year · runtime · age rating · the audience score**, with no
-`SCORE` caption. Then the summary, capped at five lines, with a **MÁS** mark under it that opens the
+`SCORE` caption. Then the tagline and the summary, capped at five lines, with a **MÁS** mark under it that opens the
 whole blurb in place. The mark exists only while the text is actually cut.
 
 The action row:
@@ -369,7 +367,11 @@ The action row:
 | the heart | mark or unmark the item as a favourite |
 | the audio disc | pick the language the play starts in |
 | the subtitle disc | pick the track the play starts with, or Off |
-| the artwork disc | pick another poster from the pictures the metadata providers already hold |
+| the artwork disc | pick another poster, logo, backdrop or thumbnail, one tab each, from the pictures the metadata providers already hold |
+
+On a film, the facts follow as links: direction and writing on one line, genres and studios on the
+next, and the tags across the full width under the poster. A name opens that person's page, and a
+genre, a studio or a tag opens everything in the library that shares it.
 
 Below, the cast and crew headshots, with no heading: the faces and the names under them say what
 the shelf is, and OK on a headshot opens that person's page, from which their other titles lead

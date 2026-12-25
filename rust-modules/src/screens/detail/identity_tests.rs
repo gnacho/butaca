@@ -84,6 +84,7 @@ fn body(entry: EntryId, rk: &str) -> DetailScreen {
         spin_phase: crate::ui::motion::Phase::default(),
         layout: std::cell::Cell::new(None),
         layout_pinned: std::cell::Cell::new(false),
+        links: Default::default(),
         spot_facts: SpotFacts::default(),
         synopsis_open: false,
         audio_sid: None,
