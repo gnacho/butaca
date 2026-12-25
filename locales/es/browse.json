@@ -416,6 +416,7 @@
   "browse.library.all": "Todos",
   "browse.library.all_genres": "Todos los géneros",
   "browse.library.check_shares": "Buscar nuevas bibliotecas compartidas",
+  "browse.listing.empty": "Todavía no hay nada aquí",
   "browse.library.empty": "No hay bibliotecas en este servidor",
   "browse.library.filter": "Filtrar",
   "browse.library.filter_by": "Filtrar por",

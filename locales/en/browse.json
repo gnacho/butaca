@@ -1859,6 +1859,10 @@
     "value": "Check for new shares",
     "description": "browse library check_shares"
   },
+  "browse.listing.empty": {
+    "value": "Nothing here yet",
+    "description": "Read-out of a listing page with no items: favorites, a genre, a studio or a library view"
+  },
   "browse.library.empty": {
     "value": "No libraries on this server",
     "description": "browse library empty"
