@@ -75,6 +75,15 @@ fn preview_art_visible(chrome: f32) -> bool {
     chrome > 0.01
 }
 
+/// How present the veil under the pinned header is. Absent until the first block below the hero has
+/// come to rest, then whole within a few pixels of its travel: nothing of the page is in that band
+/// before, and everything that enters it after is on its way out.
+fn header_veil_alpha(scroll: f32, first_top: f32) -> f32 {
+    let rest = (first_top - crate::ui::detail_layout::TOP_MARGIN).max(0.0);
+    ((scroll - rest) / HEADER_VEIL_TRAVEL).clamp(0.0, 1.0)
+}
+const HEADER_VEIL_TRAVEL: f32 = 24.0;
+
 fn compact_title_alpha(scroll: f32, first_top: f32, hero_visible: f32) -> f32 {
     let hide_at = (first_top - crate::ui::detail_layout::TOP_MARGIN).max(0.0);
     let travelled = ((scroll - hide_at) / COMPACT_TITLE_FADE).clamp(0.0, 1.0);
@@ -2471,32 +2480,11 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Screen<H> for Deta
         let nav_page_alpha = f.nav_page_alpha;
         let d = self.detail(meta);
         self.draw_backdrop(p, d, f.measure, preview, meta);
-        // **The page's own way back**: the reference's disc at the header's corner, pinned (it does
-        // not scroll) and carried by the page's own chrome fade. Its press is the dispatcher's Back
-        // group, so this is the DRAWING half of `back_control`.
-        if !self.full_trailer() {
-            let chrome_alpha = p.alpha(nav_page_alpha * self.preview_chrome);
-            crate::ui::widgets::draw_back_control_at(
-                chrome_alpha,
-                crate::ui::widgets::back_control_focused(f),
-                crate::ui::detail_layout::BACK_DISC,
-            );
-            // The page's own header discs: Home beside Back, Search and Settings ahead of the
-            // clock (which the dispatcher paints at `HEADER_CLOCK_X`).
-            for ctl in HeaderCtl::ALL {
-                let focused = f
-                    .focus
-                    .current
-                    .is_some_and(|k| k.entry == self.entry && k.elem == ctl.elem());
-                crate::ui::widgets::draw_own_disc(chrome_alpha, focused, ctl.icon(), ctl.rect());
-            }
-        }
         let hero_vis = hero_alpha(self.scroll.pos, HERO_FADE);
         if hero_vis > 0.01 {
             self.draw_hero(p.translate(0.0, -self.scroll.pos).alpha(hero_vis), f, d, nav_page_alpha);
         }
         if let Some(d) = d {
-            self.draw_compact_title(p, d, hero_vis, f.measure);
             let focus = f
                 .focus
                 .current
@@ -2609,6 +2597,10 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Screen<H> for Deta
                     _ => {}
                 }
             }
+            // The header stays put while the blocks scroll, so they go UNDER it (#652): the veil
+            // melts them away before they reach the discs, and the title and discs draw over it.
+            self.draw_header_veil(below_hero, d, f.measure, preview.picture);
+            self.draw_compact_title(p, d, hero_vis, f.measure);
         } else if meta.detail_loading() {
             crate::ui::widgets::Spinner::new(
                 crate::ui::consts::SCR_W * 0.5,
@@ -2618,6 +2610,27 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Screen<H> for Deta
             .phase(self.spin_ms as u32)
             .tint(theme::TEXT_SECONDARY)
             .draw(&Env::inert(), p);
+        }
+
+        // **The page's own way back**: the reference's disc at the header's corner, pinned (it does
+        // not scroll) and carried by the page's own chrome fade. Its press is the dispatcher's Back
+        // group, so this is the DRAWING half of `back_control`.
+        if !self.full_trailer() {
+            let chrome_alpha = p.alpha(nav_page_alpha * self.preview_chrome);
+            crate::ui::widgets::draw_back_control_at(
+                chrome_alpha,
+                crate::ui::widgets::back_control_focused(f),
+                crate::ui::detail_layout::BACK_DISC,
+            );
+            // The page's own header discs: Home beside Back, Search and Settings ahead of the
+            // clock (which the dispatcher paints at `HEADER_CLOCK_X`).
+            for ctl in HeaderCtl::ALL {
+                let focused = f
+                    .focus
+                    .current
+                    .is_some_and(|k| k.entry == self.entry && k.elem == ctl.elem());
+                crate::ui::widgets::draw_own_disc(chrome_alpha, focused, ctl.icon(), ctl.rect());
+            }
         }
 
         // Full-trailer mode's transport, last and unscrolled: it is the page's topmost layer in
@@ -3194,6 +3207,38 @@ impl DetailScreen {
         }
     }
 
+    /// The settled top of the first block below the hero, or `MAX` on a page that has none.
+    fn first_block_top(&self, d: &Detail, measure: &dyn crate::ui::machine::Measure) -> f32 {
+        let (sections, n) = self.sections(Some(d));
+        (n > 1).then(|| self.section_top_settled(sections[1], d, measure)).unwrap_or(f32::MAX)
+    }
+
+    /// The page's own ground over the header band, solid behind the discs and gone by the line
+    /// where a block rests, so the flow melts under the header and never stops at an edge.
+    fn draw_header_veil(&self, p: Painter, d: &Detail, measure: &dyn crate::ui::machine::Measure, picture: bool) {
+        use crate::ui::{consts::SCR_W, detail_layout::{BACK_DISC, TOP_MARGIN}};
+        let alpha = header_veil_alpha(self.scroll.pos, self.first_block_top(d, measure));
+        if alpha <= 0.0 {
+            return;
+        }
+        let solid = BACK_DISC.y + BACK_DISC.h;
+        // The ground's own colour at each corner, so the band is not a tint of its own.
+        let at = |x: f32, y: f32, a: f32| {
+            if picture {
+                return theme::with_a(theme::PLANE_COVER, a);
+            }
+            let [r, g, b] = self.ground.sample(Rect::FULL, x, y);
+            [r, g, b, a]
+        };
+        let p = p.alpha(alpha);
+        for (y0, y1, foot) in [(0.0, solid, 1.0), (solid, TOP_MARGIN, 0.0)] {
+            p.grad4(
+                Rect::new(0.0, y0, SCR_W, y1 - y0),
+                [at(0.0, y0, 1.0), at(SCR_W, y0, 1.0), at(SCR_W, y1, foot), at(0.0, y1, foot)],
+            );
+        }
+    }
+
     fn draw_compact_title(&self, p: Painter, d: &Detail, hero_visible: f32, measure: &dyn crate::ui::machine::Measure) {
         if hero_visible >= 0.99 {
             return;
@@ -3208,11 +3253,7 @@ impl DetailScreen {
         // ANCHOR two sections further down showed it for the whole cast row — with the wordmark
         // drawn straight through the headshots' names, since the flow is not clipped and must not
         // be: content stopping dead at a line is not what the page does anywhere else.
-        let (sections, n) = self.sections(Some(d));
-        let first_top = (n > 1)
-            .then(|| self.section_top_settled(sections[1], d, measure))
-            .unwrap_or(f32::MAX);
-        let alpha = compact_title_alpha(self.scroll.pos, first_top, hero_visible);
+        let alpha = compact_title_alpha(self.scroll.pos, self.first_block_top(d, measure), hero_visible);
         if alpha <= 0.01 {
             return;
         }

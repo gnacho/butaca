@@ -6445,7 +6445,7 @@ fn ink_on_plate(plate: [f32; 4]) -> [f32; 4] {
 }
 
 /// WCAG contrast ratio between two opaque colours, brighter over darker.
-fn contrast(a: [f32; 4], b: [f32; 4]) -> f32 {
+pub(crate) fn contrast(a: [f32; 4], b: [f32; 4]) -> f32 {
     let (x, y) = (rel_luma(a), rel_luma(b));
     (x.max(y) + 0.05) / (x.min(y) + 0.05)
 }
