@@ -116,6 +116,16 @@ If something goes wrong, [Troubleshooting](docs/troubleshooting.md) first, then
 [tell me what happened](https://github.com/gnacho/butaca/issues). If you own one of the sets in
 that table, a report that it works is as useful as one that it fails.
 
+## Will it work with my server?
+
+**Jellyfin 10.11 or newer. Jellyfin 12 is recommended**, because it is what development and daily
+use run on.
+
+On 10.11.11 the main path was tested on the desktop simulator: signing in with a password and with
+a code, browsing, search, direct play and transcoding, subtitles, audio tracks, seeking with
+previews, resume, favourites and watched marks. It has not been tried on a television. Versions
+before 10.11 have not been tried at all.
+
 ## Installing
 
 **First time installing an app outside the LG Content Store?** Follow the
