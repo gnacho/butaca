@@ -431,9 +431,9 @@ fn source_version_from_dto(
                 if v.acodec.is_empty() {
                     v.acodec = st.codec.clone().unwrap_or_default();
                 }
-                v.audio.push(convert_stream(item, &src.id, st));
+                v.audio.push(convert_stream(item, src, st));
             }
-            "Subtitle" => v.subs.push(convert_stream(item, &src.id, st)),
+            "Subtitle" => v.subs.push(convert_stream(item, src, st)),
             _ => {}
         }
     }
@@ -458,7 +458,7 @@ fn fill_streams(it: &BaseItemDto, d: &mut Detail) {
     d.size = src.size.unwrap_or(0);
     d.bitrate = src.bitrate.unwrap_or(0) / 1_000; // wire is bps, Detail is kbps
     for st in &src.streams {
-        let s = convert_stream(&it.id, &src.id, st);
+        let s = convert_stream(&it.id, src, st);
         match st.kind.as_str() {
             "Video" => {
                 if d.video.is_none() {
@@ -580,11 +580,18 @@ fn parse_aspect(s: &str) -> Option<f64> {
 
 /// One `MediaStream` → the app's `Stream`. `id` mirrors `index`: Jellyfin addresses streams by
 /// source-relative index alone, so there is no second numbering to preserve.
-fn convert_stream(item: &str, source: &str, st: &super::dto::MediaStreamDto) -> Stream {
+fn convert_stream(
+    item: &str, src: &super::dto::MediaSourceDto, st: &super::dto::MediaStreamDto,
+) -> Stream {
+    let server_pick = match st.kind.as_str() {
+        "Audio" => src.default_audio,
+        "Subtitle" => src.default_subtitle,
+        _ => None,
+    };
     Stream {
         id: st.index.unwrap_or(0) as i64,
         index: st.index.unwrap_or(0) as i64,
-        key: subtitle_path(item, source, st),
+        key: subtitle_path(item, &src.id, st),
         can_normalize_loudness: false,
         language_tag: st.language.clone().unwrap_or_default(),
         // The Language column is the ISO code on both backends; the human line ("English") is
@@ -604,7 +611,7 @@ fn convert_stream(item: &str, source: &str, st: &super::dto::MediaStreamDto) -> 
         forced: st.is_forced,
         default: st.is_default,
         external: st.is_external,
-        selected: false, // the play path arms the server's default, not the listing's
+        selected: st.index.is_some() && st.index == server_pick,
     }
 }
 

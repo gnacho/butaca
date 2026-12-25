@@ -421,3 +421,58 @@ fn a_named_subtitle_resolves_to_the_renderers_ordinal_or_to_off() {
     assert_eq!(chosen_subtitle(&subs, 77), None, "an id the file does not carry");
     assert_eq!(chosen_subtitle(&subs, 0), None, "Off");
 }
+
+/// **The server's answer for this user is what a direct play starts with** (#640): the profile's
+/// audio language, and the subtitle its mode asks for. Graded from the wire, because the flag the
+/// ladder reads was there all along and nothing set it.
+#[test]
+fn a_direct_play_starts_with_the_tracks_the_server_names() {
+    let source = |defaults: &str| {
+        let item = serde_json::from_str(&format!(
+            r#"{{"Id":"m1","Name":"M","Type":"Movie","MediaSources":[{{"Id":"m1",{defaults}
+                "MediaStreams":[
+                    {{"Type":"Video","Codec":"h264","Index":0}},
+                    {{"Type":"Audio","Codec":"ac3","Index":1,"Language":"eng","IsDefault":true}},
+                    {{"Type":"Audio","Codec":"ac3","Index":2,"Language":"spa"}},
+                    {{"Type":"Subtitle","Codec":"subrip","Index":3,"Language":"spa"}},
+                    {{"Type":"Subtitle","Codec":"subrip","Index":4,"Language":"spa","IsForced":true}},
+                    {{"Type":"Subtitle","Codec":"subrip","Index":5,"Language":"spa","IsExternal":true}}
+                ]}}]}}"#
+        ))
+        .unwrap();
+        crate::jellyfin::detail::versions_from_dto(&item).remove(0)
+    };
+    let start = |defaults: &str| {
+        let v = source(defaults);
+        (
+            pick_dp_audio(&v.audio, "ac3").map(|(_, _, id)| id),
+            pick_dp_subtitle(&v.subs).map(|(id, _)| id),
+            v.subs.iter().find(|s| s.selected && s.sidecar_renderable()).map(|s| s.id),
+        )
+    };
+    let named = |a: i32, s: i32| {
+        start(&format!(r#""DefaultAudioStreamIndex":{a},"DefaultSubtitleStreamIndex":{s},"#))
+    };
+    assert_eq!(named(2, 4), (Some(2), Some(4), None), "dubbed audio and its forced subtitle");
+    assert_eq!(named(1, 3), (Some(1), Some(3), None));
+    assert_eq!(named(1, 5), (Some(1), None, Some(5)), "a file beside the film goes to the sidecar");
+    assert_eq!(named(1, -1), (Some(1), None, None), "a remembered Off");
+    assert_eq!(start(""), (Some(1), None, None), "a server that names nothing");
+}
+
+/// Off beats the server's pick, embedded or beside the film. A track named in the window before
+/// playback beats a remembered Off.
+#[test]
+fn a_no_to_subtitles_is_kept_from_the_window_or_the_show() {
+    let show = |sub_index, sub_lang: &str| crate::server::session::SeriesTracks {
+        sub_index,
+        sub_lang: sub_lang.into(),
+        ..Default::default()
+    };
+    let window = |sub_sid| StartTracks { audio_sid: 0, sub_sid };
+    assert!(!starts_without_subtitles(StartTracks::NONE, None));
+    assert!(starts_without_subtitles(StartTracks::NONE, Some(&show(0, ""))));
+    assert!(!starts_without_subtitles(StartTracks::NONE, Some(&show(3, "spa"))));
+    assert!(starts_without_subtitles(window(0), Some(&show(3, "spa"))));
+    assert!(!starts_without_subtitles(window(3), Some(&show(0, ""))));
+}

@@ -532,6 +532,13 @@ pub(crate) struct MediaSourceDto {
     pub(crate) container: Option<String>,
     #[serde(rename = "MediaStreams", default)]
     pub(crate) streams: Vec<MediaStreamDto>,
+    /// The tracks the SERVER would start with for this user: the profile's languages and subtitle
+    /// mode, or the selection it remembered. An index into `MediaStreams[].Index`; `-1` is a
+    /// remembered "off" and absent means none.
+    #[serde(rename = "DefaultAudioStreamIndex")]
+    pub(crate) default_audio: Option<i32>,
+    #[serde(rename = "DefaultSubtitleStreamIndex")]
+    pub(crate) default_subtitle: Option<i32>,
     /// The part's absolute path ON THE SERVER (the Track-information panel's header line, the
     /// retired `Part.file`). Not a URL, not reachable from the TV.
     #[serde(rename = "Path")]
