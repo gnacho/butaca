@@ -2631,7 +2631,7 @@ pub(crate) fn nav_root_if_unsettled(d: &mut Dispatcher<AppHost>, arg: AppArg) {
 /// "outside the phase this asks nothing" needs no help from the function it is testing.
 pub(crate) fn follow_auth_landing(pages: &mut Dispatcher<AppHost>, bridge: &mut Bridge) {
     // The Jellyfin flavor's sign-in landing: a successful form attempt (first boot OR the Settings
-    // "quick connect" add) has installed the client and persisted the config. Reset the stores the
+    // "quick connect" add) installs the client and persists the config as it is taken. Reset the stores the
     // previous server filled and land on Home, the same reset the boot gate runs. With no Jellyfin
     // client in the build this arm is compiled out and `take_ready` is a jellyfin-only fn, so the
     // chain below is unchanged there.
@@ -2644,8 +2644,7 @@ pub(crate) fn follow_auth_landing(pages: &mut Dispatcher<AppHost>, bridge: &mut 
         nav_root_if_unsettled(pages, AppArg::Home);
         return;
     }
-    // Quick Connect's landing mirrors the password form's: the worker has installed the client
-    // and persisted the config, so reset the stores and land on Home.
+    // Quick Connect's landing mirrors the password form's, so reset the stores and land on Home.
     if crate::jellyfin::quick_connect::take_ready() {
         crate::jellyfin::quick_connect::set_add_mode(false);
         dismiss_surfaces(pages);

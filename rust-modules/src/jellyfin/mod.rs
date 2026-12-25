@@ -153,8 +153,16 @@ fn retire_if_current(mine: *const JfClient) {
     }
 }
 
-/// Install the authenticated client. Called by the boot flow and by the sign-in form's worker,
-/// after [`JfClient::authenticate_by_name`] has succeeded. A SECOND install (sign out → a
+/// Whether `id` has the shape of a Jellyfin item id. Asked of every id that arrives from OUTSIDE the
+/// server's own answers (another app's deep link, a Play On command) before it is put in a path.
+pub(crate) fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+}
+
+/// Install the authenticated client. Called by the boot flow and by the frame thread's half of
+/// every sign-in, after [`JfClient::authenticate_by_name`] has succeeded. A SECOND install (sign out → a
 /// different server) replaces the first — the leaked predecessor stays alive for any worker
 /// still holding it and is simply never handed out again.
 pub(crate) fn install(client: JfClient) {

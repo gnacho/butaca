@@ -438,6 +438,7 @@ impl SessionAdapter {
             // stores fail closed at once), and the form's flow resets. One site covers both
             // sign-out and delete-all-local-data: every account teardown funnels through here.
             {
+                crate::jellyfin::switch::abandon();
                 crate::jellyfin::boot::erase_config();
                 crate::jellyfin::uninstall();
                 crate::jellyfin::signin::reset();

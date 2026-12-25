@@ -1499,6 +1499,12 @@ unsafe fn perform_http_request(
     pacer: &mut Pacer,
     req_body: &[u8],
 ) -> Result<(), HttpOpenError> {
+    // The path is spliced onto the wire below, and media URLs carry ids and names a server chose:
+    // a control byte would end this request line and start a request of its own.
+    if path_s.bytes().any(|b| b < 0x20 || b == 0x7f) {
+        crate::log("stream: refused a request path carrying control bytes");
+        return Err(HttpOpenError::Transport);
+    }
     // build + send the request (default Accept only if caller set none)
     let extra_s: String = if extra.is_null() {
         String::new()

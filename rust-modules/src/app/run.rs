@@ -2031,6 +2031,11 @@ fn land_server_switch(app: &mut App) {
     };
     let Some(client) = client else {
         crate::log("jellyfin: server switch refused - the server did not answer");
+        // After a disconnect there is no client to fall back on: every page would sit empty with no
+        // way to say why. The form is where a server can be named again.
+        if crate::jellyfin::client().is_none() {
+            land_on_sign_in(app);
+        }
         crate::ui::idle::invalidate();
         return;
     };
@@ -2052,20 +2057,32 @@ fn land_server_switch(app: &mut App) {
 /// survivor's sign-in is the worker's, exactly as a picker row's switch is.
 fn jellyfin_disconnect_server(app: &mut App) {
     let remaining = crate::jellyfin::boot::remove_active();
+    crate::jellyfin::switch::abandon();
     crate::jellyfin::uninstall();
     crate::jellyfin::signin::reset();
     if remaining.servers.is_empty() {
         crate::jellyfin::boot::erase_config();
-        super::bridge::dismiss_surfaces(&mut app.pages);
-        super::bridge::nav_root(&mut app.pages, AppArg::Login);
+        land_on_sign_in(app);
     } else {
         crate::jellyfin::boot::save_servers(&remaining.servers, remaining.active);
         let active = remaining.active;
-        if let Some(entry) = remaining.servers.get(active).cloned() {
-            crate::jellyfin::switch::start(active, entry);
+        let started = remaining
+            .servers
+            .get(active)
+            .cloned()
+            .is_some_and(|entry| crate::jellyfin::switch::start(active, entry));
+        if started {
+            super::bridge::dismiss_surfaces(&mut app.pages);
+        } else {
+            land_on_sign_in(app);
         }
-        super::bridge::dismiss_surfaces(&mut app.pages);
     }
+}
+
+/// No server is signed in and none is on its way: the sign-in form, with nothing above it.
+fn land_on_sign_in(app: &mut App) {
+    super::bridge::dismiss_surfaces(&mut app.pages);
+    super::bridge::nav_root(&mut app.pages, AppArg::Login);
 }
 
 /// The update phase: per-route screen updates (which run the route-gated store pumps), the

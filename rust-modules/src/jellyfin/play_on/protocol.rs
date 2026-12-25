@@ -204,8 +204,4 @@ fn optional_i32(value: Option<&Value>) -> Result<Option<i32>, ProtocolError> {
     }
 }
 
-fn valid_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 128
-        && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-}
+use crate::jellyfin::valid_id;
