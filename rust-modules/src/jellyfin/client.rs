@@ -1097,7 +1097,8 @@ impl JfClient {
         reply.ok().then_some(reply.body)
     }
 
-    /// One authed GET whose body is bytes, not JSON — a trickplay sprite sheet. [`get_bytes`] is
+    /// One authed GET whose body is bytes, not JSON: a trickplay sprite sheet, a
+    /// subtitle file. [`get_bytes`] is
     /// the UNauthed twin (a metadata provider's picture); a Jellyfin media path needs the token in
     /// the `Authorization` header, and it carries the item and sheet in the path, so the log line
     /// names neither.
@@ -1108,7 +1109,7 @@ impl JfClient {
         let refs: Vec<&str> = headers.iter().map(String::as_str).collect();
         let reply = http::request(&self.origin, path, http::Method::Get, &refs, None)?;
         if !reply.ok() {
-            crate::log(&format!("trickplay: the sheet answered {}", reply.status));
+            crate::log(&format!("jellyfin: a media file answered {}", reply.status));
             return None;
         }
         Some(reply.body)
@@ -1152,8 +1153,8 @@ impl JfClient {
     }
 
     /// The item's trickplay manifest (`GET /Users/{uid}/Items/{id}?Fields=Trickplay`), or `None`
-    /// when the server has generated none. The outer key is the tile width as a string ("320");
-    /// the seek-bar reader picks a width and fetches the sheet at
+    /// when the server has generated none. The outer key is the media source id and
+    /// the inner one the thumbnail width ("320"); the seek-bar reader picks a width and fetches the sheet at
     /// `/Videos/{id}/Trickplay/{width}/{index}.jpg`. Data layer only: fetching and decoding the
     /// sheets is deliberately NOT here.
     pub(crate) fn trickplay_info(
@@ -2989,13 +2990,13 @@ mod tests {
     fn trickplay_manifest_parses_and_an_empty_one_is_none() {
         let server = MockServer::start(vec![
             (200, AUTH_OK),
-            (200, r#"{"Id":"mv-1","Name":"Movie","Type":"Movie","Trickplay":{"320":{"0":{"Width":320,"Height":180,"TileWidth":10,"TileHeight":10,"ThumbnailCount":100,"Interval":10000,"Bandwidth":123456}}}}"#),
+            (200, r#"{"Id":"mv-1","Name":"Movie","Type":"Movie","Trickplay":{"ms-1":{"320":{"Width":320,"Height":180,"TileWidth":10,"TileHeight":10,"ThumbnailCount":100,"Interval":10000,"Bandwidth":123456}}}}"#),
         ]);
         let client = JfClient::new(Origin::http("127.0.0.1", server.port as i32), "dev-1".into());
         client.authenticate_by_name("demo", "").unwrap();
 
         let info = client.trickplay_info("mv-1").expect("manifest parses");
-        let sheet = info.get("320").unwrap().get("0").unwrap();
+        let sheet = info.get("ms-1").unwrap().get("320").unwrap();
         assert_eq!(sheet.width, 320);
         assert_eq!(sheet.height, 180);
         assert_eq!(sheet.tile_width, 10);

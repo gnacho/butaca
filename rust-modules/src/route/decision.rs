@@ -4352,8 +4352,8 @@ fn jellyfin_transcode_seek(
         cur_ceiling(ps),
         offset_secs.saturating_mul(10_000_000),
         &msid,
-        Some(cur_audio_sid(ps) as i32),
-        None,
+        chosen_audio_index(ps),
+        None, // the client draws every subtitle itself (`player::sidecar`), so none is named
     );
     let Ok(info) = c.playback_info(rk, &msid, &body) else {
         reject_preparation();
@@ -6315,6 +6315,12 @@ fn apply_plan(ps: &mut PlaybackSession, meta: &mut crate::stores::metadata::Meta
             plan.sub_sid
         ));
         crate::player::request_subtitle(ord);
+        // The same track as a file, for the day this playback becomes a transcode.
+        if let Some(s) = meta.view().playing().and_then(|item| item.subs.iter().find(|s| s.id == plan.sub_sid)) {
+            if s.text_fetchable() {
+                crate::player::sidecar::select(cur_sid(ps), s.id, s.key.clone(), s.codec.clone(), true);
+            }
+        }
     }
     // A retry carried its subtitle offset through the reset (`reset_track_selection`); hold it to
     // the range of the subtitle that actually landed, so an advance never outlives its sidecar.
@@ -6350,6 +6356,18 @@ pub(crate) fn retranscode_for(ps: &mut PlaybackSession, expected: &WorkerTicket,
     jellyfin_retranscode_as(ps, expected, offset_secs)
 }
 
+/// The audio track to name in a re-cut. `None` when nothing was chosen: the unset value is 0, and in
+/// most files stream 0 is the VIDEO.
+fn chosen_audio_index(ps: &PlaybackSession) -> Option<i32> {
+    i32::try_from(cur_audio_sid(ps)).ok().filter(|index| *index > 0)
+}
+
+/// The `MediaSource` being played: the picked version's id, else the item's own.
+pub(crate) fn cur_media_source_id(ps: &PlaybackSession) -> String {
+    let part = ps.request.as_ref().map(|request| request.part.as_str()).unwrap_or_default();
+    crate::route::media_source_id_for(&cur_rk(ps), part).to_string()
+}
+
 /// Rebuild the current item under `contract` (issue #266: the whole encode shape, enhancement
 /// included). Publishes `cur_contract` and `cur_enhancement` only after server accepted it — the
 /// applied enhancement is never written at the selection (I9).
@@ -6379,13 +6397,12 @@ fn jellyfin_retranscode_as(
     let msid = crate::route::media_source_id_for(&rk, &part).to_string();
     // The chosen track, by the stream INDEX the server selects on (`convert_stream` mirrors
     // Jellyfin's `Index` into `Stream.id`, and `cur_audio_sid` holds the user's pick).
-    let audio_index = cur_audio_sid(ps) as i32;
     let body = crate::jellyfin::profile::playback_info_body_for(
         cur_ceiling(ps),
         offset_secs.max(0).saturating_mul(10_000_000),
         &msid,
-        Some(audio_index),
-        None,
+        chosen_audio_index(ps),
+        None, // the client draws every subtitle itself (`player::sidecar`), so none is named
     );
     let info = c.playback_info(&rk, &msid, &body).ok()?;
     if let Some(code) = info.error_code.as_deref() {
@@ -6447,7 +6464,8 @@ fn jellyfin_retranscode_as(
     // NEVER log the URL (it ends in `api_key=…`). The rk, the track and the offset are the whole
     // diagnostic value here.
     crate::player::log(&format!(
-        "retranscode rk={rk} audio={audio_index} offset={offset_secs} -> jellyfin transcode start"
+        "retranscode rk={rk} audio={:?} offset={offset_secs} -> jellyfin transcode start",
+        chosen_audio_index(ps)
     ));
     Some(url)
 }

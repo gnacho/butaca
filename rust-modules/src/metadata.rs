@@ -915,8 +915,8 @@ pub(crate) struct Stream {
     /// cannot reach it; on direct play a TEXT sidecar is fetched and drawn by `player::sidecar`
     /// instead ([`Stream::sidecar_renderable`]), and a transcode burns it.
     pub(crate) external: bool,
-    /// Server `Stream.key` — the sidecar's delivery path (`/library/streams/{id}`). Empty for every
-    /// embedded stream, which is exactly how `external` is derived.
+    /// The path a TEXT subtitle is fetched from as a file, external or embedded. Empty for every
+    /// other stream.
     pub(crate) key: String,
     /// Server `Stream.selected` — the server's CURRENT pick for this part, i.e. the track a user
     /// chose on ANY client (phone, web, another TV) and the one `select_streams` writes.
@@ -945,6 +945,14 @@ fn is_zero(v: &i64) -> bool {
     *v == 0
 }
 
+/// The subtitle codecs that are text the client can draw from a file.
+pub(crate) fn is_text_subtitle(codec: &str) -> bool {
+    matches!(
+        codec.to_ascii_lowercase().as_str(),
+        "srt" | "subrip" | "ass" | "ssa" | "vtt" | "webvtt" | "smi" | "sami" | "mov_text"
+    )
+}
+
 impl Stream {
     /// Can the CLIENT draw this sidecar on direct play? Only a TEXT format: `player::sidecar`
     /// preserves ASS/SSA scripts for native styled rendering and asks server for other formats
@@ -953,12 +961,14 @@ impl Stream {
     /// it stays a transcode-only row. An allow-list rather than "not an image codec", so a
     /// format nobody here has met is hidden instead of offered and then silently blank.
     pub(crate) fn sidecar_renderable(&self) -> bool {
-        self.external
-            && !self.key.is_empty()
-            && matches!(
-                self.codec.to_ascii_lowercase().as_str(),
-                "srt" | "subrip" | "ass" | "ssa" | "vtt" | "webvtt" | "smi" | "sami"
-            )
+        self.external && self.text_fetchable()
+    }
+
+    /// Can the server hand this track's text over as a file? True of an embedded text track too,
+    /// which is the only way to show one while transcoding: the HLS stream carries no subtitles
+    /// and the server is told never to burn them.
+    pub(crate) fn text_fetchable(&self) -> bool {
+        !self.key.is_empty() && is_text_subtitle(&self.codec)
     }
 
     /// Does this audio track carry **Dolby Atmos**?

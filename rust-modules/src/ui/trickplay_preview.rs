@@ -124,7 +124,7 @@ fn worker() {
         };
 
         if want.item != cached_item || want.source != cached_source {
-            manifest = client.trickplay_info(&want.item).and_then(|m| Manifest::select(&m));
+            manifest = client.trickplay_info(&want.item).and_then(|m| Manifest::select(&m, &want.source));
             cached_item = want.item.clone();
             cached_source = want.source.clone();
             tile_key = None;

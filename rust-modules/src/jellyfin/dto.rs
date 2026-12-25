@@ -202,14 +202,14 @@ pub(crate) struct BaseItemDto {
     #[serde(rename = "PlaylistItemId")]
     pub(crate) playlist_item_id: Option<String>,
     /// The trickplay manifest, present only when the server generated trickplay images AND the
-    /// query asked for them (`Fields=Trickplay`). Outer key is the tile width as a string ("320"),
-    /// inner key the sprite-sheet index; each value describes one sheet's grid and interval.
+    /// query asked for them (`Fields=Trickplay`). Outer key is the media source id, inner key the
+    /// thumbnail width as a string ("320"); a value describes that width's sheets as a whole.
     /// Empty/absent means the item has no trickplay.
     #[serde(rename = "Trickplay", default)]
     pub(crate) trickplay: std::collections::BTreeMap<String, std::collections::BTreeMap<String, TrickplayInfoDto>>,
 }
 
-/// One sprite sheet of the trickplay manifest (`BaseItemDto::trickplay`). Width/Height are a
+/// One width of the trickplay manifest (`BaseItemDto::trickplay`). Width/Height are a
 /// single thumbnail's pixels, TileWidth/TileHeight the grid (thumbnails per row/column),
 /// Interval the milliseconds between thumbnails, Bandwidth the sheet's peak bits/second. Mirrors
 /// Jellyfin's `TrickplayInfoDto` field-for-field; only what the seek-bar reader needs is declared.
