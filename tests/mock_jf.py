@@ -45,6 +45,7 @@ COVERED (route — used by):
   GET   /Shows/{id}/Seasons, /Shows/{id}/Episodes — the series detail page
   GET   /Shows/NextUp                             — Home's Next Up shelf and the detail OnDeck
   GET   /Items/{id}/Similar                       — the Related shelf
+  GET   /Items/{id}/Collections                   — the collection shelf (Jellyfin 12+)
   GET   /MediaSegments/{id}                       — intro/credits; answers EMPTY (no markers)
   GET   /Items/{id}/Images/Primary|Backdrop/0|Logo — poster/art/logo bytes (api_key required): the
                                                     real derived artwork in --catalog mode, one
@@ -1246,6 +1247,12 @@ class Handler(BaseHTTPRequestHandler):
             limit = int((query.get("Limit") or ["12"])[0] or 12)
             rows = [wire_row(it) for it in lib.similar_for(item, limit)]
             return self._send_json(200, {"Items": rows, "TotalRecordCount": len(rows)})
+        if len(segs) == 3 and segs[0] == "Items" and segs[2] == "Collections" and method == "GET":
+            if segs[1] not in lib.items:
+                return self._send_json(404, {})
+            rows = [wire_row(lib.items[b]) for b in lib.boxsets
+                    if segs[1] in lib.items[b]["_members"]]
+            return self._send_json(200, {"Items": rows, "TotalRecordCount": len(rows)})
         if len(segs) == 3 and segs[0] == "Items" and segs[2] == "PlaybackInfo" \
                 and method == "POST":
             item = lib.items.get(segs[1])
@@ -1685,6 +1692,10 @@ def selftest(catalog=None):
     similar = request("GET", "/Items/%s/Similar?UserId=%s&Limit=4" % (movie["Id"], uid),
                       token=token)
     assert len(similar["Items"]) == 4 and all(r["Type"] == "Movie" for r in similar["Items"])
+
+    box = lib.items[lib.boxsets[0]]
+    sets = request("GET", "/Items/%s/Collections?UserId=%s" % (box["_members"][0], uid), token=token)
+    assert box["Id"] in [r["Id"] for r in sets["Items"]]
 
     genres = request("GET", "/Genres?ParentId=%s&UserId=%s" % (movies_view, uid), token=token)
     assert genres["Items"][0]["Type"] == "Genre" and genres["Items"][0]["Id"]

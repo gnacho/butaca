@@ -3,13 +3,9 @@
 //! Lookups and saved-column memory index by [`SectionId`]. Visual order is a separate list.
 //! The compact title no longer has named hide ANCHORS — it fades out as whatever section is first
 //! in visual order begins to travel (`super::compact_title_alpha`), so adding a section cannot
-//! leave a 72px wordmark drawn over it. A section without a
-//! slot cannot be stored by accident: the slot index is this enum's discriminant, and
-//! [`crate::metadata::SPOT_SECTION_SLOTS`] is that count.
+//! leave a 72px wordmark drawn over it.
 
-use crate::metadata::SPOT_SECTION_SLOTS;
-
-pub(crate) const SLOTS: usize = SPOT_SECTION_SLOTS;
+pub(crate) const SLOTS: usize = 9;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(usize)]
@@ -28,9 +24,12 @@ pub(crate) enum SectionId {
     /// detail draws it; a show never has a leaf's season, so the slot never collides with another
     /// section on the same page.
     SeasonRail = 7,
+    /// The title's collection (#645), directly above Related. It is past `Spot::saved_col`, a
+    /// legacy array nothing fills any more, so recorded page memories keep their shape.
+    Collection = 8,
 }
 
-const _: () = assert!(SLOTS == (SectionId::SeasonRail as usize) + 1);
+const _: () = assert!(SLOTS == (SectionId::Collection as usize) + 1);
 /// The hero is slot 0, which is what `DetailScreen::sections` and every `Spot` walk assume.
 const _: () = assert!(SectionId::Hero.raw() == 0);
 

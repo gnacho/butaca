@@ -6,6 +6,7 @@
 //! (springs, metrics and caches). User input cancels restoration, never the reconciliation owed.
 
 mod cast;
+mod collection;
 mod episodes;
 mod extras;
 mod guest_stars;
@@ -236,6 +237,7 @@ pub(crate) struct DetailScreen {
     episode_scroll: Spring,
     episode_scale: [Spring; EP_SCALE_MAX],
     related: CardRow,
+    collection: CardRow,
     extras: CardRow,
     cast: CardRow,
     guest_stars: CardRow,
@@ -362,6 +364,7 @@ struct LayoutStamp {
     hero_ep: usize,
     content_hash: u64,
     n_cast: u32,
+    n_col: u32,
     n_rel: u32,
     n_extras: u32,
     n_sea: u32,
@@ -413,6 +416,7 @@ impl LayoutStamp {
             content_hash,
             n_cast: d.credits_len() as u32,
             n_rel: d.related.len() as u32,
+            n_col: collection::len(d) as u32,
             n_extras: d.extras.len() as u32,
             n_sea: d.seasons.len() as u32,
             flags,
@@ -500,6 +504,7 @@ impl DetailScreen {
             episode_scroll: Spring::at(0.0),
             episode_scale: [Spring::at(1.0); EP_SCALE_MAX],
             related: CardRow::new(),
+            collection: CardRow::new(),
             extras: CardRow::new(),
             cast: CardRow::new(),
             guest_stars: CardRow::new(),
@@ -597,6 +602,15 @@ impl DetailScreen {
                     identities.push((local, DetailIdentity::Related { sid: related.sid, rk: related.rk.clone() }));
                 }
             }
+            // A member is never a Related tile too, so the two shelves share one identity.
+            for (i, m) in collection::members(d).iter().enumerate() {
+                if let Some(local) = collection::elem(i) {
+                    identities.push((local, DetailIdentity::Related { sid: m.sid, rk: m.rk.clone() }));
+                }
+            }
+            if collection::len(d) > 0 {
+                identities.push((collection::HEADING_ELEM, DetailIdentity::Slot(collection::HEADING_ELEM)));
+            }
             for i in 0..d.credits_len() {
                 if let (Some(local), Some(cast)) = (cast::elem(i), d.credit(i)) {
                     let key = cast.person_key();
@@ -672,6 +686,8 @@ impl DetailScreen {
             .map(|l| {
                 let col = match l {
                     Located::Hero(control) => hero::index_of(facts.hero, control).unwrap_or(0) as i32,
+                    // The heading shares its section with the cards; -1 is the slot no card has.
+                    Located::CollectionHeading => -1,
                     _ => l.index() as i32,
                 };
                 (
@@ -721,7 +737,7 @@ impl DetailScreen {
         (!s.rk.is_empty()).then(|| (s.rk.clone(), season::watch_state(s)))
     }
 
-    /// The focused card of the Related shelf, for the press-and-hold item menu.
+    /// The focused card of a shelf of other titles (Related or the collection), for the press-and-hold item menu.
     pub(crate) fn focused_related<'a>(
         &self,
         focus: Option<FocusKey<u32>>,
@@ -731,6 +747,7 @@ impl DetailScreen {
         let d = self.detail(meta)?;
         match self.locate(key, meta)? {
             located @ Located::Related(_) => related::item(d, located.local_key()?),
+            located @ Located::Collection(_) => collection::item(d, located.local_key()?),
             _ => None,
         }
     }
@@ -780,6 +797,15 @@ impl DetailScreen {
                 &self.related,
                 i,
                 self.section_top(3, d, measure) - self.scroll.pos,
+                f.press.scale,
+                f.measure,
+            ),
+            Some(Located::Collection(i)) => related::draw_focused_in(
+                f.painter,
+                collection::members(d),
+                &self.collection,
+                i,
+                self.section_top(8, d, measure) - self.scroll.pos,
                 f.press.scale,
                 f.measure,
             ),
@@ -965,6 +991,7 @@ impl DetailScreen {
             5 => guest_stars::block_h(),
             6 => extras::block_h(0.0),
             7 => season_rail::block_h(0.0),
+            8 => related::block_h(0.0),
             _ => 0.0,
         }
     }
@@ -980,6 +1007,7 @@ impl DetailScreen {
         let row = match section {
             3 => &self.related,
             6 => &self.extras,
+            8 => &self.collection,
             _ => return 0.0,
         };
         card_row::BAND_OPEN * row.band_expand().clamp(0.0, 1.0)
@@ -1119,6 +1147,10 @@ impl DetailScreen {
                 out[n] = section::SectionId::Extras.raw();
                 n += 1;
             }
+            if collection::len(d) > 0 {
+                out[n] = section::SectionId::Collection.raw();
+                n += 1;
+            }
             if !d.related.is_empty() {
                 out[n] = section::SectionId::Related.raw();
                 n += 1;
@@ -1202,6 +1234,7 @@ impl DetailScreen {
             x if x == section::SectionId::Season.raw() => Some(season::SEASON_GROUP),
             x if x == section::SectionId::Episode.raw() => Some(episodes::EPISODES_GROUP),
             x if x == section::SectionId::Related.raw() => Some(related::RELATED_GROUP),
+            x if x == section::SectionId::Collection.raw() => Some(collection::HEADING_GROUP),
             x if x == section::SectionId::Cast.raw() => Some(cast::CAST_GROUP),
             x if x == section::SectionId::GuestStars.raw() => Some(guest_stars::GUEST_STARS_GROUP),
             x if x == section::SectionId::Extras.raw() => Some(extras::EXTRAS_GROUP),
@@ -1250,6 +1283,12 @@ impl DetailScreen {
         }
         if let Some(i) = related::locate(elem) {
             return Some(Located::Related(i));
+        }
+        if elem == collection::HEADING_ELEM {
+            return Some(Located::CollectionHeading);
+        }
+        if let Some(i) = collection::locate(elem) {
+            return Some(Located::Collection(i));
         }
         if let Some(i) = extras::locate(elem) {
             return Some(Located::Extras(i));
@@ -1323,6 +1362,8 @@ impl DetailScreen {
                 )
             }
             3 if !d.related.is_empty() => related::elem(clamp(intent.spot.col, d.related.len())),
+            8 if collection::len(d) > 0 && intent.spot.col < 0 => Some(collection::HEADING_ELEM),
+            8 if collection::len(d) > 0 => collection::elem(clamp(intent.spot.col, collection::len(d))),
             6 if !d.extras.is_empty() => extras::elem(clamp(intent.spot.col, extras::len(d))),
             4 if d.credits_len() > 0 => cast::elem(clamp(intent.spot.col, d.credits_len())),
             _ => Some(hero::ELEM_PLAY),
@@ -1480,6 +1521,32 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                     len: d.related.len().min(512),
                     elem: ElemKind::Card,
                 }),
+                8 => {
+                    if let Some(c) = d.collection.as_ref() {
+                        let face = collection::heading_rect(c, top, 0.0, false, measure);
+                        out.push(crate::ui::linked_heading::group_spec(collection::HEADING_GROUP, face));
+                    }
+                    // A shelf whose heading has no key yet has no heading to come down from.
+                    let seat = self.key_of(Located::CollectionHeading).map_or(Seat::Remembered, |heading| {
+                        crate::ui::linked_heading::shelf_seat(
+                            &cx.focus, heading, collection::COLLECTION_GROUP, Seat::Remembered)
+                    });
+                    out.push(GroupSpec {
+                        id: collection::COLLECTION_GROUP,
+                        kind: GroupKind::Row { wrap: false },
+                        seat,
+                        reachable: AxisMask::BOTH,
+                        edge: [EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Stop, EdgeRule::Stop],
+                        extent: Rect::new(
+                            crate::ui::consts::MARGIN_X,
+                            top + related::LABEL_H,
+                            crate::ui::consts::SCR_W - 2.0 * crate::ui::consts::MARGIN_X,
+                            self.block_h(8, d, measure) - related::LABEL_H,
+                        ),
+                        len: collection::len(d),
+                        elem: ElemKind::Card,
+                    });
+                }
                 4 => out.push(GroupSpec {
                     id: cast::CAST_GROUP,
                     kind: GroupKind::Row { wrap: false },
@@ -1628,6 +1695,12 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                 row_move(i, self.detail(meta).map(|d| d.related.len()).unwrap_or(0), dir)
                     .and_then(related::elem)
             }
+            Located::Collection(i) => {
+                row_move(i, self.detail(meta).map(collection::len).unwrap_or(0), dir)
+                    .and_then(collection::elem)
+            }
+            // A lone stop: UP leaves by the group's own edge, DOWN by the shelf link.
+            Located::CollectionHeading => None,
             Located::Extras(i) => {
                 row_move(i, self.detail(meta).map(extras::len).unwrap_or(0), dir)
                     .and_then(extras::elem)
@@ -1736,6 +1809,28 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                     related::rect(&self.related, i, top, at == At::Drawn),
                     related::rect(&self.related, i, top, false),
                     Some(i as u32),
+                )
+            }
+            Located::Collection(i) => {
+                let top = self.section_top_at(8, d?, measure, at) - vertical;
+                (
+                    related::rect(&self.collection, i, top, at == At::Drawn),
+                    related::rect(&self.collection, i, top, false),
+                    Some(i as u32),
+                )
+            }
+            Located::CollectionHeading => {
+                let d = d?;
+                let c = d.collection.as_ref()?;
+                let top = self.section_top_at(8, d, measure, at) - vertical;
+                let lift = if at == At::Drawn { self.collection.lift() } else { 0.0 };
+                let focused = cx.focus.current.is_some_and(|k| {
+                    k.entry == self.entry && Some(k.elem) == self.key_of(Located::CollectionHeading)
+                });
+                (
+                    collection::heading_rect(c, top, lift, focused, measure),
+                    collection::heading_rect(c, top, 0.0, true, measure),
+                    Some(0),
                 )
             }
             Located::Extras(i) => {
@@ -1928,6 +2023,19 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                 from_i,
             ))
             .unwrap_or(related::RELATED_ELEM_RANGE_START)
+        } else if group == collection::HEADING_GROUP {
+            collection::HEADING_ELEM
+        } else if group == collection::COLLECTION_GROUP {
+            collection::elem(card_row::column_near_x(
+                from.rect.cx(),
+                crate::ui::consts::MARGIN_X,
+                RowStyle::EPISODE.w + RowStyle::EPISODE.gap,
+                RowStyle::EPISODE.w,
+                self.collection.scroll_x(),
+                d.map(collection::len).unwrap_or(0),
+                from_i,
+            ))
+            .unwrap_or(collection::HEADING_ELEM)
         } else if group == cast::CAST_GROUP {
             let n = d.map(|d| d.credits_len()).unwrap_or(0).min(512);
             cast::elem(card_row::column_near_x(
@@ -2000,6 +2108,8 @@ impl DetailScreen {
                 d.is_some_and(|d| i < d.episodes.len().min(episodes::MAX_ITEMS))
             }
             Located::Related(i) => d.is_some_and(|d| i < d.related.len().min(512)),
+            Located::Collection(i) => d.is_some_and(|d| i < collection::len(d)),
+            Located::CollectionHeading => d.is_some_and(|d| collection::len(d) > 0),
             Located::Extras(i) => d.is_some_and(|d| i < extras::len(d)),
             Located::Cast(i) => d.is_some_and(|d| i < d.credits_len().min(512)),
             Located::GuestStars(i) => d.is_some_and(|d| i < d.guest_stars.len().min(240)),
@@ -2162,6 +2272,7 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Machine<H> for Det
                             Located::Season(_)
                                 | Located::Episode(_, episodes::Row::Still)
                                 | Located::Related(_)
+                                | Located::Collection(_)
                         )
                     });
                 if supported {
@@ -2455,6 +2566,8 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Screen<H> for Deta
         // DOWN from any header disc comes back to the hero.
         out.push(Link { from: hero::HERO_GROUP, dir: Dir::Up, to: HEADER_GROUP });
         out.push(Link { from: HEADER_GROUP, dir: Dir::Down, to: hero::HERO_GROUP });
+        // Inert on a page with no collection: a link to an undeclared group resolves nothing.
+        out.extend(crate::ui::linked_heading::links(collection::HEADING_GROUP, collection::COLLECTION_GROUP));
     }
 
     /// **The page's own back disc**, at the header's top-left corner — the reference's 64px circle.
@@ -2567,6 +2680,18 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Screen<H> for Deta
                             Some(Located::Related(i)) => Some(i),
                             _ => None,
                         },
+                        f.measure,
+                    ),
+                    8 => collection::draw(
+                        below_hero,
+                        d,
+                        &self.collection,
+                        top,
+                        match focus {
+                            Some(Located::Collection(i)) => Some(i),
+                            _ => None,
+                        },
+                        focus == Some(Located::CollectionHeading),
                         f.measure,
                     ),
                     4 => cast::draw(
@@ -3331,6 +3456,14 @@ impl DetailScreen {
                     .filter_map(|i| related::elem(i).map(|e| (e, Activate::Press))),
             );
             elems.extend(
+                (0..collection::len(d))
+                    .filter_map(|i| collection::elem(i).map(|e| (e, Activate::Press))),
+            );
+            // After the cards, so the heading wins wherever its focused face overlaps them.
+            if collection::len(d) > 0 {
+                elems.push((collection::HEADING_ELEM, Activate::Direct));
+            }
+            elems.extend(
                 (0..d.credits_len().min(512))
                     .filter_map(|i| cast::elem(i).map(|e| (e, Activate::Press))),
             );
@@ -3580,6 +3713,8 @@ enum Located {
     Season(usize),
     Episode(usize, episodes::Row),
     Related(usize),
+    Collection(usize),
+    CollectionHeading,
     Extras(usize),
     Cast(usize),
     GuestStars(usize),
@@ -3596,6 +3731,8 @@ impl Located {
             Self::Season(index) => season::elem(index),
             Self::Episode(index, row) => episodes::elem(index, row),
             Self::Related(index) => related::elem(index),
+            Self::Collection(index) => collection::elem(index),
+            Self::CollectionHeading => Some(collection::HEADING_ELEM),
             Self::Extras(index) => extras::elem(index),
             Self::Cast(index) => cast::elem(index),
             Self::GuestStars(index) => guest_stars::elem(index),
@@ -3608,6 +3745,7 @@ impl Located {
             Self::Season(_) => 1,
             Self::Episode(_, _) => 2,
             Self::Related(_) => 3,
+            Self::Collection(_) | Self::CollectionHeading => 8,
             Self::Extras(_) => 6,
             Self::Cast(_) => 4,
             Self::GuestStars(_) => 5,
@@ -3624,6 +3762,8 @@ impl Located {
             Self::Season(_) => season::SEASON_GROUP,
             Self::Episode(_, _) => episodes::EPISODES_GROUP,
             Self::Related(_) => related::RELATED_GROUP,
+            Self::Collection(_) => collection::COLLECTION_GROUP,
+            Self::CollectionHeading => collection::HEADING_GROUP,
             Self::Extras(_) => extras::EXTRAS_GROUP,
             Self::Cast(_) => cast::CAST_GROUP,
             Self::GuestStars(_) => guest_stars::GUEST_STARS_GROUP,
@@ -3635,8 +3775,8 @@ impl Located {
         match self {
             Self::Hero(c) => c.elem() as usize,
             Self::Header(c) => c.index(),
-            Self::Synopsis | Self::Link(_) => 0,
-            Self::Season(i) | Self::Episode(i, _) | Self::Related(i) | Self::Extras(i) | Self::Cast(i)
+            Self::Synopsis | Self::Link(_) | Self::CollectionHeading => 0,
+            Self::Collection(i) | Self::Season(i) | Self::Episode(i, _) | Self::Related(i) | Self::Extras(i) | Self::Cast(i)
             | Self::GuestStars(i) | Self::SeasonRail(i) => i,
         }
     }
@@ -3875,6 +4015,12 @@ impl DetailScreen {
             };
             self.related
                 .update(d.related.len(), related_focus, &related::STYLE, dt);
+            let collection_focus = match focused {
+                Some(Located::Collection(i)) => Some(i),
+                _ => None,
+            };
+            self.collection
+                .update(collection::len(d), collection_focus, &RowStyle::EPISODE, dt);
             let extras_focus = match focused {
                 Some(Located::Extras(i)) => Some(i),
                 _ => None,
@@ -4367,6 +4513,20 @@ impl DetailScreen {
                     .unwrap_or(related::Action::None);
                 if let related::Action::OpenDetail(sid, rk) = action {
                     self.content(fx, ContentReq::Push(ContentArg::Detail { sid, rk }));
+                }
+            }
+            Some(Located::Collection(_)) => {
+                let action = self
+                    .detail(meta)
+                    .map(|d| collection::action(d, local))
+                    .unwrap_or(related::Action::None);
+                if let related::Action::OpenDetail(sid, rk) = action {
+                    self.content(fx, ContentReq::Push(ContentArg::Detail { sid, rk }));
+                }
+            }
+            Some(Located::CollectionHeading) => {
+                if let Some(target) = self.detail(meta).and_then(collection::target) {
+                    self.content(fx, ContentReq::Push(target));
                 }
             }
             Some(Located::Extras(_)) => {
