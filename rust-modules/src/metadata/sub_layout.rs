@@ -154,7 +154,7 @@ fn sub_tracks(
             let lang = if s.lang.trim().is_empty() {
                 crate::i18n::msg::widgets_tracks_unknown().to_string()
             } else {
-                s.lang.clone()
+                super::language_name(&s.lang)
             };
             let container = names.sub(super::sub_render_ordinal(subs, i));
             let merged = track_label::track_name(&s.title, container, &lang);
