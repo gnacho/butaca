@@ -1241,6 +1241,7 @@ impl<H: PlaylistsLike> Screen<H> for PlaylistsScreen {
     fn state(&self) -> &dyn LogicalState { self }
     fn crumb(&self, _cx: &Cx<'_, H>) -> Option<std::borrow::Cow<'_, str>> { None }
     fn back_control(&self, _cx: &Cx<'_, H>) -> Option<Rect> { Some(crate::ui::widgets::back_control_frame()) }
+    fn settings_control(&self) -> Option<Rect> { Some(crate::ui::detail_layout::SETTINGS_DISC) }
     /// DOWN off the grid's last row reaches "Nueva playlist"; UP from it returns to the grid. No
     /// link in "add" mode (the row is absent there).
     fn links(&self, out: &mut Vec<Link>) {

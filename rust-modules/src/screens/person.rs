@@ -1711,6 +1711,9 @@ impl<H: ContentLike + PersonLike> Screen<H> for PersonScreen {
         // The disc is drawn on both arms of `draw`, so it is always a stop here.
         Some(crate::ui::widgets::back_control_frame())
     }
+    fn settings_control(&self) -> Option<crate::ui::Rect> {
+        Some(crate::ui::detail_layout::SETTINGS_DISC)
+    }
     fn prepare(&mut self, _b: &mut crate::ui::frame::Budget, _cx: &Cx<'_, H>) {}
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, H>) {
         let p = f.painter.alpha(f.page_alpha);
