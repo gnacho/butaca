@@ -1902,8 +1902,8 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
             related::elem(card_row::column_near_x(
                 from.rect.cx(),
                 crate::ui::consts::MARGIN_X,
-                RowStyle::HOME.w + RowStyle::HOME.gap,
-                RowStyle::HOME.w,
+                related::STYLE.w + related::STYLE.gap,
+                related::STYLE.w,
                 self.related.scroll_x(),
                 n,
                 from_i,
@@ -3810,7 +3810,7 @@ impl DetailScreen {
                 _ => None,
             };
             self.related
-                .update(d.related.len(), related_focus, &RowStyle::HOME, dt);
+                .update(d.related.len(), related_focus, &related::STYLE, dt);
             let extras_focus = match focused {
                 Some(Located::Extras(i)) => Some(i),
                 _ => None,
