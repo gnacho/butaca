@@ -423,11 +423,11 @@ fn detail_focus_places_and_hit_map_agree_for_all_three_scrolled_strips() {
 
     for focus in [0, 6, 11] {
         for _ in 0..180 {
-            screen.related.update(12, Some(focus), &crate::ui::card_row::RowStyle::HOME, 1.0 / 60.0);
+            screen.related.update(12, Some(focus), &related::STYLE, 1.0 / 60.0);
             screen.cast.update(12, Some(focus), &crate::ui::card_row::RowStyle::CAST, 1.0 / 60.0);
         }
         for _ in 0..180 {
-            screen.related.update(12, None, &crate::ui::card_row::RowStyle::HOME, 1.0 / 60.0);
+            screen.related.update(12, None, &related::STYLE, 1.0 / 60.0);
             screen.cast.update(12, None, &crate::ui::card_row::RowStyle::CAST, 1.0 / 60.0);
         }
         scroll_to(&mut screen, 3);

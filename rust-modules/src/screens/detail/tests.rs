@@ -3526,3 +3526,24 @@ fn the_episode_strip_sits_under_a_heading_that_names_its_season() {
     assert!(episodes::block_h(d, &measure) >= episodes::HEAD_H + episodes::ROW_H);
     clear();
 }
+
+/// Related draws landscape cards, so it scrolls by their pitch and not by a poster's (#656).
+#[test]
+fn walking_the_related_shelf_keeps_the_focused_card_on_screen() {
+    let sid = ServerId::UNSET;
+    let mut d = detail(sid, "show");
+    d.related = (0..12)
+        .map(|i| crate::catalog::CatalogMovie { sid, rk: format!("r{i}"), ..Default::default() })
+        .collect();
+    let _guard = install(d);
+    let mut screen = bare(&_guard, sid, "show");
+    let tick = ScreenEvent::Tick(crate::ui::machine::Tick { ms: 16, dt_us: 16_667 });
+    for i in 0..12 {
+        for _ in 0..180 {
+            step(&mut screen, &tick, Some(related::elem(i).unwrap()));
+        }
+        let r = related::rect(&screen.related, i, 0.0, true);
+        assert!(r.x >= 0.0 && r.x + r.w <= crate::ui::consts::SCR_W, "card {i} at {}..{}", r.x, r.x + r.w);
+    }
+    clear();
+}
