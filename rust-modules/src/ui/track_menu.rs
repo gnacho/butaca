@@ -624,7 +624,7 @@ impl TrackMenuState {
         p.rect(r, 24.0, theme::panel_top(), theme::panel_bot(), 0.0);
         p.rring(r, 24.0, 1.0, theme::MENU_PANEL_RIM);
 
-        self.table.draw(p, r, measure);
+        self.table.draw_over_video(p, r, measure);
     }
 }
 

@@ -2151,7 +2151,7 @@ fn a_shelf_heading_on_screen_is_drawn_while_its_cards_are_still_below_the_edge()
 
 /// **The deck is the reference's landscape card and every other shelf its poster.** This REPLACES
 /// the owner's 2026-11-10 verdict ("alinear para que TODAS se vean igual"), and the replacement is
-/// the same owner's: the Litefin comp draws "Continuar viendo" as 400x225 stills with an 8px accent
+/// the same owner's: the Litefin comp draws "Continuar viendo" as 400x225 stills with an 8px
 /// bar and "Añadido recientemente" as 240x360 posters (`plan: litefin-redesign`, phase 2). What
 /// stays the deck's own either way is its BEHAVIOUR: it plays on OK and its label leads with the
 /// play glyph.
@@ -2171,7 +2171,7 @@ fn the_deck_is_the_references_landscape_card_and_the_shelves_its_posters() {
     assert_eq!(s.row_card(cw), (400.0, 225.0), "the reference's landscape still");
     let bar = s.row_style(cw).bar.expect("the deck states its own bar");
     assert_eq!(bar.h, 8.0, "8px, the reference's own height");
-    assert_eq!(bar.ink, crate::ui::ACCENT, "…filled with the accent, not the state amber");
+    assert_eq!(bar.ink, crate::ui::theme::RESUME_FILL, "one progress colour in the whole app (#629)");
     let poster = s
         .rows
         .iter()

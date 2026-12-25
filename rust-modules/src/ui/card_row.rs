@@ -142,8 +142,8 @@ impl RowStyle {
     /// **"Continuar viendo" — the reference's 400x225 landscape card, with its own progress bar.**
     /// Radius 14 and `gap: 36px` are the comp's; the bar is the comp's too: 8px, filled with the
     /// ACCENT, sitting on the card's bottom edge. The Library's amber bar is the watched-STATE
-    /// vocabulary and stays where it is — this row's bar is the deck's own statement of the same
-    /// fact, in the page's colour, which is what the reference draws.
+    /// vocabulary, and this row's bar states the same fact, so it wears the same ink
+    /// ([`theme::RESUME_FILL`], #629). Only its height and its missing track are the deck's own.
     pub(crate) const HOME_CONTINUE: RowStyle = RowStyle {
         w: 400.0,
         h: 225.0,
@@ -156,7 +156,7 @@ impl RowStyle {
         circular: false,
         right_reserve: 0.0,
         viewport_w: 0.0,
-        bar: Some(BarSpec { h: 8.0, ink: crate::ui::ACCENT, track: false }),
+        bar: Some(BarSpec { h: 8.0, ink: theme::RESUME_FILL, track: false }),
     };
     /// **A shelf of EPISODES: landscape stills.** Same motion as HOME — the spring magnification,
     /// the scroll, the glow ring and the heading lift are all one vocabulary — and a different
