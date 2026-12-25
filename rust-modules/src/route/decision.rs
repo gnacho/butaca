@@ -4866,6 +4866,29 @@ static UP_NEXT_POLICY: AtomicU8 = AtomicU8::new(0);
 static UP_NEXT_WINDOW_S: AtomicI64 =
     AtomicI64::new(crate::server::session::UP_NEXT_WINDOW_DEFAULT_S);
 
+/// Episodes that may start by themselves with nobody at the remote. 0 = never ask.
+static STILL_WATCHING: AtomicU8 = AtomicU8::new(0);
+
+pub(crate) fn still_watching() -> u8 {
+    STILL_WATCHING.load(Ordering::Relaxed)
+}
+
+/// Restore the persisted step without writing it back, exactly as [`restore_up_next_policy`].
+pub(crate) fn restore_still_watching(episodes: u8) {
+    #[cfg(test)]
+    crate::testlock::assert_held("the still-watching limit (restore_still_watching)");
+    STILL_WATCHING.store(episodes, Ordering::Relaxed);
+}
+
+/// Blocking persistence seam; Settings dispatches it on the storage worker.
+pub(crate) fn set_still_watching(episodes: u8) -> bool {
+    let saved = crate::server::session::update_with_outcome(|s| Some(s.with_still_watching(episodes)))
+        .is_some_and(|write| matches!(write.classify(),
+            crate::server::session::async_persistence::CompletionOutcome::Durable(_)));
+    if saved { restore_still_watching(episodes); }
+    saved
+}
+
 pub(crate) fn up_next_policy() -> crate::server::session::UpNextPolicy {
     match UP_NEXT_POLICY.load(Ordering::Relaxed) {
         1 => crate::server::session::UpNextPolicy::Ask,

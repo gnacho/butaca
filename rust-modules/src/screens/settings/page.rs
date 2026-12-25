@@ -150,6 +150,8 @@ enum Field {
     SubtitleBackground,
     /// #370: ask or auto-skip for server-marked intro/credits segments.
     SkipMarkers,
+    /// #637: how long automatic playback goes on with nobody at the remote.
+    StillWatching,
 }
 
 impl Field {
@@ -164,6 +166,7 @@ impl Field {
             Self::SubtitlePosition => crate::i18n::msg::settings_playback_subtitle_position(),
             Self::SubtitleBackground => crate::i18n::msg::settings_playback_subtitle_background(),
             Self::SkipMarkers => crate::i18n::msg::settings_playback_skip_markers(),
+            Self::StillWatching => crate::i18n::msg::settings_playback_still_watching(),
         }
     }
 
@@ -181,6 +184,7 @@ impl Field {
                 crate::i18n::msg::settings_playback_subtitle_background_detail()
             }
             Self::SkipMarkers => crate::i18n::msg::settings_playback_skip_markers_detail(),
+            Self::StillWatching => crate::i18n::msg::settings_playback_still_watching_detail(),
         }
     }
 }
@@ -196,6 +200,7 @@ enum Value {
     SubtitlePosition(u8),
     SubtitleBackground(u8),
     Markers(crate::server::session::MarkerPolicy),
+    StillWatching(u8),
 }
 
 #[derive(Clone)]
@@ -894,6 +899,7 @@ impl RootPage {
             Value::SubtitlePosition(step) => PreferenceCmd::SubtitlePosition { step, reply },
             Value::SubtitleBackground(step) => PreferenceCmd::SubtitleBackground { step, reply },
             Value::Markers(policy) => PreferenceCmd::MarkerPolicy { policy, reply },
+            Value::StillWatching(episodes) => PreferenceCmd::StillWatching { episodes, reply },
         };
         self.pending = Some(Pending::Local(rx));
         self.state.busy = true;
@@ -914,6 +920,7 @@ impl RootPage {
                 Value::SubtitleBackground(crate::route::subtitle_background_step())
             }
             Field::SkipMarkers => Value::Markers(crate::route::marker_policy()),
+            Field::StillWatching => Value::StillWatching(crate::route::still_watching()),
         }
     }
 
@@ -990,6 +997,10 @@ impl RootPage {
             .enumerate()
             .map(|(i, label)| (label.into(), Value::SubtitleBackground(i as u8)))
             .collect(),
+            Field::StillWatching => std::iter::once(0)
+                .chain(crate::server::session::STILL_WATCHING_STEPS)
+                .map(|n| (still_watching_label(n), Value::StillWatching(n)))
+                .collect(),
             Field::SkipMarkers => [
                 crate::server::session::MarkerPolicy::Ask,
                 crate::server::session::MarkerPolicy::Auto,
@@ -1102,6 +1113,10 @@ impl RootPage {
         triples.push(self.field_row(Field::UpNext));
         if crate::route::up_next_offered() {
             triples.push(self.field_row(Field::UpNextWindow));
+        }
+        // Only a next episode that starts by itself has anything to ask about.
+        if crate::route::up_next_auto_advances() {
+            triples.push(self.field_row(Field::StillWatching));
         }
         triples.push(self.field_row(Field::SkipMarkers));
         let recent = self
@@ -1639,6 +1654,7 @@ impl RootPage {
             | Value::LipSync(_)
             | Value::UpNext(_)
             | Value::Window(_)
+            | Value::StillWatching(_)
             | Value::SubtitleSize(_)
             | Value::SubtitlePosition(_)
             | Value::SubtitleBackground(_)
@@ -1763,6 +1779,14 @@ fn up_next_label(policy: crate::server::session::UpNextPolicy) -> &'static str {
         crate::server::session::UpNextPolicy::Auto => crate::i18n::msg::settings_playback_up_next_auto(),
         crate::server::session::UpNextPolicy::Ask => crate::i18n::msg::settings_playback_up_next_ask(),
         crate::server::session::UpNextPolicy::Off => crate::i18n::msg::settings_playback_up_next_off(),
+    }
+}
+
+fn still_watching_label(episodes: u8) -> String {
+    match episodes {
+        0 => crate::i18n::msg::settings_playback_still_watching_off().to_string(),
+        n => crate::i18n::msg::settings_playback_still_watching_limit(
+            n as i64, crate::ui::up_next::Unattended::minutes(n) as i64),
     }
 }
 

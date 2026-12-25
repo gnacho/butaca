@@ -75,6 +75,7 @@
   "widgets.menu.options": "Opciones",
   "widgets.menu.quality": "Calidad",
   "widgets.menu.stats": "Estadísticas",
+  "widgets.next.still_watching": "¿Sigues viendo? · {episode}",
   "widgets.next.caption": "A continuación · {episode}",
   "widgets.next.episode": "Siguiente episodio",
   "widgets.panel.audio_only": "el servidor solo envió audio: no encontró un formato de vídeo compatible para convertirlo",

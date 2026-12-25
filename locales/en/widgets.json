@@ -326,6 +326,13 @@
     "value": "Stats for nerds",
     "description": "Option or section label in the player overflow menu."
   },
+  "widgets.next.still_watching": {
+    "value": "Still watching? · {episode}",
+    "description": "Up-next episode card over the player when the countdown waits because nobody has touched the remote for a while; keep the supplied episode title intact.",
+    "args": {
+      "episode": "str"
+    }
+  },
   "widgets.next.caption": {
     "value": "Up Next · {episode}",
     "description": "Up-next episode card over the player; keep the supplied episode title intact.",

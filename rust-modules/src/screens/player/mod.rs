@@ -145,6 +145,8 @@ pub(crate) struct PlayerScreen {
     pub(crate) row: TransportRow,
     /// The Up Next auto-advance countdown (`up_next`'s `DEADLINE`/`CANCELLED`).
     pub(crate) up_next: Countdown,
+    /// How long playback has gone on with nobody at the remote. Outlives an episode: the page does.
+    pub(crate) unattended: crate::ui::up_next::Unattended,
     /// This frame's control-row occupant, sampled ONCE by the loop and pushed here (`slot()`'s own
     /// doc: `playpos_ns` is written by LG's media thread and `player::pump` runs between the input
     /// handlers and the draw, so re-deriving it per call site let a keypress dispatch to a control
@@ -181,6 +183,7 @@ impl PlayerScreen {
             scrub: Scrub::IDLE,
             row: TransportRow::new(),
             up_next: Countdown::default(),
+            unattended: Default::default(),
             slot: ControlSlot::Discs { next: false },
             busy: crate::ui::player_hud::Busy::None,
             transport: true,
@@ -592,6 +595,10 @@ impl<H: PlayerLike + crate::screens::registry::MetadataLike> Machine<H> for Play
                     let dur = crate::player::duration_ns();
                     (dur > 0).then(|| (dur - crate::player::playpos_ns()).max(0) / 1_000_000)
                 };
+                // A countdown already running is left to finish: the question comes with the next card.
+                self.up_next.asking = !self.up_next.armed()
+                    && crate::route::up_next_auto_advances()
+                    && self.unattended.due(crate::route::still_watching());
                 self.up_next.tick(self.slot, tick.ms, crate::route::up_next_auto_advances(),
                     remaining_ms);
                 if !was_armed && self.up_next.armed() {

@@ -75,6 +75,7 @@
   "widgets.menu.options": "Параметры",
   "widgets.menu.quality": "Якасць",
   "widgets.menu.stats": "Статыстыка",
+  "widgets.next.still_watching": "Усё яшчэ глядзіце? · {episode}",
   "widgets.next.caption": "Далей · {episode}",
   "widgets.next.episode": "Наступная серыя",
   "widgets.panel.audio_only": "сервер адправіў толькі аўдыя: не знойдзены прыдатны фармат для пераўтварэння відэа",
