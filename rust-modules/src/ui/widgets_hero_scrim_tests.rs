@@ -251,7 +251,7 @@ fn the_wedge_leaves_with_the_hero() {
 /// worst case 74px up the frame, where the composite ground is ≈0.59 instead of ≈0.71, and at
 /// tertiary that is 2.37:1 — so the row's floor was written down as 2.35 to match. **A contract
 /// is not a measurement**: the entry below asserts the ordinary 3.0/2.5 again, and
-/// `detail::PEOPLE_INK` is what meets it (one ink step, no scrim retune — the arithmetic for
+/// `detail::CHIP_KEY_INK` is what meets it (one ink step, no scrim retune — the arithmetic for
 /// why that is the cheap half of the trade is on that const).
 #[test]
 fn the_hero_text_reads_over_bright_artwork() {
@@ -361,17 +361,17 @@ fn the_hero_text_reads_over_bright_artwork() {
         // (a wrapped credit over a wrapped cast list), `PEOPLE_MAX_LINES` above the buttons —
         // 74px higher than the old top-anchored block, where the right wedge is feathering in
         // from y=702 and supplies about half the alpha it did (0.092 against 0.178). It clears
-        // the ordinary floor because its ink is `detail::PEOPLE_INK`, which is read from the
+        // the ordinary floor because its ink is `detail::CHIP_KEY_INK`, which is read from the
         // screen rather than restated here, so an ink change here is a test failure and not a
         // silent one.
         (
-            "detail people (top line)",
+            "detail facts (top line)",
             people_r,
-            crate::ui::detail_layout::people_top(
+            crate::ui::detail_layout::facts_top(
                 hc.syn_y,
                 crate::ui::hero_syn_h(crate::ui::HERO_SYN_MAXLINES),
             ),
-            crate::ui::detail_layout::PEOPLE_INK,
+            crate::ui::detail_layout::CHIP_KEY_INK,
             Fields::RightWedgeAndBand,
             3.0,
             2.5,

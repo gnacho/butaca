@@ -40,7 +40,7 @@ fn heading_of(elem: u32) -> Option<usize> {
 /// One shelf's linked heading: the genre name in the heading rung with the member count, a bare
 /// heading at rest and the shared linked control face when focused (person's Filmography pill).
 fn heading(shelf: &crate::collection::GenreShelf) -> LinkedHeading<'_> {
-    LinkedHeading::heading(&shelf.name, "\u{b7}")
+    LinkedHeading::heading(&shelf.name, "")
         .bounded(SCR_W - 2.0 * MARGIN_X)
         .total(shelf.total)
 }
@@ -202,6 +202,14 @@ impl GenreShelvesScreen {
         })
     }
 
+    /// Open shelf `k`'s complete listing.
+    fn open_genre<H: ContentLike + CollectionLike>(&self, k: usize, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) {
+        let id = self.collection(cx).and_then(|c| self.shelves(c).get(k)).and_then(|s| self.genre_ref(s));
+        if let Some(id) = id {
+            fx.push(crate::ui::machine::Fx::App(AppFx::Content(ContentReq::Push(ContentArg::Collection(id)))));
+        }
+    }
+
     fn row_cards_y(k: usize, scroll: f32) -> f32 {
         GRID_TOP_Y + k as f32 * shelf_pitch() - scroll
     }
@@ -241,7 +249,7 @@ impl GenreShelvesScreen {
         let shelves = collection.shelves.as_ref().map(|s| s.as_slice()).unwrap_or(&[]);
         for k in 0..self.rows.len().min(shelves.len()) {
             let n = shelves[k].items.len();
-            let col = focus.and_then(|(fk, slot)| (fk == k && slot >= 1).then_some(slot - 1));
+            let col = focus.and_then(|(fk, slot)| if fk == k { slot.checked_sub(1) } else { None });
             self.rows[k].update(n, col, &STYLE, t.dt());
         }
         self.scroll.step(self.scroll_target, K_SCROLL, t.dt());
@@ -324,7 +332,7 @@ impl GenreShelvesScreen {
                 Some(row) => row,
                 None => continue,
             };
-            let cur_col = focused.and_then(|(fk, slot)| (fk == k && slot >= 1).then_some((slot - 1) as i32)).unwrap_or(-1);
+            let cur_col = focused.and_then(|(fk, slot)| if fk == k { slot.checked_sub(1) } else { None }).map_or(-1, |i| i as i32);
             card_row::strip(
                 p,
                 row,
@@ -585,6 +593,12 @@ impl<H: ContentLike + CollectionLike> Machine<H> for GenreShelvesScreen {
             ScreenEvent::Activate(elem) if *elem >= crate::ui::dispatch::STRIP_BASE => {
                 self.activate_strip(*elem, fx)
             }
+            // The POINTER's press on a heading: a linked heading is a direct control, so its click
+            // arrives here and never as the remote's `PressCommit` below.
+            ScreenEvent::Activate(elem) if heading_of(*elem).is_some() => {
+                self.open_genre(heading_of(*elem).unwrap_or(0), cx, fx);
+                Handled::Yes
+            }
             ScreenEvent::PressCommit(_) => {
                 if let Some(key) = cx.focus.current.filter(|key| key.elem >= crate::ui::dispatch::STRIP_BASE) {
                     return self.activate_strip(key.elem, fx);
@@ -593,15 +607,7 @@ impl<H: ContentLike + CollectionLike> Machine<H> for GenreShelvesScreen {
                 if let Some(k) = cx.focus.current.and_then(|key| {
                     (key.entry == self.entry).then(|| heading_of(key.elem)).flatten()
                 }) {
-                    if let Some(collection) = self.collection(cx) {
-                        if let Some(shelf) = self.shelves(collection).get(k) {
-                            if let Some(id) = self.genre_ref(shelf) {
-                                fx.push(crate::ui::machine::Fx::App(AppFx::Content(
-                                    ContentReq::Push(ContentArg::Collection(id)),
-                                )));
-                            }
-                        }
-                    }
+                    self.open_genre(k, cx, fx);
                     return Handled::Yes;
                 }
                 if let Some(item) = self.focused_item(cx.focus.current, cx) {
@@ -805,21 +811,38 @@ mod tests {
         assert!((placed.rest_rect.x - (MARGIN_X - crate::ui::theme::space::MD)).abs() < 0.01, "the linked heading face is padded one side rung (24) left of the margin");
         assert!(placed.rest_rect.h > 40.0 && placed.rest_rect.y < GRID_TOP_Y + shelf_pitch());
         let _ = collection;
-        // Pressing it pushes the genre's listing.
+        // Pressing it pushes the genre's listing, with the remote's OK and with the pointer's
+        // click alike (issue #620: the click only lit the heading).
+        for press in [ScreenEvent::PressCommit(crate::ui::machine::PressId(0)), ScreenEvent::Activate(heading_elem(1))] {
+            let mut out = Vec::new();
+            let mut present = crate::ui::present::Present::new();
+            {
+                let mut fx = Effects::new(&mut out, crate::ui::machine::MachineId::Instance(crate::ui::machine::InstanceId(9)), &mut present);
+                Machine::<ShelfHost>::step(&mut screen, &press, &context, &mut fx);
+            }
+            let id = out.iter().find_map(|st| match &st.fx {
+                crate::ui::machine::Fx::App(AppFx::Content(ContentReq::Push(ContentArg::Collection(id)))) => Some(id.clone()),
+                _ => None,
+            }).expect("pressing a genre heading opens its listing");
+            assert_eq!(id.rk, "@genre/id-Comedia/movie", "the complete listing of that genre, not the shelf's page");
+            assert_eq!(id.name, "Comedia");
+            assert_eq!(id.sid, crate::registry::ServerId::UNSET);
+        }
+        store.run(CollectionCmd::Close);
+    }
+
+    /// Issue #620: a focused heading is slot 0 of its shelf and has no card of its own, so the
+    /// frame that follows must not look for card -1 (it took the app down). And its annotation is
+    /// the count alone, with no separators left dangling after it.
+    #[test]
+    fn a_focused_genre_heading_ticks_and_its_note_is_only_the_count() {
+        let (store, mut screen) = seeded();
+        let context = cx(store.view(), Some(crate::ui::machine::FocusKey { entry: EntryId(9), elem: heading_elem(1) }));
         let mut out = Vec::new();
         let mut present = crate::ui::present::Present::new();
-        {
-            let mut fx = Effects::new(&mut out, crate::ui::machine::MachineId::Instance(crate::ui::machine::InstanceId(9)), &mut present);
-            Machine::<ShelfHost>::step(&mut screen, &ScreenEvent::PressCommit(crate::ui::machine::PressId(0)), &context, &mut fx);
-        }
-        let id = out.iter().find_map(|st| match &st.fx {
-            crate::ui::machine::Fx::App(AppFx::Content(ContentReq::Push(ContentArg::Collection(id)))) => Some(id.clone()),
-            _ => None,
-        }).expect("pressing a genre heading opens its listing");
-        assert_eq!(id.rk, "@genre/id-Comedia/movie", "the complete listing of that genre, not the shelf's page");
-        assert_eq!(id.name, "Comedia");
-        assert_eq!(id.sid, crate::registry::ServerId::UNSET);
-        store.run(CollectionCmd::Close);
+        let mut fx = Effects::new(&mut out, crate::ui::machine::MachineId::Instance(crate::ui::machine::InstanceId(9)), &mut present);
+        screen.tick(Tick::default(), &context, &mut fx);
+        assert_eq!(heading(&shelf("Comedia", 3)).note(), "3");
     }
 
     #[test]

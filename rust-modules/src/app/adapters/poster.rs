@@ -482,6 +482,34 @@ fn reset_key_memo() {
     unsafe { *std::ptr::addr_of_mut!(KEY_MEMO) = None };
 }
 
+thread_local! {
+    /// How many times this session replaced each item's artwork (*Edit images*). The server keeps
+    /// ONE address per item and kind, and the cache tag some paths carry was read before the change,
+    /// so without this every tile already on a screen would keep the old picture until its own list
+    /// happened to be fetched again. Empty until a picture is changed. MAIN thread, like the memo.
+    static ART_REV: std::cell::RefCell<std::collections::HashMap<String, u32>> = Default::default();
+}
+
+/// The server has a new picture for `item`: every key naming one of its images is rebuilt, and a
+/// rebuilt key is a new fetch, wherever it is drawn. MAIN thread.
+pub(crate) fn image_changed(item: &str) {
+    ART_REV.with(|m| *m.borrow_mut().entry(item.to_owned()).or_default() += 1);
+}
+
+/// How many times the item an image path belongs to has had its artwork replaced.
+fn art_rev(path: &str) -> u32 {
+    ART_REV.with(|m| {
+        let m = m.borrow();
+        if m.is_empty() {
+            return 0;
+        }
+        path.strip_prefix("/Items/")
+            .and_then(|rest| rest.split_once("/Images/"))
+            .and_then(|(item, _)| m.get(item).copied())
+            .unwrap_or(0)
+    })
+}
+
 /// The built request path for `(srv, path, w, h, png)` — the store key — memoised. `None` for an
 /// unknown server, an empty path, or a path the slot array cannot hold ([`KEY_MAX`]: a path that
 /// cannot survive the round trip is worse than no path, since the stored key would never equal
@@ -504,15 +532,16 @@ fn built_key(srv: ServerId, path: &str, w: c_int, h: c_int, png: bool) -> Option
     };
     // The Jellyfin flavor builds the key from ITS client's image path — same discipline (the
     // built path is the LRU key AND the fetch path, token baked in), different query vocabulary.
-    // `token_gen` is 0: a Jellyfin client has no token rotation, so the memo invalidates on
-    // (server, path, size) alone, which is exactly when the bytes could change.
+    // A Jellyfin client has no token rotation, so the memo's generation is the item's artwork
+    // revision ([`ART_REV`]): (server, path, size, revision) is exactly when the bytes could change.
     //
     // The arm engages only when a Jellyfin client is INSTALLED, not on the slot number alone:
     // slot 0 is also what a host test's `register_for_test` hands out, and without the guard a
     // fixture registered at slot 0 would take this arm.
     if srv == crate::jellyfin::SERVER_ID && crate::jellyfin::client().is_some() {
         let c = crate::jellyfin::client()?;
-        let s = memo.get_or_build(srv.raw(), path, w, h, png, 0, || {
+        let rev = art_rev(path);
+        let s = memo.get_or_build(srv.raw(), path, w, h, png, rev, || {
             // A metadata provider's remote image (*Edit images*, issue #369) arrives as an
             // absolute URL on the provider's own host. There is no image path to build and no
             // token to add: `get_bytes` dials it as it stands, headerless.
@@ -520,7 +549,11 @@ fn built_key(srv: ServerId, path: &str, w: c_int, h: c_int, png: bool) -> Option
                 return path.to_owned();
             }
             let n = crate::surface::render_scale() as i64;
-            c.image_path(path, w as i64 * n, h as i64 * n, png).unwrap_or_default()
+            let mut key = c.image_path(path, w as i64 * n, h as i64 * n, png).unwrap_or_default();
+            if rev > 0 && !key.is_empty() {
+                key.push_str(&format!("&rev={rev}"));
+            }
+            key
         });
         if s.len() > KEY_MAX {
             warn_key_refused(s.len());
@@ -1582,6 +1615,28 @@ mod tests {
             "",
             "an empty source must not become a request"
         );
+    }
+
+    /// **A replaced picture is a new key for every path that names it** (issue #620): the tagged
+    /// poster a grid row carries, the bare backdrop and the logo, and no other item's.
+    #[test]
+    fn a_replaced_picture_is_fetched_again_wherever_it_is_drawn() {
+        let (_g, sid, _) = one_server();
+        let paths = ["/Items/a1/Images/Primary?tag=old", "/Items/a1/Images/Backdrop/0", "/Items/a1/Images/Logo"];
+        let other = "/Items/a12/Images/Primary?tag=old";
+        let key = |p: &str| key_for(sid, p, 300, 450, 0);
+        let before = paths.map(key);
+        let bystander = key(other);
+        image_changed("a1");
+        let after = paths.map(key);
+        for (b, a) in before.iter().zip(&after) {
+            assert!(!b.is_empty() && a != b, "{b} must not serve the old picture");
+        }
+        assert_eq!(after, paths.map(key), "and the new key is stable from frame to frame");
+        assert_eq!(key(other), bystander, "another item keeps its own");
+        image_changed("a1");
+        assert_ne!(key(paths[1]), after[1], "a second change is a second key");
+        ART_REV.with(|m| m.borrow_mut().clear());
     }
 
     /// The store's precondition, asserted where it actually lives.

@@ -470,6 +470,14 @@
     "value": "Studios",
     "description": "The detail page's table key over the production companies the item names"
   },
+  "browse.detail.tags": {
+    "value": "Tags",
+    "description": "The detail page's key over the item's tags, which are links"
+  },
+  "browse.detail.written_by": {
+    "value": "Written by",
+    "description": "The detail page's key over the writers' names, beside 'Directed by'"
+  },
   "browse.detail.trailer": {
     "value": "Trailer",
     "description": "browse detail trailer"

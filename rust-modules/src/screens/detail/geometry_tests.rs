@@ -129,6 +129,7 @@ fn bare(sid: ServerId, rk: &str) -> DetailScreen {
         spin_phase: crate::ui::motion::Phase::default(),
         layout: std::cell::Cell::new(None),
         layout_pinned: std::cell::Cell::new(false),
+        links: Default::default(),
         spot_facts: SpotFacts::default(),
         synopsis_open: false,
         audio_sid: None,
@@ -532,98 +533,58 @@ fn detail_focus_left_from_the_list_lands_on_the_selected_season_not_the_nearest_
     }
 }
 
-/// **The genre chips are on the remote's path** (#445).
-///
-/// They were drawn with pointer stops and their own `place` frames but no focus group, so a click
-/// opened the filtered Library and no D-pad press could ever stand on one: `group_of` answered
-/// `None` for them. This walks the engine the way a viewer does — DOWN into the page's shelves,
-/// then UP from the shelf onto the row of links above it, then RIGHT across the chips — and pins
-/// the three rules that make it a route rather than a trap: the walk INTO the page is the one it
-/// has always had (the row of facts is not a stop on the way down), UP reaches it from any card of
-/// that first shelf, and the studios beside it stay unwalked because a studio has no destination.
+/// **The linked facts are on the remote's path** (#445, #620): DOWN from the action row goes
+/// through them line by line to the shelf, UP from any card of the shelf lands on the line above
+/// it, and an item whose only links are its credits keeps the straight step to the cast.
 #[test]
-fn the_remote_walks_from_the_first_shelf_onto_the_genre_chips() {
+fn the_remote_walks_through_the_linked_facts_both_ways() {
     let sid = ServerId::UNSET;
-    let mut d = fixture(sid);
-    // A film: its first shelf is the cast, so the row above it is the one under test.
-    d.is_show = false;
-    d.kind = "movie".into();
-    d.seasons.clear();
-    d.episodes.clear();
-    d.genres = vec!["Animated".into(), "Short".into(), "Family".into()];
-    d.studios = vec!["Studio One".into()];
-    let _guard = install(d);
-    let screen = bare(sid, "show");
+    let mut d = super::tests::linked_film(sid, "show");
+    d.cast = (0..5).map(|i| crate::metadata::Cast { tag: format!("A{i}"), tag_key: format!("a{i}"),
+        role: String::new(), id: 0, thumb: String::new() }).collect();
+    let credits_only = Detail { genre_ids: vec![], studio_ids: vec![], tags: vec![], ..d.clone() };
     let measure = crate::ui::fixture::FixtureMeasure;
-    // Warm the hero chain: `table_y` is part of the layout the draw pass computes, and the row's
-    // extent is measured from it (`compute_hero_chain` is what the page does before it draws).
-    let detail = screen.detail(test_store().view()).expect("fixture detail must be mounted");
-    let chain = screen.compute_hero_chain(Some(detail), &measure);
-    assert!(chain.table_h > 0.0, "premise: the item earns a details table");
     let context = cx(&measure, None);
     let owner = InputOwner::Entry(EntryId(8));
-    let mut engine = FocusEngine::new();
-
-    // Premise: the row is composed as a group, with one slot per drawn genre chip.
-    let mut groups = Vec::new();
-    Focusable::<TestHost>::groups(&screen, &context, &mut groups);
-    let genres = groups
-        .iter()
-        .find(|g| g.id == table::GENRES_GROUP)
-        .expect("the genre row is a focus group");
-    assert_eq!(genres.len, 3, "three genres drawn, three chips to walk");
-
-    // The walk INTO the page is the one it has always had: DOWN off the action row reaches the
-    // first shelf, not the row of facts above it.
-    let play = FocusKey { entry: EntryId(8), elem: screen.engine_key(hero::ELEM_PLAY).unwrap() };
-    assert!(
-        matches!(engine.set(owner, play, Some(hero::HERO_GROUP), By::Restore), Outcome::Moved { .. }),
-        "premise: the cursor can stand on the Play pill"
-    );
-    let shelf = expect_move(
-        move_dir(&mut engine, &screen, owner, Dir::Down, &context),
-        "DOWN from the action row still reaches the first shelf",
-    );
-    assert_eq!(
-        Focusable::<TestHost>::group_of(&screen, &shelf.elem, &context),
-        Some(cast::CAST_GROUP),
-        "…which is the cast row, not the genre row",
-    );
-
-    // UP reaches the row from ANY card of that shelf, not only from its first: the row is the thing
-    // that sits above the shelf, and a viewer standing on the third face is standing there too.
-    let third = FocusKey { entry: EntryId(8), elem: screen.engine_key(cast::elem(4).unwrap()).unwrap() };
-    assert!(matches!(engine.set(owner, third, Some(cast::CAST_GROUP), By::Restore), Outcome::Moved { .. }));
-    let first = expect_move(
-        move_dir(&mut engine, &screen, owner, Dir::Up, &context),
-        "UP from the first shelf must reach the genre chips",
-    );
-    assert_eq!(first.elem, screen.engine_key(genre_elem(0)).unwrap(), "…landing on the first genre");
-    let second = expect_move(
-        move_dir(&mut engine, &screen, owner, Dir::Right, &context),
-        "RIGHT must cross to the next genre chip",
-    );
-    assert_eq!(second.elem, screen.engine_key(genre_elem(1)).unwrap());
-    let back = expect_move(
-        move_dir(&mut engine, &screen, owner, Dir::Left, &context),
-        "LEFT must come back",
-    );
-    assert_eq!(back, first);
-    // The studio chip is drawn in the NEXT row of the table and carries no element, so the walk
-    // cannot reach it: the genre row's ends are its own, and LEFT from the first chip is a stop,
-    // not a step onto a chip that would press nothing.
-    assert!(
-        matches!(move_dir(&mut engine, &screen, owner, Dir::Left, &context), Outcome::Nothing),
-        "nothing to the left of the first genre chip: the studios are not a stop"
-    );
-    // …and DOWN leaves the row for the shelf again: a stop on the way, not a trap.
-    let down = expect_move(
-        move_dir(&mut engine, &screen, owner, Dir::Down, &context),
-        "DOWN from the genre row must reach the shelf below it",
-    );
-    assert_eq!(
-        Focusable::<TestHost>::group_of(&screen, &down.elem, &context),
-        Some(cast::CAST_GROUP),
-        "…the row it came from",
-    );
+    let word = |screen: &DetailScreen, key: FocusKey<u32>| -> String {
+        let links = screen.links(test_store().view(), &measure);
+        links.chip(key.elem).map_or(String::new(), |c| c.label.to_str().unwrap().to_owned())
+    };
+    {
+        let _guard = install(d);
+        let screen = bare(sid, "show");
+        let mut engine = FocusEngine::new();
+        let play = FocusKey { entry: EntryId(8), elem: screen.engine_key(hero::ELEM_PLAY).unwrap() };
+        assert!(matches!(engine.set(owner, play, Some(hero::HERO_GROUP), By::Restore), Outcome::Moved { .. }));
+        let mut go = |dir| expect_move(move_dir(&mut engine, &screen, owner, dir, &context), "a step");
+        assert_eq!(word(&screen, go(Dir::Down)), "Ana", "the director first");
+        go(Dir::Right);
+        assert_eq!(word(&screen, go(Dir::Right)), "Luis", "across both fields of the line");
+        go(Dir::Left);
+        go(Dir::Left);
+        let below = go(Dir::Down);
+        assert_eq!(table::group_of(below.elem), table::FACTS_GROUP, "the genres' line");
+        let tag = go(Dir::Down);
+        assert_eq!(table::group_of(tag.elem), table::TAGS_GROUP, "then the tags");
+        let shelf = go(Dir::Down);
+        assert_eq!(Focusable::<TestHost>::group_of(&screen, &shelf.elem, &context), Some(cast::CAST_GROUP));
+        go(Dir::Right);
+        go(Dir::Right);
+        assert_eq!(word(&screen, go(Dir::Up)), "heist", "UP from ANY card lands on the line above");
+        go(Dir::Up);
+        go(Dir::Up);
+        let back = go(Dir::Up);
+        assert_eq!(Focusable::<TestHost>::group_of(&screen, &back.elem, &context), Some(hero::HERO_GROUP));
+    }
+    {
+        let _guard = install(credits_only);
+        let screen = bare(sid, "show");
+        let mut engine = FocusEngine::new();
+        let play = FocusKey { entry: EntryId(8), elem: screen.engine_key(hero::ELEM_PLAY).unwrap() };
+        assert!(matches!(engine.set(owner, play, Some(hero::HERO_GROUP), By::Restore), Outcome::Moved { .. }));
+        let shelf = expect_move(move_dir(&mut engine, &screen, owner, Dir::Down, &context), "DOWN");
+        assert_eq!(Focusable::<TestHost>::group_of(&screen, &shelf.elem, &context), Some(cast::CAST_GROUP));
+        let up = expect_move(move_dir(&mut engine, &screen, owner, Dir::Up, &context), "UP");
+        assert_eq!(word(&screen, up), "Ana", "the credits are one step back up");
+    }
 }

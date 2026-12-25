@@ -95,6 +95,16 @@ fn meta_key(collection: &Collection) -> (i64, bool) {
 
 /// The grid heading's annotation: the member order the collection's owner chose, when the
 /// server stated one.
+/// The grid's heading. A page reached from a genre, a studio or a tag draws no title and its bar
+/// only lights the library tab, so this is the one place that says WHICH one the viewer opened.
+fn items_heading(id: &CollectionRef) -> &str {
+    use crate::collection::Listing;
+    match id.listing() {
+        Some(Listing::Genre(..) | Listing::Studio(..) | Listing::Tag(..)) if !id.name.is_empty() => &id.name,
+        _ => crate::i18n::msg::browse_collection_items(),
+    }
+}
+
 fn order_note(collection: &Collection) -> &'static str {
     match collection.order {
         Some(CollectionOrder::Release) => crate::i18n::msg::browse_collection_order_release(),
@@ -529,7 +539,7 @@ impl CollectionScreen {
             }
         }
         if collection.status == CollectionStatus::Ready {
-            card_row::draw_heading(p, crate::i18n::msg::browse_collection_items(), order_note(collection),
+            card_row::draw_heading(p, items_heading(&self.id), order_note(collection),
                 MARGIN_X, self.items_heading_y() + dy, SCR_W - 2.0 * MARGIN_X, measure);
         }
         let (text_x, text_w) = (self.text_x(), self.text_w());
@@ -983,6 +993,17 @@ mod tests {
         assert!(out.iter().any(|event| matches!(event.fx,
             crate::ui::machine::Fx::App(AppFx::Library(LibraryReq::Tab(HomeTab::Search))))),
             "a committed press on Favorites' Search pill opens Search too");
+    }
+
+    #[test]
+    fn a_genre_studio_or_tag_page_says_which_one_it_is() {
+        use crate::browse::SecKind;
+        let sid = crate::registry::ServerId::UNSET;
+        for tag in ["genre", "studio", "tag"] {
+            assert_eq!(items_heading(&CollectionRef::tagged(sid, tag, "x1", SecKind::Movie, "Comedia")), "Comedia");
+        }
+        assert_eq!(items_heading(&CollectionRef::favorites(sid, "Favoritos")),
+            crate::i18n::msg::browse_collection_items(), "a tab's own page keeps the plain heading");
     }
 
     #[test]

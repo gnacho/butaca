@@ -205,7 +205,6 @@ enum Action {
     /// Choose one option in the open picker.
     Pick(Value),
     /// Flip the Library's Recently Added shelf in place (#297).
-    ToggleRecentlyAdded,
     /// Show or hide the library's Colecciones tab (#545).
     ToggleCollections,
     /// Walk to the server picker page.
@@ -325,11 +324,9 @@ pub(crate) struct RootPage {
     copy: String,
     root_copy: String,
     pending: Option<Pending>,
-    /// The "Show recently added" switch's optimistic value until its write lands (#297). Kept
+    /// The "Show collections" switch's optimistic value until its write lands (#545). Kept
     /// outside [`State`] on purpose: this page's logical state is a recorded shape, and the
     /// setting is an install-wide preference with a process copy of its own.
-    pending_recent: Option<(bool, crate::storage_worker::TypedTicket<bool>)>,
-    /// The "Show collections" switch's optimistic value until its write lands (#545).
     pending_collections: Option<(bool, crate::storage_worker::TypedTicket<bool>)>,
     /// Which section each ROOT row is in, in the same flat order the table draws them. Built by
     /// [`Self::rebuild`] and read by the rail's highlight: a projection of the rows, not a choice
@@ -371,7 +368,6 @@ impl RootPage {
             copy: String::new(),
             root_copy: String::new(),
             pending: None,
-            pending_recent: None,
             pending_collections: None,
             row_groups: Vec::new(),
             alert: DecisionPrompt::new(
@@ -1104,23 +1100,6 @@ impl RootPage {
             triples.push(self.field_row(Field::UpNextWindow));
         }
         triples.push(self.field_row(Field::SkipMarkers));
-        let recent = self
-            .pending_recent
-            .as_ref()
-            .map_or_else(crate::route::show_recently_added, |(on, _)| *on);
-        triples.push((
-            Row::new(crate::i18n::msg::settings_library_recently_added())
-                .detail(crate::i18n::msg::settings_library_recently_added_detail())
-                .toggle(recent)
-                .dim(self.state.busy),
-            Action::ToggleRecentlyAdded,
-            if recent {
-                crate::i18n::msg::widgets_toggle_on()
-            } else {
-                crate::i18n::msg::widgets_toggle_off()
-            }
-            .into(),
-        ));
         let collections = self
             .pending_collections
             .as_ref()
@@ -1581,23 +1560,6 @@ impl RootPage {
                 self.commit(value, fx);
                 self.close_picker(fx);
             }
-            Action::ToggleRecentlyAdded => {
-                // Flip the process copy this page shows (the same value the Library reads) and
-                // queue the durable write; the switch's face follows `pending_recent` until it
-                // lands, and the whole page is `busy` so a second press cannot race it.
-                let current = self
-                    .pending_recent
-                    .as_ref()
-                    .map_or_else(crate::route::show_recently_added, |(on, _)| *on);
-                let on = !current;
-                if let Ok(ticket) = crate::server::session::queue_update_ticket(move |current| {
-                    (current.show_recently_added() != on).then(|| current.with_show_recently_added(on))
-                }) {
-                    self.pending_recent = Some((on, ticket));
-                    self.state.busy = true;
-                }
-                self.rebuild(self.active().sel);
-            }
             Action::ToggleCollections => {
                 let current = self
                     .pending_collections
@@ -1742,7 +1704,7 @@ fn group_of(action: &Action) -> Group {
         Action::Servers | Action::SignOut => Group::Account,
         // The reference's *Pantalla de inicio*: this switch decides what the Home screen leads
         // with, so it belongs beside Home and not among the transport knobs.
-        Action::ToggleRecentlyAdded | Action::ToggleCollections => Group::Home,
+        Action::ToggleCollections => Group::Home,
         Action::Open(field) if field.is_subtitle() => Group::Subtitles,
         _ => Group::Playback,
     }
@@ -1834,27 +1796,7 @@ impl Machine<InnerHost> for RootPage {
             ScreenEvent::Tick(t) => {
                 self.alert.update(t.dt());
                 let had_rows = self.active().n_rows() > 0;
-                // #297: the recently-added switch's write landed. Publish the file's own answer
-                // into the process copy the Library reads before the page rebuilds its face.
                 let mut landed = false;
-                let recent_receipt = self.pending_recent.as_ref().and_then(|(_, ticket)| {
-                    match ticket.try_recv() {
-                        Ok(saved) => Some(saved),
-                        Err(mpsc::TryRecvError::Disconnected) => Some(false),
-                        Err(mpsc::TryRecvError::Empty) => None,
-                    }
-                });
-                if let Some(saved) = recent_receipt {
-                    if let Some(snapshot) = crate::server::session::peek_settled() {
-                        crate::route::restore_show_recently_added(snapshot.show_recently_added());
-                    }
-                    self.pending_recent = None;
-                    self.state.busy = false;
-                    if !saved {
-                        self.state.status = crate::i18n::msg::settings_playback_save_failed().into();
-                    }
-                    landed = true;
-                }
                 let collections_receipt = self.pending_collections.as_ref().and_then(|(_, ticket)| {
                     match ticket.try_recv() {
                         Ok(saved) => Some(saved),
@@ -2637,77 +2579,7 @@ mod tests {
         assert!(page.pending.is_none(), "nothing was saved");
     }
 
-    /// #297: the Library's opt-in Recently Added shelf is a switch on this page. Its face reads
-    /// the process copy and its press arms a durable write, then the page publishes the file's own
-    /// answer.
-    #[test]
-    fn the_recently_added_switch_flips_in_place_and_publishes_its_write() {
-        let _serial = crate::testlock::serial();
-        let _session = crate::server::session::TempSession::new("prefs-recently-added");
-        crate::route::restore_show_recently_added(false);
-        let mut page = RootPage::new(EntryId(0));
-        on_section(&mut page, Group::Home);
-        let last = page
-            .actions
-            .iter()
-            .position(|action| matches!(action, Action::ToggleRecentlyAdded))
-            .expect("the recently-added switch is an action") as i32;
-        let row = page
-            .table
-            .sections
-            .iter()
-            .flat_map(|s| s.rows.iter())
-            .find(|r| r.label == crate::i18n::msg::settings_library_recently_added())
-            .expect("the switch is in the table");
-        assert_eq!(row.label, crate::i18n::msg::settings_library_recently_added());
-        assert_eq!(row.toggle, Some(false), "off by default");
-        assert!(matches!(page.actions[last as usize], Action::ToggleRecentlyAdded));
-        assert!(row.ticon.is_none(), "a switch opens nothing, so RIGHT is inert on it");
-
-        with_fx(|fx| page.activate(last as usize, fx));
-        assert!(page.pending_recent.is_some(), "the press arms the durable write");
-        assert!(page.state.busy, "the page shows the save in flight");
-        let row = page
-            .table
-            .sections
-            .iter()
-            .flat_map(|s| s.rows.iter())
-            .find(|r| r.label == crate::i18n::msg::settings_library_recently_added())
-            .expect("the switch is in the table");
-        assert_eq!(row.toggle, Some(true), "optimistic face");
-
-        // …and the landing publishes the file's answer into the process copy the Library reads.
-        let tick = Tick {
-            ms: 16,
-            dt_us: 16_000,
-        };
-        for _ in 0..1000 {
-            if page.pending_recent.is_none() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(2));
-            with_fx(|fx| {
-                page.step(&ScreenEvent::Tick(tick), &context(last as u32), fx);
-            });
-        }
-        assert!(page.pending_recent.is_none(), "the write landed");
-        assert!(!page.state.busy);
-        assert!(
-            crate::route::show_recently_added(),
-            "the file says on and the process copy follows"
-        );
-        let row = page
-            .table
-            .sections
-            .iter()
-            .flat_map(|s| s.rows.iter())
-            .find(|r| r.label == crate::i18n::msg::settings_library_recently_added())
-            .expect("the switch is in the table");
-        assert_eq!(row.toggle, Some(true));
-        crate::route::restore_show_recently_added(false);
-    }
-
-    /// **The Colecciones switch follows the Recently Added one** (#545): its face reads the
+    /// **The Colecciones switch flips in place** (#545): its face reads the
     /// process copy, its press arms a durable write, and the landing publishes the file's own
     /// answer into the copy `LibView::tabs` reads while the bar builds its row.
     #[test]
@@ -2808,11 +2680,6 @@ mod tests {
                             "row {i} does not say it opens its own value"
                         );
                     }
-                    Action::ToggleRecentlyAdded => assert_eq!(
-                        row.label,
-                        crate::i18n::msg::settings_library_recently_added(),
-                        "row {i} is not the switch its action toggles"
-                    ),
                     Action::ToggleCollections => assert_eq!(
                         row.label,
                         crate::i18n::msg::settings_library_collections(),
@@ -2829,13 +2696,13 @@ mod tests {
     }
 
     /// The two presses the owner would have felt: OK (or RIGHT) on *Subtitle size* must open the
-    /// subtitle-size picker and touch no switch, and OK on *Show recently added* must arm that
+    /// subtitle-size picker and touch no switch, and OK on *Show collections* must arm that
     /// switch's own write instead of opening a picker.
     #[test]
     fn the_subtitle_rows_open_their_own_pickers_and_the_switches_flip_themselves() {
         let _serial = crate::testlock::serial();
         let _session = crate::server::session::TempSession::new("prefs-row-action-press");
-        crate::route::restore_show_recently_added(false);
+        crate::route::restore_collections(true);
         let mut page = RootPage::new(EntryId(0));
         on_section(&mut page, Group::Subtitles);
         let size = row_of(&page, crate::i18n::msg::settings_playback_subtitle_size());
@@ -2846,15 +2713,15 @@ mod tests {
             "OK on the subtitle-size row opens the subtitle-size picker"
         );
         assert!(
-            page.pending_recent.is_none(),
+            page.pending_collections.is_none(),
             "…and moves no switch"
         );
         with_fx(|fx| page.close_picker(fx));
 
         on_section(&mut page, Group::Home);
-        let recent = row_of(&page, crate::i18n::msg::settings_library_recently_added());
-        with_fx(|fx| page.activate(recent as usize, fx));
-        assert!(page.pending_recent.is_some(), "OK on the switch arms the switch's write");
+        let switch = row_of(&page, crate::i18n::msg::settings_library_collections());
+        with_fx(|fx| page.activate(switch as usize, fx));
+        assert!(page.pending_collections.is_some(), "OK on the switch arms the switch's write");
         assert_eq!(page.state.picker, None, "…and opens no picker");
         // Let the storage worker land its write before the next test takes the session, as the
         // switch's own test does.
@@ -2863,15 +2730,15 @@ mod tests {
             dt_us: 16_000,
         };
         for _ in 0..1000 {
-            if page.pending_recent.is_none() {
+            if page.pending_collections.is_none() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(2));
             with_fx(|fx| {
-                page.step(&ScreenEvent::Tick(tick), &context(recent as u32), fx);
+                page.step(&ScreenEvent::Tick(tick), &context(switch as u32), fx);
             });
         }
-        crate::route::restore_show_recently_added(false);
+        crate::route::restore_collections(true);
     }
 
     /// **The rail's five sections, in the mockup's order, one section on the page at a time.**
@@ -2895,7 +2762,7 @@ mod tests {
         let counts = [
             (Group::Account, 2usize, "profile and server, disconnect"),
             (Group::Appearance, 0, "drawn by its own panel"),
-            (Group::Home, 2, "the Home screen's own switches"),
+            (Group::Home, 1, "the Home screen's own switch"),
             (Group::Playback, 0, "at least five knobs"),
             (Group::Subtitles, 3, "the three subtitle rows"),
         ];

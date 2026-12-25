@@ -17,20 +17,14 @@
 //! reach, so a local file would have no source for its bytes (the argument
 //! the item menu makes for *Edit subtitles* still holding).
 //!
-//! **One image type, `Primary`.** The API takes a `type` on both calls and the picker is built for
-//! the poster, which is the picture a person means by "change the cover". Offering Backdrop, Logo
-//! and the rest is a second axis of the surface (a type switch above a grid whose tiles are then
-//! 2:3 or 16:9 or square), and nothing in this client reads those types off a television window
-//! yet.
+//! **Four image types** ([`ImageKind`]): poster, logo, backdrop and thumbnail. The API takes a
+//! `type` on both calls and the picker names the one its open tab shows, so a backdrop is never
+//! stored where the poster goes.
 //!
 //! This module is the WORKER's half: it holds no state. The pictures, the phase and the item they
 //! describe live in `crate::metadata`'s images store, which is what a screen reads.
 
 use crate::registry::ServerId;
-
-/// The image type both calls name by default. `Primary` is the poster (and the thumbnail a card
-/// wears).
-pub(crate) const PRIMARY: &str = "Primary";
 
 /// **The picker's type axis.** The owner's 2026-11-10 pass: "cada imagen debería tener las
 /// pestañas miniatura / logo / principal / imágenes de fondo". These are Jellyfin's own `ImageType`
@@ -158,14 +152,10 @@ pub(crate) struct RemoteImages {
     pub(crate) total: i32,
 }
 
-/// The pictures for one item's `Primary` image. `None` is a transport/auth/parse failure: the list
-/// and "the server did not answer" are different answers and the store keeps them apart.
-pub(crate) fn list(sid: ServerId, item_id: &str) -> Option<RemoteImages> {
-    list_kind(sid, item_id, ImageKind::Primary, 0)
-}
-
 /// The pictures of ONE type, from `start`, one page deep. Pagination is what lets the picker reach
 /// past the first twelve, which is the whole point of the "más de 12" half of the owner's pass.
+/// `None` is a transport/auth/parse failure: an empty list and "the server did not answer" are
+/// different answers and the store keeps them apart.
 pub(crate) fn list_kind(
     sid: ServerId,
     item_id: &str,
@@ -191,16 +181,10 @@ pub(crate) fn list_kind(
     })
 }
 
-/// Make one picture the item's `Primary` image. `false` covers every refusal the endpoint can
-/// give: transport, a non-admin account (403), an item the server no longer has (404), and a
-/// provider URL the server will not fetch.
-pub(crate) fn apply(sid: ServerId, item_id: &str, img: &RemoteImage) -> bool {
-    apply_kind(sid, item_id, ImageKind::Primary, img)
-}
-
 /// Make one picture the item's image of that KIND. The type is a parameter because the picker now
 /// offers four: telling the server to fetch a backdrop "as Primary" would put a 16:9 still where
-/// the poster goes.
+/// the poster goes. `false` covers every refusal the endpoint can give: transport, a non-admin
+/// account (403), an item the server no longer has (404), and a URL the server will not fetch.
 pub(crate) fn apply_kind(sid: ServerId, item_id: &str, kind: ImageKind, img: &RemoteImage) -> bool {
     let Some(client) = super::client() else {
         return false;

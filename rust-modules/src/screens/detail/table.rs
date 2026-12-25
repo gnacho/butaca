@@ -1,220 +1,339 @@
-//! **The reference's details table**: under the hero, one row per fact whose value is a field of
-//! chips — `Géneros`, `Estudios`.
+//! **The detail page's linked facts**: who made the title, what it is and who produced it, as rows of
+//! chips, plus the full-width row of tags.
 //!
-//! It is the FIRST time these values are reachable with the remote. Until now they were drawn
-//! inside the identity line as pointer-only stops: registered as hit rects, in no focus group, so a
-//! viewer with a D-pad could see the genre chips and never reach one. A row per fact gives each its
-//! own group, and a group is what the engine needs to walk them.
+//! Two bands, one grammar (key, then chips) and one rule: **a chip is a link**. The FACTS band sits
+//! in the copy column under the synopsis - director and writers on its first line, genres and
+//! studios on the second - and the TAGS row spans the page under the poster. A director opens the
+//! person page, and a genre, a studio or a tag opens the grid of everything that shares it, by the
+//! server's own id.
 //!
-//! **Where the third row went.** The reference also prints `Etiquetas`, and this app has no tags on
-//! the wire: `Detail` carries `genres` and `studios`, and Jellyfin's `Tags` field is not requested
-//! by the detail fetch. A row with nothing in it would be a heading claiming a fact the server never
-//! sent, so the table draws the rows it HAS data for and the module doc says why.
-use std::ffi::{CStr, CString};
+//! A value the server sent without an id has nowhere to go, so it is drawn and takes no stop: a
+//! control that does nothing is worse than a word.
+use std::ffi::CString;
 use super::*;
+use crate::collection::CollectionRef;
+use crate::screens::registry::ContentArg;
 
-/// `flex: 0 0 160px` — the key column.
-pub(super) const KEY_W: f32 = 160.0;
-/// `gap: 40px` between the key and its field of chips.
-pub(super) const KEY_GAP: f32 = 40.0;
 /// `padding: 14px 0` on the reference's row, plus the rule's own weight.
-pub(super) const ROW_PAD_Y: f32 = 16.0;
+const ROW_PAD_Y: f32 = 16.0;
 /// A chip's height: the couch floor's 24 (`CAPTION`) with `padding: 8px` above and below.
-pub(super) const CHIP_H: f32 = 42.0;
+const CHIP_H: f32 = 42.0;
 /// `padding: 0 18px` inside a chip.
 const CHIP_PAD_X: f32 = 18.0;
 /// `gap: 12px` between chips.
-pub(super) const CHIP_GAP: f32 = 12.0;
+const CHIP_GAP: f32 = 12.0;
 /// `border-radius: 12px` on a chip.
-pub(super) const CHIP_RAD: f32 = 12.0;
-/// The rule under each row (`border-bottom: 1px solid rgba(255,255,255,0.1)`).
-const RULE_W: f32 = 1.0;
-/// Air between rows.
-pub(super) const ROW_GAP: f32 = 8.0;
-/// How many genres the row carries. The chips are ways INTO the catalogue, and the reference's own
-/// field is a short one; three names is what a film's first genre line fits without wrapping.
-pub(super) const GENRES_MAX: usize = 3;
-/// Studios, capped so a co-production list cannot turn the row into a paragraph.
-pub(super) const STUDIOS_MAX: usize = 2;
-/// **The genre row's focus group.** Only the genres get one: a chip is a focus stop because it
-/// GOES somewhere, and a genre goes to the Library filtered by it (`LibraryReq::OpenGenre`). The
-/// studios row is information — the app has no studio destination — so it is drawn and not walked,
-/// which is the same rule the menu's non-verb rows follow.
-pub(super) const GENRES_GROUP: GroupId = GroupId(8);
+const CHIP_RAD: f32 = 12.0;
+/// Between a key and its first chip in the facts band, where the key takes its own width.
+const FACT_KEY_GAP: f32 = 20.0;
+/// Between two fields sharing a line (`Director` and `Writers`).
+const FACT_FIELD_GAP: f32 = 40.0;
+/// Between two lines of the facts band: the focused chip's ring and zoom have to fit in it.
+const LINE_GAP: f32 = 18.0;
 
-/// One row of the table: its key, the group its chips walk in, and the chips themselves, already
-/// placed. `y` is the row's top in PAGE coordinates (the caller adds the scroll).
-pub(super) struct TableRow {
-    pub(super) key: &'static CStr,
-    pub(super) y: f32,
-    pub(super) chips: Vec<Chip>,
-    /// The rule under the row.
-    pub(super) rule_y: f32,
+const DIRECTORS_MAX: usize = 2;
+const WRITERS_MAX: usize = 4;
+const GENRES_MAX: usize = 3;
+const STUDIOS_MAX: usize = 3;
+/// The tags' own element range, the free slot between `extras` and the facts.
+const TAGS_MAX: usize = (GENRE_ELEM_BASE - TAG_ELEM_BASE) as usize;
+pub(super) const TAG_ELEM_BASE: u32 = extras::EXTRAS_ELEM_RANGE_END;
+/// Elements per kind of fact inside the band's sixteen.
+const KIND_SLOTS: u32 = 4;
+const DIRECTOR_ELEM_BASE: u32 = GENRE_ELEM_BASE + KIND_SLOTS;
+const WRITER_ELEM_BASE: u32 = DIRECTOR_ELEM_BASE + KIND_SLOTS;
+const STUDIO_ELEM_BASE: u32 = WRITER_ELEM_BASE + KIND_SLOTS;
+const LINK_ELEM_END: u32 = STUDIO_ELEM_BASE + KIND_SLOTS;
+const _: () = assert!(GENRES_MAX as u32 <= KIND_SLOTS && DIRECTORS_MAX as u32 <= KIND_SLOTS
+    && WRITERS_MAX as u32 <= KIND_SLOTS && STUDIOS_MAX as u32 <= KIND_SLOTS);
+const _: () = assert!(LINK_ELEM_END <= guest_stars::GUEST_STARS_ELEM_RANGE_START);
+
+/// The facts band's focus group, and the tags row's.
+pub(super) const FACTS_GROUP: GroupId = GroupId(8);
+pub(super) const TAGS_GROUP: GroupId = GroupId(12);
+
+/// Whether an element is one of this module's chips.
+pub(super) fn is_link(elem: u32) -> bool {
+    (TAG_ELEM_BASE..LINK_ELEM_END).contains(&elem)
+}
+
+pub(super) fn group_of(elem: u32) -> GroupId {
+    if elem < GENRE_ELEM_BASE { TAGS_GROUP } else { FACTS_GROUP }
 }
 
 pub(super) struct Chip {
-    /// The focus/hit element, for a chip that GOES somewhere. The studios' chips carry `None`:
-    /// they are read, not pressed, so they take no stop in any group.
+    /// The focus/hit element, for a chip that GOES somewhere. `None` is a value without an id.
     pub(super) elem: Option<u32>,
     pub(super) label: CString,
     pub(super) rect: Rect,
 }
 
-/// The rows this item earns, laid out from `top`. Empty when the item has neither genres nor
-/// studios, in which case the table draws nothing and takes no height.
-pub(super) fn rows(
-    d: &Detail,
-    top: f32,
-    measure: &dyn crate::ui::machine::Measure,
-) -> Vec<TableRow> {
-    let mut out = Vec::new();
-    let mut y = top;
-    let field_x = crate::ui::consts::MARGIN_X + KEY_W + KEY_GAP;
-    let field_right = crate::ui::consts::SCR_W - crate::ui::consts::MARGIN_X;
-    let mut push = |key: &'static CStr, chips: Vec<(Option<u32>, CString)>, y: &mut f32| {
-        if chips.is_empty() {
-            return;
+/// One visual line of chips, placed in PAGE coordinates (the caller adds the scroll).
+#[derive(Default)]
+pub(super) struct Line {
+    pub(super) keys: Vec<(CString, Rect)>,
+    pub(super) chips: Vec<Chip>,
+}
+
+/// Both bands of one item, laid out: built with the page's cached layout and read by the paint, the
+/// focus groups, the walk and the pointer's stops, so none of them can disagree about a chip.
+#[derive(Default)]
+pub(super) struct Links {
+    pub(super) facts: Vec<Line>,
+    pub(super) tags: Option<Line>,
+}
+
+impl Links {
+    pub(super) fn of(d: &Detail, facts_y: f32, tags_y: f32, measure: &dyn crate::ui::machine::Measure) -> Self {
+        Self { facts: facts(d, facts_y, measure), tags: tags(d, tags_y, measure) }
+    }
+
+    fn lines(&self) -> impl DoubleEndedIterator<Item = &Line> {
+        self.facts.iter().chain(self.tags.as_ref())
+    }
+
+    pub(super) fn chip(&self, elem: u32) -> Option<&Chip> {
+        self.lines().flat_map(|l| &l.chips).find(|c| c.elem == Some(elem))
+    }
+
+    /// Every chip that takes a stop, in reading order.
+    pub(super) fn stops(&self) -> impl Iterator<Item = u32> + '_ {
+        self.lines().flat_map(|l| &l.chips).filter_map(|c| c.elem)
+    }
+
+    /// The first link of the first line: what DOWN lands on from the action row.
+    pub(super) fn first(&self) -> Option<u32> {
+        self.stops().next()
+    }
+
+    /// The first link of the last line: what UP lands on from the shelf below.
+    pub(super) fn last_line_head(&self) -> Option<u32> {
+        self.lines().rev().find_map(Line::head)
+    }
+
+    /// Whether the item links into the CATALOGUE and not only to its credits. The people are also
+    /// on the cast shelf right below, so a band of nothing but credits is not worth a step on the
+    /// way down; a genre, a studio or a tag is only reachable here.
+    pub(super) fn opens_catalogue(&self) -> bool {
+        self.stops().any(|e| !(DIRECTOR_ELEM_BASE..STUDIO_ELEM_BASE).contains(&e))
+    }
+
+    /// One arrow inside the bands: along a line, or to the nearest chip of the next line. `None`
+    /// off either end, where the group's own edge rule answers.
+    pub(super) fn step(&self, elem: u32, dir: Dir) -> Option<u32> {
+        let lines: Vec<&Line> = self.lines().filter(|l| l.head().is_some()).collect();
+        let row = lines.iter().position(|l| l.chips.iter().any(|c| c.elem == Some(elem)))?;
+        let stops: Vec<&Chip> = lines[row].chips.iter().filter(|c| c.elem.is_some()).collect();
+        let col = stops.iter().position(|c| c.elem == Some(elem))?;
+        match dir {
+            Dir::Left => stops.get(col.checked_sub(1)?)?.elem,
+            Dir::Right => stops.get(col + 1)?.elem,
+            Dir::Up => lines.get(row.checked_sub(1)?)?.nearest(stops[col].rect.cx()),
+            Dir::Down => lines.get(row + 1)?.nearest(stops[col].rect.cx()),
         }
-        let mut x = field_x;
-        let mut placed = Vec::new();
-        for (elem, label) in chips {
-            let w = measure.width(&label, theme::size::CAPTION, false) + 2.0 * CHIP_PAD_X;
-            if x + w > field_right {
-                // One line per row: a chip that does not fit is a genre the page does not draw.
-                break;
-            }
-            placed.push(Chip {
-                elem,
-                rect: Rect::new(x, *y + ROW_PAD_Y, w, CHIP_H),
-                label,
+    }
+
+    /// A group's rectangle and how many links it holds.
+    pub(super) fn extent(&self, group: GroupId) -> Option<(Rect, usize)> {
+        let mut out: Option<(Rect, usize)> = None;
+        for chip in self.lines().flat_map(|l| &l.chips) {
+            if !chip.elem.is_some_and(|e| group_of(e) == group) { continue; }
+            let r = chip.rect;
+            out = Some(match out {
+                None => (r, 1),
+                Some((a, n)) => {
+                    let (x, y) = (a.x.min(r.x), a.y.min(r.y));
+                    (Rect::new(x, y, (a.x + a.w).max(r.x + r.w) - x, (a.y + a.h).max(r.y + r.h) - y), n + 1)
+                }
             });
-            x += w + CHIP_GAP;
         }
-        if placed.is_empty() {
-            return;
-        }
-        out.push(TableRow {
-            key,
-            y: *y,
-            chips: placed,
-            rule_y: *y + ROW_PAD_Y * 2.0 + CHIP_H,
-        });
-        *y += ROW_PAD_Y * 2.0 + CHIP_H + RULE_W + ROW_GAP;
+        out
+    }
+}
+
+impl Line {
+    fn head(&self) -> Option<u32> {
+        self.chips.iter().find_map(|c| c.elem)
+    }
+
+    fn nearest(&self, cx: f32) -> Option<u32> {
+        self.chips
+            .iter()
+            .filter(|c| c.elem.is_some())
+            .min_by(|a, b| (a.rect.cx() - cx).abs().total_cmp(&(b.rect.cx() - cx).abs()))
+            .and_then(|c| c.elem)
+    }
+}
+
+/// The credits holding one job, in billing order. A person with two jobs carries both words in
+/// `role`, so this is a containment test and the same name can stand in both fields.
+fn credits<'a>(d: &'a Detail, job: &'a str) -> impl Iterator<Item = &'a crate::metadata::Cast> {
+    d.crew.iter().filter(move |c| !c.tag.is_empty() && c.role.split(", ").any(|r| r == job))
+}
+
+/// Whether the facts band has anything to say.
+pub(super) fn has_facts(d: &Detail) -> bool {
+    !d.genres.is_empty() || !d.studios.is_empty()
+        || credits(d, "Director").chain(credits(d, "Writer")).next().is_some()
+}
+
+fn facts(d: &Detail, top: f32, measure: &dyn crate::ui::machine::Measure) -> Vec<Line> {
+    use crate::i18n::msg;
+    let people = |job: &'static str, base: u32, max: usize| -> Vec<(Option<u32>, String)> {
+        credits(d, job).take(max).enumerate()
+            .map(|(i, c)| ((!c.person_key().is_empty()).then_some(base + i as u32), c.tag.clone()))
+            .collect()
     };
-    let genres = d
-        .genres
-        .iter()
-        .take(GENRES_MAX)
-        .enumerate()
-        .filter_map(|(i, genre)| {
-            let label = crate::metadata::localized_genre(genre);
-            CString::new(label).ok().map(|label| (Some(genre_elem(i)), label))
-        })
+    let linked = |ids: &[String], i: usize, base: u32| {
+        ids.get(i).filter(|id| !id.is_empty()).map(|_| base + i as u32)
+    };
+    // A show's writers are the people who created it, which is the word the page has always used.
+    let writers = if d.is_show { msg::browse_detail_created_by() } else { msg::browse_detail_written_by() };
+    let genres = d.genres.iter().take(GENRES_MAX).enumerate()
+        .map(|(i, g)| (linked(&d.genre_ids, i, GENRE_ELEM_BASE), crate::metadata::localized_genre(g)))
         .collect::<Vec<_>>();
-    push(crate::i18n::msg::browse_library_genres_c(), genres, &mut y);
-    let studios = d
-        .studios
-        .iter()
-        .take(STUDIOS_MAX)
-        .filter_map(|studio| {
-            CString::new(studio.as_str()).ok().map(|label| (None::<u32>, label))
-        })
+    let studios = d.studios.iter().take(STUDIOS_MAX).enumerate()
+        .map(|(i, s)| (linked(&d.studio_ids, i, STUDIO_ELEM_BASE), s.clone()))
         .collect::<Vec<_>>();
-    push(crate::i18n::msg::browse_detail_studios_c(), studios, &mut y);
+    let rows = [
+        [(msg::browse_detail_directed_by(), people("Director", DIRECTOR_ELEM_BASE, DIRECTORS_MAX)),
+            (writers, people("Writer", WRITER_ELEM_BASE, WRITERS_MAX))],
+        [(msg::browse_library_genres(), genres), (msg::browse_detail_studios(), studios)],
+    ];
+    let left = crate::ui::detail_layout::HERO_TEXT_X;
+    let right = left + crate::ui::detail_layout::HERO_TEXT_W;
+    let mut out: Vec<Line> = Vec::new();
+    let mut y = top;
+    for fields in rows {
+        let mut line = Line::default();
+        let mut x = left;
+        for (key, values) in fields {
+            let Ok(key) = CString::new(key) else { continue };
+            let key_w = measure.width(&key, theme::size::CAPTION, false);
+            let mut first = true;
+            for (elem, label) in values {
+                let Ok(label) = CString::new(label) else { continue };
+                let w = measure.width(&label, theme::size::CAPTION, false) + 2.0 * CHIP_PAD_X;
+                let lead = match (first, line.chips.is_empty()) {
+                    (true, true) => key_w + FACT_KEY_GAP,
+                    (true, false) => FACT_FIELD_GAP + key_w + FACT_KEY_GAP,
+                    (false, true) => 0.0,
+                    (false, false) => CHIP_GAP,
+                };
+                let mut chip_x = x + lead;
+                // What does not fit wraps, and a key travels with its first value: neither a word
+                // off the screen nor a heading left behind on the line above its answer.
+                if chip_x + w > right && !line.chips.is_empty() {
+                    out.push(std::mem::take(&mut line));
+                    y += CHIP_H + LINE_GAP;
+                    chip_x = left + if first { key_w + FACT_KEY_GAP } else { 0.0 };
+                }
+                if first {
+                    let key_x = chip_x - FACT_KEY_GAP - key_w;
+                    line.keys.push((key.clone(), Rect::new(key_x, y, key_w, CHIP_H)));
+                    first = false;
+                }
+                let w = w.min(right - chip_x);
+                line.chips.push(Chip { elem, label, rect: Rect::new(chip_x, y, w, CHIP_H) });
+                x = chip_x + w;
+            }
+        }
+        if !line.chips.is_empty() {
+            out.push(line);
+            y += CHIP_H + LINE_GAP;
+        }
+    }
     out
 }
 
-/// The table's whole height, air included: what the hero's chain reserves for it. `0` when the
-/// item has no rows, and then nothing moves.
-pub(super) fn height(d: &Detail, top: f32, measure: &dyn crate::ui::machine::Measure) -> f32 {
-    let rows = rows(d, top, measure);
-    rows.last().map_or(0.0, |last| last.rule_y - top + ROW_GAP)
+/// The facts band's height, for the hero's chain. `0` when the item states none of it.
+pub(super) fn facts_h(d: &Detail, measure: &dyn crate::ui::machine::Measure) -> f32 {
+    facts(d, 0.0, measure).last().and_then(|l| l.chips.first()).map_or(0.0, |c| c.rect.y + c.rect.h)
 }
 
-/// **The genre row as one rectangle, and how many chips it really holds** — what the row's focus
-/// group is made of. The field, not the whole row: the key column is a label, not a control.
-///
-/// `None` when the first row the table drew is not the genres' (an item with studios and no
-/// genres), when the row overflowed into nothing, or when the item carries no genres at all. The
-/// count is the chips that were PLACED, which is the count the cursor may walk (`GENRES_MAX` is
-/// only the cap: a long genre name can cost the row its last chip) — and it is why the group's
-/// `len` and the chips' indices come from one place.
-pub(super) fn genre_field(
-    d: &Detail,
-    top: f32,
-    measure: &dyn crate::ui::machine::Measure,
-) -> Option<(Rect, usize)> {
-    let rows = rows(d, top, measure);
-    let row = rows.first()?;
-    let first = row.chips.first()?;
-    // A studio chip carries no element, and the studios row is the one that must stay unwalked.
-    if first.elem.is_none() {
-        return None;
+/// The tags, on ONE line across the page: the ones that fit, in the server's order.
+fn tags(d: &Detail, top: f32, measure: &dyn crate::ui::machine::Measure) -> Option<Line> {
+    let key = CString::new(crate::i18n::msg::browse_detail_tags()).ok()?;
+    let left = crate::ui::consts::MARGIN_X;
+    let right = crate::ui::consts::SCR_W - crate::ui::consts::MARGIN_X;
+    let y = top + ROW_PAD_Y;
+    let key_w = measure.width(&key, theme::size::CAPTION, false);
+    let mut line = Line { keys: vec![(key, Rect::new(left, y, key_w, CHIP_H))], chips: Vec::new() };
+    let mut x = left + key_w + FACT_KEY_GAP;
+    for (i, tag) in d.tags.iter().take(TAGS_MAX).enumerate() {
+        let Ok(label) = CString::new(tag.as_str()) else { continue };
+        let w = measure.width(&label, theme::size::CAPTION, false) + 2.0 * CHIP_PAD_X;
+        if x + w > right {
+            // A long one is skipped rather than ending the row: a shorter one after it may fit.
+            continue;
+        }
+        line.chips.push(Chip { elem: Some(TAG_ELEM_BASE + i as u32), label, rect: Rect::new(x, y, w, CHIP_H) });
+        x += w + CHIP_GAP;
     }
-    let last = row.chips.last()?;
-    let n = row.chips.iter().take_while(|c| c.elem.is_some()).count();
-    Some((
-        Rect::new(
-            first.rect.x,
-            first.rect.y,
-            last.rect.x + last.rect.w - first.rect.x,
-            first.rect.h,
-        ),
-        n,
-    ))
+    (!line.chips.is_empty()).then_some(line)
 }
 
-/// Paint the table: each key on the page's margin, its chips after it, and the rule under the row.
-pub(super) fn draw(
-    p: Painter,
-    rows: &[TableRow],
-    scrolled: f32,
-    focus: Option<u32>,
-    measure: &dyn crate::ui::machine::Measure,
-) {
-    for row in rows {
-        let key = Rect::new(
-            crate::ui::consts::MARGIN_X,
-            row.y + ROW_PAD_Y - scrolled,
-            KEY_W,
-            CHIP_H,
-        );
-        crate::ui::label::Label::new(row.key.as_ptr(), theme::size::CAPTION, theme::TEXT_SECONDARY)
-            .v(crate::ui::label::VAlign::Middle)
-            .draw(p, key);
-        for chip in &row.chips {
-            let base = Rect::new(chip.rect.x, chip.rect.y - scrolled, chip.rect.w, chip.rect.h);
-            let focused = chip.elem.is_some_and(|elem| focus == Some(elem));
+/// The tags row's height, air included. `0` when the item has none, and then nothing moves.
+pub(super) fn tags_h(d: &Detail, measure: &dyn crate::ui::machine::Measure) -> f32 {
+    tags(d, 0.0, measure).map_or(0.0, |_| ROW_PAD_Y * 2.0 + CHIP_H)
+}
+
+/// **Where a chip goes.** `None` for anything without an id, which took no stop to begin with.
+pub(super) fn target(d: &Detail, elem: u32) -> Option<ContentArg> {
+    use crate::browse::SecKind;
+    let kind = if d.is_show || matches!(d.kind.as_str(), "episode" | "season") { SecKind::Show }
+        else if d.kind == "video" { SecKind::Video } else { SecKind::Movie };
+    let at = |base: u32| elem.checked_sub(base).map(|i| i as usize);
+    let person = |job, base: u32| {
+        let c = credits(d, job).nth(at(base)?)?;
+        let key = c.person_key();
+        (!key.is_empty()).then(|| ContentArg::Person {
+            sid: d.sid, key, guid: c.tag_key.clone(), name: c.tag.clone(), thumb: c.thumb.clone(),
+        })
+    };
+    let listing = |tag: &str, id: &str, name: &str| (!id.is_empty())
+        .then(|| ContentArg::Collection(CollectionRef::tagged(d.sid, tag, id, kind, name)));
+    match elem {
+        e if e < TAG_ELEM_BASE || e >= LINK_ELEM_END => None,
+        e if e < GENRE_ELEM_BASE => {
+            let tag = d.tags.get(at(TAG_ELEM_BASE)?)?;
+            listing("tag", &crate::catalog::urlenc_str(tag), tag)
+        }
+        e if e < DIRECTOR_ELEM_BASE => {
+            let i = at(GENRE_ELEM_BASE)?;
+            listing("genre", d.genre_ids.get(i)?, &crate::metadata::localized_genre(d.genres.get(i)?))
+        }
+        e if e < WRITER_ELEM_BASE => person("Director", DIRECTOR_ELEM_BASE),
+        e if e < STUDIO_ELEM_BASE => person("Writer", WRITER_ELEM_BASE),
+        _ => {
+            let i = at(STUDIO_ELEM_BASE)?;
+            listing("studio", d.studio_ids.get(i)?, d.studios.get(i)?)
+        }
+    }
+}
+
+/// Paint both bands: each key in the quiet ink, its chips after it.
+pub(super) fn draw(p: Painter, links: &Links, focus: Option<u32>) {
+    for line in links.lines() {
+        for (key, rect) in &line.keys {
+            crate::ui::label::Label::new(key.as_ptr(), theme::size::CAPTION, theme::TEXT_SECONDARY)
+                .v(crate::ui::label::VAlign::Middle)
+                .draw(p, *rect);
+        }
+        for chip in &line.chips {
+            let focused = chip.elem.is_some() && focus == chip.elem;
             // A chip is a LINK, and the reference draws it as a `.cb`: `outline: 3px solid #fff;
-            // outline-offset: 3px; transform: scale(1.06)` — the small zoom is the hover effect.
-            let r = if focused { base.scaled(theme::DISC_FOCUS_SCALE) } else { base };
+            // outline-offset: 3px; transform: scale(1.06)` - the small zoom is the hover effect.
+            let r = if focused { chip.rect.scaled(theme::DISC_FOCUS_SCALE) } else { chip.rect };
             p.rrect(r, CHIP_RAD, CHIP_RAD, theme::CHIP_FILL);
             if focused {
                 let out = theme::DISC_FOCUS_OFFSET + theme::DISC_FOCUS_W * 0.5;
-                p.rring(
-                    r.inset(-out),
-                    CHIP_RAD + out,
-                    theme::DISC_FOCUS_W,
-                    theme::CONTROL_FOCUS_OUTLINE,
-                );
+                p.rring(r.inset(-out), CHIP_RAD + out, theme::DISC_FOCUS_W, theme::CONTROL_FOCUS_OUTLINE);
             }
             crate::ui::label::Label::new(chip.label.as_ptr(), theme::size::CAPTION, theme::TEXT_PRIMARY)
                 .h(crate::ui::label::HAlign::Center)
                 .v(crate::ui::label::VAlign::Middle)
                 .draw(p, r);
         }
-        p.rect(
-            Rect::new(
-                crate::ui::consts::MARGIN_X,
-                row.rule_y - scrolled,
-                crate::ui::consts::SCR_W - 2.0 * crate::ui::consts::MARGIN_X,
-                RULE_W,
-            ),
-            0.0,
-            theme::HAIRLINE,
-            theme::HAIRLINE,
-            0.0,
-        );
     }
-    let _ = measure;
 }

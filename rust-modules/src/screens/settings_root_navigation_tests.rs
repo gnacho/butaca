@@ -56,7 +56,7 @@ fn the_root_is_the_mockups_seven_sections_one_at_a_time() {
     let want = [
         (Group::Account, 2),
         (Group::Appearance, 0),
-        (Group::Home, 2),      // show recently added, show collections
+        (Group::Home, 1),      // show collections
         (Group::Playback, 6),  // quality, direct play, audio sync, next episode, window, skip
         (Group::Subtitles, 3),
     ];

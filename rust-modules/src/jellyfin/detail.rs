@@ -355,7 +355,10 @@ fn detail_from_dto(it: &BaseItemDto, sid: ServerId) -> Detail {
         has_blur: blur.is_some(),
         genres: it.genres.clone(),
         countries: it.production_locations.clone(),
-        studios: it.studios.iter().map(|s| s.name.clone()).filter(|n| !n.is_empty()).collect(),
+        genre_ids: genre_ids(it),
+        studios: it.studios.iter().filter(|s| !s.name.is_empty()).map(|s| s.name.clone()).collect(),
+        studio_ids: it.studios.iter().filter(|s| !s.name.is_empty()).map(|s| s.id.clone()).collect(),
+        tags: it.tags.iter().filter(|t| !t.is_empty()).cloned().collect(),
         cast: cast_from_people(&it.people),
         directors: crew_names(&it.people, "Director"),
         crew: crew_credits(&it.people),
@@ -649,6 +652,15 @@ fn person_thumb(p: &PersonDto) -> String {
         Some(t) => format!("/Items/{}/Images/Primary?tag={t}", p.id),
         None => String::new(),
     }
+}
+
+/// The ids of `Genres`, index for index. Matched by name because the two arrays are separate
+/// fields on the wire and nothing promises they share an order. Empty when no genre has one.
+fn genre_ids(it: &BaseItemDto) -> Vec<String> {
+    let ids: Vec<String> = it.genres.iter()
+        .map(|name| it.genre_items.iter().find(|g| g.name == *name).map_or(String::new(), |g| g.id.clone()))
+        .collect();
+    if ids.iter().all(String::is_empty) { Vec::new() } else { ids }
 }
 
 /// The "Directed by …" line: one job's names, in order, deduped.

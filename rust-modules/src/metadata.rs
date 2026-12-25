@@ -143,6 +143,10 @@ pub(crate) struct MetadataAdapter {
     /// *Edit images*' mailbox and generation (#369), the same one-mailbox shape as Identify's: the
     /// provider's pictures and the download's verdict share it.
     images_gen: std::sync::atomic::AtomicU32,
+    /// Items whose artwork the server has just replaced. Beside the mailbox and not in it: the
+    /// verdict there belongs to one opening of the picker and is dropped when another supersedes
+    /// it, while a changed picture is changed whoever is still looking.
+    images_changed: std::sync::Mutex<Vec<(crate::registry::ServerId, String)>>,
     images: crate::stores::Fetch<ImagesMail>,
     /// The local intros' mailbox and generation (#370). No verdict shares it: an intro is never
     /// written, only read and played.
@@ -180,6 +184,7 @@ impl Default for MetadataAdapter {
             identify_gen: std::sync::atomic::AtomicU32::new(0),
             identify: crate::stores::Fetch::IDLE,
             images_gen: std::sync::atomic::AtomicU32::new(0),
+            images_changed: Default::default(),
             images: crate::stores::Fetch::IDLE,
             intros_gen: std::sync::atomic::AtomicU32::new(0),
             intros: crate::stores::Fetch::IDLE,
@@ -1600,6 +1605,16 @@ pub(crate) struct Detail {
     /// valid.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) studios: Vec<String>,
+    /// The server's ids for [`Self::genres`] and [`Self::studios`], index for index (an empty
+    /// string where the server named one without an id): what a chip needs to open the grid of
+    /// everything that shares it. Skipped when empty, like `studios`, for the same round trip.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) genre_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) studio_ids: Vec<String>,
+    /// The item's tags, in server order. A tag has no id: its name is what the server filters by.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) tags: Vec<String>,
     pub(crate) cast: Vec<Cast>,
     /// Director[] tags, in server order — the hero's "Directed by …" line.
     pub(crate) directors: Vec<String>,
@@ -4279,7 +4294,8 @@ impl ImagesState {
 
     /// Is there another page to ask for?
     pub(crate) fn has_more(&self) -> bool {
-        self.status == ImagesStatus::Ready && (self.images.len() as i32) < self.total
+        matches!(self.status, ImagesStatus::Ready | ImagesStatus::Applied | ImagesStatus::ApplyFailed)
+            && (self.images.len() as i32) < self.total
     }
 
     /// Append a LATER page (a "load more"): the first page keeps its place, the new pictures join
@@ -4324,13 +4340,13 @@ impl ImagesState {
     /// A "load more" is out: the status stays Loading so a second press is ignored, but the
     /// pictures already on screen are kept.
     fn mark_loading(&mut self) {
-        if self.status == ImagesStatus::Ready {
+        if self.has_more() {
             self.status = ImagesStatus::Loading;
         }
     }
 
     fn applying(&mut self) {
-        if matches!(self.status, ImagesStatus::Ready | ImagesStatus::ApplyFailed) {
+        if matches!(self.status, ImagesStatus::Ready | ImagesStatus::Applied | ImagesStatus::ApplyFailed) {
             self.status = ImagesStatus::Applying;
         }
     }
@@ -4375,7 +4391,7 @@ fn request_images(
         let adapter = std::sync::Arc::clone(adapter);
         let rk = rk.to_string();
         crate::task::spawn_small("images", move || {
-            let page = crate::jellyfin::images::list(sid, &rk);
+            let page = crate::jellyfin::images::list_kind(sid, &rk, crate::jellyfin::images::ImageKind::Primary, 0);
             adapter.images.post((gen, ImagesAnswer::List(page)), |old| old.0 < gen);
         })
     });
@@ -4432,8 +4448,8 @@ fn request_images_with_spawn(
     }
 }
 
-/// MAIN THREAD, NON-BLOCKING. Make one picture the item's `Primary` image. A WRITE on the server's
-/// own record, reached only from a press on a tile.
+/// MAIN THREAD, NON-BLOCKING. Make one picture the item's image of the KIND the grid is showing. A
+/// WRITE on the server's own record, reached only from a press on a tile.
 fn request_images_apply(
     state: &mut MetadataState,
     adapter: &std::sync::Arc<MetadataAdapter>,
@@ -4441,12 +4457,16 @@ fn request_images_apply(
     rk: &str,
     img: RemoteImage,
 ) {
+    let kind = state.images.kind();
     state.images.applying();
     request_images_apply_with_spawn(state, adapter, |gen| {
         let adapter = std::sync::Arc::clone(adapter);
         let rk = rk.to_string();
         crate::task::spawn_small("images", move || {
-            let ok = crate::jellyfin::images::apply(sid, &rk, &img);
+            let ok = crate::jellyfin::images::apply_kind(sid, &rk, kind, &img);
+            if ok {
+                adapter.images_changed.lock().unwrap_or_else(|e| e.into_inner()).push((sid, rk));
+            }
             adapter.images.post((gen, ImagesAnswer::Applied(ok)), |old| old.0 < gen);
         })
     });
@@ -4485,19 +4505,24 @@ pub(crate) fn pump_images(
     match answer {
         ImagesAnswer::List(page) => state.images.land_images(page),
         ImagesAnswer::More(page) => state.images.append_page(page),
-        ImagesAnswer::Applied(ok) => {
-            let changed = state.images.land_applied(ok);
-            if ok {
-                // The item's image tag changed on the server, so the page's own poster is stale:
-                // ask for the item again and `pump_detail` installs the new tag (which is what
-                // makes the artwork cache fetch the new picture rather than the old one).
-                if let Some((sid, rk)) = state.images.key() {
-                    request_detail(adapter, sid, &rk);
-                }
-            }
-            changed
+        ImagesAnswer::Applied(ok) => state.images.land_applied(ok),
+    }
+}
+
+/// MAIN THREAD, once a frame: the items whose artwork has just been replaced, for the artwork store
+/// to forget (`app::adapters::poster::image_changed`). The page on screen is asked for again when it
+/// is one of them, so a picture the item did not have before appears on it too.
+pub(crate) fn take_changed_images(
+    state: &MetadataState,
+    adapter: &std::sync::Arc<MetadataAdapter>,
+) -> Vec<String> {
+    let changed = std::mem::take(&mut *adapter.images_changed.lock().unwrap_or_else(|e| e.into_inner()));
+    for (sid, rk) in &changed {
+        if state.current.as_ref().is_some_and(|d| crate::registry::same_item((d.sid, &d.rk), (*sid, rk))) {
+            request_detail(adapter, *sid, rk);
         }
     }
+    changed.into_iter().map(|(_, rk)| rk).collect()
 }
 
 // ---- Local intros (#370) -----------------------------------------------------------------------

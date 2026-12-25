@@ -38,8 +38,7 @@ pub(crate) struct RowStyle {
     /// **How much of the panel's RIGHT edge is spoken for by something that is not this row** —
     /// zero everywhere but the Library grid, whose A–Z rail stands in that band.
     ///
-    /// It exists because a focused tile's label is deliberately WIDER than its tile
-    /// ([`under_budget`] reserves two tiles and two gaps so a long title has somewhere to go) and
+    /// It exists because a focused tile's label was once deliberately WIDER than its tile and
     /// was clamped against the PANEL. On every screen but one those two edges are the same line, so
     /// the shared rule quietly assumed it — and on the Library the last column's caption ran
     /// straight through the rail's letters and out to the panel edge. Photographed on the
@@ -819,9 +818,8 @@ fn label_floor(sty: &RowStyle) -> f32 {
 /// remote is on, and identifying every other card in the row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LabelInk {
-    /// The card that holds focus: `TEXT_PRIMARY` (and `TEXT_SECONDARY` for the caption), the wide
-    /// [`under_budget`] block that may bleed into its neighbours, and the marquee for a run that
-    /// still does not fit.
+    /// The card that holds focus: `TEXT_PRIMARY` (and `TEXT_SECONDARY` for the caption), the card-wide
+    /// [`under_budget`] block, and the marquee for a run that does not fit it.
     Focus,
     /// Any other card of the same row: the same block at the same height, bounded by its own card,
     /// in `TEXT_SECONDARY` over `TEXT_TERTIARY` - the existing dimming step, no new colour - and
@@ -1261,7 +1259,7 @@ pub(crate) fn settled_top(r: usize, focus: Option<usize>, pitch_fixed: f32) -> f
 
 // ---- The focused single-line title's marquee (item 10) ---------------------------------------
 //
-// Widening the budget ([`under_budget`]) is enough for most real titles; a handful still overflow
+// The block is as wide as its card ([`under_budget`]) and a long title overflows
 // it ("Everything Everywhere All at Once" under a 250px card at LABEL-bold), and eliding those to
 // "Everything Ev…" is exactly the defect item 10 reports. So the single-line title falls through
 // to a looping marquee whenever it still does not fit: a beat of rest so the couch can start
@@ -1559,14 +1557,10 @@ fn title_w(text: *const c_char, measure: &dyn crate::ui::machine::Measure) -> f3
     }
 }
 
-/// The under-tile text budget: the tile, a gap either side, PLUS half of each neighbouring tile's
-/// width (item 10) — a focused label may bleed into the gap and up to the midpoint of the next
-/// tile without visually colliding with it, which is what makes a long real title ("Wallace &
-/// Gromit: The Curse of the Were-Rabbit") legible instead of "Wallace & Gr…". Two neighbours
-/// contributing half their width each is one extra tile-width overall, hence `+ sty.w` once more
-/// on top of the plain tile-plus-gaps budget. [`place_label`] only ever narrows it where the panel
-/// ends — widening the budget never lets a block run off the panel, it only lets it reach further
-/// into open space before [`title_marquee`] takes over for whatever still does not fit.
+/// The under-tile text budget: **the card's own width, focused or not** (#620). It used to reach a
+/// gap and half a neighbour either side, from the days when only the focused card wore a label.
+/// Every card wears one now, so a long focused title was drawn straight over its neighbours' and
+/// neither could be read. What does not fit is [`title_marquee`]'s job.
 ///
 /// **Unscaled is load-bearing, not tidiness.** `rect` is the focus-popped tile, so a budget taken
 /// from it sweeps ~310→332px across a pop — which re-keys `TextView`'s and `elide`'s width-keyed
@@ -1575,7 +1569,7 @@ fn title_w(text: *const c_char, measure: &dyn crate::ui::machine::Measure) -> f3
 /// breaks mid-pop. The block's y anchor is already unscaled two lines up, for the same reason.
 #[inline]
 fn under_budget(sty: &RowStyle) -> f32 {
-    2.0 * sty.w + 2.0 * sty.gap
+    sty.w
 }
 
 /// **Where a focused tile's label block actually lands on the panel** — its left edge and its
@@ -1592,9 +1586,8 @@ pub(crate) fn label_band(p: Painter, rect: Rect, sty: &RowStyle) -> (f32, f32) {
 /// card together, or starting together at the card's leading edge.
 ///
 /// **One implementation, two inks** ([`LabelInk`]). What differs is the block's WINDOW and the ink:
-/// the focused card may reach into the gaps either side ([`under_budget`]) and marquee a run that
-/// still overflows; every other card of the row is bounded by [`RowStyle::w`] and elided into it, so
-/// five of them can stand side by side. The two lines' OFFSETS do not differ at all, which is what
+/// both are bounded by the card ([`under_budget`]), so five of them can stand side by side; the
+/// focused one marquees a run that overflows and every other is elided. The two lines' OFFSETS do not differ at all, which is what
 /// keeps a row's captions on one baseline whether or not the card is focused.
 fn draw_label_block(
     p: Painter,
@@ -1772,7 +1765,7 @@ mod tests {
                 let sty = RowStyle::HOME.with_right_reserve(reserve);
                 for screen_x in [-120.0, MARGIN_X, 700.0, SCR_W - MARGIN_X - CARD_W, SCR_W - CARD_W] {
                     let rect = Rect::new(screen_x - dx, 300.0, sty.w, sty.h);
-                    for w in [120.0, 280.0, under_budget(&sty)] {
+                    for w in [120.0, under_budget(&sty), 2.0 * sty.w + 2.0 * sty.gap] {
                         let at = place_label(p, rect, &sty, w, 0.0);
                         if at.centred {
                             assert_eq!(at.x + at.w * 0.5, rect.cx(), "a centred block shares the card's centre");
@@ -1796,7 +1789,7 @@ mod tests {
     fn title_and_caption_share_the_leading_edge_when_constrained() {
         let sty = RowStyle::HOME;
         let rect = Rect::new(SCR_W - MARGIN_X - sty.w, 300.0, sty.w, sty.h);
-        let at = place_label(Painter::root(), rect, &sty, under_budget(&sty), 0.0);
+        let at = place_label(Painter::root(), rect, &sty, 2.0 * sty.w, 0.0);
         assert!(!at.centred);
         assert_eq!(at.run_x(60.0), rect.x);
         assert_eq!(at.run_x(at.w), rect.x);
@@ -1818,8 +1811,19 @@ mod tests {
             let rect = Rect::new(screen_x - dx, 300.0, sty.w, sty.h);
             let (x, width) = label_band(p, rect, &sty);
             assert_eq!(x, rect.x, "the label leads from its card, not from the safe area");
-            assert!(width > sty.w, "the label keeps the usable room beyond the card");
+            assert_eq!(width, sty.w, "and is exactly as wide as its card");
             assert!(x + dx + width <= SCR_W, "the label still ends on the panel");
+        }
+    }
+
+    /// #620: every card of a row wears a label, so two neighbours' blocks may never meet, however
+    /// long the focused title is.
+    #[test]
+    fn a_focused_label_never_reaches_its_neighbours() {
+        for sty in [RowStyle::HOME, RowStyle::EPISODE] {
+            let at = |i: f32| Rect::new(MARGIN_X + i * (sty.w + sty.gap), 300.0, sty.w, sty.h);
+            let (x, w) = label_band(Painter::root(), at(1.0), &sty);
+            assert!(x >= at(0.0).x + at(0.0).w && x + w <= at(2.0).x, "{x}+{w} meets a neighbour");
         }
     }
 

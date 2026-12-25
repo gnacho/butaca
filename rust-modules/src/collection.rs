@@ -144,6 +144,9 @@ pub(crate) enum Listing {
     Genre(String, crate::browse::SecKind),
     /// The items of one studio or network, reached from a kind's Redes view.
     Studio(String, crate::browse::SecKind),
+    /// The items carrying one tag, by its percent-encoded name (a tag has no id, and the encoding
+    /// is what keeps a `/` in it from splitting the listing id).
+    Tag(String, crate::browse::SecKind),
 }
 
 impl Listing {
@@ -165,6 +168,12 @@ impl CollectionRef {
             name: view.label(kind) }
     }
 
+    /// The grid of everything that shares a genre, a studio or a tag (`tag` is the listing's own
+    /// slug, `id` the server's id or the encoded tag).
+    pub(crate) fn tagged(sid: ServerId, tag: &str, id: &str, kind: crate::browse::SecKind, name: &str) -> Self {
+        Self { sid, rk: format!("@{tag}/{id}/{}", kind.wire()), sec: 0, tag: 0, name: name.to_owned() }
+    }
+
     /// Whether this id is a reserved LISTING (Favorites, a library view, a genre or a studio)
     /// rather than a server box set: no header to fetch, and the page wears the shared bar.
     pub(crate) fn is_listing(&self) -> bool {
@@ -182,6 +191,7 @@ impl CollectionRef {
             "view" => LibView::from_slug(a).filter(|v| *v != LibView::Main).map(|v| Listing::View(v, kind)),
             "genre" if !a.is_empty() => Some(Listing::Genre(a.to_owned(), kind)),
             "studio" if !a.is_empty() => Some(Listing::Studio(a.to_owned(), kind)),
+            "tag" if !a.is_empty() => Some(Listing::Tag(a.to_owned(), kind)),
             _ => None,
         }
     }
@@ -193,6 +203,7 @@ impl CollectionRef {
             Listing::View(view, kind) => Some((kind, view)),
             Listing::Genre(_, kind) => Some((kind, LibView::Genres)),
             Listing::Studio(_, kind) => Some((kind, LibView::Studios)),
+            Listing::Tag(_, kind) => Some((kind, LibView::Main)),
             Listing::Favorites => None,
         }
     }
@@ -621,6 +632,7 @@ fn run_job_jellyfin(
                     Listing::View(view, kind) => jc.library_view_page(*view, Listing::item_types(*kind), s, n),
                     Listing::Genre(genre, kind) => jc.genre_items(genre, Listing::item_types(*kind), s, n),
                     Listing::Studio(studio, kind) => jc.studio_items(studio, Listing::item_types(*kind), s, n),
+                    Listing::Tag(tag, kind) => jc.tag_items(tag, Listing::item_types(*kind), s, n),
                 }.ok_or(Landing::Transport)?;
                 let total = page.total.max(0) as usize;
                 let got = page.items.len();

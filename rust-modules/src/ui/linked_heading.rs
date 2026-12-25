@@ -107,7 +107,7 @@ impl<'a> LinkedHeading<'a> {
     }
 
     /// A `Heading`'s annotation: the count, the source, or both, count first.
-    fn note(&self) -> String {
+    pub(crate) fn note(&self) -> String {
         match (self.total, self.count.is_empty()) {
             (0, _) => self.count.to_owned(),
             (n, true) => n.to_string(),

@@ -598,13 +598,6 @@ impl Bridge {
         matches!(page.probe_viewport(d.input.engine.current(InputOwner::Entry(entry.id))).0, "grid" | "shelf")
     }
 
-    /// Open the Library filtered by one genre — a detail page's genre chip. The name travels on
-    /// the mounter and the Library resolves it against its own genre list once the listing is up.
-    pub(crate) fn open_library_genre(&mut self, genre: &str) {
-        self.mounter.pending_genre = Some(genre.to_string());
-        self.mounter.library_kind = None;
-    }
-
     pub(crate) fn enter_library(&mut self, kind: crate::browse::SecKind) {
         self.mounter.library_kind = Some(kind);
         self.library_commands.clear();
@@ -1216,6 +1209,11 @@ impl Bridge {
     /// download's verdict, `app/run.rs`'s route-unconditional pump.
     pub(crate) fn metadata_pump_images(&mut self) -> bool {
         self.stores.metadata.pump_images(&self.stores.landgate)
+    }
+
+    /// The items whose artwork the server has just replaced (see `metadata::take_changed_images`).
+    pub(crate) fn metadata_take_changed_images(&mut self) -> Vec<String> {
+        self.stores.metadata.take_changed_images()
     }
 
     /// The `MetadataStore`'s local-intros landing (#370), `app/run.rs`'s route-unconditional pump.

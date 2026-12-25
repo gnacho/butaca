@@ -385,6 +385,11 @@ impl MetadataStore {
         changed
     }
 
+    /// The items whose artwork the server has just replaced.
+    pub(crate) fn take_changed_images(&mut self) -> Vec<String> {
+        crate::metadata::take_changed_images(&self.state, &self.adapter)
+    }
+
     /// The playing item's subtitle list, re-read after a provider download was accepted.
     pub(crate) fn pump_playing_subs(&mut self, gate: &crate::ui::landgate::Gate) -> bool {
         let changed = crate::metadata::pump_playing_subs(&mut self.state, &self.adapter, gate);

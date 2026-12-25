@@ -176,8 +176,6 @@ pub(crate) struct LibraryScreen {
     scroll_target: f32,
     restore_scroll: Option<f32>,
     viewports: Vec<LibraryViewport>,
-    /// A genre a detail-page chip asked this library to open with; cleared once applied.
-    pub(crate) open_genre: Option<String>,
     pending: PendingTransactions,
     page_fade: Xfade,
     grid_fade: Xfade,
@@ -205,45 +203,13 @@ pub(crate) struct LibraryScreen {
     plaintext_alert: super::plaintext_question::PlaintextAlert,
 }
 
-fn shelf_allowed_for_section(id: &str, wanted_latest: Option<&str>) -> bool {
-    // These two hubs belong to Home's whole-server view. A section publishes only its own latest
-    // shelf and the All grid, not Home's Continue Watching or Next Up. Keep accepting the
-    // free-form ids used by test seeds, and reject a different view's `jf.latest.*` as before.
-    if id == "home.continue" || id == "jf.nextup" {
-        return false;
-    }
-    !id.starts_with("jf.latest.") || Some(id) == wanted_latest
-}
-
-/// **What a section publishes as a shelf, for THIS viewer** (#297): Home's whole-server rows stay
-/// out, another view's Latest stays out, and this view's own Latest/Recently-Added shelf is
-/// OPT-IN — off by default, and live the moment Settings flips the process copy.
-fn shelf_visible(id: &str, wanted_latest: Option<&str>, recently_added: bool) -> bool {
-    shelf_allowed_for_section(id, wanted_latest) && (recently_added || !id.starts_with("jf.latest."))
-}
-
-/// Do the document's built shelves already name `hubs` under this preference? The rebuild trigger
-/// for #297's live toggle: the publication object does not move when only the SETTING moved, so
-/// without this comparison the cached document would keep the shelf until the next fetch. Pure, so
-/// a preference flip with no server news is testable without a store.
-fn shelves_match<'a>(
-    built: impl IntoIterator<Item = &'a str>,
-    hubs: &[crate::browse::section_hubs::Shelf],
-    wanted_latest: Option<&str>,
-    recently_added: bool,
-) -> bool {
-    let mut have = built.into_iter();
-    for shelf in hubs
-        .iter()
-        .filter(|shelf| shelf_visible(&shelf.id, wanted_latest, recently_added))
-        .take(MAX_SHELVES)
-    {
-        match have.next() {
-            Some(id) if id == shelf.id => {}
-            _ => return false,
-        }
-    }
-    have.next().is_none()
+/// **What a section publishes as a shelf**: Home's whole-server rows stay out, and so does every
+/// *Recently Added* row, this view's own included (#620). It was an opt-in setting (#297), and the
+/// owner asked for it to go: Home already carries it.
+fn shelf_visible(id: &str) -> bool {
+    // These hubs belong to Home's whole-server view. Keep accepting the
+    // free-form ids used by test seeds.
+    id != "home.continue" && id != "jf.nextup" && !id.starts_with("jf.latest.")
 }
 
 impl LibraryScreen {
@@ -263,7 +229,6 @@ impl LibraryScreen {
             shelf_publication: None, layout, target_layout: layout,
             scroll: Spring::at(0.0), scroll_target: 0.0, restore_scroll: None,
             viewports: Vec::new(),
-            open_genre: None,
             pending: PendingTransactions::default(), page_fade: Xfade::new(), grid_fade: Xfade::new(),
             readout: Readout::Loading, live: true, initial: true, provisional: None, placed: Vec::new(), sweep_down: true,
             library_capsules: crate::ui::widgets::TabStrip::new(),
@@ -459,25 +424,12 @@ impl LibraryScreen {
         }
         let hubs = H::section_hubs(cx);
         let publication = hubs.id().zip(hubs.revision());
-        // #297: the section's own Latest/Recently-Added shelf is opt-in. The filter reads
-        // `route::show_recently_added` (a process copy, not a field of this screen), so toggling it
-        // in Settings lands on the next frame with no re-fetch. `shelves_match` is what makes the
-        // change LIVE: the publication object is identical either side of a preference flip.
-        let wanted = identity
-            .as_ref()
-            .and_then(|id| crate::jellyfin::browse::view_for_key(id.key))
-            .map(|guid| format!("jf.latest.{guid}"));
-        let recent = crate::route::show_recently_added();
-        let visible = |id: &str| shelf_visible(id, wanted.as_deref(), recent);
-        if self.shelf_publication != publication
-            || !shelves_match(self.shelves.iter().map(|shelf| shelf.id.as_str()), hubs.shelves(),
-                wanted.as_deref(), recent)
-        {
+        if self.shelf_publication != publication {
             let mut old = std::mem::take(&mut self.shelves);
             if let Some(section) = &identity {
                 // `section.key` is the synthetic view key, the hub id carries the Jellyfin GUID.
                 for (index, shelf) in hubs.shelves().iter().enumerate() {
-                    if !visible(&shelf.id) { continue; }
+                    if !shelf_visible(&shelf.id) { continue; }
                     if self.shelves.len() >= MAX_SHELVES { break; }
                     let group = GroupId(self.keys.register(
                         LibraryIdentity::Control { section: section.clone(), kind: "shelf-group".into(), key: shelf.id.clone() },
@@ -862,31 +814,6 @@ impl LibraryScreen {
         }
     }
 
-    /// Apply a detail chip's genre request once the listing can resolve it. Returns whether the
-    /// request was consumed. Resolved by NAME against the listing's own genres because the chip
-    /// carries the server's display name, not the library's genre id.
-    fn apply_open_genre<H: LibraryLike>(&mut self, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> bool {
-        let Some(wanted) = self.open_genre.clone() else { return false };
-        let Some(target) = GridTarget::from_view(H::listing(cx)) else { return false };
-        let id = H::listing(cx)
-            .genres()
-            .iter()
-            .find(|g| g.title.eq_ignore_ascii_case(&wanted))
-            .map(|g| g.id.clone());
-        let Some(id) = id else {
-            // The listing has genres but not this one: drop the request rather than retrying for
-            // ever (a chip for a genre the library does not carry has nowhere to go).
-            if !H::listing(cx).genres().is_empty() { self.open_genre = None; }
-            return true;
-        };
-        self.open_genre = None;
-        let address = SectionAddress { epoch: target.epoch, sid: target.sid, section: target.section };
-        self.step(&ScreenEvent::App(AppMsg::LibraryEdit {
-            target: address, edit: crate::stores::browse::QueryEdit::Genre(Some(id)),
-        }), cx, fx);
-        true
-    }
-
     fn command<H: LibraryLike>(&mut self, command: LibraryCmd, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> Handled {
         match command {
             LibraryCmd::Enter(kind) => {
@@ -1078,7 +1005,6 @@ impl<H: LibraryLike> Machine<H> for LibraryScreen {
             ScreenEvent::Tick(tick) => {
                 self.sync(cx);
                 self.fetch_genres(cx, fx);
-                self.apply_open_genre(cx, fx);
                 self.watch_plaintext(cx);
                 self.plaintext_alert.update(tick.dt());
                 if self.grid_reset_pending {

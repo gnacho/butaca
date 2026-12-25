@@ -170,12 +170,17 @@ pub(crate) struct BaseItemDto {
     pub(crate) taglines: Vec<String>,
     #[serde(rename = "Genres", default)]
     pub(crate) genres: Vec<String>,
+    /// The same genres with their ids, which is what a link to one needs.
+    #[serde(rename = "GenreItems", default)]
+    pub(crate) genre_items: Vec<NamedIdDto>,
+    #[serde(rename = "Tags", default)]
+    pub(crate) tags: Vec<String>,
     /// Cast AND crew in one array, told apart by `PersonDto::kind` ("Actor"/"Director"/"Writer").
     #[serde(rename = "People", default)]
     pub(crate) people: Vec<PersonDto>,
     /// Production companies / studios, in server order. The detail hero's "Studios" line.
     #[serde(rename = "Studios", default)]
-    pub(crate) studios: Vec<StudioDto>,
+    pub(crate) studios: Vec<NamedIdDto>,
     #[serde(rename = "Chapters", default)]
     pub(crate) chapters: Vec<ChapterDto>,
     /// Where it was made, the retired `Country[]` row on the About panel.
@@ -361,11 +366,14 @@ pub(crate) struct ChapterDto {    #[serde(rename = "Name")]
     pub(crate) start_position_ticks: i64,
 }
 
-/// One studio / production company on an item (`BaseItemDto::studios`). Only the name is drawn.
+/// A named thing an item points at: a genre or a studio. The id is what its link opens, and it
+/// defaults because a server that leaves it out still names the thing.
 #[derive(Debug, Default, Deserialize)]
-pub(crate) struct StudioDto {
-    #[serde(rename = "Name")]
+pub(crate) struct NamedIdDto {
+    #[serde(rename = "Name", default)]
     pub(crate) name: String,
+    #[serde(rename = "Id", default)]
+    pub(crate) id: String,
 }
 
 /// `GET /Items/{itemId}/RemoteImages`: the pictures the metadata providers have for one image
