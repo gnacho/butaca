@@ -1807,6 +1807,9 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
         if known && (self.return_pending || self.restore_intent.is_some())
             && (self.refresh != DetailRefreshPhase::None
                 || meta.detail_request_status(self.sid, &self.rk) == Some(true)
+                // The same gap for the plain refetch `Enter(Restored)` queues when another title
+                // took the store while this page was covered: nothing on record yet (#658).
+                || self.detail(meta).is_none() && meta.detail_request_status(self.sid, &self.rk).is_none()
                 || self.detail(meta).is_some() && (meta.season_loading() || self.return_waiting(meta))) {
             return want;
         }
