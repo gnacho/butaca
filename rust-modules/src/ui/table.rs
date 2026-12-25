@@ -1760,9 +1760,7 @@ mod tests {
     fn a_focused_rows_second_ink_reads_on_the_focus_plate() {
         let ink = theme::ROW_VALUE_INK_ON;
         let seen = theme::mix(theme::FOCUS_PLATE, theme::with_a(ink, 1.0), ink[3]);
-        let lin = |c: f32| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
-        let luma = |c: [f32; 4]| 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
-        let ratio = (luma(seen) + 0.05) / (luma(theme::FOCUS_PLATE) + 0.05);
+        let ratio = crate::ui::widgets::contrast(seen, theme::FOCUS_PLATE);
         assert!(ratio >= 4.5, "contrast {ratio:.2}");
     }
 
