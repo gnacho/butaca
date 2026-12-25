@@ -1488,10 +1488,7 @@ fn maybe_spawn(state: &mut PersonState, adapter: &Arc<PersonAdapter>, i: usize) 
 /// both stay empty, which the header draws as absent rather than as a blank line.
 fn jf_profile_from(it: &crate::jellyfin::BaseItemDto) -> types::PersonProfile {
     let date = |v: &Option<String>| {
-        v.as_deref()
-            .and_then(|s| s.split('T').next())
-            .unwrap_or_default()
-            .to_string()
+        v.as_deref().map(crate::ui::fmt::day_of).unwrap_or_default()
     };
     types::PersonProfile {
         title: it.name.clone(),

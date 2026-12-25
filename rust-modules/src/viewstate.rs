@@ -387,7 +387,7 @@ impl ViewStateState {
             // The in-flight identity is what the completion matches against — without it the
             // answer lands as "ignored: in-flight identity is none" and the queue jams behind it.
             self.sent = Some(req);
-            continue;
+            return; // one at a time: a second send would overwrite this identity
         }
         // Non-Jellyfin sids cannot be queued (`request` drops them) and no other backend exists,
         // but a queued write's sid is still checked here rather than assumed: an impossible request
@@ -870,6 +870,27 @@ mod tests {
             state.retry_tick(),
             "…and stays due until a fresh refusal re-arms it"
         );
+    }
+
+    /// Two titles marked in a row: each write goes out alone, and the second only after the first
+    /// has been answered. Both used to leave at once and only the last could be matched.
+    #[test]
+    fn a_second_queued_write_waits_for_the_answer_to_the_first() {
+        let _g = crate::testlock::serial();
+        let sid = install_backend_for_viewstate();
+        let adapter = Arc::new(ViewStateAdapter::default());
+        let mut state = ViewStateState::default();
+        for rk in ["a", "b"] {
+            let mut write = req(&mut state, rk, Write::Watched, None);
+            write.sid = sid;
+            state.queue.push(write);
+        }
+
+        state.kick(&adapter);
+
+        assert_eq!(state.sent.as_ref().map(|r| r.rk.as_str()), Some("a"));
+        assert_eq!(queued(&state), vec![("b".into(), Write::Watched)]);
+        crate::jellyfin::uninstall();
     }
 
     /// `reset` is what an identity change leans on: nothing of the previous account's may be left
