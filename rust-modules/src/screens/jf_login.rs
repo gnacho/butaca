@@ -297,14 +297,11 @@ impl JfLoginScreen {
         // loop renders no frame - without it the parked pop sat uncommitted forever.
         if in_quick_connect() {
             // Stop whatever the worker is doing and put the store back in the one phase that
-            // means "no attempt in flight". `reset` bumps the epoch, so an answer still on the
-            // wire is discarded instead of landing on a screen that has left; `cancel` after it
-            // is what makes the worker give up at its next poll rather than at the end of its
-            // budget. `cancel` alone left the phase at `Working`/`Failed`, which is what pinned
-            // the form.
+            // means "no attempt in flight". `reset` bumps the epoch, so the worker gives up at its
+            // next poll and an answer still on the wire is discarded instead of landing on a
+            // screen that has left.
             if qc::phase() != qc::Phase::Editing {
                 qc::reset();
-                qc::cancel();
             }
             qc::set_add_mode(false);
             self.qc_fail = None;
@@ -319,6 +316,11 @@ impl JfLoginScreen {
             fx.invalidate(crate::ui::present::Provenance::Input);
             Handled::Yes
         } else if signin::add_mode() || self.settings {
+            // Leaving is a cancel: without it the server's late yes still signed the user in to
+            // the server they had just walked away from.
+            if signin::phase() != Phase::Editing {
+                signin::reset();
+            }
             signin::set_add_mode(false);
             qc::set_add_mode(false);
             fx.push(Fx::Nav(NavOp::Pop));
@@ -355,7 +357,7 @@ impl JfLoginScreen {
         } else if elem == ROW_QUICK_CONNECT {
             // The code flow without the detour through Settings. Add mode is what makes this
             // screen draw the Quick Connect form. On a first boot the server list is empty, so
-            // the worker's `append_server` writes the single entry a sign-in would have written.
+            // landing writes the single entry a sign-in would have written.
             qc::set_add_mode(true);
             self.qc_fail = None;
             self.dirty = true;
@@ -1388,7 +1390,7 @@ mod tests {
 
     /// **RED FIRST (owner, on his set): "no tira hacia atrás, no puedo salir de esa config".**
     ///
-    /// The Quick Connect leg answered BACK with `qc::cancel()` and `Handled::Yes` whenever the
+    /// The Quick Connect leg answered BACK with a bare cancel flag and `Handled::Yes` whenever the
     /// phase was not `Editing`. A cancelled poll lands as `Failed(TimedOut)` - also not `Editing` -
     /// so from that moment every BACK press cancelled an attempt that was already over, the press
     /// was spent, and the screen stayed. With OK inert in the same phase the form had no exit at
@@ -1447,6 +1449,7 @@ mod tests {
         assert_eq!(handled, Handled::Yes);
         assert_eq!(pop_count(&out), 1, "an in-flight fetch never traps the form");
         assert!(!signin::add_mode(), "and the add-server mode is disarmed");
+        assert_eq!(signin::phase(), Phase::Editing, "and the attempt is retired, not left to land");
     }
 
     /// The failure line says "vuelve a empezar", so the row and the field must answer OK again
