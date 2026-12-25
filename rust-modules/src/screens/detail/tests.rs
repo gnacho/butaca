@@ -118,6 +118,7 @@ fn bare(_guard: &crate::testlock::Serial, sid: ServerId, rk: &str) -> DetailScre
         episode_scroll: Spring::at(0.0),
         episode_scale: [Spring::at(1.0); EP_SCALE_MAX],
         related: CardRow::new(),
+        collection: CardRow::new(),
         extras: CardRow::new(),
         cast: CardRow::new(),
         guest_stars: CardRow::new(),
@@ -3649,5 +3650,72 @@ fn coming_back_waits_for_the_refetch_it_has_just_queued() {
     screen.restore_memory(&memory, test_store().view());
     let measure = crate::ui::fixture::FixtureMeasure;
     assert_eq!(Focusable::<TestHost>::reconcile(&screen, card, &cx(&measure, None)), card);
+    clear();
+}
+
+fn detail_in_a_collection(sid: ServerId) -> Detail {
+    let row = |rk: String| crate::catalog::CatalogMovie { sid, rk, title: "Title".into(), ..Default::default() };
+    Detail {
+        sid,
+        rk: "movie".into(),
+        kind: "movie".into(),
+        related: (0..3).map(|i| row(format!("r{i}"))).collect(),
+        collection: Some(crate::metadata::CollectionShelf {
+            rk: "box".into(),
+            title: "Saga".into(),
+            members: (0..12).map(|i| row(format!("m{i}"))).collect(),
+        }),
+        ..Default::default()
+    }
+}
+
+/// #645: the collection sits right above Related, its heading opens the collection and its cards
+/// open the titles.
+#[test]
+fn the_collection_shelf_opens_its_page_and_its_titles() {
+    let sid = ServerId::UNSET;
+    let _guard = install(detail_in_a_collection(sid));
+    let mut screen = bare(&_guard, sid, "movie");
+    let (sections, n) = screen.sections(screen.detail(test_store().view()));
+    assert_eq!(sections[..n], [0, section::SectionId::Collection.raw(), section::SectionId::Related.raw()]);
+
+    let d = detail_in_a_collection(sid);
+    assert_eq!(
+        collection::action(&d, collection::elem(2).unwrap()),
+        related::Action::OpenDetail(sid, "m2".into())
+    );
+    let Some(ContentArg::Collection(to)) = collection::target(&d) else { panic!("no page") };
+    assert_eq!((to.rk.as_str(), to.name.as_str(), to.is_listing()), ("box", "Saga", false));
+
+    // Every stop has an engine key of its own, and it comes back as the stop it was.
+    screen.sync_keys(test_store().view());
+    let all = (0..12).map(Located::Collection).chain([Located::CollectionHeading]).chain((0..3).map(Located::Related));
+    let mut seen = std::collections::HashSet::new();
+    for located in all {
+        let key = screen.key_of(located).expect("a key");
+        assert!(seen.insert(key), "two stops share a key");
+        assert!(screen.locate(key, test_store().view()) == Some(located));
+        let spot = screen.spot(Some(FocusKey { entry: EntryId(7), elem: key }), SpotFacts::of(&screen, test_store().view()));
+        screen.restore(&spot, test_store().view());
+        let back = screen.restore_focus(test_store().view());
+        assert_eq!(back, Some(key), "coming back lands where it left");
+        screen.restore_intent = None;
+    }
+    clear();
+}
+
+#[test]
+fn walking_the_collection_shelf_keeps_the_focused_card_on_screen() {
+    let sid = ServerId::UNSET;
+    let _guard = install(detail_in_a_collection(sid));
+    let mut screen = bare(&_guard, sid, "movie");
+    let tick = ScreenEvent::Tick(crate::ui::machine::Tick { ms: 16, dt_us: 16_667 });
+    for i in 0..12 {
+        for _ in 0..180 {
+            step(&mut screen, &tick, Some(collection::elem(i).unwrap()));
+        }
+        let r = related::rect(&screen.collection, i, 0.0, true);
+        assert!(r.x >= 0.0 && r.x + r.w <= crate::ui::consts::SCR_W, "card {i} at {}..{}", r.x, r.x + r.w);
+    }
     clear();
 }

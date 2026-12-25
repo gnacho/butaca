@@ -1362,6 +1362,13 @@ impl JfClient {
         ))
     }
 
+    /// The collections a title belongs to (`GET /Items/{id}/Collections`, Jellyfin 12+). An older
+    /// server answers 404, which is `None` here like any other refusal.
+    pub(crate) fn item_collections(&self, item_id: &str) -> Option<ItemsResult> {
+        let user_id = self.user_id()?;
+        self.get_json(&format!("/Items/{item_id}/Collections?UserId={user_id}&EnableImages=false"))
+    }
+
     /// Intro/credits ranges (`GET /MediaSegments/{id}`, 10.9+). A 404 — older server, or no
     /// segment data — is folded to EMPTY HERE rather than by the caller: "this item has no
     /// markers" and "this server cannot say" draw the same UI (no Skip pill), and only the log

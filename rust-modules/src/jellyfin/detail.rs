@@ -91,6 +91,13 @@ pub(crate) fn fetch_full(c: &JfClient, sid: ServerId, rk: &str) -> Option<Detail
                 .collect()
         })
         .unwrap_or_default();
+    if d.is_show || d.kind == "movie" {
+        d.collection = collection_shelf(c, sid, rk);
+        if let Some(shelf) = &d.collection {
+            // One title, one card: a member is never also a Related tile.
+            d.related.retain(|r| shelf.members.iter().all(|m| m.rk != r.rk));
+        }
+    }
     crate::log(&format!(
         "detail: rk={rk} loaded (jellyfin) — {} seasons, {} eps, {} cast, {} related, {} markers | on_deck={} | ms={}",
         d.seasons.len(),
@@ -102,6 +109,34 @@ pub(crate) fn fetch_full(c: &JfClient, sid: ServerId, rk: &str) -> Option<Detail
         t0.elapsed().as_millis()
     ));
     Some(d)
+}
+
+/// How many of a title's collections are read looking for one with another title in it.
+const COLLECTIONS_READ_MAX: usize = 3;
+
+/// The collection shelf: the first of the title's collections, by name, that holds another title.
+/// A server older than Jellyfin 12 has no such route and a failed read is no shelf, never a failed
+/// page.
+fn collection_shelf(c: &JfClient, sid: ServerId, rk: &str) -> Option<crate::metadata::CollectionShelf> {
+    let mut sets = c.item_collections(rk)?.items;
+    sets.retain(|s| s.kind == "BoxSet" && !s.id.is_empty());
+    sets.sort_by_cached_key(|s| s.name.to_lowercase());
+    sets.iter().take(COLLECTIONS_READ_MAX).find_map(|set| {
+        let max = crate::metadata::COLLECTION_MAX;
+        let members: Vec<_> = c
+            .collection_children(&set.id, 0, max as i64 + 1)?
+            .items
+            .iter()
+            .filter(|i| i.id != rk)
+            .filter_map(|i| super::convert::movie_from_dto(i, sid, 0))
+            .take(max)
+            .collect();
+        (!members.is_empty()).then(|| crate::metadata::CollectionShelf {
+            rk: set.id.clone(),
+            title: set.name.clone(),
+            members,
+        })
+    })
 }
 
 /// One season's episode list — called from the show fetch above AND from `metadata`'s
@@ -368,6 +403,7 @@ fn detail_from_dto(it: &BaseItemDto, sid: ServerId) -> Detail {
         on_deck: None,
         cur_season: 0,
         related: Vec::new(),
+        collection: None,
         chapters: chapters_from_dto(&it.chapters),
         markers: Vec::new(), // the caller arms them per kind (see fetch_full)
         // Jellyfin does not name score sources, so the row can only ever hold the one community
@@ -1356,5 +1392,34 @@ mod tests {
         assert_eq!(d.critic_rating, Some(85), "the wire's percentage, not rescaled");
         assert_eq!(d.ratings.len(), 1, "the audience score stays the one entry it was");
         assert_eq!(d.ratings[0].art, RatingArt::Community);
+    }
+
+    /// #645: the first collection by name that holds another title, without the page's own.
+    #[test]
+    fn the_collection_shelf_skips_one_the_title_is_alone_in() {
+        use crate::jellyfin::mock_server::MockServer;
+        let auth = r#"{"User":{"Id":"u-1","Name":"demo"},"AccessToken":"tok-1","ServerId":"srv-1","SessionInfo":null}"#;
+        let client = |port: u16| {
+            let c = JfClient::new(crate::origin::Origin::http("127.0.0.1", port as i32), "dev-1".into());
+            c.authenticate_by_name("demo", "").unwrap();
+            c
+        };
+        let server = MockServer::start(vec![
+            (200, auth),
+            (200, r#"{"Items":[{"Id":"b2","Type":"BoxSet","Name":"Saga"},{"Id":"b1","Type":"BoxSet","Name":"Alone"}],"TotalRecordCount":2}"#),
+            (200, r#"{"Items":[{"Id":"mv","Type":"Movie","Name":"Me"}],"TotalRecordCount":1}"#),
+            (200, r#"{"Items":[{"Id":"mv","Type":"Movie","Name":"Me"},{"Id":"m2","Type":"Movie","Name":"Two"}],"TotalRecordCount":2}"#),
+        ]);
+        let shelf = collection_shelf(&client(server.port), ServerId::UNSET, "mv").expect("a shelf");
+        assert_eq!((shelf.rk.as_str(), shelf.title.as_str()), ("b2", "Saga"));
+        assert_eq!(shelf.members.iter().map(|m| m.rk.as_str()).collect::<Vec<_>>(), ["m2"]);
+        let reqs = server.finish();
+        assert!(reqs[1].starts_with("GET /Items/mv/Collections?UserId=u-1"));
+        assert!(reqs[2].contains("ParentId=b1"), "by name");
+
+        // Before Jellyfin 12 the route does not exist.
+        let server = MockServer::start(vec![(200, auth), (404, "")]);
+        assert!(collection_shelf(&client(server.port), ServerId::UNSET, "mv").is_none());
+        server.finish();
     }
 }

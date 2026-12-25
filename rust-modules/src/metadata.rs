@@ -272,7 +272,7 @@ impl MetadataAdapter {
 #[derive(Clone, Default, PartialEq, Debug)]
 pub(crate) struct Spot {
     /// section id (0 hero, 1 tabs, 2 episodes, 3 related, 4 cast, 5 guest stars, 6 extras,
-    /// 7 season rail). Indexed by identity, not visual position — see [`SPOT_SECTION_SLOTS`].
+    /// 7 season rail, 8 collection). Indexed by identity, not visual position — see [`SPOT_SECTION_SLOTS`].
     pub(crate) section: c_int,
     /// focused item within that section
     pub(crate) col: c_int,
@@ -1208,6 +1208,19 @@ impl Season {
 /// a comment asking the next caller to remember `server::current_server()` is the wrong answer here.
 pub(crate) type Related = crate::catalog::CatalogMovie;
 
+/// The collection shelf holds at most this many titles. The heading leads to the rest.
+pub(crate) const COLLECTION_MAX: usize = 24;
+
+/// The collection a title belongs to, as its page shows it (#645): the OTHER titles, in the
+/// collection page's own order, under a heading that opens that page.
+#[derive(Clone, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) struct CollectionShelf {
+    pub(crate) rk: String,
+    pub(crate) title: String,
+    pub(crate) members: Vec<Related>,
+}
+
 /// Clone because the playing-item store keeps the played leaf's OWN chapters (see [`PlayingItem`]) —
 /// on the detail-page play path they are cloned from the already-loaded `Detail` rather than refetched.
 #[derive(Clone)]
@@ -1666,6 +1679,9 @@ pub(crate) struct Detail {
     pub(crate) on_deck: Option<Episode>,
     pub(crate) cur_season: usize,
     pub(crate) related: Vec<Related>,
+    /// `None` for a title in no collection, alone in it, or on a server that cannot say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) collection: Option<CollectionShelf>,
     pub(crate) chapters: Vec<Chapter>,
     pub(crate) markers: Vec<Marker>, // intro / credits segments (leaf items only)
     pub(crate) ratings: Vec<Rating>, // review scores, critic-first (see convert_ratings)
@@ -1862,7 +1878,8 @@ fn set_watched_local(state: &mut MetadataState, sid: crate::registry::ServerId, 
         // a hub that lists an item alongside itself is not something this function should trust
         // itself to rule out.
         let mut hit = false;
-        for m in d.related.iter_mut() {
+        let members = d.collection.iter_mut().flat_map(|c| c.members.iter_mut());
+        for m in d.related.iter_mut().chain(members) {
             if crate::registry::same_item((m.sid, &m.rk), (sid, rk)) {
                 // the shared three-field flip (`watched`/`unwatched`/`resume_ms` move together, or
                 // the tile wears the progress bar it had before and shows no tick at all)
