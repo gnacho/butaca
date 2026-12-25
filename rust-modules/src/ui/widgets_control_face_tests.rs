@@ -34,7 +34,7 @@ fn an_unkeyed_control_never_samples_the_ambient_palette() {
     let focus = ControlStyle::Accent.face(true, ControlGround::Unkeyed, palette);
     let idle = ControlStyle::Accent.face(false, ControlGround::Unkeyed, palette);
     // **Focus over video keeps the idle light film** (owner, 2026-12-16: the hover is a small
-    // zoom, not a white repaint); the pop and the white 60% ring say "here".
+    // zoom, not a white repaint); the pop and the accent ring say "here".
     assert_eq!(
         (focus.top, focus.body),
         (theme::CONTROL_IDLE_FILL_UNKEYED, theme::CONTROL_IDLE_FILL_UNKEYED)
@@ -385,7 +385,7 @@ fn the_unkeyed_idle_face_is_the_one_whose_polarity_cannot_flip() {
 /// The video film needs an edge of its own: applying the keyed card constant unchanged leaves
 /// only a 0.12-alpha step over the film, which disappeared on the panel. The idle unkeyed rim
 /// must therefore be brighter and wider than the keyed constant, while remaining visibly below
-/// the pure-white focused edge so focus still has somewhere to go.
+/// the focused edge so focus still has somewhere to go.
 #[test]
 fn an_idle_control_over_video_keeps_a_visible_edge_below_focus() {
     let (idle, idle_top, idle_w) = control_rim_spec(false, ControlGround::Unkeyed);
@@ -399,18 +399,14 @@ fn an_idle_control_over_video_keeps_a_visible_edge_below_focus() {
         idle_w > theme::CARD_SHEEN_W,
         "device rasterization needs the full unkeyed width"
     );
-    assert_eq!(
-        idle_w, focus_w,
-        "ground owns one stroke geometry; state owns its brightness"
-    );
+    assert!(focus_w > idle_w, "a coloured edge needs the weight to read from the couch");
     assert!(idle_top > 0.0, "idle keeps the shared lamp on its crown");
     assert_eq!(
         focus_top, 0.0,
-        "nothing is brighter than the focused white edge"
+        "the ring is one flat colour"
     );
 
-    assert_eq!(focus, theme::CONTROL_RIM_FOCUS_UNKEYED);
-    let _ = (focus_top, focus_w);
+    assert_eq!(focus, theme::accent(), "over video too, focus is the accent and never white");
     let constant = (
         theme::CARD_SHEEN,
         theme::GLASS_RIM_LIGHT[3] - theme::CARD_SHEEN[3],
@@ -418,8 +414,8 @@ fn an_idle_control_over_video_keeps_a_visible_edge_below_focus() {
     );
     assert_eq!(
         control_rim_spec(true, ControlGround::Keyed),
-        (theme::CONTROL_FOCUS_OUTLINE, 0.0, theme::CONTROL_FOCUS_W),
-        "focused on a page: the reference's white outline"
+        (theme::accent(), 0.0, theme::CONTROL_FOCUS_W),
+        "focused on a page: the accent the install picked"
     );
     assert_eq!(control_rim_spec(false, ControlGround::Keyed), constant);
 }

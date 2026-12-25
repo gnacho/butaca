@@ -863,7 +863,7 @@ pub(crate) fn draw_watched_disc(p: Painter, card: Rect, s: f32) {
     let glyph = d * 0.56;
     crate::ui::icons::draw(p, crate::ui::icons::Icon::Check,
         Rect::new(disc.x + (d - glyph) * 0.5, disc.y + (d - glyph) * 0.5, glyph, glyph),
-        theme::ACCENT_INK);
+        theme::ink_on_accent());
 }
 
 /// The same three states asked as the **write-verb** question: which ends of the watch range can
@@ -2931,16 +2931,14 @@ impl View for CircleButton {
             plate_focused,
             self.ground,
         );
-        // **The mockup's own focus mark for a disc.** On a page it is `.cb` — `outline: 3px solid
-        // #fff; outline-offset: 3px`, the face unchanged — and over video it is `.ob`, whose
-        // white 16% face (the `face` above already carries it) is ringed in white 60%. The owner's
-        // 2026-12-14 call: where the reference states a focus treatment, the reference wins.
+        // Focus is a ring in the accent: clear of the disc on a page, on its edge over video.
         if self.focused {
-            let (col, w, off) = if self.ground == ControlGround::Unkeyed {
-                (theme::PLAYER_DISC_FOCUS_RING, theme::DISC_FOCUS_W, 0.0)
+            let (w, off) = if self.ground == ControlGround::Unkeyed {
+                (theme::DISC_FOCUS_W, 0.0)
             } else {
-                (theme::CONTROL_FOCUS_OUTLINE, theme::DISC_FOCUS_W, theme::DISC_FOCUS_OFFSET)
+                (theme::DISC_FOCUS_W, theme::DISC_FOCUS_OFFSET)
             };
+            let col = theme::control_focus_ring();
             let out = off + w * 0.5;
             let ring = plate.inset(-out);
             p.rring(ring, ring.h * 0.5, w, col);
@@ -3018,8 +3016,8 @@ pub(crate) fn draw_own_disc(p: Painter, focused: bool, icon: crate::ui::icons::I
         .ground(ControlGround::Unkeyed)
         .style(if lit {
             ControlStyle::Custom {
-                fill: theme::CHROME_LIT,
-                ink: theme::TEXT_PRIMARY,
+                fill: theme::accent(),
+                ink: theme::ink_on_accent(),
             }
         } else {
             ControlStyle::Accent
@@ -3059,14 +3057,13 @@ pub(crate) fn focus_plate(p: Painter, rect: Rect, radius: f32) {
     p.rring(r, radius, theme::FOCUS_RIM_W, theme::FOCUS_RIM);
 }
 
-/// **The lavender ring a rounded control wears** when the cursor is on it (a theme card, an
-/// accent disc, a segment option): the mockup's `.h` geometry (3px stroke, 2px offset) in the
-/// focus ring's lavender instead of white.
+/// **The accent ring a rounded control wears** when the cursor is on it (a theme card, an
+/// accent disc, a segment option): 3px stroke, 2px offset.
 pub(crate) fn focus_ring(p: Painter, rect: Rect, radius: f32) {
     const RING: f32 = theme::CONTROL_FOCUS_W;
     const OFFSET: f32 = theme::CONTROL_FOCUS_OFFSET;
     let f = rect.inset(-(OFFSET + RING));
-    p.rring(f, radius + OFFSET + RING, RING, theme::CARD_FOCUS_RING);
+    p.rring(f, radius + OFFSET + RING, RING, theme::control_focus_ring());
 }
 
 /// Register the visible Back control as a pointer stop at its drawn frame.
@@ -4520,7 +4517,7 @@ impl View for TransportButton {
         // **Pointed (#493) is a THIRD state, distinct from focus.** The discs ignore pointer hover
         // (`Hover::Ignore`, so a pointer never parks focus on them), which left them with no feedback
         // at all while pointed at. A pointed disc takes the brighter `CONTROL_POINTED_FILL_UNKEYED`
-        // film and the focused pure-white rim, so the pointer's nearness is visible without the
+        // film and the focused rim, so the pointer's nearness is visible without the
         // violet plate and cast that say "the remote is here". Focus outranks it: a focused disc
         // never draws pointed.
         let pointed = self.pointed && !self.focused;
@@ -7455,7 +7452,7 @@ pub enum ControlStyle {
 ///
 /// It changes the parts that require KNOWING the ground: `Keyed` accepts a [`ControlPalette`] for
 /// both face levels, while `Unkeyed` drops that palette, uses the HUD's light film and stronger
-/// idle edge at rest, flattens focus back to [`theme::accent()`] and raises its rim to pure white.
+/// idle edge at rest, flattens focus back to [`theme::accent()`] and draws its rim in the accent.
 /// Focus still means the same
 /// thing on both grounds — bright face, dark ink, pop and cast — but video cannot borrow a hue from
 /// pixels this process never sees.
@@ -7466,8 +7463,8 @@ pub enum ControlGround {
     Keyed,
     /// The VIDEO PLANE, under the HUD's own ramp: ambient tint is disabled, idle becomes the light
     /// film ([`theme::CONTROL_IDLE_FILL_UNKEYED`]) with its visible idle edge
-    /// ([`theme::CONTROL_RIM_IDLE_UNKEYED`]); focus is flat [`theme::accent()`] and its edge is the
-    /// pure-white line ([`theme::CONTROL_RIM_FOCUS_UNKEYED`]).
+    /// ([`theme::CONTROL_RIM_IDLE_UNKEYED`]); focus keeps that film and its edge is
+    /// the accent ring ([`theme::control_focus_ring`]).
     Unkeyed,
 }
 
@@ -7678,9 +7675,8 @@ struct ControlFace {
 /// **[`ControlGround::Unkeyed`] is the one exception, and it is the ground asking, not the state.**
 /// Over the video plane both states use the 1.25px unkeyed geometry. Idle takes
 /// [`theme::CONTROL_RIM_IDLE_UNKEYED`] because the keyed 1px/.22 card edge disappeared between the
-/// light film and the panel's video composition; focus raises that same geometry to
-/// [`theme::CONTROL_RIM_FOCUS_UNKEYED`] — pure white, with no top boost because nothing is brighter
-/// than white. Keyed controls keep the same card edge in both states.
+/// light film and the panel's video composition; focus takes
+/// [`theme::control_focus_ring`] at the page control's own width. Keyed controls do the same.
 fn control_rim(
     p: Painter,
     r: Rect,
@@ -7691,10 +7687,6 @@ fn control_rim(
     ground: ControlGround,
 ) {
     let (rim, top, w) = control_rim_spec(focused, ground);
-    // the ÉTLIV — light spilling inward off that line. It belongs to the one edge that is a STATE,
-    // so it arrives and leaves with it.
-    let glow = (focused && ground == ControlGround::Unkeyed)
-        .then_some(theme::CONTROL_RIM_FOCUS_UNKEYED_GLOW);
     p.face_rimmed(
         r,
         rad,
@@ -7704,7 +7696,7 @@ fn control_rim(
         rim,
         top,
         w,
-        glow,
+        None,
     );
 }
 
@@ -7761,28 +7753,16 @@ fn control_cast(p: Painter, r: Rect, rad: f32) {
 /// with no painter in it — the one place the two edges are chosen between, so a test can grade the
 /// choice without a GL context (nothing on the host draws a pixel).
 fn control_rim_spec(focused: bool, ground: ControlGround) -> ([f32; 4], f32, f32) {
-    if focused && ground == ControlGround::Keyed {
-        // **The reference's focus edge is WHITE** (`.cb`/`.pill`/`.h` all state `#fff`), at the
-        // control-outline weight; the lavender rim it replaced was this morning's pass, which the
-        // owner's 2026-12-14 call puts behind the mockup.
-        return (theme::CONTROL_FOCUS_OUTLINE, 0.0, theme::CONTROL_FOCUS_W);
+    if focused {
+        return (theme::control_focus_ring(), 0.0, theme::CONTROL_FOCUS_W);
     }
     if ground == ControlGround::Unkeyed {
-        if focused {
-            // No top boost: the perimeter is already pure white and there is nothing brighter to
-            // crown it with — the design's two soft inner glows carry its volume inward instead.
-            return (
-                theme::CONTROL_RIM_FOCUS_UNKEYED,
-                0.0,
-                theme::CONTROL_RIM_FOCUS_UNKEYED_W,
-            );
-        }
         // Preserve the shared lamp's .06 crown step while giving the film enough base edge to
         // survive the TV's separate-plane video composition.
         return (
             theme::CONTROL_RIM_IDLE_UNKEYED,
             theme::GLASS_RIM_LIGHT[3] - theme::CARD_SHEEN[3],
-            theme::CONTROL_RIM_FOCUS_UNKEYED_W,
+            theme::CONTROL_RIM_IDLE_UNKEYED_W,
         );
     }
     (
@@ -7805,7 +7785,7 @@ impl ControlStyle {
         };
         match self {
             // Over video focus keeps the idle film and marks itself with the pop and the
-            // white 60% ring — the mockup's hover effect is the small scale, not a white face
+            // accent ring: the mockup's hover effect is the small scale, not a white face
             // (owner, 2026-12-16).
             ControlStyle::Accent if ground == ControlGround::Unkeyed && focused => flat(
                 theme::CONTROL_IDLE_FILL_UNKEYED,

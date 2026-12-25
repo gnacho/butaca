@@ -59,6 +59,9 @@ const SUMMARY_MAX_LINES: usize = 3;
 /// The air between the three blocks of the text column (the reference's `flex-direction: column;
 /// gap: 8px`).
 const TEXT_GAP_Y: f32 = theme::space::XS;
+/// The meta line's glyphs sit low in their line box, so equal gaps on paper glued the date to the
+/// synopsis under it. It moves up by this much and the synopsis down by the same.
+const META_LIFT: f32 = 6.0;
 const TEXT_PAD_X: f32 = theme::space::XS;
 const TEXT_PAD_Y: f32 = theme::space::SM;
 pub(crate) const STALE_ALPHA: f32 = 0.35;
@@ -207,9 +210,9 @@ pub(crate) fn meta_layout(ep: &Episode, width: f32, measure: &dyn crate::ui::mac
         .measure_h(width)
         .max(TITLE_LEAD);
     let meta = has_meta(ep);
-    let meta_y = title_h + TEXT_GAP_Y;
+    let meta_y = title_h + TEXT_GAP_Y - META_LIFT;
     let above_summary = if meta {
-        meta_y + theme::size::MICRO as f32
+        meta_y + 2.0 * META_LIFT + theme::size::MICRO as f32
     } else {
         title_h
     };

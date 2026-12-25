@@ -25,13 +25,15 @@ pub(crate) const CARD_GAP: f32 = 10.0;
 /// A card's padding (the reference's `padding:18px 24px`).
 pub(crate) const CARD_PAD_X: f32 = 24.0;
 pub(crate) const CARD_PAD_Y: f32 = 18.0;
-/// Air between a card's name and its sub line (the reference's `gap:4px`).
-pub(crate) const CARD_INNER_GAP: f32 = 4.0;
+/// Air between the BASELINE of a card's name and the cap top of its sub line. The reference's
+/// `gap:4px` is between line boxes, which already hold the name's descenders; these are measured
+/// from the capitals, so the descender's room has to be said here or a "p" lands on the count.
+pub(crate) const CARD_INNER_GAP: f32 = 16.0;
 /// A card's corner radius (the reference's `border-radius:16px`).
 pub(crate) const CARD_RAD: f32 = 16.0;
-/// The eyebrow's insets (the reference's `padding:0 0 6px 24px`).
+/// The eyebrow's insets: the reference's `0 0 6px 24px`, the bottom one from the capitals' baseline.
 pub(crate) const HEAD_INSET_X: f32 = 24.0;
-pub(crate) const HEAD_INSET_BOT: f32 = 6.0;
+pub(crate) const HEAD_INSET_BOT: f32 = 14.0;
 
 /// The eyebrow band's height: one line of [`theme::size::MICRO`] plus its bottom inset.
 fn head_h(measure: &dyn Measure) -> f32 {
@@ -273,13 +275,13 @@ pub(crate) fn draw(
             CARD_RAD,
             CARD_RAD,
             if active {
-                theme::ACCENT
+                theme::accent()
             } else {
                 theme::SEASON_CARD_FILL
             },
         );
         let (ink, sub_ink) = if active {
-            (theme::ACCENT_INK, theme::ACCENT_INK)
+            (theme::ink_on_accent(), theme::ink_on_accent())
         } else {
             (theme::TEXT_PRIMARY, theme::TEXT_SECONDARY)
         };

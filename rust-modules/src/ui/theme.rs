@@ -55,7 +55,6 @@ const JELLYFIN_BLUE: [f32; 4] = rgb8(0x00, 0xa4, 0xdc);
 // "menú dinámico estilo Jellyfin TV" canvas). A lit control is a dark lavender plate with a soft
 // rim, never white and never the accent itself, so "where the remote is" and "what is selected or
 // primary" stop sharing one colour.
-const LAVENDER_300: [f32; 4] = rgb8(0xb9, 0xa6, 0xd6);
 const LAVENDER_400: [f32; 4] = rgb8(0x8f, 0x79, 0xb0);
 const LAVENDER_650: [f32; 4] = rgb8(0x43, 0x3a, 0x5c);
 const LAVENDER_700: [f32; 4] = rgb8(0x3a, 0x31, 0x50);
@@ -362,23 +361,17 @@ pub const DISC_FOCUS_SCALE: f32 = 1.06;
 pub const ROW_FOCUS_W: f32 = 4.0;
 pub const ROW_FOCUS_OFFSET: f32 = 2.0;
 pub const EPISODE_FOCUS_WASH: [f32; 4] = with_a(WHITE, 0.08);
-/// The mockup's `.ob` (a player transport disc): a white 16% face under a white 60% outline.
-pub const PLAYER_DISC_FOCUS_FILL: [f32; 4] = with_a(WHITE, 0.16);
-pub const PLAYER_DISC_FOCUS_RING: [f32; 4] = with_a(WHITE, 0.60);
 /// The reference menu panel's hairline: `border: 1px solid rgba(255,255,255,0.12)`.
 pub const MENU_PANEL_RIM: [f32; 4] = with_a(WHITE, 0.12);
 /// The mockup's `.opt` (a row of the player's track/options menu): a white 12% wash, no outline.
 pub const MENU_ROW_FOCUS_FILL: [f32; 4] = with_a(WHITE, 0.12);
-/// The white a focused keyed control wears (its rim, a `.btn` face), and the geometry of the
-/// lavender focus ring Settings rounds to each face (`widgets::focus_ring`). Settings rows and
-/// the rail no longer draw the mockup's `.h` white outline: owner, 2026-12-16, the white box was
-/// "horrible" and the lavender focus plate replaced it.
-pub const CONTROL_FOCUS_OUTLINE: [f32; 4] = WHITE;
+/// **The ring every focused button wears**, on a page and over video: the accent the install picked
+/// (owner, 2026-12-25: no white on a focused button). The face keeps its resting colour.
+pub fn control_focus_ring() -> [f32; 4] {
+    accent()
+}
 pub const CONTROL_FOCUS_W: f32 = 3.0;
 pub const CONTROL_FOCUS_OFFSET: f32 = 2.0;
-/// The ring a focused rounded Settings control wears (`widgets::focus_ring`): the lavender ring
-/// of the 2026-12-14 pass. Cards over artwork use the accent instead ([`card_focus_ring`]).
-pub const CARD_FOCUS_RING: [f32; 4] = LAVENDER_300;
 /// **The accent as INK** — selected tab words, active-filter values, `ACTIVO` tags, kickers.
 /// [`ACCENT`] itself is a FILL colour and measures ~4.4:1 as text; this stop clears ~6:1.
 pub const ACCENT_TEXT: [f32; 4] = VIOLET_300;
@@ -697,8 +690,8 @@ pub const CONTROL_IDLE_FILL_UNKEYED: [f32; 4] = with_a(WHITE, 0.10);
 /// It answers the transport discs' only need for a THIRD state (the player HUD is the one surface
 /// whose pointer hover does not park focus, since the discs are `Hover::Ignore`): the pointer is ON
 /// the disc but the D-pad focus is elsewhere, so the control must read as reachable without
-/// stealing the focus fill. The state is the brighter film plus the focused pure-white rim
-/// ([`CONTROL_RIM_FOCUS_UNKEYED`]), never the violet plate focus paints - a pointer's nearness and
+/// stealing the focus fill. The state is the brighter film plus the focused rim
+/// ([`control_focus_ring`]), never the violet plate focus paints - a pointer's nearness and
 /// the remote's focus are two different claims, and each gets its own face.
 pub const CONTROL_POINTED_FILL_UNKEYED: [f32; 4] = with_a(WHITE, 0.22);
 /// The idle film's edge on the unkeyed ground. The keyed card constant ([`CARD_SHEEN`], .22 at
@@ -706,33 +699,9 @@ pub const CONTROL_POINTED_FILL_UNKEYED: [f32; 4] = with_a(WHITE, 0.22);
 /// composition. This edge keeps the same white material and 1.25px geometry as unkeyed focus, but
 /// at .34 remains clearly subordinate to focus's pure-white perimeter.
 pub const CONTROL_RIM_IDLE_UNKEYED: [f32; 4] = with_a(WHITE, 0.34);
-/// The **focused** control's edge on the unkeyed ground — the one place in the app a rim goes to
-/// pure white instead of [`CARD_SHEEN`]'s .22.
-///
-/// The focused face is [`ACCENT`], a near-white capsule, and the brightest ground the app can be
-/// asked to sit on is a snow frame: the line has to stay brighter than BOTH, and light is the only
-/// thing the two polarities of an unknown frame agree on. It is not an ink line — an even dark ring
-/// reads as a moulded plastic edge, i.e. volume drawn ON the control rather than the control's own
-/// boundary.
-///
-pub const CONTROL_RIM_FOCUS_UNKEYED: [f32; 4] = WHITE;
-/// The unkeyed stroke width — a quarter px over [`CARD_SHEEN_W`], the design's
-/// `inset 0 0 0 1.25px`. Both states keep one geometry; state changes brightness, not shape.
-/// Nothing brighter than white is available to boost the crown with, which is why the unkeyed rim
-/// asks for no top weight and carries its light INWARD instead — see
-/// [`CONTROL_RIM_FOCUS_UNKEYED_GLOW`].
-pub const CONTROL_RIM_FOCUS_UNKEYED_W: f32 = 1.25;
-/// **The unkeyed focused face's ÉTLIV** — the light that spills inward off that pure-white line, as
-/// `[top depth px, top weight, bottom depth px, bottom weight]`.
-///
-/// The design states it as two inset shadows either side of the perimeter —
-/// `inset 0 5px 6px -3px white` and `inset 0 -3px 5px -3px white .55` — i.e. a strong fall from the
-/// top edge and a weaker one from the bottom, over a face that is near-white already. It is what
-/// stops the capsule reading as a flat chip when the frame behind it is unknown: an edge alone says
-/// where the object stops, and this says the object has a TOP. The weights are the design's; the
-/// depths are its blur radii read as how far the light reaches in, which is what an SDF falloff can
-/// express and a CSS spread cannot be transcribed into.
-pub const CONTROL_RIM_FOCUS_UNKEYED_GLOW: [f32; 4] = [5.0, 1.0, 2.5, 0.55];
+/// The idle stroke width over video, a quarter px over [`CARD_SHEEN_W`]. Focus takes
+/// [`CONTROL_FOCUS_W`] instead: a coloured line this thin does not read from the couch.
+pub const CONTROL_RIM_IDLE_UNKEYED_W: f32 = 1.25;
 
 /// **THE FOCUS CAST** — what a control face casts once the remote is on it, as two stops of
 /// `(dy, blur, alpha)` over [`CARD_SHADOW`]'s black.
