@@ -2755,8 +2755,11 @@ pub(crate) fn profile_chip_with(p: Painter, data: ProfileChipRead<'_>, chip_expa
         // lets the nav start 20px to its right, so there is nothing here to widen into.
         let _ = (name_c, CHIP_NAME_GAP);
     }
-    // No lift: the comp's avatar is a flat disc with no focus face (see above).
-    let _ = (e,);
+    // The comp gives the avatar no focus face, which left the cursor invisible on it. It wears the
+    // ring every other round control does.
+    if e > 0.002 {
+        focus_ring(p.alpha(e), r, d * 0.5);
+    }
     let mut drew = false;
     if !thumb_s.is_empty() {
         let (t, tw, th) = resolve_tex_wh_on(crate::registry::current(), thumb_s, 128, 128, 0);

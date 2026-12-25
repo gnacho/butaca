@@ -68,6 +68,7 @@ const LABEL_X: f32 = 86.0;
 const LABEL_SZ: std::os::raw::c_int = 22;
 const CHEVRON_INSET: f32 = 62.0;
 const CHEVRON_D: f32 = 20.0;
+const FOCUS_ZOOM: f32 = 1.12;
 const NAME_SZ: std::os::raw::c_int = 24;
 const SERVER_SZ: std::os::raw::c_int = 18;
 const AVATAR_INK_SZ: std::os::raw::c_int = 24;
@@ -381,7 +382,8 @@ impl<H: AppLike> Screen<H> for AccountMenuScreen {
             let focused = self.sel == i as i32;
             // The mockup's row has no colour fill; focus is the small zoom (owner, 2026-12-16:
             // "debería ser un pequeño zoom, no un cambio de color tan radical").
-            let zoom = if focused { 1.02 } else { 1.0 };
+            // At 1.02 the label grew by one pixel and nobody could see which row was focused.
+            let zoom = if focused { FOCUS_ZOOM } else { 1.0 };
             let cy = rr.cy();
             let icon_d = ICON_D * zoom;
             if let Some(icon) = Self::icon_of(*action) {
@@ -389,7 +391,7 @@ impl<H: AppLike> Screen<H> for AccountMenuScreen {
                     Rect::new(r.x + ICON_X - (icon_d - ICON_D) * 0.5, cy - icon_d * 0.5, icon_d, icon_d),
                     crate::ui::theme::TEXT_PRIMARY);
             }
-            let label_sz = if focused { LABEL_SZ + 1 } else { LABEL_SZ };
+            let label_sz = (LABEL_SZ as f32 * zoom).round() as std::os::raw::c_int;
             if let Ok(cs) = std::ffi::CString::new(label(*action)) {
                 crate::ui::label::Label::new(cs.as_ptr(), label_sz, crate::ui::theme::TEXT_PRIMARY)
                     .face(crate::text::FontRole::InterfaceSubTight)
