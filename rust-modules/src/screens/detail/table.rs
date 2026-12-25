@@ -185,8 +185,8 @@ pub(super) fn draw(
         for chip in &row.chips {
             let base = Rect::new(chip.rect.x, chip.rect.y - scrolled, chip.rect.w, chip.rect.h);
             let focused = chip.elem.is_some_and(|elem| focus == Some(elem));
-            // A chip is a LINK, and the reference draws it as a `.cb`: `outline: 3px solid #fff;
-            // outline-offset: 3px; transform: scale(1.06)` — the small zoom is the hover effect.
+            // A chip is a LINK, and the reference draws it as a `.cb`: the small zoom and
+            // the accent ring every button wears.
             let r = if focused { base.scaled(theme::DISC_FOCUS_SCALE) } else { base };
             p.rrect(r, CHIP_RAD, CHIP_RAD, theme::CHIP_FILL);
             if focused {
@@ -195,7 +195,7 @@ pub(super) fn draw(
                     r.inset(-out),
                     CHIP_RAD + out,
                     theme::DISC_FOCUS_W,
-                    theme::CONTROL_FOCUS_OUTLINE,
+                    theme::control_focus_ring(),
                 );
             }
             crate::ui::label::Label::new(chip.label.as_ptr(), theme::size::CAPTION, theme::TEXT_PRIMARY)

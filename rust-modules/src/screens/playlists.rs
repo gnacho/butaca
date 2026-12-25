@@ -801,7 +801,7 @@ impl PlaylistsScreen {
         let text = field.buffer.text();
         let caret = field.buffer.caret();
         let p = f.painter.alpha(f.page_alpha);
-        p.rect_rimmed(rect, 22.0, theme::SURFACE_PANEL, theme::SURFACE_PANEL, theme::CHROME_LIT, 0.0);
+        p.rect_rimmed(rect, 22.0, theme::SURFACE_PANEL, theme::SURFACE_PANEL, theme::accent(), 0.0);
         let blank = text.trim().is_empty();
         let ink = if blank { theme::TEXT_TERTIARY } else { theme::FIELD_EDITING_INK };
         let run = if blank {

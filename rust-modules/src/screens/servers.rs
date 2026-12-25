@@ -324,7 +324,7 @@ impl ServersPage {
                         .draw(p_circle, circle);
                 }
                 if focused {
-                    p_circle.rring(circle.inset(-3.0), PROFILE_D * 0.5 + 3.0, 3.0, theme::CARD_FOCUS_RING);
+                    p_circle.rring(circle.inset(-3.0), PROFILE_D * 0.5 + 3.0, 3.0, theme::control_focus_ring());
                 }
                 if is_active {
                     p_circle.rring(circle, PROFILE_D * 0.5, 4.5, theme::accent());
