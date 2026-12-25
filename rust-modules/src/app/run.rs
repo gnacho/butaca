@@ -1196,6 +1196,11 @@ unsafe fn ingest_sdl_event_with_window(app: &mut App, fr: &mut Frame,
                 my,
                 crate::ui::machine::Tick { ms: app.last_input, dt_us: 0 },
             ));
+            // Derived from the motion itself, so it is not recorded: a replay's motion steps again.
+            let dy = app.ptr.edge_step(my, app.last_input);
+            if dy != 0 {
+                push_wheel(app, dy);
+            }
             return;
         }
         // `Route::Profiles | Route::Search | Route::ItemMenu` are deliberately absent (phases
@@ -1349,24 +1354,7 @@ unsafe fn ingest_sdl_event_with_window(app: &mut App, fr: &mut Frame,
                 // `wheel:0` token — not a step in either direction
                 return;
             }
-            if super::bridge::search_owns_input(&app.pages) {
-                app.inputs.push(crate::ui::machine::InputEvent {
-                    at: crate::ui::machine::Tick { ms: app.last_input, dt_us: 0 },
-                    source: crate::ui::machine::Source::Sdl,
-                    kind: crate::ui::machine::InputKind::Wheel { dy: dy as f32 },
-                });
-            } else if super::bridge::owns_input(&app.pages) {
-                // A tick becomes the DIRECTION KEY it stands for (`bridge::wheel_input`),
-                // rather than a `Wheel` the family's tables would each have to interpret:
-                // one tick is one row, which is what `on_updown(±1)` meant. `RepeatGate`
-                // is deliberately NOT applied — a wheel gesture's ticks are the user's own
-                // cadence and the gate is armed against the remote's 50 ms hardware
-                // repeat, so sharing it would let a held key mute a scroll and vice versa.
-                app.inputs.extend(super::bridge::wheel_input(
-                    dy,
-                    crate::ui::machine::Tick { ms: app.last_input, dt_us: 0 },
-                ));
-            }
+            push_wheel(app, dy);
             // `Route::Search` is deliberately absent here: `search_owns_input()` above
             // already took every wheel tick on this route and returned.
         }
@@ -1390,6 +1378,25 @@ unsafe fn ingest_sdl_event_with_window(app: &mut App, fr: &mut Frame,
         } else {
             crate::textinput::on_event(&app.ev);
         }
+    }
+}
+
+/// One vertical scroll step, for whoever owns the input: the wheel's, or the pointer's at an edge.
+fn push_wheel(app: &mut App, dy: i32) {
+    let at = crate::ui::machine::Tick { ms: app.last_input, dt_us: 0 };
+    if super::bridge::search_owns_input(&app.pages) {
+        app.inputs.push(crate::ui::machine::InputEvent {
+            at,
+            source: crate::ui::machine::Source::Sdl,
+            kind: crate::ui::machine::InputKind::Wheel { dy: dy as f32 },
+        });
+    } else if super::bridge::owns_input(&app.pages) {
+        // A tick becomes the DIRECTION KEY it stands for (`bridge::wheel_input`), rather than a
+        // `Wheel` the family's tables would each have to interpret: one tick is one row.
+        // `RepeatGate` is deliberately NOT applied: a wheel gesture's ticks are the user's own
+        // cadence and the gate is armed against the remote's 50 ms hardware repeat, so sharing it
+        // would let a held key mute a scroll and vice versa.
+        app.inputs.extend(super::bridge::wheel_input(dy, at));
     }
 }
 

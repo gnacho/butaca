@@ -3390,19 +3390,10 @@ impl DetailScreen {
         if alpha <= 0.01 {
             return;
         }
-        let band = crate::ui::hero_logo::band_h(LogoRung::Compact);
         HeroLogo::new(d.sid, &d.rk, &d.title, LogoRung::Compact)
             .align(HAlign::Center)
-            .draw(
-                p.alpha(alpha),
-                Rect::new(
-                    crate::ui::consts::MARGIN_X,
-                    crate::ui::detail_layout::COMPACT_TITLE_BOT - band,
-                    crate::ui::consts::SCR_W - 2.0 * crate::ui::consts::MARGIN_X,
-                    band,
-                ),
-                measure,
-            );
+            .middle()
+            .draw(p.alpha(alpha), crate::ui::detail_layout::COMPACT_TITLE, measure);
     }
 
     fn record_stops<H: ContentLike + crate::screens::registry::MetadataLike>(&self, f: &mut DrawFrame<'_, '_, H>) {

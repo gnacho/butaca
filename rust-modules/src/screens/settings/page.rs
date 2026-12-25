@@ -513,9 +513,10 @@ impl RootPage {
         const DISC_GAP: f32 = 22.0;
         const SEG_GAP: f32 = 34.0;
         const SEG_H: f32 = 101.0;
-        const TRACK_W: f32 = 418.0;
+        const TRACK_W: f32 = 3.0 * OPT_W + 2.0 * 8.0 + 12.0;
         const TRACK_H: f32 = 64.0;
-        const OPT_W: f32 = 130.0;
+        // "Título y año" is the longest option, and it needs air on both sides.
+        const OPT_W: f32 = 180.0;
         const OPT_H: f32 = 52.0;
         const TOGGLE_H: f32 = 110.0;
         const SW_W: f32 = 84.0;
@@ -646,16 +647,23 @@ impl RootPage {
         }
     }
 
+    /// Air under the setting the cursor is on, so its plate never touches the screen's foot.
+    const APP_FOOT: f32 = 32.0;
+
     /// Keep the focused Apariencia leaf inside the main column: the panel scrolls like the
     /// mockup's own `main` so the switches are reachable.
     fn reveal_appearance(&mut self, i: usize) {
         let layout = Self::layout();
         let a = Self::appearance_layout(layout.content);
-        let rect = a.rects[i.min(APP_LEN - 1)];
+        let i = i.min(APP_LEN - 1);
         let top = layout.content.y;
+        // The whole setting, its label included, and the page's title with the first one.
+        let rect = Self::app_area(&a, i).unwrap_or(Rect::new(a.rects[i].x, top, a.rects[i].w,
+            a.rects[i].y + a.rects[i].h - top));
         let mut next = self.state.app_scroll as f32;
         if rect.y - next < top { next = rect.y - top; }
-        if rect.y + rect.h - next > 1080.0 { next = rect.y + rect.h - 1080.0; }
+        let foot = 1080.0 - Self::APP_FOOT;
+        if rect.y + rect.h - next > foot { next = rect.y + rect.h - foot; }
         self.state.app_scroll = next.clamp(0.0, Self::appearance_max_scroll()).round() as u32;
     }
 
@@ -1205,57 +1213,85 @@ impl RootPage {
         self.state.selected = self.active().sel;
     }
 
-    /// The Apariencia grid's arrows: rows of cards and switches the page steps itself.
+    /// The Apariencia setting a leaf belongs to, as its leaves: the four themes, the six accents,
+    /// the two segmented rows and each switch.
+    fn app_row(i: usize) -> std::ops::Range<usize> {
+        match i {
+            0..=3 => 0..4,
+            4..=9 => 4..10,
+            10..=12 => 10..13,
+            13..=15 => 13..16,
+            _ => i..i + 1,
+        }
+    }
+
+    /// Where the cursor lands in a setting: on the value it holds now.
+    fn app_seat(row: &std::ops::Range<usize>) -> usize {
+        let now = match row.start {
+            0 => theme::theme_index() as usize,
+            4 => APP_ACCENTS.iter().position(|&a| a == theme::accent_index()).unwrap_or(0),
+            10 => crate::route::text_scale() as usize,
+            13 => crate::route::card_labels() as usize,
+            _ => 0,
+        };
+        (row.start + now).min(row.end - 1)
+    }
+
+    /// The whole area of a setting, wider than its ink so the plate behind it does not touch the
+    /// words. The themes have none: each card is already an area of its own.
+    fn app_area(a: &AppearanceLayout, i: usize) -> Option<Rect> {
+        const PAD_X: f32 = 24.0;
+        const PAD_Y: f32 = 20.0;
+        let r = match i {
+            0..=3 => return None,
+            4..=9 => {
+                let top = a.accent_label.y - PAD_Y;
+                Rect::new(a.accent_label.x, top, a.accent_label.w, a.rects[4].y + a.rects[4].h + PAD_Y - top)
+            }
+            10..=15 => a.seg_rows[(i - 10) / 3],
+            _ => a.toggle_rows[(i - 16).min(2)],
+        };
+        Some(Rect::new(r.x - PAD_X, r.y, r.w + 2.0 * PAD_X, r.h))
+    }
+
+    /// The Apariencia arrows: UP and DOWN go from setting to setting, LEFT and RIGHT between the
+    /// values of one.
     fn appearance_step(&self, i: usize, dir: Dir) -> Step<u32> {
         let mv = |to: usize| Step::Move(FocusKey { entry: self.entry, elem: app_elem(to) });
-        match i {
-            0..=3 => match dir {
-                Dir::Left if i > 0 => mv(i - 1),
-                Dir::Right if i < 3 => mv(i + 1),
-                Dir::Down => mv(4),
-                _ => Step::Edge,
-            },
-            4..=9 => {
-                let o = i - 4;
-                match dir {
-                    Dir::Left if o > 0 => mv(i - 1),
-                    Dir::Right if o < 5 => mv(i + 1),
-                    Dir::Up => mv(o.min(3)),
-                    Dir::Down => mv(10 + o.min(2)),
-                    _ => Step::Edge,
-                }
-            }
-            10..=12 => {
-                let o = i - 10;
-                match dir {
-                    Dir::Left if o > 0 => mv(i - 1),
-                    Dir::Right if o < 2 => mv(i + 1),
-                    Dir::Up => mv(4 + o * 2),
-                    Dir::Down => mv(13 + o),
-                    _ => Step::Edge,
-                }
-            }
-            13..=15 => {
-                let o = i - 13;
-                match dir {
-                    Dir::Left if o > 0 => mv(i - 1),
-                    Dir::Right if o < 2 => mv(i + 1),
-                    Dir::Up => mv(10 + o),
-                    Dir::Down => mv(16 + o),
-                    _ => Step::Edge,
-                }
-            }
-            16..=18 => {
-                let o = i - 16;
-                match dir {
-                    Dir::Up if o > 0 => mv(i - 1),
-                    Dir::Up => mv(13),
-                    Dir::Down if o < 2 => mv(i + 1),
-                    _ => Step::Edge,
-                }
-            }
+        let row = Self::app_row(i);
+        match dir {
+            Dir::Left if i > row.start => mv(i - 1),
+            Dir::Right if i + 1 < row.end => mv(i + 1),
+            Dir::Up if row.start > 0 => mv(Self::app_seat(&Self::app_row(row.start - 1))),
+            Dir::Down if row.end < APP_LEN => mv(Self::app_seat(&Self::app_row(row.end))),
             _ => Step::Edge,
         }
+    }
+
+    /// The ground of a setting: the plate while the cursor is anywhere in it, and a stop over all
+    /// of it, so pointing between its values still picks the setting up.
+    fn appearance_area(&self, f: &mut DrawFrame<'_, '_, InnerHost>, a: &AppearanceLayout, i: usize) {
+        let Some(r) = Self::app_area(a, i) else { return };
+        let rect = Rect::new(r.x, r.y - self.state.app_scroll as f32, r.w, r.h);
+        let mut view = Self::main_view();
+        view.x = rect.x;
+        view.w = rect.w;
+        if rect.y + rect.h <= view.y || rect.y >= view.y + view.h {
+            return;
+        }
+        let row = Self::app_row(i);
+        let on = f.cx.focus.current.filter(|k| k.entry == self.entry).and_then(|k| app_index(k.elem));
+        if on.is_some_and(|i| row.contains(&i)) {
+            Self::focus_row(f.painter, rect);
+        }
+        f.stop(f.painter, Stop {
+            key: FocusKey { entry: self.entry, elem: app_elem(Self::app_seat(&row)) },
+            rect,
+            rest_rect: rect,
+            clip: view,
+            hover: Hover::Focus,
+            activate: Activate::Press,
+        });
     }
 
     /// One Apariencia leaf: the lavender focus treatment when the cursor is on it (a ring on the
@@ -1269,18 +1305,13 @@ impl RootPage {
         let key = FocusKey { entry: self.entry, elem: app_elem(i) };
         if f.cx.focus.current == Some(key) {
             // The face each leaf is drawn with: the theme card's 18, the accent disc's 36
-            // (72px circle), the segmented option's 12; a switch row is square.
+            // (72px circle), the segmented option's 12.
             let radius = match i {
                 0..=3 => 18.0,
                 4..=9 => 36.0,
-                10..=15 => 12.0,
-                _ => 0.0,
+                _ => 12.0,
             };
-            if radius >= 0.5 {
-                crate::ui::widgets::focus_ring(f.painter, rect, radius);
-            } else {
-                Self::focus_row(f.painter, rect);
-            }
+            crate::ui::widgets::focus_ring(f.painter, rect, radius);
         }
         f.stop(f.painter, Stop {
             key,
@@ -1406,6 +1437,7 @@ impl RootPage {
                 .draw(p, at(a.theme_descs[k]));
             self.appearance_stop(f, k, card);
         }
+        self.appearance_area(f, &a, 4);
         Self::draw_run(
             p,
             crate::i18n::msg::settings_appearance_accent(),
@@ -1458,10 +1490,11 @@ impl RootPage {
         for s in 0..2 {
             let row = at(a.seg_rows[s]);
             p.rect(Rect::new(row.x, row.y, row.w, 1.0), 0.0, line, line, 0.0);
+            self.appearance_area(f, &a, 10 + s * 3);
             if let Ok(cs) = std::ffi::CString::new(seg_labels[s]) {
                 crate::ui::label::Label::new(cs.as_ptr(), 26, theme::CHROME_TEXT)
                     .v(crate::ui::label::VAlign::Middle)
-                    .draw(p, Rect::new(row.x, row.y + 19.0, row.w - 440.0, 64.0));
+                    .draw(p, Rect::new(row.x, row.y + 19.0, row.w - a.seg_tracks[s].w - 24.0, 64.0));
             }
             let tr = at(a.seg_tracks[s]);
             p.rect(tr, 16.0, track, track, 0.0);
@@ -1504,7 +1537,7 @@ impl RootPage {
             p.rect(Rect::new(row.x, row.y, row.w, 1.0), 0.0, line, line, 0.0);
             // The focus plate goes UNDER the row's own ink: it is the row's ground, the way the
             // hand-drawn rows in `draw_rows` paint their plate before their label.
-            self.appearance_stop(f, 16 + s, row);
+            self.appearance_area(f, &a, 16 + s);
             Self::draw_run(
                 p,
                 toggles[s].0,
@@ -3252,10 +3285,15 @@ mod tests {
         assert_eq!(&seen[16..19], &["blur", "trailer", "clock"]);
         let moved = |i, dir| page.appearance_step(i, dir);
         assert!(matches!(moved(0, Dir::Right), Step::Move(FocusKey { elem, .. }) if elem == app_elem(1)));
-        assert!(matches!(moved(0, Dir::Down), Step::Move(FocusKey { elem, .. }) if elem == app_elem(4)));
-        assert!(matches!(moved(4, Dir::Down), Step::Move(FocusKey { elem, .. }) if elem == app_elem(10)));
-        assert!(matches!(moved(10, Dir::Down), Step::Move(FocusKey { elem, .. }) if elem == app_elem(13)));
-        assert!(matches!(moved(13, Dir::Down), Step::Move(FocusKey { elem, .. }) if elem == app_elem(16)));
+        // Down and Up walk the settings, whatever value the cursor was on.
+        for (from, to) in [(3, 4), (9, 10), (12, 13), (15, 16), (16, 17), (17, 18)] {
+            let seat = RootPage::app_seat(&RootPage::app_row(to));
+            assert!(RootPage::app_row(to).contains(&seat));
+            assert!(matches!(moved(from, Dir::Down), Step::Move(k) if k.elem == app_elem(seat)), "{from}");
+            let back = RootPage::app_seat(&RootPage::app_row(from));
+            assert!(matches!(moved(to, Dir::Up), Step::Move(k) if k.elem == app_elem(back)), "{to}");
+        }
+        assert!(matches!(moved(9, Dir::Right), Step::Edge), "a setting's last value is an edge");
         assert!(matches!(moved(18, Dir::Down), Step::Edge));
         assert!(matches!(moved(2, Dir::Up), Step::Edge));
     }

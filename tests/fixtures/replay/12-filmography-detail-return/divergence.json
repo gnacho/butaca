@@ -1,9 +1,9 @@
 {
-  "expected": "0x6fbbb7d9a517f61c",
-  "first_frame": 1,
+  "expected": "0x5db55ba02c34038c",
+  "first_frame": 30,
   "from_state_fp": 13135518034671178006,
-  "got": "0x1cf5930d38d7bd36",
+  "got": "0xb4472a6b16b247d8",
   "preceding_event_kinds": [],
-  "reason": "the bar drops the duplicate settings disc and the Search disc moves beside the profile chip; the profile chip keeps the server/profile menu",
+  "reason": "the person page drops its Filmography row and opens on the first card, with smaller cards; the flow is recorded slowly enough for the credit's detail to open before Back",
   "to_state_fp": 13135518034671178006
 }
