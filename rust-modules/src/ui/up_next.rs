@@ -76,6 +76,47 @@ pub(crate) struct Countdown {
     /// the segment: a credits marker can stop short of the end of the file, and the end of the
     /// stream still has to honour the refusal ([`Self::continues_at_end`]).
     refused: bool,
+    /// Nobody has touched the remote for too long ([`Unattended::due`]): the card asks instead of
+    /// counting down. Pushed by the screen each tick. Any input clears it, which is the answer.
+    pub(crate) asking: bool,
+}
+
+/// **How long this player has gone on by itself**, for the *Still watching?* setting: episodes
+/// started without a press, and time, both since the last input.
+#[derive(Default)]
+pub(crate) struct Unattended {
+    auto_started: u32,
+    input: u32,
+    idle_ms: u32,
+}
+
+impl Unattended {
+    /// The minutes that go with a step of so many episodes.
+    pub(crate) fn minutes(episodes: u8) -> u32 {
+        episodes as u32 * 30
+    }
+
+    /// Once per frame, off the one stamp every key and pointer event leaves.
+    pub(crate) fn observe(&mut self, last_input: u32, now: u32) {
+        if self.input != last_input {
+            self.input = last_input;
+            self.auto_started = 0;
+        }
+        // An input can be stamped after the frame's clock was read: that is no idle time.
+        self.idle_ms = Some(now.wrapping_sub(last_input)).filter(|&ms| ms < 0x8000_0000).unwrap_or(0);
+    }
+
+    /// An episode has just started by itself.
+    pub(crate) fn went_on(&mut self) {
+        self.auto_started += 1;
+    }
+
+    /// Is it time to ask before the next one? The episode the last input fell in is the first.
+    pub(crate) fn due(&self, episodes: u8) -> bool {
+        episodes > 0
+            && (self.auto_started + 1 >= episodes as u32
+                || self.idle_ms >= Self::minutes(episodes) * 60_000)
+    }
 }
 
 /// Whether this owns the control row this frame. The precedence itself lives in ONE place —
@@ -108,7 +149,7 @@ pub(crate) fn tick(&mut self, slot: crate::ui::player_hud::ControlSlot, now: u32
         self.cancelled = false;
         return;
     }
-    if auto && self.deadline == 0 && !self.cancelled {
+    if auto && !self.asking && self.deadline == 0 && !self.cancelled {
         let wait = match remaining_ms {
             Some(left) if left > COUNTDOWN_MS as i64 => return,
             Some(left) => left.max(0) as u32,
@@ -152,9 +193,9 @@ pub(crate) fn cancel(&mut self) {
 }
 
 /// Does the end of the stream start the next episode? Only when the user's setting says so and
-/// they have not just turned the countdown down. Otherwise the player closes, as after a film.
+/// they have not just turned the countdown down or left the card's question unanswered. Otherwise the player closes, as after a film.
 pub(crate) fn continues_at_end(&self, auto: bool) -> bool {
-    auto && !self.refused
+    auto && !self.refused && !self.asking
 }
 
 /// True while the countdown is running (drives holding the HUD up, so the timer is never invisible).
@@ -297,13 +338,17 @@ pub(crate) fn layout_peek(row: &crate::ui::player_hud::TransportRow, measure: &d
 /// where the HUD scrim is only ~0.28, so over a bright end card a secondary grey measures ~1.3:1 —
 /// invisible. It is also the only thing distinguishing this episode's ID from the now-playing one
 /// on the same band, hence the explicit "Up Next ·" kicker rather than a bare "S2, E4".
-fn caption(u: &UpNext) -> String {
+fn caption(u: &UpNext, asking: bool) -> String {
     let episode = if u.season > 0 || u.index > 0 {
         crate::ui::fmt::episode_kicker(u.season, u.index, &u.ep_title)
     } else {
         u.ep_title.clone()
     };
-    crate::i18n::msg::widgets_next_caption(&episode)
+    if asking {
+        crate::i18n::msg::widgets_next_still_watching(&episode)
+    } else {
+        crate::i18n::msg::widgets_next_caption(&episode)
+    }
 }
 
 pub(crate) fn draw(
@@ -336,7 +381,7 @@ pub(crate) fn draw(
         1.0,
     );
 
-    let elided = crate::text::elide_by(&caption(u), l.caption.w, false, |t| {
+    let elided = crate::text::elide_by(&caption(u, up.asking), l.caption.w, false, |t| {
         measure.width_str(t, theme::size::CAPTION, true)
     });
     if let Ok(cs) = CString::new(elided) {
@@ -462,6 +507,48 @@ mod tests {
         assert!(up.continues_at_end(true), "the next playback starts clean");
     }
 
+    #[test]
+    fn it_asks_after_the_episodes_or_the_minutes_and_any_input_starts_again() {
+        const MIN: u32 = 60_000;
+        // how many episodes of `len` minutes play before the card asks
+        let before = |setting: u8, len: u32| {
+            let mut run = Unattended::default();
+            (1..=20u32).find(|n| {
+                run.observe(1_000, 1_000 + n * len * MIN);
+                let due = run.due(setting);
+                run.went_on();
+                due
+            })
+        };
+        assert_eq!((before(2, 20), before(3, 20), before(8, 20)), (Some(2), Some(3), Some(8)));
+        assert_eq!((before(3, 50), before(8, 60)), (Some(2), Some(4)), "90 and 240 minutes");
+        assert_eq!(before(0, 120), None, "off never asks");
+
+        let mut run = Unattended::default();
+        run.observe(1_000, 20 * MIN);
+        run.went_on();
+        assert!(run.due(2));
+        run.observe(21 * MIN, 21 * MIN - 5);
+        assert!(!run.due(2), "a key is the answer, even one stamped after the frame's clock");
+    }
+
+    /// While it asks nothing starts by itself, and an answer hands the card its countdown back.
+    #[test]
+    fn an_unanswered_question_holds_the_next_episode_back() {
+        let credits = crate::ui::player_hud::ControlSlot::UpNext(crate::metadata::Marker {
+            kind: crate::metadata::MarkerKind::Credits,
+            start_ms: 0,
+            end_ms: 60_000,
+            final_seg: true,
+        });
+        let mut up = Countdown { asking: true, ..Default::default() };
+        up.tick(credits, 1_000, true, Some(5_000));
+        assert!(!up.armed() && !up.continues_at_end(true));
+        up.asking = false;
+        up.tick(credits, 2_000, true, Some(4_000));
+        assert!(up.armed() && up.continues_at_end(true));
+    }
+
     /// The overlay term, which no focus state can stand in for: an open panel never moves the ring,
     /// and the Info card and Chapters strip do not draw the control row at all — so the ONE state
     /// that looks most like consent (ring at rest on the primary) is exactly the one that would run
@@ -574,13 +661,13 @@ mod tests {
             ep_title: "Laura".into(),
             ..Default::default()
         };
-        assert_eq!(caption(&ep), "Up Next \u{b7} S2, E4 \u{b7} Laura");
+        assert_eq!(caption(&ep, false), "Up Next \u{b7} S2, E4 \u{b7} Laura");
         let bare = UpNext {
             ep_title: "Laura".into(),
             ..Default::default()
         };
         assert_eq!(
-            caption(&bare),
+            caption(&bare, false),
             "Up Next \u{b7} Laura",
             "no address, no empty ordinal"
         );

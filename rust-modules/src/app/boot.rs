@@ -972,6 +972,7 @@ pub(crate) unsafe fn construct(
     crate::route::restore_lip_sync_offset_ms(session.lip_sync_offset_ms());
     crate::route::restore_up_next_policy(session.up_next_policy());
     crate::route::restore_up_next_window_s(session.up_next_window_s());
+    crate::route::restore_still_watching(session.still_watching());
     crate::route::restore_marker_policy(session.marker_policy());
     crate::route::restore_text_scale(session.text_scale());
     crate::route::restore_card_labels(session.card_labels());

@@ -1451,6 +1451,9 @@ pub(crate) unsafe fn playback_tick(app: &mut App, fr: &mut Frame) {
         // end-of-stream: the pipeline drained at the credits → hand off to Up Next when the
         // show has another episode queued, else leave the player (back to the detail page or
         // home, whichever is behind), instead of freezing on the last frame.
+        if let Some(player) = super::bridge::player_mut(&mut app.pages) {
+            player.unattended.observe(app.last_input, fr.now);
+        }
         if playback_may_run(app) && super::bridge::player(&app.pages).is_some() && crate::player::ended() {
             let handed_off_to_up_next = finish_playback(&mut app.player.session,
                 &mut app.adapters.player,
@@ -1458,6 +1461,9 @@ pub(crate) unsafe fn playback_tick(app: &mut App, fr: &mut Frame) {
                 &mut app.pages,
                 &mut app.bridge,
             );
+            if let Some(player) = super::bridge::player_mut(&mut app.pages).filter(|_| handed_off_to_up_next) {
+                player.unattended.went_on();
+            }
             // dev: REPLAY AFTER COMPLETION (#46) — `crate::dev::scenarios::maybe_replay_after_eos`.
             // `finish_playback`'s return, not `app.route()`: `exit_player`'s `PopTo` only PARKS
             // the navigation (applied at the next commit), so the route still reads `Player` here
@@ -1490,6 +1496,8 @@ pub(crate) unsafe fn playback_tick(app: &mut App, fr: &mut Frame) {
                 if let Some(player) = super::bridge::player_mut(&mut app.pages) {
                     player.up_next.cancel(); // nothing queued after all — don't re-fire
                 }
+            } else if let Some(player) = super::bridge::player_mut(&mut app.pages) {
+                player.unattended.went_on();
             }
         }
         // post-playback home refresh (armed by every exit_player): refetch the hubs so
@@ -1644,6 +1652,12 @@ pub(crate) unsafe fn playback_tick(app: &mut App, fr: &mut Frame) {
                     } else {
                         player.up_next.cancel();
                     }
+                } else if player.up_next.asking
+                    && crate::ui::up_next::is_shown(player.slot)
+                    && crate::ui::up_next::countdown_may_run(bare, player.hud.nav.focus == 1, player.hud.nav.btn)
+                {
+                    // A question nobody can see is not one: the card stays up until it is answered.
+                    player.hud.extend(fr.now, HUD_LINGER_MS);
                 }
                 // when the HUD auto-hides, park focus back on the scrubber so the next reveal
                 // is clean

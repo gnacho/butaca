@@ -72,6 +72,7 @@ pub(crate) enum PreferenceCmd {
     SubtitleBackground { step: u8, reply: std::sync::mpsc::Sender<bool> },
     UpNext { policy: crate::server::session::UpNextPolicy, reply: std::sync::mpsc::Sender<bool> },
     UpNextWindow { seconds: i64, reply: std::sync::mpsc::Sender<bool> },
+    StillWatching { episodes: u8, reply: std::sync::mpsc::Sender<bool> },
     /// What a server-marked intro or credits segment does when the playhead reaches it (#370).
     MarkerPolicy { policy: crate::server::session::MarkerPolicy, reply: std::sync::mpsc::Sender<bool> },
     /// The Ajustes/Apariencia controls (2026-12-14): UI text size, card labels, blurred backdrop,

@@ -511,6 +511,11 @@
   },
   "browse.person.library_both": "{films} y {shows} en esta biblioteca",
   "browse.person.library_one": "{titles} en esta biblioteca",
+  "browse.person.job.acting": "Interpretación",
+  "browse.person.job.directing": "Dirección",
+  "browse.person.job.music": "Música",
+  "browse.person.job.production": "Producción",
+  "browse.person.job.writing": "Guion",
   "browse.person.other": "Otros",
   "browse.person.shows": {
     "one": "{count} serie",
