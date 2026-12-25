@@ -446,10 +446,10 @@ impl TrackMenuState {
         let names = crate::player::SHARED.track_names.lock().unwrap();
         let mut targets = Vec::new();
         for (i, s) in d.audio.iter().enumerate() {
-            let lang = if s.lang.is_empty() {
-                crate::i18n::msg::widgets_tracks_unknown()
+            let lang = &if s.lang.is_empty() {
+                crate::i18n::msg::widgets_tracks_unknown().to_string()
             } else {
-                s.lang.as_str()
+                metadata::language_name(&s.lang)
             };
             let label = if s.default {
                 crate::i18n::msg::widgets_tracks_original(lang)
@@ -1050,6 +1050,26 @@ mod tests {
         assert_eq!(sections[0].rows.len(), 2, "Off + the one track");
         assert_eq!(sections[0].rows[1].label, "Spanish");
         assert_eq!(targets[1], RowTarget::Sub(0));
+    }
+
+    /// Jellyfin sends the ISO code as the language. The menu prints the language's own name, as
+    /// Track information and the pre-play window do, and a title that only repeats it adds nothing.
+    #[test]
+    fn a_language_code_reads_as_the_languages_own_name() {
+        let subs = vec![
+            stream(1, 0, "spa", "spa", ""),
+            stream(2, 1, "eng", "eng", "English"),
+            stream(3, 2, "eng", "eng", "SDH"),
+        ];
+        let names = TrackNames::new();
+        let (sections, _) =
+            sub_layout(&subs, &[0, 1, 2], &names, &["spa", "eng"], -1, true, 0, SubtitleTone::White);
+        assert_eq!(sections[0].rows[1].label, "Español");
+        assert!(sections[1].header.to_lowercase().starts_with("english"), "{}", sections[1].header);
+
+        let store = store_with_audio(vec![stream(4, 3, "spa", "spa", "")]);
+        let (audio, _) = TrackMenuState::new(&crate::route::PlaybackSession::default(), store.view(), 0, Vec::new()).build_audio(store.view());
+        assert_eq!(audio[0].rows[0].label, "Español");
     }
 
     // ---- sub_layout: a nameless track reads as its kind, with no badge ------------------------

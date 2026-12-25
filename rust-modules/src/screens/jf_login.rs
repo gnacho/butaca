@@ -398,6 +398,9 @@ impl JfLoginScreen {
 
 }
 
+/// The side padding of a form row: label and value stay clear of the focus plate's edge.
+const PAD: f32 = 24.0;
+
 /// The password's on-row rendering. Masked ALWAYS, including while editing: the row is drawn
 /// under the system keyboard, which shows the real text itself — doubling it in clear on our
 /// surface would only make shoulder-surfing easier. Dots count CHARACTERS, not bytes.
@@ -698,7 +701,6 @@ impl JfLoginScreen {
         }
         let line_col = theme::with_a(theme::CHROME_TEXT, 0.1);
         let rows: Vec<&Row> = self.table.sections.iter().flat_map(|s| s.rows.iter()).collect();
-        const PAD: f32 = 24.0;
         let _clip = f.clip(p, Rect::FULL);
         for (i, row) in rows.iter().enumerate() {
             let rect = self.row_rect(i);
@@ -706,8 +708,8 @@ impl JfLoginScreen {
             let focused = f.cx.focus.current == Some(FocusKey { entry: self.entry, elem: i as u32 });
             if focused {
                 if self.editing == Some(i) {
-                    let r = rect.inset(2.0);
-                    p.rect(r, 14.0, self.selection_fill(), self.selection_fill(), 0.0);
+                    p.rect(rect, 14.0, theme::ACCENT, theme::ACCENT, 0.0);
+                    p.rect(rect.inset(3.0), 11.0, self.selection_fill(), self.selection_fill(), 0.0);
                 } else {
                     crate::ui::widgets::focus_plate(p, rect, 14.0);
                 }
@@ -910,19 +912,19 @@ impl<H: AppLike> Screen<H> for JfLoginScreen {
             let focused = f.cx.focus.current == Some(FocusKey { entry: self.entry, elem: i as u32 });
             if focused {
                 if self.editing == Some(i) {
-                    let r = rect.inset(2.0);
-                    p.rect(r, 14.0, self.selection_fill(), self.selection_fill(), 0.0);
+                    p.rect(rect, 14.0, theme::ACCENT, theme::ACCENT, 0.0);
+                    p.rect(rect.inset(3.0), 11.0, self.selection_fill(), self.selection_fill(), 0.0);
                 } else {
                     crate::ui::widgets::focus_plate(p, rect, 14.0);
                 }
             }
             let ink = if row.dim { dim } else { theme::CHROME_TEXT };
-            draw_run(p, &row.label, Rect::new(rect.x, rect.y + 29.0, rect.w - 260.0, 26.0), 26, ink, false);
+            draw_run(p, &row.label, Rect::new(rect.x + PAD, rect.y + 29.0, rect.w - 260.0 - PAD, 26.0), 26, ink, false);
             if !row.detail.is_empty() {
-                draw_run(p, &row.detail, Rect::new(rect.x, rect.y + 69.0, rect.w - 260.0, 20.0), 20, dim, false);
+                draw_run(p, &row.detail, Rect::new(rect.x + PAD, rect.y + 69.0, rect.w - 260.0 - PAD, 20.0), 20, dim, false);
             }
             let mid = rect.y + 19.0 + 73.0 * 0.5;
-            let mut x = rect.x + rect.w;
+            let mut x = rect.x + rect.w - PAD;
             if let Some(icon) = row.ticon {
                 let isz = 24.0;
                 x -= isz;
@@ -935,7 +937,7 @@ impl<H: AppLike> Screen<H> for JfLoginScreen {
                     crate::ui::label::Label::new(cs.as_ptr(), 24, vink)
                         .h(crate::ui::label::HAlign::Right)
                         .v(crate::ui::label::VAlign::Middle)
-                        .draw(p, Rect::new(rect.x, rect.y + 19.0, x - rect.x, 73.0));
+                        .draw(p, Rect::new(rect.x + PAD, rect.y + 19.0, x - rect.x - PAD, 73.0));
                 }
             }
             f.stop(p, pointer_stop(self.entry, i as u32, rect, Rect::FULL, self.editing.is_some()));
@@ -1139,6 +1141,12 @@ mod tests {
         assert!(
             max_channel_delta >= 0.1,
             "editing tint should be visibly distinct"
+        );
+        // The row's label and value stay light while editing, so the fill has to stay dark (#648).
+        let luma = |c: [f32; 4]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        assert!(
+            luma(theme::CHROME_TEXT) - luma(theme::TABLE_FIELD_EDITING_FILL) > 0.6,
+            "what is being typed must be readable"
         );
     }
 
