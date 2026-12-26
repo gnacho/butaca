@@ -601,15 +601,18 @@ fn down_goes_past_the_linked_facts_and_up_walks_through_them() {
     go(Dir::Right);
     go(Dir::Right);
     assert_eq!(word(&screen, go(Dir::Up)), "heist", "UP from ANY card lands on the line above");
-    assert_eq!(table::group_of(go(Dir::Up).elem), table::FACTS_GROUP, "the genres' line");
-    assert_eq!(word(&screen, go(Dir::Up)), "Ana", "the director first");
-    go(Dir::Right);
-    assert_eq!(word(&screen, go(Dir::Right)), "Luis", "across both fields of the line");
+    assert_eq!(word(&screen, go(Dir::Up)), "Studio One", "the studios' row");
+    let genres = [go(Dir::Up), go(Dir::Right)].map(|key| word(&screen, key));
+    assert_eq!(genres, ["Animated", "Short"].map(crate::metadata::localized_genre), "along the genres");
+    go(Dir::Left);
+    assert_eq!(word(&screen, go(Dir::Up)), "Ana", "a row's head leads to the head of the next");
+    assert_eq!(word(&screen, go(Dir::Right)), "Luis", "along the writers");
+    assert_eq!(word(&screen, go(Dir::Up)), "Ana", "the director's row, on top");
     assert_eq!(group(go(Dir::Up)), Some(hero::HERO_GROUP));
 }
 
-/// Genres and studios are one line: a further studio that does not fit is left out, linked or not,
-/// and a shorter one after it still takes its place.
+/// The studios are one line: a further one that does not fit is left out, linked or not, and a
+/// shorter one after it still takes its place.
 #[test]
 fn a_studio_that_does_not_fit_never_opens_a_second_line() {
     let measure = crate::ui::fixture::FixtureMeasure;
