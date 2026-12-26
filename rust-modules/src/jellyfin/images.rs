@@ -95,8 +95,8 @@ pub(crate) const PAGE: i32 = 12;
 /// One picture, as a tile of the grid reads it, plus the URL the Download call sends back.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct RemoteImage {
-    /// The provider's full-size picture. It is sent back VERBATIM: the server fetches exactly this
-    /// URL, and rebuilding it here would be this client asking for a picture the viewer never saw.
+    /// The provider's full-size picture. The server fetches exactly this URL, so it names the
+    /// picture the tile showed: verbatim, except for an SVG (see [`drawable_url`]).
     pub(crate) url: String,
     /// The provider's own smaller copy of the same picture, for the tile (`RemoteImageInfo`'s
     /// `ThumbnailUrl`, which the server fills for TheMovieDb). Falls back to [`Self::url`] when the
@@ -113,6 +113,18 @@ pub(crate) struct RemoteImage {
     pub(crate) language: String,
 }
 
+/// TheMovieDb lists some logos as SVG, which the image decoder cannot read, and publishes every one
+/// of them as a PNG too, at any size, under the same name
+/// (<https://developer.themoviedb.org/docs/image-basics>). Applied to the download as well: an SVG
+/// stored on the server would leave the film page without a logo. Other hosts are left alone,
+/// because the PNG twin is TheMovieDb's promise and nobody else's.
+fn drawable_url(url: String) -> String {
+    match url.strip_suffix(".svg") {
+        Some(stem) if stem.starts_with("https://image.tmdb.org/t/p/") => format!("{stem}.png"),
+        _ => url,
+    }
+}
+
 impl RemoteImage {
     fn from_dto(raw: super::dto::RemoteImageInfoDto) -> Option<Self> {
         // A row with no URL is neither drawable nor applicable, so it is not a candidate: the
@@ -125,8 +137,8 @@ impl RemoteImage {
             .filter(|t| !t.is_empty())
             .unwrap_or_else(|| raw.url.clone());
         Some(Self {
-            url: raw.url,
-            thumb,
+            url: drawable_url(raw.url),
+            thumb: drawable_url(thumb),
             provider: raw.provider_name,
             width: raw.width.max(0),
             height: raw.height.max(0),
@@ -209,5 +221,34 @@ pub(crate) fn image_for_test(url: &str, provider: &str, w: i32, h: i32) -> Remot
         width: w,
         height: h,
         language: String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(url: &str, thumb: Option<&str>) -> RemoteImage {
+        RemoteImage::from_dto(crate::jellyfin::dto::RemoteImageInfoDto {
+            url: url.into(),
+            thumbnail_url: thumb.map(Into::into),
+            ..Default::default()
+        })
+        .expect("a row with a URL is a picture")
+    }
+
+    #[test]
+    fn a_tmdb_svg_logo_is_drawn_and_applied_as_its_png() {
+        let img = row("https://image.tmdb.org/t/p/original/a.svg", Some("https://image.tmdb.org/t/p/w300/a.svg"));
+        assert_eq!(img.url, "https://image.tmdb.org/t/p/original/a.png");
+        assert_eq!(img.thumb, "https://image.tmdb.org/t/p/w300/a.png");
+        assert_eq!(row("https://image.tmdb.org/t/p/original/a.svg", None).thumb, img.url);
+    }
+
+    #[test]
+    fn every_other_picture_keeps_its_url() {
+        for url in ["https://image.tmdb.org/t/p/original/a.jpg", "https://img.example/a.svg"] {
+            assert_eq!(row(url, None).url, url);
+        }
     }
 }
