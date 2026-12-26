@@ -2558,16 +2558,15 @@ impl AvioState {
     }
 
     /// Whether a cut at the byte reached may be healed by reopening there: a direct-play
-    /// (no acquisition, so not an HLS segment) plaintext socket with a known length and `off`
-    /// still inside it. Unsized transcodes cannot be reopened at a byte, curl heals on its own
-    /// terms, and a position at or past the end is a position, not a cut. One predicate for every
+    /// (no acquisition, so not an HLS segment) source with a known length and `off` still inside
+    /// it. Unsized transcodes cannot be reopened at a byte, and a position at or past the end is a position, not a cut. One predicate for every
     /// heal site, so the drain path cannot drift from the read path.
     fn may_heal_at_offset(&self) -> bool {
         self.acquisition.is_none()
             && self.size > 0
             && self.off >= 0
             && self.off < self.size
-            && matches!(self.src, Src::Socket { .. })
+            && !matches!(self.src, Src::Idle)
     }
 
     /// Drain the live media socket into [`Self::bounce`] without blocking. Called from
@@ -2920,14 +2919,16 @@ extern "C" fn read_cb(op: *mut c_void, dst: *mut u8, n: c_int) -> c_int {
                 // there and keep reading instead of letting the demuxer call the film finished
                 // (issue #74, measured at t=1319s/2646s with the socket still open).
                 //
-                // The plaintext socket heals sized bodies only (see the silence deadline above).
+                // Direct play heals sized bodies only (see the silence deadline above).
                 // `heal_at_offset` reopens through `seek_cb`, which refuses a reopen that is not
                 // a 206 from the byte asked for, and the per-offset budget bounds a server that
                 // keeps cutting.
                 if s.may_heal_at_offset() && s.heal.take(s.off) && heal_at_offset(s) {
                     continue;
                 }
-                if s.short_body_retries < MAX_SHORT_BODY_RETRIES
+                // An HLS segment over curl keeps its own small allowance.
+                if !direct_play
+                    && s.short_body_retries < MAX_SHORT_BODY_RETRIES
                     && matches!(&s.src, Src::Curl(cs) if cs.stopped_short())
                 {
                     s.short_body_retries += 1;
