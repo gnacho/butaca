@@ -1,9 +1,9 @@
 {
-  "expected": "0xd8e632a4c546071c",
-  "first_frame": 643,
+  "expected": "0xc207f8a387f3054a",
+  "first_frame": 45,
   "from_state_fp": 13135518034671178006,
-  "got": "0xe6126bdd56ffecc5",
+  "got": "0x1a67be16f6dd9d0d",
   "preceding_event_kinds": [],
-  "reason": "Settings subpages now publish the leading Back mark in the shared strip row; the recorded state moved with the strip vocabulary",
+  "reason": "The Settings root now leads the shared bar with the Back mark, like its subpages; the recorded state moved with the strip vocabulary",
   "to_state_fp": 13135518034671178006
 }

@@ -61,7 +61,8 @@ pub(super) fn group(kind: Kind) -> GroupId {
 pub(super) fn style(kind: Kind) -> RowStyle {
     let (w, h, circular) = match kind {
         Kind::Episode => (420.0, 236.0, false),
-        Kind::Person => (250.0, 250.0, true),
+        // The photos are 2:3; a circle cut a third of each one away.
+        Kind::Person => (200.0, 300.0, false),
         _ => (CARD_W, CARD_H, false),
     };
     RowStyle {
@@ -197,7 +198,7 @@ mod tests {
         );
         assert_eq!(
             block_h(Kind::Person, 1.0),
-            HEAD_TO_ROW + 250.0 + caption_band(1.0)
+            HEAD_TO_ROW + 300.0 + caption_band(1.0)
         );
         assert_eq!(
             block_h(Kind::Movie, 1.0) - block_h(Kind::Episode, 1.0),

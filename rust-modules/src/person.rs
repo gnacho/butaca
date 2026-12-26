@@ -1794,38 +1794,6 @@ pub(crate) fn filmography(p: &Person) -> Vec<Department> {
     kept
 }
 
-/// **How many credits the filmography holds, without building it.**
-///
-/// The sum of the department counts — what the Filmography entry row states and what gates the row
-/// existing at all. Separate from [`filmography`] because the entry row is drawn every frame and
-/// that function folds, sorts and joins a few hundred rows; this walks a handful of group headers.
-///
-/// It is the credits response's OWN count, never [`types::CreditType`]'s — see that
-/// type's doc for the two numbers and why spending the wrong one is a promise the list breaks.
-pub(crate) fn filmography_total(p: &Person) -> usize {
-    p.credits
-        .iter()
-        .map(|g| (g.size.max(0) as usize).max(g.credits.len()))
-        .sum()
-}
-
-/// The number the Filmography entry states: TITLES, so a film somebody wrote and directed counts
-/// once and the row agrees with the shelves beside it. Groups that state a size of their own keep
-/// it, since they may have sent fewer rows than they count.
-pub(crate) fn filmography_titles(p: &Person) -> usize {
-    if p.credits.iter().any(|g| g.size > 0) {
-        return filmography_total(p);
-    }
-    let ids: std::collections::HashSet<&str> = p
-        .credits
-        .iter()
-        .flat_map(|g| &g.credits)
-        .filter_map(|c| c.item.as_ref())
-        .map(|i| i.rating_key.as_str())
-        .collect();
-    ids.len()
-}
-
 /// Which registered server holds `guid`, and under which key — the availability join, over every
 /// source's [`Src::matches`] index in registry order.
 ///
@@ -2540,7 +2508,6 @@ mod tests {
         assert!(owner.pump());
 
         let page = owner.current().expect("open");
-        assert_eq!((filmography_titles(page), filmography_total(page)), (3, 6));
         let tabs = filmography(page);
         let seen: Vec<(String, Vec<(&str, &str)>)> = tabs
             .iter()

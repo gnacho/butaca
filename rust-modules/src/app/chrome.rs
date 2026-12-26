@@ -20,7 +20,7 @@ pub(crate) enum ChromeMode {
     Global,
     Library(SecKind),
     Settings,
-    /// A Settings subpage (servers, add server): the shared row with the leading Back mark,
+    /// Settings and its subpages (servers, add server): the shared row with the leading Back mark,
     /// immediately before the Home icon.
     SettingsBack,
 }
@@ -145,7 +145,7 @@ impl ChromeSnapshot {
             self.tabs_generation = Some(generation);
         }
         if self.labels.is_empty() {
-            // A Settings subpage leads with the same Back mark a library row wears, right beside
+            // Settings leads with the same Back mark a library row wears, right beside
             // the Home icon (owner, 2026-12-17).
             if matches!(self.mode, ChromeMode::SettingsBack) {
                 self.labels.push(String::new());

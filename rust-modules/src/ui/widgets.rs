@@ -2996,11 +2996,11 @@ pub(crate) fn draw_back_control_at(p: Painter, focused: bool, frame: Rect) {
 /// with a white glyph, the same treatment a focused control wears (the owner's 2026-11-10 pass:
 /// hover and Back share one tone); at rest it is the unkeyed dark disc.
 /// **A right-hand action disc of the shared bar** (Search, Settings): the mockup's 56px circle at
-/// `rgba(255,255,255,0.08)` with a white glyph; the accent plate with the accent ink when it is
-/// focused or names the page that is up (the gear on Ajustes, the magnifier on Buscar).
-pub(crate) fn draw_bar_disc(p: Painter, lit: bool, icon: crate::ui::icons::Icon, frame: Rect) {
+/// `rgba(255,255,255,0.08)` with a white glyph; the accent plate when it is focused, and an accent
+/// glyph at rest when it names the page that is up, so the pointer still has something to light.
+pub(crate) fn draw_bar_disc(p: Painter, lit: bool, current: bool, icon: crate::ui::icons::Icon, frame: Rect) {
     let fill = if lit { theme::accent() } else { theme::with_a(theme::CHROME_TEXT, 0.08) };
-    let ink = if lit { theme::ink_on_accent() } else { theme::CHROME_TEXT };
+    let ink = if lit { theme::ink_on_accent() } else if current { theme::accent() } else { theme::CHROME_TEXT };
     p.rect(frame, frame.w * 0.5, fill, fill, 0.0);
     let isz = 26.0f32;
     crate::ui::icons::draw(

@@ -279,7 +279,7 @@ fn the_servers_page_keeps_the_shared_bar_and_its_back_disc_pops() {
     step(&mut s, ScreenEvent::Mount, None);
     assert_eq!(Screen::<InnerHost>::chrome_override(&s), None, "root keeps the shared bar");
     assert!(Screen::<InnerHost>::strip_reachable(&s), "root's bar is reachable");
-    assert!(!Screen::<InnerHost>::wants_back_mark(&s), "root has no Back mark");
+    assert!(Screen::<InnerHost>::wants_back_mark(&s), "root's Back returns to the page underneath");
 
     forwarded(&mut s, Fx::Nav(NavOp::Push(SettingsPage::Servers)));
     assert_eq!(s.inner.depth(), 2);
@@ -297,5 +297,8 @@ fn the_servers_page_keeps_the_shared_bar_and_its_back_disc_pops() {
     step(&mut s, ScreenEvent::Activate(crate::ui::dispatch::LIBRARY_BACK_KEY), None);
     assert_eq!(s.inner.depth(), 1, "the bar's Back mark popped the inner stack");
     assert_eq!(name(&s), word::SETTINGS, "and landed back on the Settings root");
-    assert!(!Screen::<InnerHost>::wants_back_mark(&s));
+    assert!(Screen::<InnerHost>::wants_back_mark(&s));
+    let out = step(&mut s, ScreenEvent::Activate(crate::ui::dispatch::LIBRARY_BACK_KEY), None);
+    assert!(out.iter().any(|fx| matches!(fx.fx, Fx::Nav(NavOp::Dismiss(_)))),
+        "on the root it closes Settings, back to the page it was opened from");
 }

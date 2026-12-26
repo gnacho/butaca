@@ -1434,14 +1434,12 @@ impl Rig<AppHost> for Bridge {
         let chrome = self.chrome.read(self.strip.chip_expand_pos());
         self.strip.draw(chrome.labels, p, glass.tab_band_mut());
         let bar_face = glass.tab_face();
-        // The bar's two right-hand action discs — Search and Settings (owner, 2026-12-16:
-        // "buscador junto con ajustes"): the accent plate when focused or when they name the
-        // page that is up (Settings on Ajustes, Search on Buscar).
+        // The bar's right-hand action disc, Search: the accent plate is the focus alone, and on
+        // the Search page itself the resting mark wears the accent, as the current tab does.
         let focus_elem = parts.focus.current.map(|key| key.elem);
-        let search_lit = focus_elem == Some(crate::ui::dispatch::STRIP_BASE + 3)
-            || matches!(arg, AppArg::Search);
+        let search_lit = focus_elem == Some(crate::ui::dispatch::STRIP_BASE + 3);
         crate::ui::widgets::draw_bar_disc(
-            p, search_lit, crate::ui::icons::Icon::Search,
+            p, search_lit, matches!(arg, AppArg::Search), crate::ui::icons::Icon::Search,
             crate::ui::widgets::SEARCH_DISC_FRAME,
         );
         crate::ui::widgets::profile_chip_with(p, chrome.profile, chrome.chip_expand, bar_face);
@@ -3163,6 +3161,15 @@ pub(crate) fn bar_surface_open(d: &Dispatcher<AppHost>) -> bool {
             | crate::ui::containers::modal::Phase::Open)
             && s.entry.arg.chrome() == crate::ui::machine::Chrome::TabBar
     })
+}
+
+/// **Is the shared bar on screen and live this frame, whoever wears it?** Its capsule, scroll and
+/// chip springs belong to the bar, not to the page under it: Settings opened from a film page
+/// wears the bar over a page that has none, and asking that page froze every pill.
+pub(crate) fn steps_shared_bar(d: &Dispatcher<AppHost>) -> bool {
+    use crate::ui::screen::ScreenArg;
+    bar_surface_open(d) || (!host_frozen(d)
+        && d.top_arg().is_some_and(|arg| arg.chrome() == crate::ui::machine::Chrome::TabBar))
 }
 
 /// The host page is REPLACED: the loop skips drawing it.

@@ -1196,6 +1196,11 @@ unsafe fn ingest_sdl_event_with_window(app: &mut App, fr: &mut Frame,
                 my,
                 crate::ui::machine::Tick { ms: app.last_input, dt_us: 0 },
             ));
+            // Derived from the motion itself, so it is not recorded: a replay's motion steps again.
+            let dy = app.ptr.edge_step(my, app.last_input);
+            if dy != 0 {
+                push_wheel(app, dy);
+            }
             return;
         }
         // `Route::Profiles | Route::Search | Route::ItemMenu` are deliberately absent (phases
@@ -1349,24 +1354,7 @@ unsafe fn ingest_sdl_event_with_window(app: &mut App, fr: &mut Frame,
                 // `wheel:0` token — not a step in either direction
                 return;
             }
-            if super::bridge::search_owns_input(&app.pages) {
-                app.inputs.push(crate::ui::machine::InputEvent {
-                    at: crate::ui::machine::Tick { ms: app.last_input, dt_us: 0 },
-                    source: crate::ui::machine::Source::Sdl,
-                    kind: crate::ui::machine::InputKind::Wheel { dy: dy as f32 },
-                });
-            } else if super::bridge::owns_input(&app.pages) {
-                // A tick becomes the DIRECTION KEY it stands for (`bridge::wheel_input`),
-                // rather than a `Wheel` the family's tables would each have to interpret:
-                // one tick is one row, which is what `on_updown(±1)` meant. `RepeatGate`
-                // is deliberately NOT applied — a wheel gesture's ticks are the user's own
-                // cadence and the gate is armed against the remote's 50 ms hardware
-                // repeat, so sharing it would let a held key mute a scroll and vice versa.
-                app.inputs.extend(super::bridge::wheel_input(
-                    dy,
-                    crate::ui::machine::Tick { ms: app.last_input, dt_us: 0 },
-                ));
-            }
+            push_wheel(app, dy);
             // `Route::Search` is deliberately absent here: `search_owns_input()` above
             // already took every wheel tick on this route and returned.
         }
@@ -1390,6 +1378,25 @@ unsafe fn ingest_sdl_event_with_window(app: &mut App, fr: &mut Frame,
         } else {
             crate::textinput::on_event(&app.ev);
         }
+    }
+}
+
+/// One vertical scroll step, for whoever owns the input: the wheel's, or the pointer's at an edge.
+fn push_wheel(app: &mut App, dy: i32) {
+    let at = crate::ui::machine::Tick { ms: app.last_input, dt_us: 0 };
+    if super::bridge::search_owns_input(&app.pages) {
+        app.inputs.push(crate::ui::machine::InputEvent {
+            at,
+            source: crate::ui::machine::Source::Sdl,
+            kind: crate::ui::machine::InputKind::Wheel { dy: dy as f32 },
+        });
+    } else if super::bridge::owns_input(&app.pages) {
+        // A tick becomes the DIRECTION KEY it stands for (`bridge::wheel_input`), rather than a
+        // `Wheel` the family's tables would each have to interpret: one tick is one row.
+        // `RepeatGate` is deliberately NOT applied: a wheel gesture's ticks are the user's own
+        // cadence and the gate is armed against the remote's 50 ms hardware repeat, so sharing it
+        // would let a held key mute a scroll and vice versa.
+        app.inputs.extend(super::bridge::wheel_input(dy, at));
     }
 }
 
@@ -2157,16 +2164,14 @@ pub(crate) unsafe fn update(app: &mut App, fr: &mut Frame) {
                 app.bridge.update_home_chrome(&mut app.pages, &mut app.glass, fr.dt);
             });
             fr.underlay_moving |= moving;
-        } else if (!super::bridge::host_frozen(&app.pages)
-            || super::bridge::bar_surface_open(&app.pages))
-            && crate::ui::screen::ScreenArg::chrome(&app.route()) == crate::ui::machine::Chrome::TabBar
-        {
-            // **Every other page that wears the shared bar** — today the favourites collection,
-            // which is a `Content(Collection)` page rather than a tab of its own. Without an arm
+        } else if super::bridge::steps_shared_bar(&app.pages) {
+            // **Everything else that wears the shared bar**: the favourites collection, which is a
+            // `Content(Collection)` page rather than a tab of its own, and Settings over any page,
+            // including the ones with no bar. Without an arm
             // here the strip's capsule, scroll and chip springs freeze at whatever the page the
             // viewer left had them at: the selection capsule then rests mid-travel on the pill
             // BEFORE the pressed one, which is exactly the "Favoritos leaves Series shaded"
-            // defect. One predicate (`ScreenArg::chrome`) rather than a fourth route name, so a
+            // defect. One predicate (`steps_shared_bar`) rather than a fourth route name, so a
             // page that starts wearing the bar cannot be forgotten the same way.
             let (_, moving) = crate::ui::idle::scoped_motion(|| {
                 app.bridge.update_home_chrome(&mut app.pages, &mut app.glass, fr.dt);

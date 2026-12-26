@@ -113,6 +113,12 @@ pub(crate) const CHIP_KEY_INK: [f32; 4] = theme::TEXT_SECONDARY;
 pub(crate) const FACTS_INK: [f32; 4] = theme::TEXT_SECONDARY;
 pub(crate) const COMPACT_TITLE_BOT: f32 = MARGIN_Y + theme::logo::COMPACT_H_MAX;
 pub(crate) const TOP_MARGIN: f32 = COMPACT_TITLE_BOT + 26.0;
+/// The pinned title's box: the header discs' own row, centred on the screen and clear of the discs
+/// on both sides, so the title sits level with Back.
+pub(crate) const COMPACT_TITLE: Rect = {
+    let half = SEARCH_DISC.x - HEADER_CLOCK_GAP - super::consts::SCR_W * 0.5;
+    Rect::new(super::consts::SCR_W * 0.5 - half, BACK_DISC.y, half * 2.0, BACK_DISC.h)
+};
 
 
 /// Top-left anchor for the hero logo while a trailer plays in the background — independent of
