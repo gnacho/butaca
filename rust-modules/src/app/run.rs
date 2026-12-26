@@ -833,6 +833,8 @@ unsafe fn ingest_sdl_event_with_window(app: &mut App, fr: &mut Frame,
             // Reacquire only on DID foreground, before playback restoration and rendering.
             restore_window(app.win);
             crate::ui::idle::invalidate();
+            // Before the parked session reloads: a timer that ran out in standby must not restart it.
+            sleep_timer_tick(app);
             let activation = drive_foreground(
                 &mut app.player.lifecycle,
                 &mut app.player.session,
@@ -1407,10 +1409,62 @@ fn playback_may_run(app: &App) -> bool {
     app.window_activity.allow_present(true) && !app.player.lifecycle.awaiting_load()
 }
 
+/// What the sleep timer asks for on this tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SleepStep {
+    Wait,
+    /// The player is gone without `exit_player` (a sign-out, a profile switch): forget the timer.
+    Forget,
+    Leave,
+}
+
+fn sleep_step(timer: crate::route::SleepTimer, player_up: bool, now_ms: u64) -> SleepStep {
+    if timer == crate::route::SleepTimer::OFF {
+        SleepStep::Wait
+    } else if !player_up {
+        SleepStep::Forget
+    } else if timer.due(now_ms) {
+        SleepStep::Leave
+    } else {
+        SleepStep::Wait
+    }
+}
+
+/// Leave the player once the sleep timer is due, exactly as Stop does. Not gated on
+/// [`playback_may_run`]: a session parked by an app switch ends too, instead of reloading at the
+/// next foreground. Answers whether it left.
+fn sleep_timer_tick(app: &mut App) -> bool {
+    if app.player.session.sleep == crate::route::SleepTimer::OFF {
+        return false;
+    }
+    let player_up = super::bridge::player(&app.pages).is_some();
+    match sleep_step(app.player.session.sleep, player_up, clock::uptime_ms()) {
+        SleepStep::Wait => false,
+        SleepStep::Forget => {
+            app.player.session.sleep = crate::route::SleepTimer::OFF;
+            false
+        }
+        SleepStep::Leave => {
+            log("sleep timer: due, leaving the player");
+            // A parked session has no engine left to report where it stopped.
+            if let Some(ns) = app.player.lifecycle.parked_at() {
+                crate::player::report_parked_stop(&mut app.player.session, ns);
+            }
+            app.player.lifecycle.replace_with_new_playback(); // nothing is left to reload
+            exit_player(&mut app.player.session, &mut app.adapters.player, &mut app.refresh_hubs_at, &mut app.pages);
+            true
+        }
+    }
+}
+
 /// The playback side of an iteration before the tick: the engine pump, the foreground load
 /// poll, the reporter, EOS / Up Next, the hub refresh, the held key, the scrubber and the paused
 /// seek — everything that reads `fr.now` and no `dt`.
 pub(crate) unsafe fn playback_tick(app: &mut App, fr: &mut Frame) {
+        // Before every automatic hand-off: when the time is up nothing is started or asked.
+        if sleep_timer_tick(app) {
+            return;
+        }
         if playback_may_run(app) {
             if is_started() {
                 crate::player::pump(&mut app.player.session, &mut app.adapters.player, fr.now);
@@ -3047,4 +3101,22 @@ unsafe fn controlled_key_input(app: &mut App, event: crate::ui::machine::InputEv
         }
     }
     app.inputs.push(event);
+}
+
+#[cfg(test)]
+mod sleep_timer_tests {
+    use super::{sleep_step, SleepStep};
+    use crate::route::{SleepChoice, SleepTimer};
+
+    #[test]
+    fn the_timer_leaves_when_due_and_is_forgotten_with_the_player() {
+        let t = SleepTimer::start(SleepChoice::Minutes(15), 0);
+        assert_eq!(sleep_step(t, true, 15 * 60_000 - 1), SleepStep::Wait);
+        assert_eq!(sleep_step(t, true, 15 * 60_000), SleepStep::Leave);
+        assert_eq!(sleep_step(t, false, 0), SleepStep::Forget);
+        assert_eq!(sleep_step(t, false, u64::MAX), SleepStep::Forget);
+        let end = SleepTimer::start(SleepChoice::EndOfVideo, 0);
+        assert_eq!(sleep_step(end, true, u64::MAX), SleepStep::Wait);
+        assert_eq!(sleep_step(SleepTimer::OFF, false, u64::MAX), SleepStep::Wait);
+    }
 }

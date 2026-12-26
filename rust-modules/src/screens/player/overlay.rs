@@ -93,6 +93,9 @@ pub(crate) enum OverlayKind {
     /// download is a server-side request with its own phases and does not belong in the picker's
     /// row set. Offered only on the signed-in Jellyfin server.
     Subtitles,
+    /// The sleep timer's choices (`ui/more_menu.rs`): the quality menu's Sleep timer row hands off
+    /// here the way the Subtitles panel's rows do.
+    Sleep,
 }
 
 impl OverlayKind {
@@ -101,13 +104,14 @@ impl OverlayKind {
     /// navigation tests), so a new kind is added here once rather than to each of them.
     /// `every_kind_is_listed_once` fails to compile when a variant is added and not listed.
     #[cfg(test)]
-    pub(crate) const ALL: [OverlayKind; 6] = [
+    pub(crate) const ALL: [OverlayKind; 7] = [
         OverlayKind::Tracks { tab: 0 },
         OverlayKind::Info,
         OverlayKind::Chapters,
         OverlayKind::More { quality: false },
         OverlayKind::Timing,
         OverlayKind::Subtitles,
+        OverlayKind::Sleep,
     ];
 
     /// The heartbeat's `overlay=` word. These spellings are the ones `tests/manifest.json`'s
@@ -132,6 +136,7 @@ impl OverlayKind {
             OverlayKind::More { .. } => 3,
             OverlayKind::Timing => 4,
             OverlayKind::Subtitles => 5,
+            OverlayKind::Sleep => 6,
         }
     }
 
@@ -143,6 +148,7 @@ impl OverlayKind {
             OverlayKind::More { .. } => "more",
             OverlayKind::Timing => "timing",
             OverlayKind::Subtitles => "subtitles",
+            OverlayKind::Sleep => "sleep",
         }
     }
 
@@ -159,7 +165,8 @@ impl OverlayKind {
             | OverlayKind::Info
             | OverlayKind::Chapters
             | OverlayKind::More { .. }
-            | OverlayKind::Subtitles => HudPolicy::Lifted,
+            | OverlayKind::Subtitles
+            | OverlayKind::Sleep => HudPolicy::Lifted,
         }
     }
 
@@ -173,13 +180,13 @@ impl OverlayKind {
 
     /// **Does this panel stay up over the terminal failure read-out?**
     ///
-    /// Only the `…` popover, and the reason is the read-out's own escape: OK on a failed playback
-    /// opens the shared quality ladder, so that panel must remain visible and drivable over the
-    /// black failure ground. The other three are stale content about a stream that is not playing
+    /// Only the `…` popover and the sleep panel it opens, and the reason is the read-out's own
+    /// escape: OK on a failed playback opens the shared quality ladder, so that panel must remain
+    /// visible and drivable over the black failure ground. The other three are stale content about a stream that is not playing
     /// and are gone with the transport — the same rule `app/run.rs`'s `panels` guard applied when
     /// they were routes.
     pub(crate) fn survives_failure(self) -> bool {
-        matches!(self, OverlayKind::More { .. })
+        matches!(self, OverlayKind::More { .. } | OverlayKind::Sleep)
     }
 
     /// **Does this panel swallow a TRANSPORT key rather than letting it reach the toggle?**
@@ -189,7 +196,7 @@ impl OverlayKind {
     /// deliberately excluded from that exception — it was reported and reproduced against
     /// Info/Chapters/Tracks, and its own arm never consulted the predicate at all.
     pub(crate) fn swallows_transport(self) -> bool {
-        matches!(self, OverlayKind::More { .. })
+        matches!(self, OverlayKind::More { .. } | OverlayKind::Sleep)
     }
 }
 
@@ -211,7 +218,7 @@ impl LogicalState for PlayerOverlayArg {
             OverlayKind::More { quality } => {
                 c.bool(quality);
             }
-            OverlayKind::Info | OverlayKind::Chapters | OverlayKind::Timing | OverlayKind::Subtitles => {}
+            OverlayKind::Info | OverlayKind::Chapters | OverlayKind::Timing | OverlayKind::Subtitles | OverlayKind::Sleep => {}
         }
     }
     fn probe(&self, out: &mut String) {
@@ -306,6 +313,7 @@ impl PlayerOverlayScreen {
             OverlayKind::More { quality: true } => {
                 Panel::More(crate::ui::more_menu::MoreMenuState::new_quality(ps))
             }
+            OverlayKind::Sleep => Panel::More(crate::ui::more_menu::MoreMenuState::new_sleep(ps)),
             OverlayKind::Timing => {
                 let (lo, hi) = crate::player::subtitle_offset_range_ms();
                 Panel::Timing(TimingCapsule::new(crate::player::subtitle_offset_ms(), lo, hi))
@@ -499,7 +507,10 @@ impl PlayerOverlayScreen {
             Panel::More(p) => {
                 let action = p.on_ok();
                 self.dismiss(fx);
-                Self::ask(fx, PlayerReq::More(action));
+                Self::ask(fx, match action {
+                    crate::ui::more_menu::Action::OpenSleep => PlayerReq::OpenOverlay(OverlayKind::Sleep),
+                    action => PlayerReq::More(action),
+                });
                 self.closing(fx);
             }
             Panel::Info(p) => {

@@ -338,6 +338,8 @@ pub(crate) struct PlaybackSession {
     /// that failed). Installed by [`apply_plan`]; [`request_play`] retires it the moment a new item
     /// resolves. Read through [`up_next`], which lends a `&'static`.
     up_next: Option<UpNext>,
+    /// The viewer's sleep timer. It outlives the item: only leaving the player turns it off.
+    pub(crate) sleep: super::SleepTimer,
     /// **This frame's millisecond stamp, mirrored from [`crate::player::machine::Player::now_ms`]**
     /// (spec §4.1), whose `set_now` is its ONLY writer — the loop calls it once per iteration from
     /// the same `fr.now` every other phase of the frame reads.
@@ -426,6 +428,7 @@ impl PlaybackSession {
         title: [0; 128],
         ctxline: [0; 96],
         up_next: None,
+        sleep: super::SleepTimer::OFF,
         now_ms: 0,
         preview: false,
         resolved_as_preview: false,
@@ -492,6 +495,7 @@ impl PlaybackSession {
             title,
             ctxline,
             up_next,
+            sleep,
             now_ms,
             preview: _,
             resolved_as_preview,
@@ -539,6 +543,7 @@ impl PlaybackSession {
             title: *title,
             ctxline: *ctxline,
             up_next: up_next.clone(),
+            sleep: *sleep,
             now_ms: *now_ms,
             // A screen copy is not the live preview. The loop reads the real session.
             preview: false,
@@ -4901,6 +4906,15 @@ pub(crate) fn up_next_policy() -> crate::server::session::UpNextPolicy {
 pub(crate) fn up_next_auto_advances() -> bool {
     matches!(up_next_policy(), crate::server::session::UpNextPolicy::Auto)
 }
+/// Does the end of the item `ps` plays start the next one by itself? Never while the sleep timer is
+/// set to the end of the video.
+pub(crate) fn goes_on_by_itself(ps: &PlaybackSession) -> bool {
+    up_next_auto_advances() && ps.sleep.choice() != super::SleepChoice::EndOfVideo
+}
+/// Would "End of current video" stop anything? Only where the end of this item starts another.
+pub(crate) fn sleep_at_end_offered(ps: &PlaybackSession) -> bool {
+    up_next(ps).is_some() && up_next_auto_advances()
+}
 /// Whether the card is offered at all. Reads the policy once so the draw, the hit map and the
 /// countdown cannot disagree within a frame.
 pub(crate) fn up_next_offered() -> bool {
@@ -6213,6 +6227,7 @@ fn apply_plan(ps: &mut PlaybackSession, meta: &mut crate::stores::metadata::Meta
             (plan.vcodec, plan.acodec, plan.src_vcodec, plan.src_acodec)
         };
         let now_ms = s.now_ms;
+        let sleep = s.sleep;
         let preview = request.as_ref().is_some_and(|r| r.preview);
         *s = PlaybackSession {
             direct_play_mode: plan.direct_play_mode,
@@ -6274,6 +6289,7 @@ fn apply_plan(ps: &mut PlaybackSession, meta: &mut crate::stores::metadata::Meta
             title,
             ctxline,
             up_next: plan.up_next,
+            sleep,
             // The frame tick is the MACHINE's, not the plan's: a landing replaces the session's
             // contents and must not rewind the stamp `Player::set_now` wrote this iteration.
             now_ms,

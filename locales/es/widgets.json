@@ -74,6 +74,8 @@
   "widgets.menu.diagnostics": "Enviar diagnósticos",
   "widgets.menu.options": "Opciones",
   "widgets.menu.quality": "Calidad",
+  "widgets.menu.sleep_timer": "Temporizador",
+  "widgets.menu.sleep_timer.end": "Fin del vídeo actual",
   "widgets.menu.stats": "Estadísticas",
   "widgets.next.still_watching": "¿Sigues viendo? · {episode}",
   "widgets.next.caption": "A continuación · {episode}",
