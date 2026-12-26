@@ -79,6 +79,25 @@ fn set_state(s: super::shared::PlaybackState) {
     SHARED.pb_state.store(s as u8, Relaxed);
 }
 
+/// End the playback on the failure read-out. A seek still resolving is abandoned with it: nothing
+/// will ever land it, and `player::state` ranks Seeking above the stored Error, so leaving the flag
+/// up shows an endless spinner with no message and no Retry (issue #704).
+fn set_terminal_error() {
+    super::abandon_seek();
+    set_state(super::shared::PlaybackState::Error);
+}
+
+/// Whether the stuck-seek watchdog has run out. A viewer's pause accepted after the seek holds the
+/// first post-seek keyframe in the queue, so not re-anchoring is no evidence of a lost reopen: the
+/// budget restarts until feeding is allowed again (issue #703). A paused seek has its own feed
+/// override and is still watched.
+fn seek_watchdog_expired(armed_at: &mut u32, now: u32, budget_ms: u32, feed_allowed: bool) -> bool {
+    if !feed_allowed {
+        *armed_at = now;
+    }
+    now.wrapping_sub(*armed_at) > budget_ms
+}
+
 /// How many seek requests this pump seek MERGED — i.e. requests that arrived while an earlier
 /// seek was still resolving and so never got a seek of their own. Reset as it's read, so each
 /// logged seek reports only the requests it consumed.
@@ -548,7 +567,7 @@ pub(crate) fn recover_failed_foreground_original(ps: &mut crate::route::Playback
             return ForegroundOriginalRecovery::NotOriginal;
         }
         OriginalRollbackPreparation::RebaseFailed => {
-            set_state(super::shared::PlaybackState::Error);
+            set_terminal_error();
             return ForegroundOriginalRecovery::Terminal;
         }
         OriginalRollbackPreparation::Prepared(rollback) => rollback,
@@ -559,7 +578,7 @@ pub(crate) fn recover_failed_foreground_original(ps: &mut crate::route::Playback
         }
         super::engine::BufferfeedStartOutcome::Failed => ForegroundOriginalRecovery::RetryPrepared,
         super::engine::BufferfeedStartOutcome::AlreadyRunning => {
-            set_state(super::shared::PlaybackState::Error);
+            set_terminal_error();
             ForegroundOriginalRecovery::Terminal
         }
     }
@@ -725,7 +744,7 @@ fn settle_reload(outcome: super::engine::ReloadOutcome, operation: &str) -> bool
     super::log(&format!(
         "route transition: {operation} failed synchronously ({outcome:?})",
     ));
-    set_state(super::shared::PlaybackState::Error);
+    set_terminal_error();
     false
 }
 
@@ -749,7 +768,7 @@ fn start_original_trial_reload(
         "abr: Original trial could not start ({outcome:?}); taking explicit rollback edge",
     ));
     let Some(rollback) = recover_from_failed_original(ps) else {
-        set_state(super::shared::PlaybackState::Error);
+        set_terminal_error();
         return false;
     };
     let restored = super::engine::reload_transcode(ps, pa, rollback.offset_ns);
@@ -757,7 +776,7 @@ fn start_original_trial_reload(
         true
     } else {
         super::log(&format!("abr: HLS rollback could not start ({restored:?})",));
-        set_state(super::shared::PlaybackState::Error);
+        set_terminal_error();
         false
     }
 }
@@ -926,7 +945,7 @@ pub(crate) fn pump(ps: &mut crate::route::PlaybackSession, pa: &mut super::adapt
             return;
         }
         crate::route::fail_current_engine();
-        set_state(PlaybackState::Error);
+        set_terminal_error();
         return;
     }
     // wait for the media-thread ctor
@@ -984,7 +1003,7 @@ pub(crate) fn pump(ps: &mut crate::route::PlaybackSession, pa: &mut super::adapt
             return;
         }
         crate::route::fail_current_engine();
-        set_state(PlaybackState::Error);
+        set_terminal_error();
         return;
     }
     if SHARED.demux_failed.load(Acquire) && SHARED.frames.load(Relaxed) == 0 {
@@ -1001,7 +1020,7 @@ pub(crate) fn pump(ps: &mut crate::route::PlaybackSession, pa: &mut super::adapt
             return;
         }
         crate::route::fail_current_engine();
-        set_state(PlaybackState::Error);
+        set_terminal_error();
         return;
     }
     let stream = matches!(eng.source, Source::Stream);
@@ -1239,7 +1258,10 @@ pub(crate) fn pump(ps: &mut crate::route::PlaybackSession, pa: &mut super::adapt
         return;
     }
     const SEEK_STUCK_MS: u32 = 1200;
-    if eng.flushed && eng.rebase_pending && now.wrapping_sub(eng.seek_armed_at) > SEEK_STUCK_MS {
+    if eng.flushed
+        && eng.rebase_pending
+        && seek_watchdog_expired(&mut eng.seek_armed_at, now, SEEK_STUCK_MS, TX.feed_allowed())
+    {
         // Adopt the NEWEST coalesced target if later taps landed while this seek was resolving
         // (TX.seek_to_ns holds the latest request): retrying/reloading at the original armed
         // target would land where the user already tapped away from, then seek AGAIN.
@@ -2119,6 +2141,37 @@ pub(crate) fn seek_mode(f: SeekFacts) -> Option<SeekMode> {
     } else {
         SeekMode::Reload
     })
+}
+
+#[cfg(test)]
+mod seek_failure_tests {
+    use super::{seek_watchdog_expired, set_terminal_error, SHARED};
+    use std::sync::atomic::Ordering::Relaxed;
+
+    /// Issue #703: seek, then pause at once. Nothing can be fed, so nothing can re-anchor.
+    #[test]
+    fn a_viewer_pause_does_not_spend_the_seek_watchdog() {
+        let mut armed = 1_000;
+        assert!(!seek_watchdog_expired(&mut armed, 1_100, 1_200, false));
+        assert!(!seek_watchdog_expired(&mut armed, 60_000, 1_200, false));
+        // Resume gets the whole budget, and a reopen that really was lost is still caught.
+        assert!(!seek_watchdog_expired(&mut armed, 61_200, 1_200, true));
+        assert!(seek_watchdog_expired(&mut armed, 61_201, 1_200, true));
+    }
+
+    /// Issue #704: the source dies while the seek is resolving.
+    #[test]
+    fn a_terminal_failure_during_a_seek_shows_the_error_and_not_the_spinner() {
+        let _guard = crate::testlock::serial();
+        let ps = crate::route::PlaybackSession::IDLE;
+        let was = SHARED.pb_state.load(Relaxed);
+        crate::player::request_seek(40_000_000_000);
+        set_terminal_error();
+        assert_eq!(crate::player::state(&ps), crate::player::PlaybackState::Error);
+        assert_eq!(crate::player::seek_display_ns(), -1);
+        crate::player::TX.reset();
+        SHARED.pb_state.store(was, Relaxed);
+    }
 }
 
 #[cfg(test)]
