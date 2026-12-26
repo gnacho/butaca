@@ -3142,6 +3142,21 @@ pub(crate) fn owns_input(d: &Dispatcher<AppHost>) -> bool {
     d.surface_up() || d.owns_input()
 }
 
+/// Whether the input owner's focus stands on a CARD, page or surface alike: what a held direction
+/// may speed up over (`RepeatGate::held`). The shared bar is nobody's card.
+pub(crate) fn focus_on_card(d: &Dispatcher<AppHost>, rig: &Bridge) -> bool {
+    let Some(owner @ InputOwner::Entry(entry)) = d.nav.input_owner() else { return false };
+    let Some(instance) = d.nav.entry(entry).and_then(|e| e.inst.as_ref()) else { return false };
+    let focus = d.focus();
+    let parts = CxParts { tick: Tick::default(), press: Default::default(),
+        focus: crate::ui::machine::FocusRead { current: focus, ..Default::default() }, owner };
+    let cx = parts.cx::<AppHost>(rig.views(), &rig.measure);
+    let Some(group) = focus.and_then(|f| instance.screen.group_of(&f.elem, &cx)) else { return false };
+    let mut groups = Vec::new();
+    instance.screen.groups(&cx, &mut groups);
+    groups.iter().any(|g| g.id == group && g.elem == crate::ui::screen::ElemKind::Card)
+}
+
 /// The host page under the surfaces is FROZEN (§8.3): the loop skips its update.
 pub(crate) fn host_frozen(d: &Dispatcher<AppHost>) -> bool {
     d.host_policy().0 == HostUpdate::Frozen
