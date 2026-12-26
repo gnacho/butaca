@@ -1417,19 +1417,41 @@ pub(crate) fn alert_index(elem: u32) -> Option<usize> {
 pub(crate) struct RepeatGate {
     /// The tick of the last step this gate admitted; `None` before the first one.
     pub(crate) last: Option<u32>,
+    /// Steps [`Self::held`] has admitted in this hold while on cards.
+    run: u32,
 }
 impl RepeatGate {
     /// Minimum time between two repeat-driven steps this gate allows. Slower than the discrete
     /// focus-list repeat (110ms, [`PANEL_REPEAT_MS`]) on purpose — a home-grid card is a glance, a
     /// settings row or a line of reading text is not.
     pub(crate) const STEP_MS: u32 = 160;
-    pub(crate) const IDLE: RepeatGate = RepeatGate { last: None };
-    /// True at most once per [`Self::STEP_MS`]; always true the first call, or after a gap at
-    /// least that long (which is also what makes a long-idle gate behave like a fresh one).
-    pub(crate) fn ready(&mut self, now: u32) -> bool {
-        self.ready_every(now, Self::STEP_MS)
+    pub(crate) const IDLE: RepeatGate = RepeatGate { last: None, run: 0 };
+    /// The step a held direction speeds up to over CARDS. The remote repeats every ~50 ms, so this
+    /// admits every second repeat with room for jitter, where [`Self::STEP_MS`] admits every fourth.
+    pub(crate) const FAST_STEP_MS: u32 = 90;
+    /// Steps a hold takes at [`Self::STEP_MS`] before it speeds up: a short hold still lands where
+    /// it was aimed.
+    pub(crate) const FAST_AFTER: u32 = 4;
+    /// One repeat of a held direction. Only over cards does a long hold speed up: a poster is a
+    /// glance, a settings row or a page of text is not. Leaving the cards starts the count again.
+    pub(crate) fn held(&mut self, now: u32, on_cards: bool) -> bool {
+        if !on_cards {
+            self.run = 0;
+        }
+        let step = if self.run >= Self::FAST_AFTER { Self::FAST_STEP_MS } else { Self::STEP_MS };
+        let due = self.ready_every(now, step);
+        if due && on_cards {
+            self.run += 1;
+        }
+        due
     }
-    /// The same gate at a caller-chosen cadence. The player's overlay surfaces take
+    /// A fresh press: the next hold starts slow.
+    pub(crate) fn fresh_press(&mut self) {
+        self.run = 0;
+    }
+    /// True at most once per `step_ms`; always true the first call, or after a gap at least that
+    /// long (which is also what makes a long-idle gate behave like a fresh one).
+    /// The player's overlay surfaces take
     /// [`PANEL_REPEAT_MS`] through this, which is what preserves the exact hold-to-move feel the
     /// loop's own client-side repeat timer gave them before phase 9 moved their input onto the
     /// dispatcher: the remote streams `Edge::Repeat` at roughly 50 ms, and a list walked at that
@@ -1475,11 +1497,34 @@ mod repeat_gate_tests {
     #[test]
     fn a_gate_admits_the_first_step_then_holds_the_cadence() {
         let mut gate = RepeatGate::IDLE;
-        assert!(gate.ready(1_000), "nothing has fired yet");
-        assert!(!gate.ready(1_050), "too soon");
-        assert!(!gate.ready(1_159), "still short of the step");
-        assert!(gate.ready(1_160), "exactly one step later");
-        assert!(!gate.ready(1_161));
+        assert!(gate.held(1_000, false), "nothing has fired yet");
+        assert!(!gate.held(1_050, false), "too soon");
+        assert!(!gate.held(1_159, false), "still short of the step");
+        assert!(gate.held(1_160, false), "exactly one step later");
+        assert!(!gate.held(1_161, false));
+    }
+
+    /// Steps admitted from the remote's own 50 ms repeats over `ms` of holding.
+    fn walked(gate: &mut RepeatGate, from: u32, ms: u32, on_cards: bool) -> usize {
+        (0..ms / 50).filter(|i| gate.held(from + i * 50, on_cards)).count()
+    }
+
+    #[test]
+    fn a_long_hold_over_cards_speeds_up_and_a_short_one_does_not() {
+        let mut gate = RepeatGate::IDLE;
+        assert_eq!(walked(&mut gate, 1_000, 700, true), 4, "the first steps keep the old cadence");
+        assert_eq!(walked(&mut gate, 1_700, 1_000, true), 10, "then every second repeat steps");
+        gate.fresh_press();
+        assert_eq!(walked(&mut gate, 5_000, 700, true), 4, "a new press starts slow again");
+    }
+
+    #[test]
+    fn a_hold_off_the_cards_never_speeds_up() {
+        let mut gate = RepeatGate::IDLE;
+        assert_eq!(walked(&mut gate, 1_000, 4_000, false), 20);
+        walked(&mut gate, 5_000, 2_000, true);
+        assert!(gate.held(8_000, false));
+        assert_eq!(walked(&mut gate, 8_200, 700, true), 4, "leaving the cards ends the run");
     }
 
     /// SDL ticks wrap at 2^32ms; the same arithmetic `HeldKey`'s lost-keyup net and client-side
@@ -1488,9 +1533,9 @@ mod repeat_gate_tests {
     fn the_gate_survives_the_tick_wrap() {
         let mut gate = RepeatGate::IDLE;
         let at = u32::MAX - 50;
-        assert!(gate.ready(at));
-        assert!(!gate.ready(at.wrapping_add(100)));
-        assert!(gate.ready(at.wrapping_add(160)));
+        assert!(gate.held(at, false));
+        assert!(!gate.held(at.wrapping_add(100), false));
+        assert!(gate.held(at.wrapping_add(160), false));
     }
 
     /// The player panels' own cadence, and the reason `ready_every` exists: the remote's ~50 ms
