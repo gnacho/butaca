@@ -1413,6 +1413,11 @@ pub(crate) unsafe fn playback_tick(app: &mut App, fr: &mut Frame) {
         if playback_may_run(app) {
             if is_started() {
                 crate::player::pump(&mut app.player.session, &mut app.adapters.player, fr.now);
+                super::playback::rescue_refused_file(
+                    &mut app.player.session,
+                    &mut app.adapters.player,
+                    app.bridge.metadata_mut(),
+                );
             }
             // Outside `is_started`: a refused preview landing or a stale machine has no engine,
             // and is exactly what must still be settled back to Idle.

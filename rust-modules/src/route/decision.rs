@@ -55,6 +55,8 @@ struct RetryContext {
     /// rescue ([`retry_current_play`]) of a playback that was enhanced: an enhanced `start.mkv`
     /// that failed to open is the one failure a plain retry would repeat verbatim.
     suppress_enhancement: bool,
+    /// The television refused the file: resolve it as a re-encode ([`ResolveEnv::reencode`]).
+    reencode: bool,
 }
 
 fn retry_start_tracks(retry: &RetryContext) -> StartTracks {
@@ -4354,6 +4356,7 @@ fn jellyfin_transcode_seek(
         &msid,
         chosen_audio_index(ps),
         None, // the client draws every subtitle itself (`player::sidecar`), so none is named
+        ps.cur_contract.no_video_copy,
     );
     let Ok(info) = c.playback_info(rk, &msid, &body) else {
         reject_preparation();
@@ -5437,6 +5440,7 @@ impl ResolveEnv {
             media_source_id: None,
             quality: quality(),
             direct_play_mode: direct_play_mode(),
+            reencode: false,
             src_kbps: resolve_src_kbps(meta.current(), sid, rk),
             omit_queue_continuous: false,
             preview: false,
@@ -5817,6 +5821,7 @@ fn request_play_inner(
         // retry is the SAME item: override the fresh defaults with the selection captured before
         // that reset so a rescue does not silently turn subtitles/audio back to server default.
         env.direct_play_mode = retry.direct_play_mode;
+        env.reencode = retry.reencode;
         env.start_tracks = retry_start_tracks(&retry);
         env.audio_sid = retry.audio_sid;
         env.sub_sid = retry.sub_sid;
@@ -5920,6 +5925,7 @@ fn current_retry_context(ps: &PlaybackSession, resume_ns: i64) -> RetryContext {
         sub_offset_ms: crate::player::subtitle_offset_ms(),
         direct_play_mode: ps.direct_play_mode,
         suppress_enhancement: false,
+        reencode: false,
     }
 }
 
@@ -5958,6 +5964,19 @@ pub(crate) fn retry_current_play(
         quality(),
     ));
     request_play_inner(ps, meta, request, None, Some(retry_context_with(ps, resume_ns, direct_play)), true)
+}
+
+/// Resolve the current item again as a server re-encode, because the television refused the file.
+pub(crate) fn retry_as_conversion(
+    ps: &mut PlaybackSession,
+    meta: &mut crate::stores::metadata::MetadataStore,
+    resume_ns: i64,
+) -> bool {
+    let Some(request) = ps.request.clone() else {
+        return false;
+    };
+    let retry = RetryContext { reencode: true, ..rescue_retry_context(ps, resume_ns) };
+    request_play_inner(ps, meta, request, None, Some(retry), true)
 }
 
 /// [`rescue_retry_context`] with the failed attempt's Direct Play mode optionally replaced — the
@@ -6404,6 +6423,7 @@ fn jellyfin_retranscode_as(
         &msid,
         chosen_audio_index(ps),
         None, // the client draws every subtitle itself (`player::sidecar`), so none is named
+        ps.cur_contract.no_video_copy,
     );
     let info = c.playback_info(&rk, &msid, &body).ok()?;
     if let Some(code) = info.error_code.as_deref() {

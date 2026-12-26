@@ -168,6 +168,25 @@ pub(crate) fn retry_failed_playback(
     }
 }
 
+/// The television refused the file before its first picture: let the server convert it, once, instead
+/// of showing a failure that Retry would only repeat (#702). See `player::conversion_may_rescue`.
+pub(crate) fn rescue_refused_file(
+    ps: &mut crate::route::PlaybackSession,
+    pa: &mut crate::player::adapter::PlayerAdapter,
+    meta: &mut crate::stores::metadata::MetadataStore,
+) {
+    if !crate::player::conversion_may_rescue(ps) {
+        return;
+    }
+    log("player: the TV refused the file before its first picture, asking the server to convert it");
+    let resume_ns = intended_pos(ps)
+        .max(crate::route::unpresented_resume_ns(ps))
+        .max(0);
+    crate::player::stop_bufferfeed(ps, pa);
+    crate::route::retry_as_conversion(ps, meta, resume_ns);
+    crate::ui::idle::invalidate();
+}
+
 /// **The failure read-out's fix for Force Direct Play** — `FailureAction::PlayAutomatically`.
 ///
 /// A PERSISTENT switch, deliberately, not a one-shot: Force is what made this play fail, and it
