@@ -5439,8 +5439,7 @@ pub(crate) const STRIP_PAD: f32 = 26.0;
 pub(crate) const STRIP_GAP: f32 = theme::space::SM;
 /// …and the wide rung, for a strip whose pills carry PHRASES rather than words.
 ///
-/// Owner call from the panel, on the Library's library row and the Filmography route's department
-/// filter together. The padding is a property of the pill and never changes; the air between two
+/// Owner call from the panel, on the Library's library row. The padding is a property of the pill and never changes; the air between two
 /// of them is a property of the ROW, and at `SM` two adjacent plates carrying several words each
 /// read as one long run with a seam in it rather than as two controls. The season strip keeps
 /// [`STRIP_GAP`]: "Season 3" is a word and a number, and it separates cleanly at the tight rung.
@@ -5479,10 +5478,10 @@ pub(crate) fn strip_span(lays: &[StripLay], i: usize, h: f32) -> Option<(f32, f3
 
 /// **Draw a whole strip — both capsules, then every on-screen pill — through ONE scroll offset.**
 ///
-/// This is the one draw path every [`TabStrip`] consumer uses (the detail page's season tabs, the
-/// Filmography department filter and the Library's library row), because the capsules and the pills
-/// are two halves of one picture and must never be placed by two offsets. The Filmography route
-/// drew them with two: its pills were laid out already scrolled while its capsules were drawn in
+/// This is the one draw path every [`TabStrip`] consumer uses (the detail page's season tabs and
+/// the Library's library row), because the capsules and the pills
+/// are two halves of one picture and must never be placed by two offsets. A retired
+/// route drew them with two: its pills were laid out already scrolled while its capsules were drawn in
 /// content space through an UN-translated painter, so the moment the row scrolled the focus plate
 /// slid off its own label by exactly the scroll (issue 14). Here the translate is applied once and
 /// both halves are drawn through it.

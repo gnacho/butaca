@@ -182,7 +182,7 @@ where
         // one it does not have, and a page that has mounted but not LANDED yet has no group at all
         // on purpose: its rows arrive async and the page seats its own first landing. A crumb group
         // that is always non-empty would silently take that seat and report a `By::Restore` move
-        // the page never asked for - the 12-filmography-detail-return anchor caught exactly that on
+        // the page never asked for - the 12-person-detail-return anchor caught exactly that on
         // Detail's mount. So the crumb joins the model only while the page has something of its own
         // to stand on, which is also the only state in which the arrows have a stop to leave.
         let back = self.back_rect_in(&out[page_from..]);
@@ -3565,7 +3565,7 @@ mod edge_back_tests {
     /// engine's last-resort fallback takes the first non-empty group when a page names one it does
     /// not have - so a crumb that joined the model here would take a seat the page's own landing
     /// was going to claim and report a `By::Restore` move nobody asked for. The
-    /// 12-filmography-detail-return anchor caught it on Detail's mount; this pins it.
+    /// 12-person-detail-return anchor caught it on Detail's mount; this pins it.
     #[test]
     fn a_page_with_nothing_of_its_own_contributes_no_crumb_group() {
         let _guard = crate::testlock::serial();

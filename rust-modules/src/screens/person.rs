@@ -69,7 +69,7 @@ enum Located {
 }
 
 // -------------------------------------------------------------------------------------------
-// geometry constants — the shared person header, biography and compact Filmography action
+// geometry constants — the shared person header, biography
 // -------------------------------------------------------------------------------------------
 
 /// The portrait's HEIGHT. 320 until the header moved below Back (#629): at 264 the first shelf
@@ -387,7 +387,7 @@ impl<H: ContentLike> Focusable<H> for OffsetShelf<'_> {
             kind: GroupKind::Row { wrap: false },
             seat: Seat::Remembered,
             reachable: AxisMask::BOTH,
-            edge: [EdgeRule::Geometric; 4],
+            edge: [EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Stop, EdgeRule::Stop],
             extent: self.extent,
             len: self.keys.len(),
             elem: ElemKind::Card,
@@ -588,7 +588,7 @@ fn person_age(born: &str, died: &str) -> Option<i64> {
 impl PersonScreen {
     pub(crate) const SHAPE: &'static str = "PersonScreen{entry:EntryId,sid:ServerId,key:String,guid:String,name:String,thumb:String,header_marked:bool,return_pending:bool,next_card_elem:u32,card_keys:[{sid:ServerId,rk:String,elem:u32}]}";
 
-    /// Mount a person from the header a cast row (or, later, the Filmography route) handed in —
+    /// Mount a person from the header a cast row handed in —
     /// mirrors `PersonCmd::Open`'s fields exactly. Issues the store command directly; see the
     /// module doc for why an `Enter` (fresh OR restored) does so again rather than assuming the
     /// single-slot store still holds this instance's data.
@@ -662,7 +662,7 @@ impl PersonScreen {
         self.links_c.clear();
         self.covered_ready_c = false;
         let Some(person) = self.person(cx) else { return };
-        self.covered_ready_c = person.credited && !H::person(cx).loading();
+        self.covered_ready_c = !H::person(cx).loading();
         let (kinds, n) = present(person);
         if let Some(&first) = kinds[..n].first().filter(|_| self.header_reachable(person)) {
             self.links_c.push(Link { from: HEADER_GROUP, dir: Dir::Down, to: SHELF_GROUP[first] });
@@ -1763,10 +1763,7 @@ mod tests {
     }
 
     /// Mounts through [`PersonScreen::new`] (which issues the real `PersonCmd::Open`) and then
-    /// seeds the shelves the way a landing does — `install_for_test` ALSO settles `credited =
-    /// true`, which is why every test below that wants a genuinely PENDING entry row reasons about
-    /// [`entry_reachable_of`] directly instead (see that function's own doc for why no test seam
-    /// can force `credited` back to `false` on a live `Person` from outside `crate::person`).
+    /// seeds the shelves the way a landing does.
     fn seed(movies: usize, shows: usize) -> (crate::stores::person::PersonStore, PersonScreen) {
         let mut store = crate::stores::person::PersonStore::default();
         store.run(PersonCmd::Open {
@@ -1804,7 +1801,6 @@ mod tests {
         assert!(!path.exists(), "this test needs an isolated runtime root");
         std::fs::write(&path, "A populated biography whose words must pass through the recorded measurement capability. ".repeat(60)).unwrap();
         let (mut store, mut s) = seed(3, 2);
-        store.install_credits_for_test(&[("Actor", 9)]);
         std::fs::remove_file(path).unwrap();
         assert!(!store.view().current().unwrap().bio.is_empty());
         crate::ui::rec::assert_measured_geometry(|measure| {
@@ -2864,7 +2860,6 @@ mod tests {
     fn back_and_hold_emit_their_content_effects_without_latches() {
         let _serial = crate::testlock::serial();
         let (mut store, mut s) = seed(1, 0);
-        store.install_credits_for_test(&[("Actor", 7)]);
         let measure = FixtureMeasure;
         let mut present = crate::ui::present::Present::new();
         let mut out = Vec::new();
@@ -3050,6 +3045,27 @@ mod tests {
             Focusable::<PersonHost>::neighbour(&s, last, Dir::Right, &context),
             Step::Edge
         ));
+        store.run(PersonCmd::Close);
+    }
+
+    /// A shelf ends where its tiles end, as on Home, Search and Detail: LEFT and RIGHT past either
+    /// end stay put. The show shelf used to hand RIGHT to the wider film shelf above it.
+    #[test]
+    fn a_shelf_stops_at_both_ends_instead_of_jumping_to_the_other_one() {
+        use crate::ui::focus::{FocusEngine, Outcome};
+        let _serial = crate::testlock::serial();
+        let (mut store, s) = seed(3, 1);
+        let measure = FixtureMeasure;
+        let context = cx(&measure, store.view());
+        let show = focus_of(&s, &store, 1, 0);
+        let owner = InputOwner::Entry(show.entry);
+        for dir in [Dir::Left, Dir::Right] {
+            let mut engine: FocusEngine<u32> = FocusEngine::new();
+            engine.set(owner, show, Some(SHELF_GROUP[1]), crate::ui::screen::By::Restore);
+            let moved = engine.move_dir::<PersonHost>(owner, &s, &[], dir, &context);
+            assert!(matches!(moved, Outcome::Nothing), "{dir:?} left the shelf: {moved:?}");
+            assert_eq!(engine.current(owner), Some(show));
+        }
         store.run(PersonCmd::Close);
     }
 

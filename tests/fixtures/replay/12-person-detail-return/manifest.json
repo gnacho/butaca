@@ -18,9 +18,7 @@
     "detail": "57f4111787a224d1ce4a77174eaeb607",
     "detailok": true,
     "detailsec": 1,
-    "filmography": true,
-    "nowan": true,
-    "personcredits": 9
+    "nowan": true
    },
    "entropy": {
     "Seeded": 1
@@ -47,7 +45,7 @@
     "apply_pending": false,
     "authority": {
      "DevJf": {
-      "origin": "http://127.0.0.1:45861",
+      "origin": "http://127.0.0.1:39175",
       "token": "s00000002",
       "user_id": "s00000003",
       "user_name": "s00000004"
@@ -158,17 +156,15 @@
     "butaca-detail",
     "butaca-detailsec",
     "butaca-detailok",
-    "butaca-filmography",
-    "butaca-personcredits",
     "butaca-nowan"
    ],
    "version": 1
   },
-  "hash": 16652172348890972410,
+  "hash": 16914562555450807747,
   "probe": "controlled=home version=1"
  },
  "schema": 3,
- "state_fp": 13135518034671178006,
+ "state_fp": 4681595154773872401,
  "triggers": [
   "butaca-app-init",
   "butaca-rec",
@@ -177,8 +173,6 @@
   "butaca-detail",
   "butaca-detailsec",
   "butaca-detailok",
-  "butaca-filmography",
-  "butaca-personcredits",
   "butaca-nowan"
  ]
 }

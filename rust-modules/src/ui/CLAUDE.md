@@ -395,7 +395,7 @@ information.
 - **Clipping: prefer culling; use a scissor clip only for a hard-bounded panel.** Two spellings
   today. The legacy one is `Painter::clip(rect)` / `clip_clear()` (backed by `gfx::clip_set`/
   `clip_clear`) — **global GL state**, so you MUST pair set/clear inside the same frame (the panels,
-  the document reader, the glass cut in `home`/`library`/`filmography`, the card underline are its
+  the document reader, the glass cut in `home`/`library`, the card underline are its
   users). A screen drawing through a `DrawFrame` uses `f.clip(p, rect)` instead: an RAII scope that
   restores the previous scissor when dropped AND narrows the painter's `clip` cascade value, so a
   `stop` registered inside it is intersected with the visible part (spec §7.6). Do NOT reach for either in

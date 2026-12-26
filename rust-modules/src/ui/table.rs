@@ -266,7 +266,7 @@ const ROW_H_TALL: f32 = 92.0; // a row that carries a detail sub-line (title HEA
 /// [`TableView::tall_rows`].
 ///
 /// It arrived as the height of a row carrying a leading 54x81 POSTER, a slot this widget briefly
-/// grew for `ui::filmography` and no longer has: the canvas retired the chip the next day ("a
+/// grew for a catalog list and no longer has: the canvas retired the chip the next day ("a
 /// poster at that size is a grey rectangle 222 times over") in favour of one large preview beside
 /// the list. The chip went with it rather than being kept as a variant nobody draws — it is not an
 /// answer waiting for its next caller, it is one that was measured and rejected. The taller ROW
@@ -506,7 +506,7 @@ impl TableView {
     /// **Two-line rows at the CATALOG measure (98) rather than the settings one (92).**
     ///
     /// Opt-in per table, because both are right: a settings row is a line of chrome in a panel, and
-    /// a row in a list that IS the screen — `ui::filmography`'s credits — carries a `BODY` title
+    /// a row in a list that IS the screen carries a `BODY` title
     /// over a `CAPTION` sub-line and wants the air. The canvas states 98 for that list and 92 is
     /// what every other table here has always drawn.
     pub fn tall_rows(&mut self, v: bool) {
@@ -1113,7 +1113,7 @@ impl TableView {
     /// The scroll spring's live position, in content coordinates.
     ///
     /// It was `#[cfg(test)]` — the tests are still its main reader, for the reason below — until a
-    /// caller needed to draw a SCROLL RAIL beside the list (`ui::filmography`). A rail is the one
+    /// caller needed to draw a SCROLL RAIL beside the list. A rail is the one
     /// thing outside this widget that has to know where the scroll actually is; everything else it
     /// exposes is about rows.
     ///
