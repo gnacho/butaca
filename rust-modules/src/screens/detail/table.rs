@@ -2,10 +2,10 @@
 //! chips, plus the full-width row of tags.
 //!
 //! Two bands, one grammar (key, then chips) and one rule: **a chip is a link**. The FACTS band sits
-//! in the copy column under the synopsis - director and writers on its first line, genres and
-//! studios on the second - and the TAGS row spans the page under the poster. A director opens the
-//! person page, and a genre, a studio or a tag opens the grid of everything that shares it, by the
-//! server's own id.
+//! in the copy column under the synopsis - director, writers, genres and studios, a row each with
+//! the values in one column (issue #694) - and the TAGS row spans the page under the poster. A
+//! director opens the person page, and a genre, a studio or a tag opens the grid of everything that
+//! shares it, by the server's own id.
 //!
 //! A value the server sent without an id has nowhere to go, so it is drawn and takes no stop: a
 //! control that does nothing is worse than a word.
@@ -24,10 +24,8 @@ const CHIP_PAD_X: f32 = 18.0;
 const CHIP_GAP: f32 = 12.0;
 /// `border-radius: 12px` on a chip.
 const CHIP_RAD: f32 = 12.0;
-/// Between a key and its first chip in the facts band, where the key takes its own width.
+/// Between a key and its first chip: past the band's widest key in the facts, past its own in the tags.
 const FACT_KEY_GAP: f32 = 20.0;
-/// Between two fields sharing a line (`Director` and `Writers`).
-const FACT_FIELD_GAP: f32 = 40.0;
 /// Between two lines of the facts band: the focused chip's ring and zoom have to fit in it.
 const LINE_GAP: f32 = 18.0;
 
@@ -121,8 +119,8 @@ impl Links {
         match dir {
             Dir::Left => stops.get(col.checked_sub(1)?)?.elem,
             Dir::Right => stops.get(col + 1)?.elem,
-            Dir::Up => lines.get(row.checked_sub(1)?)?.nearest(stops[col].rect.cx()),
-            Dir::Down => lines.get(row + 1)?.nearest(stops[col].rect.cx()),
+            Dir::Up => lines.get(row.checked_sub(1)?)?.nearest(stops[col].rect.x),
+            Dir::Down => lines.get(row + 1)?.nearest(stops[col].rect.x),
         }
     }
 
@@ -149,11 +147,13 @@ impl Line {
         self.chips.iter().find_map(|c| c.elem)
     }
 
-    fn nearest(&self, cx: f32) -> Option<u32> {
+    /// By the LEADING edge, which the rows share: by its centre, a long first value would lead to the
+    /// second one of the next row.
+    fn nearest(&self, x: f32) -> Option<u32> {
         self.chips
             .iter()
             .filter(|c| c.elem.is_some())
-            .min_by(|a, b| (a.rect.cx() - cx).abs().total_cmp(&(b.rect.cx() - cx).abs()))
+            .min_by(|a, b| (a.rect.x - x).abs().total_cmp(&(b.rect.x - x).abs()))
             .and_then(|c| c.elem)
     }
 }
@@ -188,52 +188,40 @@ fn facts(d: &Detail, top: f32, measure: &dyn crate::ui::machine::Measure) -> Vec
     let studios = d.studios.iter().take(STUDIOS_MAX).enumerate()
         .map(|(i, s)| (linked(&d.studio_ids, i, STUDIO_ELEM_BASE), s.clone()))
         .collect::<Vec<_>>();
-    let rows = [
-        [(msg::browse_detail_directed_by(), people("Director", DIRECTOR_ELEM_BASE, DIRECTORS_MAX)),
-            (writers, people("Writer", WRITER_ELEM_BASE, WRITERS_MAX))],
-        [(msg::browse_library_genres(), genres), (msg::browse_detail_studios(), studios)],
-    ];
+    let rows: Vec<(CString, Vec<(Option<u32>, String)>, bool)> = [
+        (msg::browse_detail_directed_by(), people("Director", DIRECTOR_ELEM_BASE, DIRECTORS_MAX), true),
+        (writers, people("Writer", WRITER_ELEM_BASE, WRITERS_MAX), true),
+        (msg::browse_library_genres(), genres, true),
+        (msg::browse_detail_studios(), studios, false),
+    ].into_iter()
+        .filter(|(_, values, _)| !values.is_empty())
+        .filter_map(|(key, values, wraps)| Some((CString::new(key).ok()?, values, wraps)))
+        .collect();
+    let key_w = |key: &CString| measure.width(key, theme::size::CAPTION, false);
     let left = crate::ui::detail_layout::HERO_TEXT_X;
     let right = left + crate::ui::detail_layout::HERO_TEXT_W;
+    let values_x = left + rows.iter().map(|(key, ..)| key_w(key)).fold(0.0, f32::max) + FACT_KEY_GAP;
     let mut out: Vec<Line> = Vec::new();
     let mut y = top;
-    for (row, fields) in rows.into_iter().enumerate() {
-        let mut line = Line::default();
-        let mut x = left;
-        for (field, (key, values)) in fields.into_iter().enumerate() {
-            let Ok(key) = CString::new(key) else { continue };
-            let key_w = measure.width(&key, theme::size::CAPTION, false);
-            let mut first = true;
-            for (elem, label) in values {
-                let Ok(label) = CString::new(label) else { continue };
-                let w = measure.width(&label, theme::size::CAPTION, false) + 2.0 * CHIP_PAD_X;
-                let lead = match (first, line.chips.is_empty()) {
-                    (true, true) => key_w + FACT_KEY_GAP,
-                    (true, false) => FACT_FIELD_GAP + key_w + FACT_KEY_GAP,
-                    (false, true) => 0.0,
-                    (false, false) => CHIP_GAP,
-                };
-                let mut chip_x = x + lead;
-                // Genres and studios are ONE line: a further studio that does not fit is left out.
-                if (row, field) == (1, 1) && !first && chip_x + w > right {
+    for (key, values, wraps) in rows {
+        let key_rect = Rect::new(left, y, key_w(&key), CHIP_H);
+        let mut line = Line { keys: vec![(key, key_rect)], chips: Vec::new() };
+        let mut x = values_x;
+        for (elem, label) in values {
+            let Ok(label) = CString::new(label) else { continue };
+            let w = measure.width(&label, theme::size::CAPTION, false) + 2.0 * CHIP_PAD_X;
+            if x + w > right && !line.chips.is_empty() {
+                // The studios are ONE line: a further one that does not fit is left out.
+                if !wraps {
                     continue;
                 }
-                // What does not fit wraps, and a key travels with its first value: neither a word
-                // off the screen nor a heading left behind on the line above its answer.
-                if chip_x + w > right && !line.chips.is_empty() {
-                    out.push(std::mem::take(&mut line));
-                    y += CHIP_H + LINE_GAP;
-                    chip_x = left + if first { key_w + FACT_KEY_GAP } else { 0.0 };
-                }
-                if first {
-                    let key_x = chip_x - FACT_KEY_GAP - key_w;
-                    line.keys.push((key.clone(), Rect::new(key_x, y, key_w, CHIP_H)));
-                    first = false;
-                }
-                let w = w.min(right - chip_x);
-                line.chips.push(Chip { elem, label, rect: Rect::new(chip_x, y, w, CHIP_H) });
-                x = chip_x + w;
+                out.push(std::mem::take(&mut line));
+                y += CHIP_H + LINE_GAP;
+                x = values_x;
             }
+            let w = w.min(right - x);
+            line.chips.push(Chip { elem, label, rect: Rect::new(x, y, w, CHIP_H) });
+            x += w + CHIP_GAP;
         }
         if !line.chips.is_empty() {
             out.push(line);
