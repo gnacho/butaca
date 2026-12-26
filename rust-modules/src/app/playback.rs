@@ -124,6 +124,12 @@ pub(crate) fn apply_more_action(ps: &mut crate::route::PlaybackSession, pa: &mut
         }
         // Lab builds only. Nothing about playback changes: the snapshot is taken and the toast
         // reports, over whatever the player is doing.
+        crate::ui::more_menu::Action::SetSleep(choice) => {
+            log(&format!("sleep timer: set to {choice:?}"));
+            ps.sleep = crate::route::SleepTimer::start(choice, clock::uptime_ms());
+        }
+        // The panel opens its own ([`PlayerOverlayScreen`]'s `activate`); nothing reaches here.
+        crate::ui::more_menu::Action::OpenSleep => {}
         crate::ui::more_menu::Action::SendDiagnostics => crate::lab::request_upload("menu", ps),
         crate::ui::more_menu::Action::None => {}
     }
@@ -700,6 +706,7 @@ pub(crate) fn exit_player(
     refresh_hubs_at: &mut u32,
     pages: &mut crate::ui::dispatch::Dispatcher<super::bridge::AppHost>,
 ) {
+    ps.sleep = crate::route::SleepTimer::OFF;
     crate::route::cancel_play(ps); // BACK during a load: supersede, drop the landing
     close_player_overlays(pages);
     crate::player::stop_bufferfeed(ps, pa);
@@ -723,7 +730,7 @@ pub(crate) fn exit_player(
 
 /// The episode is OVER — drained to EOS, or the user skipped a `final` credits marker.
 /// Starts the queued episode when the show has one and the user lets it start by itself
-/// (`Countdown::continues_at_end`), else leaves the player exactly as `exit_player` would.
+/// (`Countdown::continues_at_end`, `route::goes_on_by_itself`), else leaves the player exactly as `exit_player` would.
 ///
 /// Returns whether playback was handed off to Up Next (`true`) or the player was left (`false`).
 /// `exit_player`'s `PopTo` only PARKS the navigation (`Dispatcher::request`, applied at the next
@@ -737,7 +744,7 @@ pub(crate) fn finish_playback(
     pages: &mut crate::ui::dispatch::Dispatcher<super::bridge::AppHost>,
     bridge: &mut super::bridge::Bridge,
 ) -> bool {
-    let auto = crate::route::up_next_auto_advances();
+    let auto = crate::route::goes_on_by_itself(ps);
     let goes_on = super::bridge::player(pages).is_some_and(|p| p.up_next.continues_at_end(auto));
     if goes_on && play_up_next(ps, pa, HUD_LINGER_MS, pages, bridge) {
         return true;

@@ -17,8 +17,8 @@
 //! # Two sections, and the two row idioms they are each drawn in
 //!
 //! **Quality leads.** It is the whole point of the menu - a rung picked here re-routes the picture
-//! that is on screen right now (see below). **Options** trails it, and only in lab builds: its one
-//! row is [`Action::SendDiagnostics`], the Cloud Test Lab upload, an affordance a tester reaches for
+//! that is on screen right now (see below). **Options** trails it. In lab builds its one
+//! row besides the sleep timer is [`Action::SendDiagnostics`], the Cloud Test Lab upload, an affordance a tester reaches for
 //! once, not a control anyone returns to.
 //!
 //! **Quality** is the [`crate::route::Quality`] ladder - Original, fixed rungs, and Auto once its
@@ -30,6 +30,10 @@
 //! **Options** holds switches. Its row carries [`Row::toggle`], so it states itself as the WORD
 //! `On`/`Off` at the row's trailing edge. It is a STATE, not a destination: a chevron would promise
 //! a page behind the row and there is none.
+//!
+//! **Sleep timer** leads Options and is the one row that opens something: a panel of its own over
+//! the same slot ([`MoreMenuState::new_sleep`]), the way the Subtitles panel's rows open Timing.
+//! This menu closes first, so BACK still means "dismiss" in both.
 //!
 //! A flat popover with a header per section, deliberately, rather than a Quality row that drills
 //! into a second page: the standing decision is that this app has **no full-screen menu sheets** -
@@ -80,6 +84,10 @@ pub enum Action {
     /// as in `account_menu` because the account menu is unreachable during playback, and playback
     /// is what a Cloud Test Lab session is usually reproducing.
     SendDiagnostics,
+    /// open the sleep timer's own panel ([`MoreMenuState::new_sleep`])
+    OpenSleep,
+    /// set the sleep timer, from that panel ([`crate::route::SleepTimer`])
+    SetSleep(crate::route::SleepChoice),
 }
 
 /// The menu's whole state, owned by the container that mounts this panel — the modal PHASE and the
@@ -154,6 +162,29 @@ impl MoreMenuState {
         Self::open_focused(ps, Some(crate::route::quality()))
     }
 
+    /// The sleep timer's panel: one picker, focused on the choice in force.
+    pub(crate) fn new_sleep(ps: &crate::route::PlaybackSession) -> Self {
+        Self::sleep_at(ps, crate::app::clock::uptime_ms())
+    }
+
+    fn sleep_at(ps: &crate::route::PlaybackSession, now_ms: u64) -> Self {
+        let rows = sleep_rows(crate::route::sleep_at_end_offered(ps));
+        let now = ps.sleep.choice();
+        let mut sec = Section::new(crate::i18n::msg::widgets_menu_sleep_timer());
+        if let crate::route::SleepChoice::Minutes(_) = now {
+            // The bare minutes: the spelled-out "left" of the row behind runs into the heading.
+            sec = sec.accessory(crate::i18n::msg::core_duration_long_minutes(ps.sleep.left_min(now_ms) as i64));
+        }
+        for a in &rows {
+            sec = sec.row(Row::new(label(*a)).checked(*a == Action::SetSleep(now)));
+        }
+        let initial = rows.iter().position(|a| *a == Action::SetSleep(now)).unwrap_or(0) as i32;
+        let mut table = TableView::new();
+        table.compact = true;
+        table.set_sections(vec![sec], initial, false);
+        MoreMenuState { table, rows }
+    }
+
     /// The highlighted row, for the focus probe (`crate::focusprobe`) — a READ of the cursor the
     /// key ladder moves, and the reason it exists: `app.rs`'s UP/DOWN arm for this panel changes
     /// nothing else, so without this the fingerprint records the panel opening and closing and
@@ -187,20 +218,11 @@ impl MoreMenuState {
         let pw = PANEL_W;
         let px = crate::ui::player_hud::CTRL_RIGHT - pw;
         let bottom = SCR_H - 316.0; // ~28px above the discs, as track_menu
-                                    // The ceiling was 320 while this menu held one row, and it was invisible then. With the
-                                    // Quality ladder beside it `measured_height()` can reach 600 when Auto is enabled — two
-                                    // headers, seven rows, a divider, AND the table's own top/bottom padding — so a 320 cap put
-                                    // four of nine rows on screen and
-                                    // silently scrolled the rest, which is a picker whose options you cannot see.
-                                    //
-                                    // The cap is a FRACTION of the room the panel has rather than a subtraction from it: the panel
-                                    // is anchored at `bottom` and grows upward, so `bottom` IS the space, and 0.86 of it leaves a
-                                    // clear margin at the top of the frame while comfortably clearing 600. Reaching for a
-                                    // `bottom - <margin>` literal is what put the first version of this line 4px UNDER the content
-                                    // — the margin was derived from the 560 of content and forgot the 40 of padding, so the last
-                                    // rung was clipped until you scrolled: the same symptom, one row deep instead of five. Past
-                                    // the cap it scrolls, which is what `TableView` is for.
-        let ph = self.table.measured_height().clamp(120.0, bottom * 0.86);
+        // The ceiling must clear the whole menu: a row below the fold is a row nobody finds, and the
+        // sleep timer is the last one (`the_whole_menu_shows_without_scrolling`). The panel grows
+        // upward from `bottom`, so what it may take is `bottom` less the overscan margin. Past that
+        // it scrolls, as a lab build's extra row does.
+        let ph = self.table.measured_height().clamp(120.0, bottom - SAFE.y);
         Rect::new(px, bottom - ph, pw, ph)
     }
 
@@ -359,10 +381,22 @@ fn rows_for(forced: bool) -> Vec<Action> {
             .map(|q| Action::SetQuality(*q))
             .collect()
     };
+    v.push(Action::OpenSleep);
     if crate::lab::menu_row_enabled() {
         v.push(Action::SendDiagnostics);
     }
     v
+}
+
+/// The sleep panel's rows. `at_end`: the end of this video would start another, so there is
+/// something for "End of current video" to stop.
+fn sleep_rows(at_end: bool) -> Vec<Action> {
+    use crate::route::SleepChoice;
+    std::iter::once(SleepChoice::Off)
+        .chain(crate::route::SLEEP_MINUTES.map(SleepChoice::Minutes))
+        .chain(at_end.then_some(SleepChoice::EndOfVideo))
+        .map(Action::SetSleep)
+        .collect()
 }
 
 fn label(a: Action) -> std::borrow::Cow<'static, str> {
@@ -372,8 +406,34 @@ fn label(a: Action) -> std::borrow::Cow<'static, str> {
         // the picker's leading mark (see this module's doc)
         Action::SetQuality(q) => q.label().into(),
         Action::SendDiagnostics => crate::i18n::msg::widgets_menu_diagnostics().into(),
+        Action::OpenSleep => crate::i18n::msg::widgets_menu_sleep_timer().into(),
+        Action::SetSleep(c) => sleep_label(c).into(),
         Action::None => "".into(),
     }
+}
+
+fn sleep_label(c: crate::route::SleepChoice) -> String {
+    use crate::route::SleepChoice;
+    match c {
+        SleepChoice::Off => crate::i18n::msg::widgets_toggle_off().into(),
+        SleepChoice::Minutes(m) => crate::i18n::msg::core_duration_long_minutes(i64::from(m)),
+        SleepChoice::EndOfVideo => crate::i18n::msg::widgets_menu_sleep_timer_end().into(),
+    }
+}
+
+fn sleep_left(timer: crate::route::SleepTimer, now_ms: u64) -> String {
+    crate::ui::fmt::time_left(timer.left_min(now_ms) as i64 * 60_000)
+}
+
+/// The Sleep timer row, with what is set on the sub-line: no language fits "End of current video"
+/// beside the label, and Spanish does not even fit its "Off".
+fn sleep_row(timer: crate::route::SleepTimer, now_ms: u64) -> Row {
+    use crate::route::SleepChoice;
+    let set = match timer.choice() {
+        SleepChoice::Minutes(_) => sleep_left(timer, now_ms),
+        c => sleep_label(c),
+    };
+    Row::new(label(Action::OpenSleep)).opens_in_place().detail(set)
 }
 
 /// Whether the SWITCH a row names is currently on. It reaches the row as [`Row::toggle`] and so
@@ -386,7 +446,11 @@ fn is_on(a: Action) -> bool {
     match a {
         Action::ToggleStats => crate::app::diagnostics::enabled(),
         // a rung is not a switch — see `row_for`, which gives it the leading mark instead
-        Action::SetQuality(_) | Action::SendDiagnostics | Action::None => false,
+        Action::SetQuality(_)
+        | Action::SendDiagnostics
+        | Action::OpenSleep
+        | Action::SetSleep(_)
+        | Action::None => false,
     }
 }
 
@@ -427,6 +491,7 @@ fn row_for(ps: &crate::route::PlaybackSession, a: Action) -> Row {
         Action::SetQuality(q) => Row::new(label(a))
             .checked(crate::route::quality() == q)
             .detail(quality_detail(q, crate::route::source_decodable(ps))),
+        Action::OpenSleep => sleep_row(ps.sleep, crate::app::clock::uptime_ms()),
         _ => Row::new(label(a)).toggle(is_on(a)),
     }
 }
@@ -454,8 +519,8 @@ fn action_at(rows: &[Action], sel: i32) -> Action {
 /// The panel at its TALLEST, for the overscan audit ([`crate::ui::consts::SAFE`]).
 #[cfg(test)]
 pub(crate) fn overscan_rects(out: &mut Vec<(&'static str, Rect)>) {
-    let (pw, ph) = (PANEL_W, 320.0f32);
     let bottom = SCR_H - 316.0;
+    let (pw, ph) = (PANEL_W, bottom - SAFE.y);
     out.push((
         "… overflow menu panel",
         Rect::new(crate::ui::player_hud::CTRL_RIGHT - pw, bottom - ph, pw, ph),
@@ -619,6 +684,35 @@ mod tests {
         assert_eq!(&open[ladder.len()..], &forced[..]);
     }
 
+    /// The timer is offered whatever the quality section holds, and it leads Options.
+    #[test]
+    fn the_sleep_timer_leads_options_with_and_without_a_ladder() {
+        assert_eq!(rows_for(true)[0], Action::OpenSleep);
+        assert_eq!(rows_for(false)[crate::route::available_quality_ladder().len()], Action::OpenSleep);
+    }
+
+    #[test]
+    fn end_of_video_is_offered_only_where_it_would_stop_something() {
+        use crate::route::SleepChoice;
+        let end = Action::SetSleep(SleepChoice::EndOfVideo);
+        assert_eq!(sleep_rows(true).last(), Some(&end));
+        assert!(!sleep_rows(false).contains(&end));
+        assert_eq!(sleep_rows(false)[0], Action::SetSleep(SleepChoice::Off));
+        assert_eq!(sleep_rows(false).len(), 1 + crate::route::SLEEP_MINUTES.len());
+    }
+
+    /// The panel opens on the choice in force, and the row behind it says how long is left.
+    #[test]
+    fn the_panel_and_its_row_state_the_timer_that_is_running() {
+        use crate::route::{SleepChoice, SleepTimer};
+        let mut ps = crate::route::PlaybackSession::default();
+        assert_eq!(MoreMenuState::sleep_at(&ps, 0).on_ok(), Action::SetSleep(SleepChoice::Off));
+        ps.sleep = SleepTimer::start(SleepChoice::Minutes(45), 0);
+        assert_eq!(MoreMenuState::sleep_at(&ps, 0).on_ok(), Action::SetSleep(SleepChoice::Minutes(45)));
+        assert_eq!(sleep_row(ps.sleep, 16 * 60_000).detail, "29 min left");
+        assert_eq!(sleep_row(SleepTimer::OFF, 0).detail, "Off");
+    }
+
     /// Out-of-range must be `None`, never a neighbouring action: `sel` survives a rebuild, so a
     /// shorter row set can be asked for an index the previous one had.
     #[test]
@@ -743,6 +837,39 @@ mod focus_tests {
         });
     }
 
+    /// The sleep timer is the last row, and a row below the fold is one nobody finds: with the whole
+    /// ladder above it and a timer set, the menu still shows without scrolling.
+    #[test]
+    fn the_whole_menu_shows_without_scrolling() {
+        use crate::route::{SleepChoice, SleepTimer, QUALITY_LADDER};
+        let mut ps = crate::route::PlaybackSession::IDLE;
+        ps.sleep = SleepTimer::start(SleepChoice::EndOfVideo, 0);
+        let mut quality = Section::new("Quality");
+        for q in QUALITY_LADDER {
+            quality = quality.row(row_for(&ps, Action::SetQuality(q)).detail(""));
+        }
+        let mut menu = MoreMenuState::new(&ps);
+        menu.table.set_sections(vec![quality, Section::new("Options").row(sleep_row(ps.sleep, 0))], 0, false);
+        assert!(menu.table.measured_height() <= menu.panel_rect().h, "{} in {}",
+            menu.table.measured_height(), menu.panel_rect().h);
+    }
+
+    /// The time left shares the sleep panel's heading line, and must not run into the heading.
+    #[test]
+    fn the_time_left_clears_the_heading_in_every_language() {
+        use crate::fontcov::advances::ShippedMeasure;
+        use crate::i18n::{language_on_this_thread_for_test, Preference};
+        use crate::route::{SleepChoice, SleepTimer};
+        let mut ps = crate::route::PlaybackSession::IDLE;
+        ps.sleep = SleepTimer::start(SleepChoice::Minutes(90), 0);
+        for language in [Preference::En, Preference::Es, Preference::Be] {
+            let _guard = language_on_this_thread_for_test(language);
+            let menu = MoreMenuState::sleep_at(&ps, 0);
+            let w = menu.table.measured_width(&ShippedMeasure);
+            assert!(w <= PANEL_W, "{}: {w}", language.tag());
+        }
+    }
+
     /// **Every row fits the panel, in every shipped language.** The panel is [`PANEL_W`] wide
     /// whatever it lists, and a row elides its label to what the value beside it leaves — Spanish
     /// *Estadísticas avanzadas* and Belarusian *Падрабязная статыстыка* both ended in `…` beside
@@ -751,13 +878,27 @@ mod focus_tests {
     fn every_row_fits_the_panel_in_every_language() {
         use crate::fontcov::advances::{ShippedMeasure, HEADROOM};
         use crate::i18n::{language_on_this_thread_for_test, Preference};
-        let ps = crate::route::PlaybackSession::default();
+        use crate::route::{SleepChoice, SleepTimer};
+        let mut ps = crate::route::PlaybackSession::default();
         let mut out = Vec::new();
         for language in [Preference::En, Preference::Es, Preference::Be] {
             let _guard = language_on_this_thread_for_test(language);
-            let menu = MoreMenuState::new(&ps);
-            out.extend(menu.table.elided_rows(PANEL_W, &ShippedMeasure, HEADROOM)
-                .into_iter().map(|e| format!("{}: {e}", language.tag())));
+            let mut menus = Vec::new();
+            for choice in [SleepChoice::Off, SleepChoice::Minutes(90), SleepChoice::EndOfVideo] {
+                ps.sleep = SleepTimer::start(choice, crate::app::clock::uptime_ms());
+                menus.push(MoreMenuState::new(&ps));
+            }
+            let mut sleep = MoreMenuState::sleep_at(&ps, 0);
+            let mut all = Section::new("");
+            for a in sleep_rows(true) {
+                all = all.row(Row::new(label(a)).checked(true));
+            }
+            sleep.table.set_sections(vec![all], 0, false);
+            menus.push(sleep);
+            for menu in menus {
+                out.extend(menu.table.elided_rows(PANEL_W, &ShippedMeasure, HEADROOM)
+                    .into_iter().map(|e| format!("{}: {e}", language.tag())));
+            }
         }
         assert!(out.is_empty(), "rows the menu would end in an ellipsis:\n  {}", out.join("\n  "));
     }
