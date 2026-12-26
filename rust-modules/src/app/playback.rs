@@ -780,6 +780,7 @@ pub(crate) fn activate_ctrl_row(
         // being caught out.
         ControlSlot::UpNext(_) => {
             if btn == crate::ui::up_next::BTN_NEXT {
+                crate::player::mark_viewer_finished();
                 play_up_next(ps, pa, HUD_LINGER_MS, pages, bridge)
             } else {
                 if let Some(player) = super::bridge::player_mut(pages) {
@@ -801,6 +802,7 @@ pub(crate) fn activate_ctrl_row(
                 }
                 // a `final` credits segment: skipping it IS finishing the item
                 SkipAction::Finish => {
+                    crate::player::mark_viewer_finished();
                     let _ = finish_playback(ps, pa, refresh_hubs_at, pages, bridge);
                     true
                 }
