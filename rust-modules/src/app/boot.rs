@@ -710,7 +710,7 @@ pub(crate) unsafe fn construct(
     ));
     let controlled = preflight.controlled();
     if let Some(initial) = &initial {
-        super::bootstrap::stores::init(initial, preflight.replay());
+        super::bootstrap::stores::init(preflight.replay());
         initial.home.restore(&mt).map_err(|_| 1)?;
         crate::registry::restore_generation_seed(initial.primary_client).map_err(|_| 1)?;
     }

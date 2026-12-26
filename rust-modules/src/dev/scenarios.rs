@@ -467,7 +467,8 @@ pub(crate) fn replay_trigger_value() -> Option<String> {
 // =================================================================================================
 
 /// The `/tmp/butaca-detail`/`-play` headless walk: which section/column to press into, whether
-/// to activate the focused control, and whether to continue into the cast/crew filmography strip.
+/// to activate the focused control, and whether to go on to
+/// the person's biography sheet.
 /// Moved verbatim out of `app/content.rs` (phase 10 lane P) — its own module doc said as much:
 /// "Content navigation during the legacy route transition" was never true of this type, which
 /// exists only to script a boot trigger through the real focus/activate path.
@@ -480,9 +481,8 @@ pub(crate) struct ContentBoot {
     down: u32,
     right: u32,
     activate: bool,
-    filmography: bool,
-    /// `/tmp/butaca-bio` — once the person page has landed, present its biography sheet. It
-    /// rides the same wait as `filmography` because it needs the same thing: the person's profile
+    /// `/tmp/butaca-bio` — once the person page has landed, present its biography sheet. The
+    /// person's profile
     /// has to have ARRIVED, or the sheet is offered over a header that has not decided whether its
     /// prose is truncated yet.
     bio: bool,
@@ -493,7 +493,7 @@ pub(crate) struct ContentBoot {
 impl ContentBoot {
     fn controlled(sid: crate::registry::ServerId, input: &crate::app::bootstrap::ContentInitial) -> Self {
         Self { sid, rk: input.detail.clone(), season:None, down:input.detailsec, right:0,
-            activate:input.detailok, filmography:input.filmography, bio:false,
+            activate:input.detailok, bio:false,
             waiting_person:false, ready_seen:false }
     }
     /// Is the page this boot is waiting for the one on top?
@@ -510,7 +510,6 @@ impl ContentBoot {
             down: crate::dev::read("detailsec").and_then(|s| s.parse().ok()).unwrap_or(0),
             right: crate::dev::read("detailcol").and_then(|s| s.parse().ok()).unwrap_or(0),
             activate: crate::dev::flag("detailok") || crate::dev::flag("detailplay"),
-            filmography: crate::dev::flag("filmography"),
             bio: crate::dev::flag("bio"),
             waiting_person: false,
             ready_seen: false,
@@ -533,22 +532,14 @@ pub(crate) fn detailplay_forces_headless_hud() -> bool {
 pub(crate) fn advance_content_boot(app: &mut App, fr: &Frame) {
     use crate::app::bridge;
     use crate::screens::registry::{AppArg, ContentArg};
-    use crate::ui::machine::{Delivery, Fx, MachineId, NavOp};
+    use crate::ui::machine::{Delivery, Fx, MachineId};
     use crate::ui::screen::ScreenEvent;
 
     let Some(mut boot) = app.scenarios.content_boot.take() else { return };
     let ready = if boot.waiting_person {
         app.pages.nav.top_page().is_some_and(|entry| {
             let AppArg::Content(ContentArg::Person { sid, key, .. }) = &entry.arg else { return false };
-            app.bridge.person_view().current().is_some_and(|p| p.sid == *sid && p.key == *key
-                // **The BIO sheet waits for the person, not for the CREDITS.** The filmography
-                // needs `credited`/`landed` because it is a list of them; the biography needs the
-                // person's own facts, which the header already has. Requiring the credits here
-                // would be requiring something a headless boot cannot have: they come from
-                // the account service, which answers an injected server token 401 (`account: …
-                // HTTP 401` in the event log), so the wait would never end and the trigger would
-                // present nothing at all, measured on the simulator, 2026-09-10.
-                && (boot.bio || (p.credited && p.landed)))
+            app.bridge.person_view().current().is_some_and(|p| p.sid == *sid && p.key == *key)
         })
     } else {
         let meta = app.bridge.metadata_view();
@@ -562,7 +553,7 @@ pub(crate) fn advance_content_boot(app: &mut App, fr: &Frame) {
         app.scenarios.content_boot = Some(boot);
         return;
     }
-    if boot.waiting_person && boot.bio {
+    if boot.waiting_person {
         // `/tmp/butaca-bio` — the person page's biography sheet, presented through the same
         // door OK on the header uses (`ContentPanel::Bio`) and gated on the same predicate, so the
         // trigger cannot open a sheet an interactive press would have refused. It exists because
@@ -592,15 +583,7 @@ pub(crate) fn advance_content_boot(app: &mut App, fr: &Frame) {
         app.scenarios.content_boot = Some(boot);
         return;
     }
-    if boot.waiting_person {
-        let person = app.pages.nav.top_page().map(|e| e.arg.clone());
-        if let Some(AppArg::Content(ContentArg::Person { sid, key, .. })) = person {
-            app.pages.nav.next_style = crate::ui::containers::modal::Style::Opaque { snapshot: true };
-            app.pages.request(MachineId::Nav, NavOp::Present(AppArg::Content(
-                ContentArg::Filmography { sid, key })));
-            return;
-        }
-    } else if boot.is_top(&app.pages) {
+    if boot.is_top(&app.pages) {
         let key = if boot.down > 0 {
             boot.down -= 1;
             Some(Key::Down)
@@ -668,7 +651,7 @@ pub(crate) fn advance_content_boot(app: &mut App, fr: &Frame) {
                         Delivery::Screen(ScreenEvent::Activate(focus.elem))));
                 }
             }
-            if !boot.filmography && !boot.bio { return; }
+            if !boot.bio { return; }
             boot.waiting_person = true;
             boot.ready_seen = false;
         }
@@ -690,7 +673,7 @@ mod content_boot_tests {
     fn delayed_detail_and_season_landings_do_not_consume_headless_directions() {
         let sid = crate::registry::ServerId::UNSET;
         let mut boot = ContentBoot { sid, rk: "1001".into(), season: Some(2), down: 2, right: 1,
-            activate: true, filmography: false, bio: false, waiting_person: false, ready_seen: false };
+            activate: true, bio: false, waiting_person: false, ready_seen: false };
         let ready_for = |loaded, d, sl| detail_boot_ready(sid, "1001", Some(2), loaded, d, sl);
         let loaded = Some((sid, "1001", Some(2)));
         for ready in [

@@ -503,8 +503,8 @@ pub fn synthetic_home_initial(seed: u32, port: u16, settings: Option<String>)
         if flow12 { None } else { settings })?;
     if flow12 {
         initial.content = Some(bootstrap::ContentInitial { detail, detailsec:1,
-            detailok:true, filmography:true, personcredits:9, nowan:true });
-        for name in ["detail", "detailsec", "detailok", "filmography", "personcredits", "nowan"] {
+            detailok:true, nowan:true });
+        for name in ["detail", "detailsec", "detailok", "nowan"] {
             initial.triggers.push(format!("butaca-{name}"));
         }
         initial.validate()?;

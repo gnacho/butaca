@@ -496,15 +496,9 @@
   "browse.person.age": "Edad {age}",
   "browse.person.born": "Nacimiento: {date}",
   "browse.person.born_place": "Nacimiento: {date}, {place}",
-  "browse.person.credits": {
-    "one": "{count} crédito · Más recientes primero.",
-    "many": "{count} créditos · Más recientes primero.",
-    "other": "{count} créditos · Más recientes primero."
-  },
   "browse.person.died": "Fallecimiento: {date}",
   "browse.person.empty": "No hay títulos de esta persona en tus bibliotecas",
   "browse.person.eyebrow": "PERSONA",
-  "browse.person.filmography": "Filmografía",
   "browse.person.films": {
     "one": "{count} película",
     "many": "{count} películas",
@@ -512,12 +506,6 @@
   },
   "browse.person.library_both": "{films} y {shows} en esta biblioteca",
   "browse.person.library_one": "{titles} en esta biblioteca",
-  "browse.person.job.acting": "Interpretación",
-  "browse.person.job.directing": "Dirección",
-  "browse.person.job.music": "Música",
-  "browse.person.job.production": "Producción",
-  "browse.person.job.writing": "Guion",
-  "browse.person.other": "Otros",
   "browse.person.shows": {
     "one": "{count} serie",
     "many": "{count} series",

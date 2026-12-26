@@ -233,16 +233,15 @@ class ContentFocusFlows(unittest.TestCase):
         self.assertIsNotNone(focusfp_check.check(5, [*log[:2], log[2].replace("rk=1001", "rk=1002"), log[3]]))
         self.assertIsNotNone(focusfp_check.check(5, [*log[:2], log[2].replace("elem=4096", "elem=4097"), log[3]]))
 
-    def test_filmography_is_restored_before_back_dismisses_it(self):
-        log = ["focus route=person filmography=1 group=0 elem=0",
-               "focus route=person filmography=1 group=1 elem=42",
+    def test_back_restores_the_person_tile_that_opened_detail(self):
+        log = ["focus route=person card=1 sid=0 rk=1001 group=2 elem=4096",
+               "focus route=person card=1 sid=0 rk=1002 group=2 elem=4097",
                "focus route=detail",
-               "focus route=person filmography=1 group=1 elem=42",
-               "focus route=person filmography=0 group=2 elem=1"]
+               "focus route=person card=1 sid=0 rk=1002 group=2 elem=4097"]
         self.assertIsNone(focusfp_check.check(12, log))
-        self.assertIsNotNone(focusfp_check.check(12, [*log[:3], log[-1]]))
-        self.assertIsNotNone(focusfp_check.check(12, [*log[:3], log[3].replace("elem=42", "elem=0"), log[-1]]))
-        self.assertIsNotNone(focusfp_check.check(12, log[:-1]))
+        self.assertIsNotNone(focusfp_check.check(12, log[:3]))
+        self.assertIsNotNone(focusfp_check.check(12, log[:2]))
+        self.assertIsNotNone(focusfp_check.check(12, [*log[:3], log[0]]))
 
 
 class FocusFpAccounting(unittest.TestCase):

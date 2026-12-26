@@ -1,9 +1,0 @@
-{
-  "expected": "0x5db55ba02c34038c",
-  "first_frame": 30,
-  "from_state_fp": 13135518034671178006,
-  "got": "0xb4472a6b16b247d8",
-  "preceding_event_kinds": [],
-  "reason": "the person page drops its Filmography row and opens on the first card, with smaller cards; the flow is recorded slowly enough for the credit's detail to open before Back",
-  "to_state_fp": 13135518034671178006
-}

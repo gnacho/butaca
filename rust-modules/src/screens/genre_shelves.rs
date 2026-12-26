@@ -38,7 +38,7 @@ fn heading_of(elem: u32) -> Option<usize> {
 }
 
 /// One shelf's linked heading: the genre name in the heading rung with the member count, a bare
-/// heading at rest and the shared linked control face when focused (person's Filmography pill).
+/// heading at rest and the shared linked control face when focused.
 fn heading(shelf: &crate::collection::GenreShelf) -> LinkedHeading<'_> {
     LinkedHeading::heading(&shelf.name, "")
         .bounded(SCR_W - 2.0 * MARGIN_X)

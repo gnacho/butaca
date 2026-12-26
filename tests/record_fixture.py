@@ -54,7 +54,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import mock_jf  # noqa: E402  (the repo's own server, imported by path like tools/screenshots.py)
 
 FIXTURES = ROOT / "tests" / "fixtures" / "replay"
-DEFAULT_FIXTURE = "12-filmography-detail-return"
+DEFAULT_FIXTURE = "12-person-detail-return"
 # The recorded cadence was one press roughly every second, the first at ~1.7 s. The fixture's own
 # times are used when it has them; these are only the fallback for `--keys`.
 FIRST_PRESS_S = 0.64
@@ -95,8 +95,10 @@ class Recipe:
                 key = body.get("key") or ""
                 if not key:
                     continue
-                # A key is two edges; the fixture records both, and the FIFO token is the press.
-                if self.presses and self.presses[-1][0] == key and self.presses[-1][1] == record["ms"]:
+                # A key is two edges; the fixture records both, and the FIFO token is the press. The
+                # edge says which is which: the two can be a millisecond apart, and telling them
+                # apart by time added a press to the re-recording whenever they were.
+                if body.get("edge") != "Down":
                     continue
                 self.presses.append((key, record["ms"]))
         if not self.presses:
@@ -156,8 +158,6 @@ def write_triggers(rt, recipe, item):
         (rt / "butaca-detail").write_text(item)
         (rt / "butaca-detailsec").write_text("1")
         (rt / "butaca-detailok").write_text("")
-        (rt / "butaca-filmography").write_text("")
-        (rt / "butaca-personcredits").write_text("9")
 
 
 def send_keys(fifo, tokens, first_s, gap_s):

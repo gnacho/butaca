@@ -502,16 +502,9 @@
   "browse.person.age": "Узрост {age}",
   "browse.person.born": "Нараджэнне: {date}",
   "browse.person.born_place": "Нараджэнне: {date}, {place}",
-  "browse.person.credits": {
-    "one": "{count} праца · Спачатку новыя.",
-    "few": "{count} працы · Спачатку новыя.",
-    "many": "{count} прац · Спачатку новыя.",
-    "other": "{count} працы · Спачатку новыя."
-  },
   "browse.person.died": "Смерць: {date}",
   "browse.person.empty": "У вашых бібліятэках няма прац гэтай асобы",
   "browse.person.eyebrow": "АСОБА",
-  "browse.person.filmography": "Фільмаграфія",
   "browse.person.films": {
     "one": "{count} фільм",
     "few": "{count} фільмы",
@@ -520,12 +513,6 @@
   },
   "browse.person.library_both": "{films} і {shows} у гэтай бібліятэцы",
   "browse.person.library_one": "{titles} у гэтай бібліятэцы",
-  "browse.person.job.acting": "Ролі",
-  "browse.person.job.directing": "Рэжысура",
-  "browse.person.job.music": "Музыка",
-  "browse.person.job.production": "Прадзюсаванне",
-  "browse.person.job.writing": "Сцэнарый",
-  "browse.person.other": "Іншае",
   "browse.person.shows": {
     "one": "{count} серыял",
     "few": "{count} серыялы",

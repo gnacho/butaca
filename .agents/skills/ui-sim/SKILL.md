@@ -221,7 +221,7 @@ and forces SDL's X11 and dummy-audio drivers before starting Xvfb:
 
 ```sh
 tools/sim-headless.sh python3 tests/replay_fixtures.py --sim rust-modules/target-sim/release/butaca-sim
-tools/sim-headless.sh python3 tests/record_fixture.py --fixture 12-filmography-detail-return
+tools/sim-headless.sh python3 tests/record_fixture.py --fixture 12-person-detail-return
 tools/sim-headless.sh python3 tools/screenshots.py --only home
 tools/sim-headless.sh rust-modules/target-sim/release/butaca-sim 127.0.0.1 32400   # driven by the FIFO
 ```
