@@ -326,6 +326,13 @@ pub(crate) struct CollectionView<'a> { current: Option<&'a Collection> }
 
 impl<'a> CollectionView<'a> {
     pub(crate) fn current(self) -> Option<&'a Collection> { self.current }
+
+    /// This page's card for `(sid, rk)`, among its members and its shelves.
+    pub(crate) fn find(self, sid: ServerId, rk: &str) -> Option<&'a CatalogMovie> {
+        let c = self.current?;
+        let shelves = c.shelves.iter().flatten().flat_map(|s| &s.items);
+        crate::catalog::find_card(c.items.iter().chain(shelves), sid, rk)
+    }
 }
 
 pub(crate) struct CollectionState {
@@ -372,12 +379,13 @@ impl CollectionState {
             // The item menu's Mark watched/unwatched reaches every store that can be drawing the
             // item (`viewstate`'s fan-out); a member's disc must flip on this page too, not one
             // refetch later.
-            CollectionCmd::SetWatchedLocal { sid, rk, on } => {
+            CollectionCmd::EditLocal { sid, rk, edit } => {
                 let Some(c) = self.current.as_mut() else { return false };
                 let mut hit = false;
-                for item in c.items.iter_mut()
+                let shelves = c.shelves.iter_mut().flatten().flat_map(|s| s.items.iter_mut());
+                for item in c.items.iter_mut().chain(shelves)
                     .filter(|item| crate::registry::same_item((item.sid, &item.rk), (sid, &rk))) {
-                    crate::catalog::set_watched(item, on);
+                    edit.apply(item);
                     hit = true;
                 }
                 hit
@@ -857,10 +865,10 @@ mod tests {
         state.run(&adapter, CollectionCmd::Open { target: set_target("50001", "Set") });
         state.install_for_test(vec![CatalogMovie { rk: "a".into(), unwatched: true, ..Default::default() }],
             CollectionStatus::Ready);
-        assert!(!state.run(&adapter, CollectionCmd::SetWatchedLocal { sid: ServerId::UNSET,
-            rk: "b".into(), on: true }), "an item not on the page changes nothing");
-        assert!(state.run(&adapter, CollectionCmd::SetWatchedLocal { sid: ServerId::UNSET,
-            rk: "a".into(), on: true }));
+        assert!(!state.run(&adapter, CollectionCmd::EditLocal { sid: ServerId::UNSET,
+            rk: "b".into(), edit: crate::catalog::LocalEdit::Watched(true) }), "an item not on the page changes nothing");
+        assert!(state.run(&adapter, CollectionCmd::EditLocal { sid: ServerId::UNSET,
+            rk: "a".into(), edit: crate::catalog::LocalEdit::Watched(true) }));
         let item = &state.view().current().unwrap().items[0];
         assert!(item.watched && !item.unwatched);
     }

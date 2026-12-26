@@ -78,10 +78,10 @@ pub(crate) enum BrowseCmd {
     Reset,
     HubsInvalidateAll,
     /// The optimistic half of a view-state write, on the grid and the shelves.
-    SetWatchedLocal {
+    EditLocal {
         sid: ServerId,
         rk: String,
-        on: bool,
+        edit: crate::catalog::LocalEdit,
     },
     LeftTheDeck {
         sid: ServerId,

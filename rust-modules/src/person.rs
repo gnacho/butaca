@@ -272,6 +272,11 @@ impl<'a> PersonView<'a> {
         self.current
     }
 
+    /// This page's card for `(sid, rk)`, if one of its shelves holds it.
+    pub(crate) fn find(self, sid: ServerId, rk: &str) -> Option<&'a crate::catalog::CatalogMovie> {
+        crate::catalog::find_card(self.current?.shelves.iter().flat_map(|s| &s.items), sid, rk)
+    }
+
     pub(crate) fn loading(self) -> bool {
         // A failed fetch remains pending because the owner retries it after the backoff.
         self.current.is_some_and(|person| !person.landed)
@@ -664,7 +669,7 @@ fn resettle(p: &mut Person) {
 /// undone by the next landing.
 ///
 /// Returns whether anything matched. **MAIN THREAD.**
-fn set_watched_local(state: &mut PersonState, sid: ServerId, rk: &str, on: bool) -> bool {
+fn edit_local(state: &mut PersonState, sid: ServerId, rk: &str, edit: crate::catalog::LocalEdit) -> bool {
     let Some(p) = state.current.as_mut() else {
         return false;
     };
@@ -676,7 +681,7 @@ fn set_watched_local(state: &mut PersonState, sid: ServerId, rk: &str, on: bool)
         .flat_map(|sh| sh.items.iter_mut())
     {
         if crate::registry::same_item((m.sid, &m.rk), (sid, rk)) {
-            crate::catalog::set_watched(m, on);
+            edit.apply(m);
             hit = true;
         }
     }
@@ -886,9 +891,7 @@ impl PersonState {
                 reset(self, adapter);
                 true
             }
-            PersonCmd::SetWatchedLocal { sid, rk, on } => {
-                set_watched_local(self, sid, &rk, on)
-            }
+            PersonCmd::EditLocal { sid, rk, edit } => edit_local(self, sid, &rk, edit),
         }
     }
 }
@@ -1356,7 +1359,7 @@ fn fetch_profile_jf(person_id: &str) -> Option<types::PersonProfile> {
 /// REAL total a fact about its own answer rather than a split of a shared count.
 fn person_media_jf(sid: ServerId, person_id: &str) -> Option<MediaLanding> {
     let c = crate::jellyfin::client()?;
-    let movies = c.person_items(person_id, "Movie", "")?;
+    let movies = c.person_items(person_id, "Movie", "MediaSources")?;
     let shows = c.person_items(person_id, "Series", "")?;
     Some(MediaLanding {
         shelves: [

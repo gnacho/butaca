@@ -13,8 +13,8 @@ pub(crate) enum CollectionCmd {
     Open { target: CollectionTarget },
     Close,
     Reset,
-    /// Optimistic watched-state edit from the view-state fan-out (see `viewstate::fan_out`).
-    SetWatchedLocal { sid: ServerId, rk: String, on: bool },
+    /// Optimistic card edit from the view-state fan-out (see `viewstate::fan_out`).
+    EditLocal { sid: ServerId, rk: String, edit: crate::catalog::LocalEdit },
 }
 
 pub(crate) struct CollectionStore {

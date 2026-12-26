@@ -1184,7 +1184,22 @@ impl Bridge {
 
     /// The `MetadataStore`'s own async detail landing — `app/run.rs`'s route-unconditional pump.
     pub(crate) fn metadata_pump_detail(&mut self) -> bool {
-        self.stores.metadata.pump_detail_with_gate(&self.stores.landgate)
+        let landed = self.stores.metadata.pump_detail_with_gate(&self.stores.landgate);
+        if landed {
+            // The record may have been read before a write the viewer has already seen happen. The
+            // refresh that write owes brings the server's answer; until then the press stands.
+            use crate::{stores::metadata::MetadataCmd, viewstate::Write};
+            for (sid, rk, write) in self.stores.viewstate.borrow().unanswered() {
+                let rk = rk.to_string();
+                self.stores.metadata.run(match write {
+                    Write::Watched => MetadataCmd::SetWatchedLocal { sid, rk, on: true },
+                    Write::Unwatched => MetadataCmd::SetWatchedLocal { sid, rk, on: false },
+                    Write::Favorite(on) => MetadataCmd::SetFavoriteLocal { sid, rk, on },
+                    Write::RemoveFromDeck => continue,
+                });
+            }
+        }
+        landed
     }
 
     /// The `MetadataStore`'s own async season landing — `app/run.rs`'s route-unconditional pump.
