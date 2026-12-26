@@ -1503,6 +1503,40 @@ pub(crate) fn media_source_id_for<'a>(rk: &'a str, part: &'a str) -> &'a str {
     }
 }
 
+/// **The audio track a transcode request names**: the viewer's pick, else the one the server marks
+/// as current, else the file's default, else the first. `None` only when no track is known.
+///
+/// Always naming one is what makes the server look at it. For a file whose tracks carry no default
+/// flag, a request without an index is answered "direct play", with no `TranscodingUrl`, even when
+/// the profile claims none of its codecs, and the film never started (#700).
+pub(crate) fn transcode_audio(tracks: &[crate::metadata::Stream], pick: Option<i64>) -> Option<i64> {
+    pick.or_else(|| {
+        tracks
+            .iter()
+            .find(|t| t.selected)
+            .or_else(|| tracks.iter().find(|t| t.default))
+            .or_else(|| tracks.first())
+            .map(|t| t.id)
+    })
+}
+
+/// The transcode request itself, with the source and the audio track always named together: the
+/// server ignores the index without the id (#469).
+pub(crate) fn transcode_request(
+    ceiling: Option<crate::playback::Ceiling>,
+    media_source_id: &str,
+    audio: Option<i64>,
+    subtitle_index: Option<i32>,
+) -> serde_json::Value {
+    crate::jellyfin::profile::playback_info_body_for(
+        ceiling,
+        0,
+        media_source_id,
+        audio.and_then(crate::metadata::stream_index_of),
+        subtitle_index,
+    )
+}
+
 pub(crate) fn pick_version<'a>(
     versions: &'a [crate::metadata::SourceVersion],
     part: &str,
@@ -1776,25 +1810,20 @@ fn build_stream_jellyfin(
         return plan;
     }
     // ---- transcode: ask the server to decide with this set's profile -------------------------
-    let msid = if part == rk { "" } else { part.as_str() };
+    let msid = media_source_id_for(rk, &part);
     // the client fills UserId itself — it owns the token state
     //
-    // **A pre-playback pick is named in the BODY** (#367), the same `MediaSourceId` +
-    // `AudioStreamIndex`/`SubtitleStreamIndex` contract a mid-playback switch uses
-    // (`playback_info_body_for`): without the source id the server answers with the DEFAULTS and
-    // silently ignores the indices. No pick sends exactly the object the resolve path always has.
+    // **The source and the audio track are always named in the BODY** (#367, #700), the same
+    // `MediaSourceId` + `AudioStreamIndex`/`SubtitleStreamIndex` contract a mid-playback switch
+    // uses. The subtitle index stays out unless the viewer answered for it.
     let pick = env.start_tracks;
-    let subtitle_index = playback_info_subtitle_index(pick);
-    let body = match (pick.audio(), pick.subtitle()) {
-        (None, None) => crate::jellyfin::profile::playback_info_body(plan.contract.ceiling, 0),
-        (audio, _) => crate::jellyfin::profile::playback_info_body_for(
-            plan.contract.ceiling,
-            0,
-            msid,
-            audio.and_then(crate::metadata::stream_index_of),
-            subtitle_index,
-        ),
-    };
+    let audio = transcode_audio(tracks, pick.audio());
+    let body = transcode_request(
+        plan.contract.ceiling,
+        msid,
+        audio,
+        playback_info_subtitle_index(pick),
+    );
     let info = match c.playback_info(rk, msid, &body) {
         Ok(info) => info,
         Err(e) => {
@@ -1830,7 +1859,7 @@ fn build_stream_jellyfin(
             // **What the server was told to cut** (#367). `apply_plan` installs `sub_sid` as the
             // live selection, so the track menu's checkmark and a later re-transcode both keep the
             // viewer's pick instead of reading 0 as "nothing was chosen".
-            if let Some(sid) = pick.audio() {
+            if let Some(sid) = audio {
                 plan.audio = Some(crate::route::CarriedAudio::named(sid, -1));
             }
             if let Some(sid) = pick.subtitle().filter(|sid| *sid > 0) {
@@ -1845,7 +1874,11 @@ fn build_stream_jellyfin(
                 );
             }
             // else: the server said transcoding is possible but offered no URL — the url-less
-            // plan fails on the shared resolve_failed path, and the log above names the gate.
+            // plan fails on the shared resolve_failed path.
+            crate::player::log(&format!(
+                "route(jellyfin): server offered no TranscodingUrl (audio={audio:?} transcoding={})",
+                source.supports_transcoding,
+            ));
         }
     }
     plan
