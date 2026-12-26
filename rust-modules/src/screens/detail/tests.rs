@@ -189,6 +189,8 @@ fn install(d: Detail) -> crate::testlock::Serial {
 
 fn clear() {
     crate::metadata::set_current_for_test(test_store().state_mut(), None);
+    // Process-wide too: a preview left playing makes the next test's BACK stop it instead of leaving.
+    crate::player::preview::reset_for_test();
     // The *Also available* store outlives a page, so a test that seeded it hands the next one an
     // empty one — the addressed store cannot MIS-answer, but it can answer for an item a later
     // test happens to reuse the pair of.
