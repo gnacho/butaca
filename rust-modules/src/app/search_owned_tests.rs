@@ -1045,6 +1045,7 @@ fn owned_search_content_probe_reports_zone_row_col_pill_and_card_as_focus_moves(
         "field focus carries no shelf or strip position: {on_field}");
     assert!(on_field.contains("editing=1"), "the fork's mount deploys the panel (PR #29): {on_field}");
     assert!(on_field.contains("below=Results"), "a real query with a shelf draws Results below the field: {on_field}");
+    assert!(!focus_on_card(&d, &rig), "a held direction keeps its slow cadence on the field");
 
     // Down, with no recents remembered, reaches the one seeded shelf's one card directly.
     frame(&mut d, &mut rig, AppArg::Search, tick(1), script_key(Key::Down, tick(1)));
@@ -1053,6 +1054,7 @@ fn owned_search_content_probe_reports_zone_row_col_pill_and_card_as_focus_moves(
     assert!(on_shelf.contains("zone=Results"), "Down from the field must reach the shelf: {on_shelf}");
     assert!(on_shelf.contains(" row=0 col=0 recent=-1 pill=-1 card=1 "),
         "the one seeded Movie result sits at (0,0) and is a card, off the strip: {on_shelf}");
+    assert!(focus_on_card(&d, &rig), "a held direction may speed up over the shelf");
 
     // Up leaves the shelf for the field again.
     frame(&mut d, &mut rig, AppArg::Search, tick(10), script_key(Key::Up, tick(10)));
@@ -1073,4 +1075,5 @@ fn owned_search_content_probe_reports_zone_row_col_pill_and_card_as_focus_moves(
     assert!(on_strip.contains("zone=Strip"), "Up from the field must reach the shared strip: {on_strip}");
     assert!(on_strip.contains(" row=-1 col=-1 recent=-1 pill=-1 card=0 "),
         "the bar's own Search/Settings disc is a strip stop, not a pill, and off this screen's own groups: {on_strip}");
+    assert!(!focus_on_card(&d, &rig), "the shared bar is nobody's card");
 }
