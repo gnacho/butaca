@@ -1251,6 +1251,18 @@ enum SubKind {
     Bitmap,  // PGS / VobSub / DVB / teletext: image subtitle, not renderable here
 }
 
+/// When a text subtitle packet's cue ends. A packet that carries no length gets four seconds, so a
+/// plain line is readable. An ASS event is different: its End equals its Start on purpose (typeset
+/// karaoke is full of them) and it is never meant to be seen, so it ends where it starts and
+/// `ass_source` drops it.
+fn text_cue_end(kind: SubKind, start_ns: i64, duration_ns: Option<i64>) -> i64 {
+    match duration_ns {
+        Some(d) => start_ns + d,
+        None if kind == SubKind::Ass => start_ns,
+        None => start_ns + 4_000_000_000,
+    }
+}
+
 unsafe fn sub_kind(codec_id: c_int) -> SubKind {
     let name = std::ffi::CStr::from_ptr(avcodec_get_name(codec_id)).to_string_lossy();
     match name.as_ref() {
@@ -9190,11 +9202,11 @@ pub(crate) fn demux(
                             let sst = *streams.add(si as usize);
                             let start = pts_ns(pkt, sst);
                             let dur = (*pkt).duration;
-                            let end = if dur > 0 {
-                                start + av_rescale_q(dur, stream_time_base(sst), NS_TB)
-                            } else {
-                                start + 4_000_000_000
-                            };
+                            let end = text_cue_end(
+                                kind,
+                                start,
+                                (dur > 0).then(|| av_rescale_q(dur, stream_time_base(sst), NS_TB)),
+                            );
                             let sz = (*pkt).size.max(0) as usize;
                             if !(*pkt).data.is_null() && sz > 0 {
                                 let raw = std::slice::from_raw_parts((*pkt).data, sz);
@@ -9435,6 +9447,10 @@ mod stall_guard_tests;
 #[cfg(test)]
 #[path = "ff_image_subtitle_tests.rs"]
 mod image_subtitle_tests;
+
+#[cfg(test)]
+#[path = "ff_text_cue_tests.rs"]
+mod text_cue_tests;
 
 #[cfg(test)]
 #[path = "ff_redirect_tests.rs"]
