@@ -2323,6 +2323,10 @@ impl Screen<InnerHost> for RootPage {
     fn crumb(&self, _cx: &Cx<'_, InnerHost>) -> Option<Cow<'_, str>> {
         None
     }
+    /// Settings opens over whatever page asked for it, so its Back returns there.
+    fn wants_back_mark(&self) -> bool {
+        true
+    }
     /// **UP from the rows is the shared bar, and DOWN comes back.** The same pair Home declares
     /// for its own strip: the bar is drawn above this page, so it is where UP goes, and a viewer
     /// with only a remote can reach the destinations and the avatar from here. Not while a picker

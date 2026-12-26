@@ -1292,8 +1292,9 @@ fn the_settings_surface_publishes_the_bars_pills() {
     open_settings(&mut d);
     for i in 10..20u32 { frame(&mut d, &mut rig, AppArg::Home, tick(i), vec![]); }
     assert_eq!(overlay_word(&d), Some("settings"), "premise: the surface is open");
-    assert_eq!(d.nav.tabs.strip.len(), from_home,
-        "the surface keeps the Home pill beside the rest of the bar");
+    assert_eq!(d.nav.tabs.strip.len(), from_home + 1,
+        "the surface keeps the whole bar and leads it with Back");
+    assert!(d.nav.tabs.strip.iter().any(|m| m.elem == crate::ui::dispatch::LIBRARY_BACK_KEY));
     assert!(d.nav.tabs.strip.iter().any(|m| m.elem == crate::ui::dispatch::STRIP_BASE),
         "the Home icon is back on the Settings bar (owner, 2026-12-16)");
     let shows = crate::ui::dispatch::STRIP_BASE + 2;
