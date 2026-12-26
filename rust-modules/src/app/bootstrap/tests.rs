@@ -18,6 +18,26 @@ fn content_initial_requires_complete_typed_inputs() {
     assert!(Initial::from_value(value).is_err());
 }
 
+/// A show's boot stops ON the page: OK there would play an episode, which a controlled replay
+/// refuses. `detailok` is then false, and its trigger must be absent, never merely ignored.
+#[test]
+fn a_show_boots_onto_its_page_without_pressing_ok() {
+    let encoded = |world: &str| crate::app::synthetic_home_initial_for(1, 32498, Some(world.into()));
+    let show = Initial::from_value(serde_json::from_str(&encoded("show=1001").unwrap()).unwrap())
+        .expect("a show boot is a complete content boot");
+    let content = show.content.as_ref().unwrap();
+    assert_eq!((content.detail.as_str(), content.detailok), ("1001", false));
+    assert!(!crate::dev::listed(&show.triggers, "detailok"));
+    let film = Initial::from_value(serde_json::from_str(&encoded("flow12=1001").unwrap()).unwrap()).unwrap();
+    assert!(film.content.as_ref().unwrap().detailok);
+    assert_ne!(show.hash(), film.hash());
+    assert!(encoded("show=").is_err(), "the encoder never invents an id");
+
+    let mut value = serde_json::to_value(&show).unwrap();
+    value["triggers"].as_array_mut().unwrap().push(serde_json::json!("butaca-detailok"));
+    assert!(Initial::from_value(value).is_err(), "the trigger and the field must agree");
+}
+
 /// Jellyfin world gate: the synthetic home cannot validate its authority without the feature.
 #[test]
 fn content_resources_deny_execution_and_require_exact_admissions() {

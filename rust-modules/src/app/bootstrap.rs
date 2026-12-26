@@ -304,14 +304,14 @@ impl Initial {
             != crate::dev::listed(&self.triggers, "settings") {
             return Err("incoherent initial Settings input");
         }
-        let content_triggers = ["detail", "detailsec", "detailok", "nowan"];
+        let content_triggers = ["detail", "detailsec", "nowan"];
         if let Some(content) = &self.content {
             // **`nowan` is a RECORDED FACT about the world, not a switch**, so a world that had the
             // resolver alive validates the same as one that did not. It used to be pinned to
             // `true`, which meant a re-recordable world could not exist at all: the fixture's own
             // world refused name lookups, and every detail and person result had to come from a
             // replay rather than from a server (issue #416).
-            if !content_detail_ok(&content.detail) || content.detailsec != 1 || !content.detailok
+            if !content_detail_ok(&content.detail) || content.detailsec != 1
                 || self.settings.is_some() {
                 return Err("unsupported initial content input");
             }
@@ -320,6 +320,10 @@ impl Initial {
             if self.content.is_some() != crate::dev::listed(&self.triggers, name) {
                 return Err("incoherent initial content input");
             }
+        }
+        if self.content.as_ref().is_some_and(|content| content.detailok)
+            != crate::dev::listed(&self.triggers, "detailok") {
+            return Err("incoherent initial content input");
         }
         match self.entropy {
             Entropy::Captured(Some(bytes)) if crate::server::session::client_id_from_entropy(bytes) != s.persisted.client_id =>
