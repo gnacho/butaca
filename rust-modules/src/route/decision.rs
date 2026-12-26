@@ -3562,7 +3562,6 @@ fn retire_hls_encoder_keep_source(_ps: &PlaybackSession, _encoder: String) {
 }
 pub(crate) fn progressive_original_hold_eligible(ps: &PlaybackSession) -> bool {
     crate::player::progressive_rebuffer::route_eligible(
-        quality(),
         is_transcoding(ps),
         preview_request(ps),
         ps.cur_auto_original_watched,

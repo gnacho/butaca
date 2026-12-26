@@ -11,7 +11,9 @@ fn progressive_hold_eligibility_reads_the_live_route() {
     let _g = fresh_registry(&mut ps);
     assert!(progressive_original_hold_eligible(&ps));
 
+    // What a Jellyfin play at Auto looks like: the file itself, with no watchdog behind it.
     restore_quality(Quality::Auto);
+    assert!(progressive_original_hold_eligible(&ps));
     ps.cur_auto_original_watched = true;
     assert!(!progressive_original_hold_eligible(&ps));
 
