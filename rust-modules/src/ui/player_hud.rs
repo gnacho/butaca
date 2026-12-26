@@ -784,10 +784,21 @@ pub(crate) fn slot(ps: &crate::route::PlaybackSession, meta: crate::metadata::Me
     // server-marked credits segment is still skippable) or to the discs, and no synthetic tail is
     // invented for a card nobody will see.
     let has_next = crate::route::up_next(ps).is_some() && crate::route::up_next_offered();
+    let card = has_next && ps.sleep.choice() != crate::route::SleepChoice::EndOfVideo;
     // Server marker first; the synthesized tail only exists where credits DETECTION does not
     // (a feature of the server's paid tier). See `metadata::synthesized_tail_marker`.
-    let m = meta.active_marker(ps).or_else(|| meta.synthesized_tail_marker(ps, has_next));
-    slot_for(m, has_next)
+    let m = meta.active_marker(ps).or_else(|| meta.synthesized_tail_marker(ps, card));
+    slot_with(m, has_next, card)
+}
+
+/// [`slot_for`] where the Up Next card may be held back (`card`) while there is a next episode: the
+/// sleep timer set to the end of this video takes the card away and leaves the Next disc, whose
+/// press is still the viewer's own.
+fn slot_with(marker: Option<crate::metadata::Marker>, has_next: bool, card: bool) -> ControlSlot {
+    match slot_for(marker, card) {
+        ControlSlot::Discs { .. } => ControlSlot::Discs { next: has_next },
+        standin => standin,
+    }
 }
 
 /// PURE edge: has a stand-in just vanished OUT FROM UNDER the focus ring, so the ring has to go
@@ -2216,6 +2227,16 @@ mod tests {
     use super::*;
     use crate::metadata::{Marker, MarkerKind};
     use crate::screens::player::skip_pill::SkipAction;
+
+    /// The sleep timer holds the card back and keeps the Next disc and the credits skip.
+    #[test]
+    fn a_held_back_card_leaves_the_next_disc_and_the_skip() {
+        let credits = Marker { kind: MarkerKind::Credits, start_ms: 0, end_ms: 1_000, final_seg: false };
+        assert!(matches!(slot_with(Some(credits), true, true), ControlSlot::UpNext(_)));
+        assert!(matches!(slot_with(Some(credits), true, false), ControlSlot::Skip(_)));
+        assert!(slot_with(None, true, false) == ControlSlot::Discs { next: true });
+        assert!(slot_with(None, false, false) == ControlSlot::Discs { next: false });
+    }
 
     /// **A chapter's mark lands where that chapter starts**, and the two chapter starts that would
     /// not say anything (the item's own origin, a rail with no length) draw nothing.

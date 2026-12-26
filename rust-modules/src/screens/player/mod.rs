@@ -597,9 +597,9 @@ impl<H: PlayerLike + crate::screens::registry::MetadataLike> Machine<H> for Play
                 };
                 // A countdown already running is left to finish: the question comes with the next card.
                 self.up_next.asking = !self.up_next.armed()
-                    && crate::route::up_next_auto_advances()
+                    && crate::route::goes_on_by_itself(H::session(cx))
                     && self.unattended.due(crate::route::still_watching());
-                self.up_next.tick(self.slot, tick.ms, crate::route::up_next_auto_advances(),
+                self.up_next.tick(self.slot, tick.ms, crate::route::goes_on_by_itself(H::session(cx)),
                     remaining_ms);
                 if !was_armed && self.up_next.armed() {
                     // The card went up when the credits began, and the HUD has hidden since if they
