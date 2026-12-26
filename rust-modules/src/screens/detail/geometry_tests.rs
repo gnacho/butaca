@@ -253,7 +253,14 @@ fn move_dir(
     dir: Dir,
     context: &Cx<'_, TestHost>,
 ) -> Outcome<u32> {
-    engine.move_dir(owner, screen, &[], dir, context)
+    let mut links = Vec::new();
+    crate::ui::screen::Screen::<TestHost>::links(screen, &mut links);
+    let outcome = engine.move_dir(owner, screen, &links, dir, context);
+    if let Some(at) = engine.current(owner) {
+        assert_eq!(engine.current_group(owner), Focusable::<TestHost>::group_of(screen, &at.elem, context),
+            "the engine must record the group {dir:?} landed in");
+    }
+    outcome
 }
 
 fn expect_move(outcome: Outcome<u32>, expectation: &str) -> FocusKey<u32> {
@@ -270,6 +277,39 @@ fn scroll_to(screen: &mut DetailScreen, section: i32) {
     };
     screen.scroll.jump(top);
     screen.scroll_target = top;
+}
+
+/// RIGHT from any season reaches the episode list and LEFT comes back, wherever the page is
+/// scrolled. The header row spans almost the whole width, so to the geometric search it was zero
+/// away sideways: scrolled, with the card near the top, RIGHT went up to the discs instead.
+#[test]
+fn seasons_and_episodes_cross_to_each_other_at_every_scroll() {
+    let sid = ServerId::UNSET;
+    let _guard = install(fixture_with_seasons(sid, 2, 0));
+    let mut screen = bare(sid, "show");
+    let measure = crate::ui::fixture::FixtureMeasure;
+    let owner = InputOwner::Entry(EntryId(8));
+    let key = |screen: &DetailScreen, local| FocusKey { entry: EntryId(8), elem: screen.engine_key(local).unwrap() };
+    let group = |screen: &DetailScreen, elem| Focusable::<TestHost>::group_of(screen, &elem, &cx(&measure, Some(elem)));
+    scroll_to(&mut screen, 1);
+    let deepest = screen.scroll_target;
+    for step in 0..=8 {
+        screen.scroll_target = deepest * step as f32 / 8.0;
+        screen.scroll.jump(screen.scroll_target);
+        for (from, dir, from_group, to_group) in [
+            (season::elem(0).unwrap(), Dir::Right, season::SEASON_GROUP, episodes::EPISODES_GROUP),
+            (season::elem(1).unwrap(), Dir::Right, season::SEASON_GROUP, episodes::EPISODES_GROUP),
+            (episodes::elem(0, episodes::Row::Still).unwrap(), Dir::Left, episodes::EPISODES_GROUP, season::SEASON_GROUP),
+        ] {
+            let from = key(&screen, from);
+            let mut engine = FocusEngine::new();
+            engine.set(owner, from, Some(from_group), crate::ui::screen::By::Restore);
+            let context = cx(&measure, Some(from.elem));
+            let to = expect_move(move_dir(&mut engine, &screen, owner, dir, &context), "crossing");
+            assert_eq!(group(&screen, to.elem), Some(to_group), "{dir:?} at scroll {}", screen.scroll_target);
+        }
+    }
+    clear();
 }
 
 fn assert_strip_hit_geometry(screen: &DetailScreen, elems: &[u32], measure: &crate::ui::fixture::FixtureMeasure, require_clip: bool) {

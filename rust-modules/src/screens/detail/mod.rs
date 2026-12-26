@@ -1454,12 +1454,11 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                 1 => out.push(GroupSpec {
                     id: season::SEASON_GROUP,
                     // **Issue #449: a vertical COLUMN of cards.** Up/Down walk the seasons; the
-                    // LEFT edge stops (there is nothing left of the content edge) and the RIGHT edge
-                    // is geometric so it reaches the episode list through the search.
+                    // sides stop: RIGHT reaches the episode list through the `Link` in `links`.
                     kind: GroupKind::Column,
                     seat: Seat::Nearest,
                     reachable: AxisMask::BOTH,
-                    edge: [EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Stop, EdgeRule::Geometric],
+                    edge: [EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Stop, EdgeRule::Stop],
                     // The extent IS the drawn column: `MARGIN_X`, `COL_W` wide, the column's full
                     // block height, so the pointer hit column and the drawn cards cannot disagree.
                     extent: Rect::new(
@@ -1479,8 +1478,8 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                     },
                     seat: Seat::Nearest,
                     reachable: AxisMask::BOTH,
-                    // **Issue #449:** LEFT reaches the season column beside it; RIGHT stays a stop.
-                    edge: [EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Stop],
+                    // **Issue #449:** LEFT reaches the season column beside it, through a `Link`.
+                    edge: [EdgeRule::Geometric, EdgeRule::Geometric, EdgeRule::Stop, EdgeRule::Stop],
                     // The extent IS the drawn list: from `LIST_X` to the safe right edge.
                     extent: Rect::new(
                         episodes::LIST_X,
@@ -1673,8 +1672,8 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Focusable<H> for D
                 }
             }
             Located::Season(i) => {
-                // A COLUMN walks up/down (issue #449); left/right fall through to the group's edge
-                // rule, so RIGHT reaches the episode list through the geometric search.
+                // A COLUMN walks up/down (issue #449); left/right fall through to the
+                // `Link` that joins it to the episode list.
                 let n = self.detail(meta).map(|d| d.seasons.len()).unwrap_or(0);
                 match dir {
                     Dir::Up if i > 0 => season::elem(i - 1),
@@ -2566,6 +2565,10 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Screen<H> for Deta
         // DOWN from any header disc comes back to the hero.
         out.push(Link { from: hero::HERO_GROUP, dir: Dir::Up, to: HEADER_GROUP });
         out.push(Link { from: HEADER_GROUP, dir: Dir::Down, to: hero::HERO_GROUP });
+        // The column and the list are each other's sideways neighbour, by name. The header row spans
+        // almost the whole width, so a geometric search sideways found it zero away.
+        out.push(Link { from: season::SEASON_GROUP, dir: Dir::Right, to: episodes::EPISODES_GROUP });
+        out.push(Link { from: episodes::EPISODES_GROUP, dir: Dir::Left, to: season::SEASON_GROUP });
         // Inert on a page with no collection: a link to an undeclared group resolves nothing.
         out.extend(crate::ui::linked_heading::links(collection::HEADING_GROUP, collection::COLLECTION_GROUP));
     }
