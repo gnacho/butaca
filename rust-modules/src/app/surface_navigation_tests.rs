@@ -1353,6 +1353,39 @@ fn the_remote_reaches_the_shared_bar_from_settings() {
 }
 
 
+/// **Settings lights its bar whatever page it was opened from.** A film page wears no bar, so the
+/// loop skipped the bar's springs while Settings stood on one: only the search disc, which has no
+/// spring, answered the pointer.
+#[test]
+fn settings_opened_from_a_film_page_still_lights_the_bar() {
+    let _g = crate::testlock::serial();
+    let film = AppArg::Content(ContentArg::Detail { sid: crate::registry::ServerId::UNSET, rk: "1001".into() });
+    for page in [AppArg::Home, film] {
+        let mut d = Dispatcher::<AppHost>::new();
+        let mut rig = Bridge::for_test(|| 0);
+        rig.stores.browse.borrow_mut().seed_two_source_table_for_test();
+        rig.refresh_browse_directory();
+        let mut glass = crate::ui::frame::glass::GlassPlan::new();
+        for i in 0..5u32 { frame(&mut d, &mut rig, page.clone(), tick(i), vec![]); }
+        assert_eq!(super::steps_shared_bar(&d), page.chrome() == Chrome::TabBar);
+        open_settings(&mut d);
+        for i in 5..60u32 {
+            // UP lands on the search disc, and LEFT of it is the row's last pill.
+            let keys = match i {
+                20 => script_key(Key::Up, tick(i)),
+                30 => script_key(Key::Left, tick(i)),
+                _ => vec![],
+            };
+            frame(&mut d, &mut rig, page.clone(), tick(i), keys);
+            if super::steps_shared_bar(&d) { rig.update_home_chrome(&mut d, &mut glass, 1.0 / 60.0); }
+        }
+        assert!(d.focus().is_some_and(|k| k.elem >= crate::ui::dispatch::STRIP_BASE),
+            "premise: the focus is on the bar");
+        assert!(rig.strip.focus_pill() >= 0, "{:?}: the focused pill is lit", page.chrome());
+        assert_eq!(rig.strip.selection_pill(), -1, "and Settings marks no destination");
+    }
+}
+
 /// **The bar's top-left corner holds ONE thing, and a surface takes it** (#447).
 ///
 /// Opening Library's Sort menu drew the shared Back control over the Butaca wordmark: the two are
