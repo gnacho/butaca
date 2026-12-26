@@ -662,6 +662,34 @@ struct Shelf {
     total: usize,
 }
 
+impl Shelf {
+    /// The place of a shelf whose request FAILED, told apart from one the server answered with
+    /// nothing (which is never pushed at all). It carries no items, so it can hold the row's place
+    /// in the order until [`keep_failed_shelves`] settles it, and is never published.
+    fn unanswered(hub_id: String) -> Self {
+        Shelf { title: String::new(), hub_id, key: String::new(), items: Vec::new(), total: 0 }
+    }
+    fn is_unanswered(&self) -> bool {
+        self.items.is_empty()
+    }
+}
+
+/// Settle every shelf whose request failed: the last good one takes its place, and with none to
+/// show there is no row. One lost request on a refresh must not remove a row that was fine a
+/// moment ago, which is the rule a wholly failed source already had.
+fn keep_failed_shelves(b: &mut SourceBuild, last: Option<&SourceBuild>) {
+    b.shelves.retain_mut(|shelf| {
+        if !shelf.is_unanswered() {
+            return true;
+        }
+        let kept = last.and_then(|l| l.shelves.iter().find(|s| s.hub_id == shelf.hub_id));
+        if let Some(kept) = kept {
+            *shelf = kept.clone();
+        }
+        kept.is_some()
+    });
+}
+
 /// ONE source's whole contribution to Home — its Continue Watching items (merged with everyone
 /// else's into a single shelf) and its own shelves (kept whole, annotated with its owner's handle).
 ///
@@ -709,6 +737,7 @@ fn fetch_source_jellyfin(c: &'static crate::jellyfin::JfClient, sid: ServerId) -
     // shelves for exactly that reason. A failed NextUp fails nothing else: Resume already
     // committed above and the Latest shelves below are independent — the same one-shelf
     // isolation the Latest arm documents.
+    const NEXT_UP: &str = "jf.nextup";
     if let Some(next) = c.next_up_all(HUB_FETCH_COUNT) {
         let items: Vec<CatalogMovie> = next.items.iter().filter_map(keep).collect();
         if !items.is_empty() {
@@ -716,12 +745,14 @@ fn fetch_source_jellyfin(c: &'static crate::jellyfin::JfClient, sid: ServerId) -
                 title: crate::i18n::msg::browse_jellyfin_next_up().to_string(),
                 // Not hero-eligible on purpose: a billboard sells art, and this row sells the
                 // next episode of a specific show (hero_eligible names the accepted shapes).
-                hub_id: "jf.nextup".to_string(),
+                hub_id: NEXT_UP.to_string(),
                 key: String::new(),
                 total: items.len(),
                 items,
             });
         }
+    } else {
+        out.shelves.push(Shelf::unanswered(NEXT_UP.to_string()));
     }
 
     let views = c.views()?;
@@ -733,7 +764,9 @@ fn fetch_source_jellyfin(c: &'static crate::jellyfin::JfClient, sid: ServerId) -
         }
         // A failed Latest fails the SHELF, not the source: Resume already committed above, and
         // one unreadable library must not blank the deck with it.
+        let hub_id = format!("jf.latest.{}", v.id);
         let Some(latest) = c.latest(&v.id, HUB_FETCH_COUNT) else {
+            out.shelves.push(Shelf::unanswered(hub_id));
             continue;
         };
         let items: Vec<CatalogMovie> = latest.items.iter().filter_map(keep).collect();
@@ -742,7 +775,7 @@ fn fetch_source_jellyfin(c: &'static crate::jellyfin::JfClient, sid: ServerId) -
         }
         out.shelves.push(Shelf {
             title: format!("{} - {}", crate::i18n::msg::browse_library_hub_recently_added(), v.name),
-            hub_id: format!("jf.latest.{}", v.id),
+            hub_id,
             // The hub key the old shelves carried (what a click resolves to) has no Jellyfin
             // counterpart — a Latest shelf is a query, not an addressable hub.
             key: String::new(),
@@ -1363,7 +1396,12 @@ fn commit(state: &mut CatalogState, build: HubBuild) -> c_int {
 
 /// Record one source's success: it answers with this build from now on, and the backoff retires so
 /// its next failure starts at the bottom of the ladder instead of inheriting a 30 s wait.
-fn landed_ok(s: &mut Src, b: SourceBuild) {
+fn landed_ok(s: &mut Src, mut b: SourceBuild) {
+    let failed = b.shelves.iter().filter(|shelf| shelf.is_unanswered()).count();
+    keep_failed_shelves(&mut b, s.last.as_ref());
+    if failed > 0 {
+        crate::log(&format!("hubs: source {}: {failed} shelf request(s) failed", s.sid.raw()));
+    }
     // The success twin of `landed_fail`'s line. Without it a source that fetched and answered was
     // indistinguishable in the log from one still in flight — "hubs: source 1 fetching" with
     // nothing after it says only that the worker started. The SLOT, never the handle (a server
