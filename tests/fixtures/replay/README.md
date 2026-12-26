@@ -16,7 +16,7 @@ The renderer-backed replay gate is separate from the pure host suite: `make chec
 strict result parser, but does not launch the simulator.
 
 Controlled bootstrap accepts **Home**, **Settings**, and the typed synthetic content domain of
-**12-person-detail-return** and **13-show-seasons-episodes**. `tests/focusfp.sh --rec --only 12` asks the
+**12-person-detail-return**, **13-show-seasons-episodes** and **14-season-change**. `tests/focusfp.sh --rec --only 12` asks the
 current simulator for Flow 12's complete typed synthetic initial input before boot, using the
 same contract as replay restoration. It remains synthetic: it does not seed an auth file or patch
 a recorded identifier.
@@ -250,8 +250,15 @@ re-recorded with `tools/butaca-rec rerecord` against shape `4681595154773872401`
 playback is refused here). It crosses from the episode list to the season column and back at two
 scroll positions, enters an episode's text, and goes UP onto the linked facts and DOWN again. Its
 keys are `--item series:0 --keys down,left,right,down,down,left,right,right,up,down --first 3
---gap 1.3`. It stays on the first season: loading another one is an async lane the recorder does not
-carry yet, and `MetadataCmd::LoadSeason` is refused.
+--gap 1.3`. It stays on the first season.
+
+**A season change (#681).** `14-season-change` boots on the same show, moves to the second season,
+waits for its episodes, enters the new list and an episode's text, then goes back to the first
+season. Each fetch is recorded as a `season` content request with its admission, and its reply as a
+`season` result on the frame it landed. A failed fetch is a reply with null `eps`. A superseded one
+has no reply. Its keys are `--item series:0 --keys left,down,right,right,left,left,up,right
+--first 3 --gap 1.3`, recorded with `--fixture 13-show-seasons-episodes`. `MetadataCmd::LoadSeasonNow`
+is still refused.
 
 **Rebaselining a shape.** `python3 tests/replay_fixtures.py --rebase-shape --reason <token>`
 rewrites each fixture's `state_fp` and appends a `shape_history` entry, and keeps the rewrite only
