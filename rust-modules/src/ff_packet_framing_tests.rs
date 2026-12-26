@@ -244,3 +244,13 @@ fn a_runt_packet_is_rejected_before_any_indexing() {
     assert!(!key);
     assert!(out.is_empty(), "size < nls + 1 must bail before the walk");
 }
+
+/// A random access point that is not an IDR keeps its NAL type: the player has to know it apart (#77).
+#[test]
+fn an_hevc_keyframe_says_whether_it_is_an_idr() {
+    let kind = |nal: u8| {
+        let buf = avcc(&[&[nal << 1, 0x01, 0xaa]]);
+        unsafe { packet_to_annexb(buf.as_ptr(), buf.len(), 4, true, false, &[], &mut Vec::new()) }
+    };
+    assert_eq!([19, 20, 21, 16, 1].map(kind), [1, 1, 21, 16, 0]);
+}

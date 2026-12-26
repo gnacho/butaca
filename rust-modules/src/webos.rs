@@ -68,6 +68,13 @@ pub(crate) struct Info {
 
 static INFO: OnceLock<Info> = OnceLock::new();
 
+/// Firmware whose Dolby Vision splitter shows nothing until it meets an HEVC IDR: a seek that lands on
+/// a CRA stays on Buffering. Read out of the 5.5.0-19 (CX, BX) and 6.5.3-47 (C1) images by
+/// plx-native (#1263).
+pub(crate) fn dolby_vision_starts_only_on_an_idr(codename: &str) -> bool {
+    matches!(codename, "jhericurl-jervisbay" | "kisscurl-koli")
+}
+
 /// What the set reported. All-empty with `major == 0` when the file could not be read — which is
 /// the honest answer and is what the panel prints.
 pub(crate) fn info() -> &'static Info {

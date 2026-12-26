@@ -11,6 +11,8 @@ pub struct AuNode {
     next: *mut AuNode,
     pts: i64,
     len: c_int,
+    /// 0 is not a keyframe, 1 is one. An HEVC random access point that is not an IDR (a CRA or a
+    /// BLA) carries its NAL type instead: some Dolby Vision splitters cannot start on it.
     key: c_int,
     es: c_int,
     // flexible array `data[]` follows immediately after `es` (see node_data)

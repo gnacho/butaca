@@ -216,6 +216,11 @@ pub(crate) struct Engine {
     pub load_th: Option<std::thread::JoinHandle<()>>,
     pub report_th: Option<std::thread::JoinHandle<()>>, // /:/timeline progress reporter
     pub report_stop: Option<std::sync::Arc<threads::ReportStop>>, // ITS stop signal, not SHARED's
+    /// This Load declares Dolby Vision on a set whose splitter starts only on an IDR.
+    pub dv_needs_idr: bool,
+    /// A landing that splitter would never show, as the content time to reload at. Both lanes hold
+    /// until the pump has reloaded without the declaration.
+    pub dv_refused_landing: Option<i64>,
     /// Preview Load that must land unbound. The media join waits until the thread has returned.
     pub preview_abandon: bool,
     pub progressive_debt: super::progressive_rebuffer::ClockDebt,
@@ -1427,6 +1432,9 @@ fn start_bufferfeed_inner(
         load_th,
         report_th,
         report_stop: Some(report_stop),
+        dv_needs_idr: crate::webos::dolby_vision_starts_only_on_an_idr(&crate::webos::info().codename)
+            && crate::route::dolby_vision_can_be_withdrawn(ps),
+        dv_refused_landing: None,
         preview_abandon: false,
         progressive_debt: super::progressive_rebuffer::ClockDebt::Ineligible,
         progressive_sample_at: 0,
@@ -2517,7 +2525,23 @@ pub(crate) fn feed_both_lanes(mt: &MainThread, eng: &mut Engine) {
     try_prime(mt, eng);
 }
 
+/// Hold a landing the set's Dolby Vision splitter would accept and never show, a CRA or a BLA, so
+/// that the pump reloads on the HDR10 base layer. A film whose only IDR is its first frame otherwise
+/// sits on Buffering after every seek and resume.
+fn refuse_dv_landing(eng: &mut Engine, key: c_int, pts: i64) -> bool {
+    if !eng.dv_needs_idr || key <= 1 {
+        return false;
+    }
+    let target = SHARED.seek_target_ns.load(Ordering::Relaxed);
+    eng.dv_refused_landing = Some(if eng.flushed && target >= 0 { target } else { pts });
+    log(&format!("dv: the landing at {}s is HEVC NAL {key}, which this TV's Dolby Vision cannot start on", pts / 1_000_000_000));
+    true
+}
+
 fn feed_stream(mt: &MainThread, eng: &mut Engine) {
+    if eng.dv_refused_landing.is_some() {
+        return;
+    }
     let qp = match eng.aq_video.as_mut() {
         Some(q) => &mut **q as *mut AuQueue,
         None => return,
@@ -2547,6 +2571,10 @@ fn feed_stream(mt: &MainThread, eng: &mut Engine) {
         }
         let n = eng.pending_video.as_ref().unwrap().0;
         let (es, key, pts, len, data) = unsafe { crate::aq::au_fields(n) };
+        // The first keyframe of an Engine that started with no seek has no rebase to meet it.
+        if !eng.rebase_pending && eng.max_fed_video_pts == 0 && refuse_dv_landing(eng, key, pts) {
+            break;
+        }
         if eng.rebase_pending {
             if es == 1 && key != 0 {
                 let completing_in_place_seek = eng.flushed;
@@ -2571,6 +2599,10 @@ fn feed_stream(mt: &MainThread, eng: &mut Engine) {
                         eng.pending_video = None;
                         continue;
                     }
+                }
+                // Before anything re-anchors the pipeline: a refused landing leaves it untouched.
+                if refuse_dv_landing(eng, key, pts) {
+                    break;
                 }
                 if eng.flushed {
                     // Kodi IN-PLACE seek (exact): feed the REAL content PTS (no rebase), tell the
@@ -2736,7 +2768,7 @@ fn feed_stream(mt: &MainThread, eng: &mut Engine) {
 /// only the video lane starts the clock. Called AFTER feed_stream each tick, so a same-tick rebase
 /// is already visible.
 fn feed_audio_lane(mt: &MainThread, eng: &mut Engine) {
-    if eng.rebase_pending {
+    if eng.rebase_pending || eng.dv_refused_landing.is_some() {
         return; // wait for the video lane to publish pts_shift
     }
     let qp = match eng.aq_audio.as_mut() {
@@ -2969,6 +3001,10 @@ mod payload_tests {
         );
         assert!(payload.contains("DolbyHdrInfo"), "{payload}");
         assert!(payload.contains(r#""profileId":8"#), "{payload}");
+        assert!(crate::route::dolby_vision_can_be_withdrawn(&ps));
+        crate::route::withdraw_dolby_vision(&mut ps);
+        let withdrawn = build_av_payload(&ps, "H265", "AC3 PLUS", SinkEnvelope { w: 3840, h: 2160, fps: 60 });
+        assert!(!withdrawn.contains("DolbyHdrInfo"), "{withdrawn}");
 
         assert!(crate::route::set_stream_declaration_for_test(
             &mut ps,
@@ -3331,6 +3367,8 @@ pub(super) mod prime_livelock_tests {
             load_th: None,
             report_th: None,
             report_stop: None,
+            dv_needs_idr: false,
+            dv_refused_landing: None,
             preview_abandon: false,
             progressive_debt: super::super::progressive_rebuffer::ClockDebt::Ineligible,
             progressive_sample_at: 0,
@@ -3418,6 +3456,38 @@ pub(super) mod prime_livelock_tests {
 
         assert!(!eng.prime_play, "a full application queue must release the progressive hold");
         assert!(!SHARED.hls_rebuffering.load(Ordering::Acquire));
+    }
+
+    /// #77: a CRA landing under a Dolby Vision declaration is held for a reload; an IDR is fed.
+    #[test]
+    fn a_dolby_vision_landing_that_is_not_an_idr_is_held() {
+        let _serial = crate::testlock::serial();
+        struct DisarmSink;
+        impl Drop for DisarmSink {
+            fn drop(&mut self) {
+                ffi::force_clocksink_for_test(false);
+            }
+        }
+        ffi::force_clocksink_for_test(true);
+        let _disarm = DisarmSink;
+        let mt = unsafe { crate::task::MainThread::assume() };
+        const AT: i64 = 90_000_000_000;
+        for (needs_idr, key, held) in [(true, 21, true), (true, 1, false), (false, 21, false)] {
+            SHARED.pres_fed.store(PRES_NONE, Ordering::Relaxed);
+            let mut eng = engine_after_reload();
+            eng.rebase_pending = true;
+            eng.dv_needs_idr = needs_idr;
+            let au = [0u8; 64];
+            let qv = &mut **eng.aq_video.as_mut().unwrap() as *mut crate::aq::AuQueue;
+            for i in 0..VIDEO_AUS {
+                let k = if i == 0 { key } else { 0 };
+                crate::aq::aq_push(qv, au.as_ptr(), au.len() as c_int, AT + i * V_STEP_NS, k, 1);
+            }
+            tick(&mt, &mut eng);
+            assert_eq!(eng.dv_refused_landing, held.then_some(AT), "{needs_idr} {key}");
+            assert_eq!(eng.max_fed_video_pts == 0, held, "a held landing feeds nothing");
+        }
+        SHARED.reset_session();
     }
 
     #[test]

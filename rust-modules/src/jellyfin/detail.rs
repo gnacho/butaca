@@ -464,7 +464,7 @@ fn source_version_from_dto(
                 v.width = st.width.unwrap_or(0) as i64;
                 v.height = st.height.unwrap_or(0) as i64;
                 v.video_fps = st.real_frame_rate.unwrap_or(0.0) as f64;
-                v.dovi = dovi_from_range(st.video_range_type.as_deref());
+                v.dovi = dovi_from_stream(st);
             }
             "Audio" => {
                 if v.acodec.is_empty() {
@@ -520,7 +520,7 @@ fn fill_streams(it: &BaseItemDto, d: &mut Detail) {
                     // about it and discard which HDR it actually is, which is the one thing the meta
                     // row's badge has to say.
                     d.video_range = st.video_range_type.clone().unwrap_or_default();
-                    d.dovi = dovi_from_range(st.video_range_type.as_deref());
+                    d.dovi = dovi_from_stream(st);
                     d.video = Some(s);
                 }
             }
@@ -533,6 +533,29 @@ fn fill_streams(it: &BaseItemDto, d: &mut Detail) {
             "Subtitle" => d.subs.push(s),
             _ => {}
         }
+    }
+}
+
+/// The stream's Dolby Vision: the range type, plus the configuration record the server read off the
+/// file when that record says **single-layer Profile 8 over a named base layer**. Without the profile
+/// nothing is declared to the panel and the film plays as HDR10 (#77).
+///
+/// Only that shape takes the record. A Profile 7 cannot be declared (one elementary stream is fed)
+/// and its enhancement-layer flag would refuse a base layer that plays today, and `DOVIInvalid` is
+/// the server saying the record does not hold together.
+fn dovi_from_stream(st: &super::dto::MediaStreamDto) -> Dovi {
+    let range = dovi_from_range(st.video_range_type.as_deref());
+    if range.bl_compat == 0 || st.dv_profile != Some(8) || st.dv_el.unwrap_or(0) != 0 {
+        return range;
+    }
+    Dovi {
+        profile: 8,
+        bl_compat: st.dv_bl_compat.filter(|id| *id > 0).unwrap_or(range.bl_compat),
+        level: st.dv_level.unwrap_or(0),
+        version: (st.dv_version_major.unwrap_or(0), st.dv_version_minor.unwrap_or(0)),
+        bl_present: st.dv_bl.unwrap_or(0) != 0,
+        rpu_present: st.dv_rpu.unwrap_or(0) != 0,
+        ..range
     }
 }
 
@@ -566,7 +589,7 @@ fn dovi_from_range(video_range_type: Option<&str>) -> Dovi {
     }
     let (profile, bl_compat) = match t.as_str() {
         "DOVI" => (5, 0),         // no base layer at all = single-layer IPT-PQ (Profile 5)
-        "DOVIWITHHDR10" => (0, 1), // HDR10 base layer
+        "DOVIWITHHDR10" | "DOVIWITHHDR10PLUS" => (0, 1), // HDR10 base layer
         "DOVIWITHSDR" => (0, 2),   // SDR base layer
         "DOVIWITHHLG" => (0, 4),   // HLG base layer
         _ => (0, 0),               // an unrecognised DOVI spelling: no profile the gate can name
@@ -1244,6 +1267,23 @@ mod tests {
         // signal + confirmed support + hevc: declare Profile 5 to the panel
         let declared = dovi.presentation(true, Supported, true).declared();
         assert_eq!(declared.map(|n| n.profile_id), Some(5));
+    }
+
+    /// #77: what the server sends for a Profile 8.1 film, and the shapes that must stay undeclared.
+    #[test]
+    fn a_profile_8_record_is_declared_and_other_layerings_are_not() {
+        use crate::webos::caps::DvCapability::Supported;
+        let declared = |json: &str| {
+            let st: super::super::dto::MediaStreamDto = serde_json::from_str(json).unwrap();
+            let dovi = dovi_from_stream(&st);
+            assert!(dovi.presentation(true, Supported, true).refusal().is_none(), "{json}");
+            dovi.presentation(true, Supported, true).declared().map(|n| n.profile_id)
+        };
+        assert_eq!(declared(r#"{"Type":"Video","Codec":"hevc","VideoRangeType":"DOVIWithHDR10","DvProfile":8,"DvBlSignalCompatibilityId":1,"RpuPresentFlag":1,"ElPresentFlag":0,"BlPresentFlag":1}"#), Some(8));
+        assert_eq!(declared(r#"{"Type":"Video","Codec":"hevc","VideoRangeType":"DOVIWithHDR10Plus","DvProfile":8,"DvBlSignalCompatibilityId":1}"#), Some(8));
+        assert_eq!(declared(r#"{"Type":"Video","Codec":"hevc","VideoRangeType":"DOVIWithEL","DvProfile":7,"DvBlSignalCompatibilityId":6,"ElPresentFlag":1}"#), None);
+        assert_eq!(declared(r#"{"Type":"Video","Codec":"hevc","VideoRangeType":"DOVIInvalid","DvProfile":8,"DvBlSignalCompatibilityId":1}"#), None);
+        assert_eq!(declared(r#"{"Type":"Video","Codec":"hevc","VideoRangeType":"DOVIWithHDR10"}"#), None);
     }
 
     #[test]
