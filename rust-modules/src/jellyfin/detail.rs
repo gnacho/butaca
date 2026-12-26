@@ -226,20 +226,26 @@ pub(crate) fn playing_item_from_dto_source(
         // when the string names one, and bare `DOVI` read as Profile 5 (single-layer IPT-PQ).
         dovi: primary.dovi,
         markers,
-        chapters: chapters_from_dto(&it.chapters),
+        chapters: chapters_from_dto(&it.id, &it.chapters),
     })
 }
 
-/// `ChapterDto[]` → the strip's `Chapter[]` — 1-based index, ticks to ms. Jellyfin HAS chapter
-/// images, but the panel's thumbs are a later nicety and an empty path already draws nothing.
-fn chapters_from_dto(chs: &[super::dto::ChapterDto]) -> Vec<Chapter> {
+/// `ChapterDto[]` → the strip's `Chapter[]` — 1-based index, ticks to ms. The server addresses a
+/// chapter's still by its 0-based place in the list. A chapter with no `ImageTag` has none, and an
+/// empty path draws the placeholder without asking for a picture that would be a 404.
+fn chapters_from_dto(item_id: &str, chs: &[super::dto::ChapterDto]) -> Vec<Chapter> {
     chs.iter()
         .enumerate()
         .map(|(i, ch)| Chapter {
             index: (i + 1) as i64,
             start_ms: ch.start_position_ticks / 10_000,
             title: ch.name.clone().unwrap_or_default(),
-            thumb: String::new(),
+            thumb: match ch.image_tag.as_deref() {
+                Some(tag) if !tag.is_empty() => {
+                    format!("/Items/{item_id}/Images/Chapter/{i}?tag={tag}")
+                }
+                _ => String::new(),
+            },
         })
         .collect()
 }
@@ -404,7 +410,7 @@ fn detail_from_dto(it: &BaseItemDto, sid: ServerId) -> Detail {
         cur_season: 0,
         related: Vec::new(),
         collection: None,
-        chapters: chapters_from_dto(&it.chapters),
+        chapters: chapters_from_dto(&it.id, &it.chapters),
         markers: Vec::new(), // the caller arms them per kind (see fetch_full)
         // Jellyfin does not name score sources, so the row can only ever hold the one community
         // score the server serves, under a caption that claims no provider (issue #317). No
@@ -897,7 +903,11 @@ mod tests {
             {"Name": "Sacha Goedegebure", "Id": "p1", "Type": "Director", "PrimaryImageTag": "dt"},
             {"Name": "Bunny", "Id": "p2", "Role": "Himself", "Type": "Actor", "PrimaryImageTag": "at"}
         ],
-        "Chapters": [{"Name": "Opening", "StartPositionTicks": 0}],
+        "Chapters": [
+            {"Name": "Opening", "StartPositionTicks": 0},
+            {"Name": "The rabbit", "StartPositionTicks": 600000000, "ImageTag": "ctag"},
+            {"Name": "Credits", "StartPositionTicks": 900000000, "ImageTag": null}
+        ],
         "MediaSources": [{
             "Id": "ms1", "Container": "mkv", "Path": "/media/bbb.mkv",
             "Size": 732042240, "Bitrate": 98280000,
@@ -1130,7 +1140,10 @@ mod tests {
         assert_eq!(d.cast[0].thumb, "/Items/p2/Images/Primary?tag=at");
         assert_eq!(d.crew.len(), 1);
         assert_eq!(d.crew[0].role, "Director");
-        assert_eq!(d.chapters.len(), 1);
+        assert_eq!(d.chapters.len(), 3);
+        // Addressed by its 0-based place. One the server extracted nothing for asks for nothing.
+        assert_eq!(d.chapters[1].thumb, "/Items/m1/Images/Chapter/1?tag=ctag");
+        assert_eq!((d.chapters[0].thumb.as_str(), d.chapters[2].thumb.as_str()), ("", ""));
         assert_eq!(d.thumb, "/Items/m1/Images/Primary?tag=ptag");
         assert_eq!(d.art, "/Items/m1/Images/Backdrop/0");
 

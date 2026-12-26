@@ -364,6 +364,9 @@ pub(crate) struct ChapterDto {    #[serde(rename = "Name")]
     /// 100-ns ticks — the module doc's units rule applies (`/ 10_000` for the seek target).
     #[serde(rename = "StartPositionTicks")]
     pub(crate) start_position_ticks: i64,
+    /// Set only when the server extracted a still for this chapter.
+    #[serde(rename = "ImageTag", default)]
+    pub(crate) image_tag: Option<String>,
 }
 
 /// A named thing an item points at: a genre or a studio. The id is what its link opens, and it
