@@ -2079,6 +2079,7 @@ fn land_server_switch(app: &mut App) {
 /// Everything local happens here and now (the list, the uninstalled client, the route); the
 /// survivor's sign-in is the worker's, exactly as a picker row's switch is.
 fn jellyfin_disconnect_server(app: &mut App) {
+    crate::jellyfin::sign_out::end_active_session();
     let remaining = crate::jellyfin::boot::remove_active();
     crate::jellyfin::switch::abandon();
     crate::jellyfin::uninstall();
