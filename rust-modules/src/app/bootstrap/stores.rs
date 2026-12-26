@@ -199,6 +199,10 @@ pub(crate) fn validate_result(value: &Value) -> Result<(crate::stores::StoreId, 
             crate::metadata::record::validate(&value["data"])?;
             crate::stores::StoreId::Metadata
         }
+        Some("season") if slot == 0 => {
+            crate::metadata::record::validate_season(&value["data"])?;
+            crate::stores::StoreId::Metadata
+        }
         Some("person") => {
             crate::person::validate_record(slot, &value["data"])?;
             crate::stores::StoreId::Person
@@ -237,6 +241,9 @@ pub(crate) fn validate_admission(value: &Value, client: u32) -> Result<(), &'sta
     match r["store"].as_str() {
         Some("metadata") if keys(r, &["store","sid","rk","gen","client"])
             && r["sid"] == 0 && r["client"] == client && r["rk"].as_str().is_some_and(|s| !s.is_empty()) => {}
+        Some("season") if keys(r, &["store","sid","rk","season","idx","prev","gen","client"])
+            && r["sid"] == 0 && r["client"] == client && r["idx"].is_u64() && r["prev"].is_u64()
+            && ["rk","season"].iter().all(|k| r[*k].as_str().is_some_and(|s| !s.is_empty())) => {}
         Some("person") => {
             let slot = r["slot"].as_u64().ok_or("invalid person admission slot")?;
             if slot >= (crate::registry::MAX_SERVERS * 3 + 1) as u64

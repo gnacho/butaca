@@ -204,6 +204,14 @@ pub(crate) fn validate(value: &serde_json::Value) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// The season lane is one monotone mailbox rather than a `Landing`, so its record is the mail.
+pub(crate) fn validate_season(value: &serde_json::Value) -> Result<(), &'static str> {
+    let mail: SeasonResult = serde_json::from_value(value.clone()).map_err(|_| "invalid season reply")?;
+    if mail.gen == 0 || mail.rk.is_empty() { return Err("invalid season reply identity"); }
+    if serde_json::to_value(&mail).ok().as_ref() != Some(value) { return Err("noncanonical season reply"); }
+    Ok(())
+}
+
 pub(crate) fn validate_retired(value: &serde_json::Value) -> Result<(), &'static str> {
     validate(value)?;
     let replies: Vec<Reply> = serde_json::from_value(value.clone()).map_err(|_| "invalid detail cancellation replies")?;
@@ -283,6 +291,10 @@ fn publish_replies(adapter: &super::MetadataAdapter, tracker: &mut Tracker, repl
 #[derive(Default)]
 pub(crate) struct Validator {
     admitted: BTreeMap<u32, (bool, u16, String)>,
+    /// Season admissions still unanswered. A superseded one is never answered, so a leftover is
+    /// ordinary.
+    seasons: BTreeMap<u64, serde_json::Value>,
+    last_season: u64,
     last_seq: u64,
     last_boundary: u64,
     // Preflight visits a frame's effects before its results. A cancellation effect can describe
@@ -300,6 +312,13 @@ impl Validator {
             self.last_boundary = boundary;
             return self.complete(&value["request"]["retired"], true);
         }
+        if value["request"]["store"] == "season" {
+            let gen = value["request"]["gen"].as_u64().ok_or("invalid season admission request")?;
+            if gen <= self.last_season { return Err("incoherent season admission generation"); }
+            self.last_season = gen;
+            if value["admitted"] == true { self.seasons.insert(gen, value["request"].clone()); }
+            return Ok(());
+        }
         if value["request"]["store"] != "metadata" { return Ok(()); }
         let req = value["request"]["gen"].as_u64().and_then(|n| u32::try_from(n).ok())
             .ok_or("invalid detail admission request")?;
@@ -316,6 +335,16 @@ impl Validator {
 
     pub(crate) fn completion(&mut self, value: &serde_json::Value) -> Result<(), &'static str> {
         self.complete(value, false)
+    }
+
+    pub(crate) fn season_completion(&mut self, value: &serde_json::Value) -> Result<(), &'static str> {
+        validate_season(value)?;
+        let asked = value["gen"].as_u64().and_then(|gen| self.seasons.remove(&gen))
+            .ok_or("unadmitted season reply")?;
+        if ["sid", "rk", "idx", "prev"].iter().any(|k| asked[*k] != value[*k]) {
+            return Err("mismatched season admission identity");
+        }
+        Ok(())
     }
 
     fn complete(&mut self, value: &serde_json::Value, cancelled: bool) -> Result<(), &'static str> {
@@ -598,6 +627,69 @@ mod tests {
         assert_eq!(outcome, (admissions, None));
         assert!(recording_drops > 0);
         assert_eq!(replay_drops, 1, "the cancellation drop is observed before the pump too");
+    }
+
+    /// #681: a season change is replayed from its tape, whichever way the fetch ended.
+    #[test]
+    fn a_season_change_replays_without_its_worker() {
+        use super::super::test_support::{episode, install_show, listed_eps, selected_tab};
+        let _guard = crate::testlock::serial();
+        use crate::app::bootstrap::stores;
+        let adapter = test_adapter();
+        let ask = |launch: bool, replay: bool| {
+            install_show("show", 0, &["s1e1"]);
+            adapter.season_gen.store(0, std::sync::atomic::Ordering::SeqCst);
+            adapter.season_done.store(0, std::sync::atomic::Ordering::SeqCst);
+            load_season_with_spawn(test_state(), adapter, 1, |_| {
+                assert!(!replay, "replay must not launch the worker");
+                launch
+            });
+        };
+        let sid = crate::registry::ServerId::from_raw(0);
+        for (name, launch, eps, tab, listed) in [
+            ("landed", true, Some(vec![episode("s2e1")]), 1, "s2e1"),
+            ("failed", true, None, 0, "s1e1"),
+            ("no worker", false, None, 1, "s1e1"),
+        ] {
+            controlled(false);
+            ask(launch, false);
+            if launch { land_season(adapter, 1, sid, "show".into(), 1, 0, eps); }
+            pump_season(test_state(), adapter);
+            let results = stores::take_results();
+            let (admissions, failure) = stores::finish();
+            assert_eq!(failure, None, "{name}");
+            assert_eq!(results.len(), usize::from(launch), "{name}");
+
+            let mut validator = Validator::default();
+            for admission in &admissions {
+                stores::validate_admission(admission, 0).unwrap();
+                validator.admission(admission).unwrap();
+            }
+            for result in &results {
+                stores::validate_result(result).unwrap();
+                validator.season_completion(&result["data"]).unwrap();
+                assert_eq!(validator.season_completion(&result["data"]), Err("unadmitted season reply"));
+                let mut moved = result["data"].clone();
+                moved["idx"] = 0.into();
+                let mut validator = Validator::default();
+                validator.admission(&admissions[0]).unwrap();
+                assert_eq!(validator.season_completion(&moved), Err("mismatched season admission identity"));
+            }
+
+            controlled(true);
+            stores::begin(admissions.clone().into(), results.clone().into());
+            ask(launch, true);
+            pump_season(test_state(), adapter);
+            let observed = stores::take_results();
+            let outcome = stores::finish();
+            let page = (selected_tab(), listed_eps(), season_loading(adapter));
+            stores::reset_for_test();
+            assert_eq!(outcome, (admissions, None), "{name}");
+            assert_eq!(observed, results, "{name}");
+            assert_eq!(page, (tab, vec![listed.to_string()], false), "{name}");
+        }
+        super::super::clear(test_state(), adapter);
+        reset(false);
     }
 
     fn dropped(seq: u64, req: u32) -> Reply {

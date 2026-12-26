@@ -259,6 +259,7 @@ fn store(command: &crate::stores::StoreCmd) -> Result<Value, &'static str> {
             json!({"metadata":match cmd {
                 MetadataCmd::RequestDetail { sid, rk } => json!({"request_detail":[sid.raw(),rk]}),
                 MetadataCmd::Clear => json!("clear"),
+                MetadataCmd::LoadSeason(index) => json!({"load_season":index}),
                 _ => return Err("unsupported controlled metadata command"),
             }})
         }

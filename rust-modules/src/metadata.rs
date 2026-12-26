@@ -2890,6 +2890,12 @@ fn begin_detail_request(adapter: &MetadataAdapter, sid: crate::registry::ServerI
     (gen, addr, admission)
 }
 
+/// The client identity a recorded request names: Jellyfin's single client is instance 0; any other
+/// source has no registry slot behind it any more, which the recorder spells null.
+fn recorded_client(sid: crate::registry::ServerId) -> serde_json::Value {
+    if sid == crate::jellyfin::SERVER_ID { serde_json::json!(0) } else { serde_json::Value::Null }
+}
+
 /// MAIN THREAD, NON-BLOCKING. Supersedes any in-flight load and spawns the fetch; the result
 /// lands via [`pump_detail`]. The caller mounts the detail page this same frame.
 ///
@@ -2900,20 +2906,9 @@ fn request_detail(adapter: &std::sync::Arc<MetadataAdapter>, sid: crate::registr
     request_detail_with_spawn(adapter, sid, rk, |gen| {
         let rk = rk.to_string();
         let adapter = std::sync::Arc::clone(adapter);
-        // The recorded client identity mirrors the discovery/hubs vocabulary: the Jellyfin
-        // source's single client is instance 0 (it has no registry slot behind it), and every
-        // other source carries its registry instance as before. `null` would record a
-        // resource the replay validator can never match.
-        // The recorded client identity: Jellyfin's single client is instance 0; any other
-        // source has no registry slot behind it any more, which the recorder spells null.
-        let client = if sid == crate::jellyfin::SERVER_ID {
-            serde_json::json!(0)
-        } else {
-            serde_json::Value::Null
-        };
         crate::app::bootstrap::stores::admit(serde_json::json!({"store":"metadata",
             "sid":sid.raw(),"rk":rk,"gen":gen,
-            "client":client}), || {
+            "client":recorded_client(sid)}), || {
             // See `MetadataAdapter::run_held_detail_fetches_for_test`: a test runs the fetch
             // when it chooses, never on a thread racing its assertions.
             #[cfg(test)]
@@ -3577,12 +3572,15 @@ pub(crate) fn detail_loading(adapter: &MetadataAdapter) -> bool {
 // the detail page once a frame) applies the landed list on the main thread. The blocking
 // `/children` GET used to run on the main loop, freezing the UI for every rapid season hop.
 // Generations guard against out-of-order landings; results for a different item are discarded.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SeasonResult {
     gen: u32,
     /// the SERVER the show is on — the other half of `rk`. Without it, hopping from server A's show
     /// page to server B's page with the same rk while a `/children` fetch is in flight installs A's
     /// episode list onto B's page: the generation guard cannot see it (the hop bumped nothing that
     /// distinguishes them) and the rk test passes.
+    #[serde(with = "record::server_id")]
     sid: crate::registry::ServerId,
     rk: String,                // the show the fetch was for
     idx: usize,                // the season it was for
@@ -3635,6 +3633,30 @@ fn supersede_season(adapter: &MetadataAdapter) -> u32 {
 /// Switch the loaded show to season `idx` (the season tabs): `cur_season` flips immediately, the
 /// episodes arrive via [`pump_season`]. Main-thread only (touches `state.current`).
 fn load_season(state: &mut MetadataState, adapter: &std::sync::Arc<MetadataAdapter>, idx: usize) {
+    let adapter_worker = std::sync::Arc::clone(adapter);
+    load_season_with_spawn(state, adapter, idx, |SeasonJob { gen, sid, rk, season_rk, prev }| {
+        crate::task::spawn_small("season", move || {
+            // the mailbox is filled OUTSIDE the guard so a panicking fetch still lands — as a
+            // FAILURE (None), not as an empty season: a panic is not "this season has no episodes",
+            // and otherwise season_loading() would report an in-flight fetch forever
+            let eps = catch_unwind(|| fetch_episodes(sid, &rk, &season_rk)).unwrap_or(None);
+            land_season(&adapter_worker, gen, sid, rk, idx, prev, eps);
+        })
+    });
+}
+
+/// What a season worker is sent off with.
+struct SeasonJob {
+    gen: u32,
+    sid: crate::registry::ServerId,
+    rk: String,
+    season_rk: String,
+    prev: usize,
+}
+
+/// [`load_season`] up to the worker; tests inject a spawn outcome without starting one.
+fn load_season_with_spawn(state: &mut MetadataState, adapter: &MetadataAdapter, idx: usize,
+    spawn: impl FnOnce(SeasonJob) -> bool) {
     use std::sync::atomic::Ordering;
     // `prev` rides along so a FAILED fetch can put the tab back on the season whose episodes are
     // still listed (see `pump_season`) — the optimistic flip below is what has to be undone.
@@ -3653,14 +3675,10 @@ fn load_season(state: &mut MetadataState, adapter: &std::sync::Arc<MetadataAdapt
         d.cur_season = idx;
     }
     let gen = adapter.season_gen.fetch_add(1, Ordering::SeqCst) + 1;
-    let adapter_worker = std::sync::Arc::clone(adapter);
-    let spawned = crate::task::spawn_small("season", move || {
-        // the mailbox is filled OUTSIDE the guard so a panicking fetch still lands — as a
-        // FAILURE (None), not as an empty season: a panic is not "this season has no episodes",
-        // and otherwise season_loading() would report an in-flight fetch forever
-        let eps = catch_unwind(|| fetch_episodes(sid, &rk, &season_rk)).unwrap_or(None);
-        land_season(&adapter_worker, gen, sid, rk, idx, prev, eps);
-    });
+    let request = serde_json::json!({"store":"season","sid":sid.raw(),"rk":rk,"season":season_rk,
+        "idx":idx,"prev":prev,"gen":gen,"client":recorded_client(sid)});
+    let spawned = crate::app::bootstrap::stores::admit(request,
+        || spawn(SeasonJob { gen, sid, rk, season_rk, prev }));
     if !spawned {
         // no worker means nothing will ever land: catch DONE up or the episode row keeps its
         // loading dim + spinner for the rest of the session. `cur_season` already moved, so the
@@ -3706,13 +3724,17 @@ pub(crate) fn season_loading(adapter: &MetadataAdapter) -> bool {
 pub(crate) fn pump_season_with_gate(state: &mut MetadataState, adapter: &MetadataAdapter,
     gate: &crate::ui::landgate::Gate) -> bool {
     use std::sync::atomic::Ordering;
-    // the landing GATE (§3.3 step 3): a replay takes this on its recorded frame
-    let res = crate::stores::take_landing(gate, crate::stores::StoreId::Metadata, || {
-        adapter.season_result
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-    });
+    use crate::app::bootstrap::stores as tape;
+    let take = || adapter.season_result.lock().unwrap_or_else(|e| e.into_inner()).take();
+    // A controlled run answers from its tape; otherwise the landing GATE (§3.3 step 3) has a
+    // replay take this on its recorded frame.
+    let res = if tape::active() {
+        let reply = tape::poll("season", 0, take);
+        if reply.is_some() { gate.landed(crate::stores::StoreId::Metadata.ord()); }
+        reply
+    } else {
+        crate::stores::take_landing(gate, crate::stores::StoreId::Metadata, take)
+    };
     let Some(r) = res else { return false };
     if r.gen != adapter.season_gen.load(Ordering::SeqCst) {
         return false; // superseded — the newer fetch will land after this
