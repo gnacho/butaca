@@ -93,6 +93,7 @@ pub(crate) mod subtitles;
 pub(crate) mod trickplay;
 pub(crate) mod quick_connect;
 pub(crate) mod signin;
+pub(crate) mod sign_out;
 pub(crate) mod switch;
 
 pub(crate) use client::{AuthError, AuthOk, JfClient};
@@ -220,8 +221,8 @@ fn signin_anchor_matches(origin: &crate::origin::Origin) -> bool {
     })
 }
 
-/// RAII scope for one sign-in exchange (password, Quick Connect, or stored-token probe) against
-/// `origin`. While alive, plaintext Jellyfin credentials may reach exactly that LAN literal from
+/// RAII scope for one sign-in exchange (password, Quick Connect, or stored-token probe)
+/// against `origin`, and for the request that ends a session (`sign_out`). While alive, plaintext Jellyfin credentials may reach exactly that LAN literal from
 /// this thread. Dropping it restores whatever anchor was there before.
 pub(crate) struct SigninAnchor {
     prev: Option<String>,

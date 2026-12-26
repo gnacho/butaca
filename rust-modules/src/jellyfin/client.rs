@@ -277,6 +277,26 @@ impl JfClient {
         Ok(ok)
     }
 
+    /// `POST /Sessions/Logout` — have the server forget `token`. An associated function because the
+    /// installed client is already retired when this runs, so the credential comes from the caller.
+    pub(crate) fn end_session(origin: Origin, device_id: String, token: &str) -> bool {
+        let (client, _anchor) = JfClient::holding(origin, device_id, token);
+        client.post_status("/Sessions/Logout", &serde_json::json!({}))
+    }
+
+    /// A client for a token no installed client stands for. The anchor is what lets that token
+    /// reach the LAN address it was issued for over plain HTTP, and only that one.
+    fn holding(origin: Origin, device_id: String, token: &str) -> (JfClient, super::SigninAnchor) {
+        let client = JfClient::new(origin, device_id);
+        let anchor = super::SigninAnchor::enter(&client.origin);
+        *client.token.write().unwrap_or_else(|e| e.into_inner()) = Some(TokenState {
+            token: token.to_string(),
+            user_id: String::new(),
+            user_name: String::new(),
+        });
+        (client, anchor)
+    }
+
     /// `POST /QuickConnect/Initiate` — start a Quick Connect session. Unauthenticated: the
     /// identity header names the device, and the answer's `Secret`/`Code` are the session
     /// credential, not a user token. `None` on transport failure, a non-2xx (401 = Quick Connect
@@ -3126,5 +3146,24 @@ mod tests {
             .playback_info("mv-1", "", &serde_json::json!({}))
             .expect_err("no token, no request");
         assert_eq!(err, PlaybackInfoFailure::NotSignedIn);
+    }
+
+    /// A development build lets any plaintext through, so a request that arrives proves nothing
+    /// about the published one: this asks the gate under the published build's own policy.
+    #[test]
+    fn a_session_with_no_client_installed_can_still_be_ended_over_a_lan_address() {
+        let _guard = crate::testlock::serial();
+        crate::jellyfin::uninstall();
+        let lan = Origin::parse("http://10.9.9.7:8096").unwrap();
+        let allowed = |headers: &[String]| {
+            let refs: Vec<&str> = headers.iter().map(String::as_str).collect();
+            crate::http::credential_transport_allowed_by_policy(
+                &lan, "/Sessions/Logout", &refs, crate::origin::CredentialPolicy::HttpsOnly)
+        };
+        let (client, anchor) = JfClient::holding(lan.clone(), "dev-1".into(), "tok");
+        let headers = client.authed_headers().expect("it holds the token");
+        assert!(allowed(&headers));
+        drop(anchor);
+        assert!(!allowed(&headers), "the crossing closes with the request");
     }
 }
