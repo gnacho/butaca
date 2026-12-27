@@ -4736,9 +4736,11 @@ pub(crate) fn subtitle_style_overrides() -> String {
     }
     let font_size = SUBTITLE_FONT_SIZES[usize::from(scale)];
     let margin_v = [0u32, 20, 45, 70, 90][usize::from(position)];
+    // BorderStyle 4 is the box libass fills with BackColour. Style 3 fills it with the OUTLINE
+    // colour, so both steps drew the same opaque box. An ASS alpha counts transparency: 00 is solid.
     let (border_style, back_colour) = match background {
-        1 => (3, "&H80000000"),
-        2 => (3, "&HC0000000"),
+        1 => (4, "&H80000000"),
+        2 => (4, "&H00000000"),
         _ => (1, "&H00000000"),
     };
     format!("FontSize={font_size}\nMarginV={margin_v}\nBorderStyle={border_style}\nBackColour={back_colour}")

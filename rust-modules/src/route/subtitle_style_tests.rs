@@ -67,11 +67,12 @@ fn a_background_step_boxes_the_line() {
     let _serial = crate::testlock::serial();
     steps(0, 0, 1);
     let half = subtitle_style_overrides();
-    assert!(half.contains("BorderStyle=3"), "{half}");
+    assert!(half.contains("BorderStyle=4"), "{half}");
     assert!(half.contains("BackColour=&H80000000"), "{half}");
     steps(0, 0, 2);
     let solid = subtitle_style_overrides();
-    assert!(solid.contains("BackColour=&HC0000000"), "{solid}");
+    assert!(solid.contains("BorderStyle=4"), "{solid}");
+    assert!(solid.contains("BackColour=&H00000000"), "{solid}");
 }
 
 #[test]
