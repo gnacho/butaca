@@ -938,8 +938,8 @@ impl<H: crate::screens::registry::PlayerLike + crate::screens::registry::Metadat
             Panel::Info(p) => p.draw(ps, appear, measure, H::metadata(f.cx)),
             Panel::Chapters(p) => p.draw(ps, appear, measure, H::metadata(f.cx)),
             Panel::More(p) => p.draw(appear, measure),
-            // Fixed y, never the live caption's own baseline — see `player_hud::CAPSULE_BOTTOM_Y`.
-            Panel::Timing(p) => p.draw(crate::ui::player_hud::CAPSULE_BOTTOM_Y, appear),
+            // Fixed y, never the live caption's own baseline — see `player_hud::capsule_bottom_y`.
+            Panel::Timing(p) => p.draw(crate::ui::player_hud::capsule_bottom_y(), appear),
             Panel::Subtitles(p) => p.draw(appear, measure),
         }
         self.record_stops(f);
