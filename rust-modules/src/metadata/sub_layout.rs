@@ -28,6 +28,7 @@ pub(crate) fn is_image_sub_codec(codec: &str) -> bool {
     matches!(
         codec.to_ascii_lowercase().as_str(),
         "pgs"
+            | "pgssub"
             | "hdmv_pgs_subtitle"
             | "vobsub"
             | "dvd_subtitle"
@@ -35,6 +36,16 @@ pub(crate) fn is_image_sub_codec(codec: &str) -> bool {
             | "dvb_subtitle"
             | "dvbsub"
     )
+}
+
+/// A subtitle codec as the row's badge spells it.
+pub(crate) fn format_name(codec: &str) -> String {
+    match codec.to_ascii_lowercase().as_str() {
+        "pgssub" | "hdmv_pgs_subtitle" => "PGS".to_string(),
+        "subrip" => "SRT".to_string(),
+        "ssa" => "ASS".to_string(),
+        other => other.to_uppercase(),
+    }
 }
 
 /// What a Subtitles-panel row IS, by POSITION — one entry per drawn row, in the exact order the
@@ -75,6 +86,9 @@ pub(crate) struct SubTrack {
     pub(crate) detail: String,
     pub(crate) kind: Kind,
     pub(crate) badge: Option<RowBadge>,
+    /// "PGS", "SRT", "ASS": a second badge, for an image track whose one badge says something else
+    /// and for text tracks that only their format tells apart.
+    pub(crate) format: Option<String>,
     /// `Some(n)` when this track is otherwise IDENTICAL (same lang, detail, badge) to at least one
     /// other offered track — an ordinal among the identical ones only (`player.html:959-962,1110`).
     pub(crate) ordinal: Option<u32>,
@@ -170,7 +184,7 @@ fn sub_tracks(
                 Kind::Forced => Some(RowBadge::Forced),
                 Kind::Sdh => Some(RowBadge::Sdh),
                 _ if s.external => Some(RowBadge::External),
-                _ if is_image_sub_codec(&s.codec) => Some(RowBadge::Codec(s.codec.to_uppercase())),
+                _ if is_image_sub_codec(&s.codec) => Some(RowBadge::Codec(format_name(&s.codec))),
                 _ => None,
             };
             let code = s.lang_code.trim();
@@ -180,13 +194,21 @@ fn sub_tracks(
                 (None, true) => LangGroup::Name(lang.clone()),
                 (None, false) => LangGroup::Alone(i),
             };
-            let track = SubTrack { i, lang, detail, kind: label.kind, badge, ordinal: None };
+            let format = (is_image_sub_codec(&s.codec) && !matches!(badge, Some(RowBadge::Codec(_)))).then(|| format_name(&s.codec));
+            let track = SubTrack { i, lang, detail, kind: label.kind, badge, format, ordinal: None };
             Some((track, group, key))
         })
         .collect();
 
-    type Identity = (String, String, Option<RowBadge>);
-    let identity = |t: &SubTrack| -> Identity { (t.lang.clone(), t.detail.clone(), t.badge.clone()) };
+    type Identity = (String, String, Kind, Option<RowBadge>, Option<String>);
+    let identity = |t: &SubTrack| -> Identity { (t.lang.clone(), t.detail.clone(), t.kind, t.badge.clone(), t.format.clone()) };
+    let keys: Vec<Identity> = out.iter().map(|(t, ..)| identity(t)).collect();
+    for (at, k) in keys.iter().enumerate() {
+        let mine = format_name(&subs[out[at].0.i].codec);
+        if keys.iter().zip(&out).any(|(o, (t, ..))| o == k && format_name(&subs[t.i].codec) != mine) {
+            out[at].0.format = Some(mine);
+        }
+    }
     let keys: Vec<Identity> = out.iter().map(|(t, ..)| identity(t)).collect();
     let mut totals: HashMap<&Identity, u32> = HashMap::new();
     for k in &keys {

@@ -921,7 +921,10 @@ pub(crate) struct Stream {
     pub(crate) sdh: bool,
     pub(crate) ad: bool,
     pub(crate) forced: bool,
-    pub(crate) default: bool, // the file's default track (drives the "Original:" audio label)
+    pub(crate) default: bool, // the file's default track
+    /// The language the title was made in, by the server's own flag (drives the "Original:" label).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) original: bool,
     /// external/sidecar stream (downloaded .srt etc. — NOT inside the container). The DEMUXER
     /// cannot reach it; on direct play a TEXT sidecar is fetched and drawn by `player::sidecar`
     /// instead ([`Stream::sidecar_renderable`]), and a transcode burns it.
