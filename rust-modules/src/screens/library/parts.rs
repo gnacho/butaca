@@ -494,7 +494,7 @@ impl GridPart {
         if item.kind == 3 {
             crate::ui::widgets::still_overlay(p, item, rect, style.tile_radius(rect, scale), false, f.measure);
         }
-        if crate::ui::widgets::poster_mark(item) == crate::ui::widgets::PosterMark::Watched {
+        if item.kind == 3 && crate::ui::widgets::poster_mark(item) == crate::ui::widgets::PosterMark::Watched {
             crate::ui::widgets::draw_watched_disc(p, rect, scale);
         }
     }
@@ -648,10 +648,10 @@ impl<H: LibraryLike> Part<H> for GridPart {
             if item.kind == 3 {
                 crate::ui::widgets::still_overlay(p, item, rect, style.tile_radius(rect, scale), false, f.measure);
             }
-            // **The reference's watched disc**: a poster the server says is DONE wears it, in the
-            // accent. `poster_mark` is the app's one answer to "is this finished" (a show three
+            // **The reference's watched disc**, on an episode's still: `widgets::card` draws it on
+            // every poster itself. `poster_mark` is the app's one answer to "is this finished" (a show three
             // episodes in is NOT), so the disc cannot disagree with the item menu.
-            if crate::ui::widgets::poster_mark(item) == crate::ui::widgets::PosterMark::Watched {
+            if item.kind == 3 && crate::ui::widgets::poster_mark(item) == crate::ui::widgets::PosterMark::Watched {
                 crate::ui::widgets::draw_watched_disc(p, rect, scale);
             }
         }
