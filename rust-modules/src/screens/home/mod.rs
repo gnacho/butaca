@@ -3090,7 +3090,7 @@ fn hero_content(hero: &CatalogMovie, source: &str, p: Painter, dx: f32, measure:
         // The copy's own edges: the band feathers OUTSIDE them, so no line of the blurb is ever
         // read through a ramp.
         crate::ui::widgets::hero_text_band(p, top, top + band_h, 1.0);
-        view.draw(p, Rect::new(MARGIN_X, top, HERO_SYN_W, 0.0));
+        view.draw(p, Rect::new(HERO_COPY_X, top, HERO_SYN_W, 0.0));
     }
 }
 
