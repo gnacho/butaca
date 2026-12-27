@@ -4927,6 +4927,8 @@ pub struct TabPill {
     pub focused: bool,
     /// A standalone tab can name the open panel while that panel owns actionable focus.
     selected: bool,
+    /// The pointer is over it while focus is elsewhere — see [`TransportButton::pointed`].
+    pointed: bool,
     style: TabStyle,
     note: TabNote,
     /// see [`TabPill::plated`]
@@ -4960,6 +4962,7 @@ impl TabPill {
             sz,
             focused: false,
             selected: false,
+            pointed: false,
             style: TabStyle::Button,
             note: TabNote::None,
             plated: false,
@@ -4978,6 +4981,11 @@ impl TabPill {
     }
     pub fn focused(mut self, f: bool) -> Self {
         self.focused = f;
+        self
+    }
+    /// Mark a standalone pill as pointed at, with no focus change.
+    pub(crate) fn pointed(mut self, on: bool) -> Self {
+        self.pointed = on;
         self
     }
     /// Keep the active standalone tab visible without borrowing its input-focus treatment.
@@ -5209,7 +5217,8 @@ impl TabPill {
 }
 impl View for TabPill {
     fn draw(&self, _e: &Env, p: Painter) {
-        let r = self.frame;
+        let pointed = self.pointed && !self.focused;
+        let r = if pointed { self.frame.scaled(theme::DISC_FOCUS_SCALE) } else { self.frame };
         let (fill, ink, bold_mix) = self.face();
         if let Some(bg) = fill {
             let rad = r.h * 0.5;
@@ -5224,7 +5233,7 @@ impl View for TabPill {
                 // rather than a bare fill. That is not cosmetic on the unkeyed ground: the idle face
                 // there is a 10% film, and the rim is the only thing separating it from what it
                 // stands on. A SEGMENT keeps the bare fill: its edge is its strip's business.
-                control_rim(p, r, rad, bg, bg, self.focused, self.ground);
+                control_rim(p, r, rad, bg, bg, self.focused || pointed, self.ground);
             } else {
                 p.rrect(r, rad, rad, bg);
             }
