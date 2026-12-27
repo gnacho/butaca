@@ -32,7 +32,7 @@ fn a_subtitle_appearance_in_the_file_is_what_the_picker_and_the_composer_read_af
     assert_eq!(crate::route::subtitle_background_step(), 1);
     assert_eq!(
         crate::route::subtitle_style_overrides(),
-        "FontSize=30\nMarginV=45\nBorderStyle=3\nBackColour=&H80000000",
+        "FontSize=30\nMarginV=45\nBorderStyle=4\nBackColour=&H80000000",
         "and so does the composer"
     );
     restore(crate::route::SUBTITLE_SCALE_FACTORY, 0, 0);
