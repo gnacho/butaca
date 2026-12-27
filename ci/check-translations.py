@@ -9,7 +9,7 @@ key, a digest of the English value every translation was last checked against.
     python3 ci/check-translations.py --accept   # after updating the translations
 
 `--accept` compares each language with the commit that last wrote the lock and refuses a changed
-message whose translation did not move. When the old wording is still right, name its key:
+message whose translation did not move, or a new one left in English. When the old wording is still right, name its key:
 `--accept --still-right library.results`.
 """
 from __future__ import annotations
@@ -57,6 +57,16 @@ def untouched(changed, before: dict[str, dict], after: dict[str, dict]) -> dict[
     return out
 
 
+def in_english(new, english: dict[str, dict], after: dict[str, dict]) -> dict[str, list[str]]:
+    """Of the `new` keys, the ones some language carries exactly as English does."""
+    out = {}
+    for key in new:
+        langs = [l for l in sorted(after) if after[l].get(key) == english[key]['value']]
+        if langs:
+            out[key] = langs
+    return out
+
+
 def git(root: Path, *args: str) -> str:
     return subprocess.run(['git', '-C', str(root), *args], check=True, capture_output=True, text=True).stdout
 
@@ -88,9 +98,10 @@ def main() -> int:
     commit = git(ROOT, 'log', '-1', '--format=%H', '--', LOCK).strip()
     if commit:
         langs = [p.name for p in (ROOT / 'locales').iterdir() if p.is_dir() and p.name != 'en']
-        changed = [k for k in keys if k in now and k in lock and k not in args.still_right]
-        left = untouched(changed, {l: catalog_at(ROOT, commit, l) for l in langs},
-                         {l: catalog(ROOT, l) for l in langs})
+        asked = [k for k in keys if k in now and k not in args.still_right]
+        after = {l: catalog(ROOT, l) for l in langs}
+        left = untouched([k for k in asked if k in lock], {l: catalog_at(ROOT, commit, l) for l in langs}, after)
+        left |= in_english([k for k in asked if k not in lock], catalog(ROOT, 'en'), after)
         for k, ls in left.items():
             print(f'{k}: not updated in {", ".join(ls)}')
         if left:

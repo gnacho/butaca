@@ -24,6 +24,11 @@ class Stale(unittest.TestCase):
         after = {'es': {'a.x': 'Pausar'}, 'fr': {'a.x': 'Arrêter'}, 'de': {'a.x': 'Pause'}}
         self.assertEqual(gate.untouched(['a.x'], before, after), {'a.x': ['fr']})
 
+    def test_a_new_message_left_in_english_is_named(self):
+        english = {'a.x': {'value': 'Next episode'}}
+        after = {'be': {'a.x': 'Next episode'}, 'es': {'a.x': 'Siguiente episodio'}}
+        self.assertEqual(gate.in_english(['a.x'], english, after), {'a.x': ['be']})
+
 
 if __name__ == '__main__':
     unittest.main()
