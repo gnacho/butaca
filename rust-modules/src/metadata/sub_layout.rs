@@ -82,7 +82,9 @@ pub(crate) struct SubTrack {
     pub(crate) i: usize,
     /// The display language (`Stream.lang`, or the catalog's "Unknown").
     pub(crate) lang: String,
-    /// `SubLabel.source`, or the region fallback when that is empty (`track_label::region_detail`).
+    /// The variant of the language ("Latin America"), from the title or the tag.
+    pub(crate) region: Option<String>,
+    /// `SubLabel.source`.
     pub(crate) detail: String,
     pub(crate) kind: Kind,
     pub(crate) badge: Option<RowBadge>,
@@ -173,12 +175,8 @@ fn sub_tracks(
             let container = names.sub(super::sub_render_ordinal(subs, i));
             let merged = track_label::track_name(&s.title, container, &lang);
             let label = track_label::parse(&merged, &lang, s.forced, s.sdh);
-            let mut detail = label.source;
-            if detail.is_empty() {
-                if let Some(region) = track_label::region_detail(&s.language_tag) {
-                    detail = region;
-                }
-            }
+            let region = label.region(&s.language_tag);
+            let detail = label.source;
             // the panel's one-badge priority: FORCED > SDH > EXTERNAL > an image codec
             let badge = match label.kind {
                 Kind::Forced => Some(RowBadge::Forced),
@@ -195,13 +193,13 @@ fn sub_tracks(
                 (None, false) => LangGroup::Alone(i),
             };
             let format = (is_image_sub_codec(&s.codec) && !matches!(badge, Some(RowBadge::Codec(_)))).then(|| format_name(&s.codec));
-            let track = SubTrack { i, lang, detail, kind: label.kind, badge, format, ordinal: None };
+            let track = SubTrack { i, lang, detail, region, kind: label.kind, badge, format, ordinal: None };
             Some((track, group, key))
         })
         .collect();
 
-    type Identity = (String, String, Kind, Option<RowBadge>, Option<String>);
-    let identity = |t: &SubTrack| -> Identity { (t.lang.clone(), t.detail.clone(), t.kind, t.badge.clone(), t.format.clone()) };
+    type Identity = (String, String, Option<String>, Kind, Option<RowBadge>, Option<String>);
+    let identity = |t: &SubTrack| -> Identity { (t.lang.clone(), t.detail.clone(), t.region.clone(), t.kind, t.badge.clone(), t.format.clone()) };
     let keys: Vec<Identity> = out.iter().map(|(t, ..)| identity(t)).collect();
     for (at, k) in keys.iter().enumerate() {
         let mine = format_name(&subs[out[at].0.i].codec);
