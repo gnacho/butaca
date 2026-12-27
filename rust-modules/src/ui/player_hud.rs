@@ -96,26 +96,108 @@ pub(crate) fn draw_subtitle_message(text: &str, hud_up: bool) {
     if lines.is_empty() {
         return;
     }
-    let sz = 36; // subtitle caption: media chrome, a documented carve-out from theme::size (see HUD_TITLE_SZ)
-    let lh = CAPTION_LINE_PITCH;
-    let n = lines.len() as f32;
+    let look = CaptionLook::current();
+    let texts: Vec<CString> = lines.into_iter().filter_map(|l| CString::new(l).ok()).collect();
     let cx = SCR_W * 0.5;
-    // sit near the bottom normally; lift above the scrubber/tabs while the HUD is up
-    let baseline = if hud_up { SUB_CEIL_Y } else { SUB_BASE_Y };
-    let block_top = baseline - n * lh;
+    let block_top = look.block_top(texts.len(), hud_up);
     let ink = subtitle_ink(); // white unless the viewer picked a dimmer tone (track menu)
     let outline = theme::scrim_black(0.85);
+    let role = crate::text::FontRole::Caption;
     let p = Painter::root();
-    for (i, ln) in lines.iter().enumerate() {
-        let top = block_top + i as f32 * lh;
-        if let Ok(cs) = CString::new(ln.as_str()) {
-            // dark outline (4 offsets) then the bold caption in its tone — legible over any scene
-            for (dx, dy) in [(-2.0f32, 0.0f32), (2.0, 0.0), (0.0, -2.0), (0.0, 2.0)] {
-                p.text(cs.as_ptr(), cx + dx, top + 4.0 + dy, sz, outline, 1, 1);
-            }
-            p.text(cs.as_ptr(), cx, top + 4.0, sz, ink, 1, 1);
+    if let Some(alpha) = look.box_alpha {
+        let w = texts
+            .iter()
+            .map(|t| crate::text::text_width_role(role, t.as_ptr(), look.size, 0))
+            .fold(0.0, f32::max);
+        let r = Rect::new(
+            cx - w * 0.5 - CAPTION_BOX_PAD_X,
+            block_top,
+            w + CAPTION_BOX_PAD_X * 2.0,
+            texts.len() as f32 * look.pitch(),
+        );
+        p.rrect(r, CAPTION_BOX_RADIUS, CAPTION_BOX_RADIUS, theme::scrim_black(alpha));
+    }
+    for (i, text) in texts.iter().enumerate() {
+        let top = block_top + i as f32 * look.pitch() + 4.0;
+        // dark outline (4 offsets) then the caption in its tone — legible over any scene
+        for (dx, dy) in [(-2.0f32, 0.0f32), (2.0, 0.0), (0.0, -2.0), (0.0, 2.0)] {
+            p.text_role(role, text.as_ptr(), cx + dx, top + dy, look.size, outline, 1, 0);
+        }
+        p.text_role(role, text.as_ptr(), cx, top, look.size, ink, 1, 0);
+    }
+}
+
+/// How plain captions are drawn: the viewer's size, position and background steps, resolved to
+/// pixels. Styled (ASS) text carries its author's look and is libass's job.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct CaptionLook {
+    size: i32,
+    /// 0 at the bottom edge, 1 at the top.
+    rise: f32,
+    /// The box behind the text, when the viewer asked for one.
+    box_alpha: Option<f32>,
+}
+
+/// One face size per size step: 3, 4, 5, 6 and 7 % of the screen height. `Normal` is Litefin's
+/// default, 54 px.
+const CAPTION_SIZES: [i32; crate::route::SUBTITLE_SCALE_STEPS as usize] = [32, 43, 54, 65, 76];
+const CAPTION_BOX_PAD_X: f32 = 20.0;
+const CAPTION_BOX_RADIUS: f32 = 10.0;
+/// The highest a caption block starts, with the transport down and with it up (clear of the title).
+const CAPTION_TOP_Y: f32 = 60.0;
+const CAPTION_TOP_HUD_Y: f32 = 220.0;
+/// The lowest a plain caption reaches with the transport up: over the play disc, whose top is 747.
+const CAPTION_CEIL_Y: f32 = 730.0;
+
+impl CaptionLook {
+    fn current() -> Self {
+        Self::of(
+            crate::route::subtitle_scale_step(),
+            crate::route::subtitle_position_step(),
+            crate::route::subtitle_background_step(),
+        )
+    }
+
+    fn of(scale: u8, position: u8, background: u8) -> Self {
+        Self {
+            size: CAPTION_SIZES[usize::from(scale).min(CAPTION_SIZES.len() - 1)],
+            rise: f32::from(position) / f32::from(crate::route::SUBTITLE_POSITION_STEPS - 1),
+            box_alpha: match background {
+                1 => Some(0.5),
+                2 => Some(1.0),
+                _ => None,
+            },
         }
     }
+
+    /// The vertical pitch of one line: the face plus leading.
+    fn pitch(self) -> f32 {
+        (self.size as f32 * 1.25).round()
+    }
+
+    fn block_top(self, lines: usize, hud_up: bool) -> f32 {
+        let h = lines as f32 * self.pitch();
+        let top = |base: f32| (base - h) + (CAPTION_TOP_Y - (base - h)) * self.rise;
+        let resting = top(SUB_BASE_Y);
+        if hud_up {
+            // clear of the title above and of the scrubber and tabs below
+            resting.max(CAPTION_TOP_HUD_Y).min(CAPTION_CEIL_Y - h)
+        } else {
+            resting
+        }
+    }
+
+    /// The Timing capsule's bottom y: over the tallest block this look can draw, or at the bottom
+    /// edge once the viewer has raised the captions off it. Never the live cue's own height, which
+    /// would make the capsule jump under a viewer's thumb mid-hold.
+    fn capsule_bottom(self) -> f32 {
+        if self.rise > 0.0 { SUB_BASE_Y } else { self.block_top(MAX_CAPTION_LINES, false) }
+    }
+}
+
+/// See [`CaptionLook::capsule_bottom`].
+pub(crate) fn capsule_bottom_y() -> f32 {
+    CaptionLook::current().capsule_bottom()
 }
 
 /// The ink both subtitle draws use this frame: the viewer's tone ([`crate::player::subtitle_tone`])
@@ -140,17 +222,8 @@ const SUB_BASE_Y: f32 = SCR_H - 100.0;
 const SUB_CEIL_Y: f32 = SCR_H - 300.0;
 
 /// The most caption lines [`draw_subtitle_message`] ever stacks (the rest of a longer cue is
-/// dropped), and the reason the Timing capsule's y is fixed rather than following the caption
-/// block (`ui::timing_capsule`, plan `subtitle-menu-capsule` §4): a live cue's line count changes
-/// frame to frame, and a capsule that tracked it would jump under a viewer's thumb mid-hold.
+/// dropped).
 const MAX_CAPTION_LINES: usize = 3;
-/// The vertical pitch of one caption line in [`draw_subtitle_message`] — its 36 px face plus
-/// leading.
-const CAPTION_LINE_PITCH: f32 = 48.0;
-/// The Timing capsule's bottom y — [`SUB_BASE_Y`] cleared by the tallest caption block this app
-/// ever draws ([`MAX_CAPTION_LINES`] at [`CAPTION_LINE_PITCH`]), so the capsule never overlaps
-/// even a three-line cue.
-pub(crate) const CAPSULE_BOTTOM_Y: f32 = SUB_BASE_Y - MAX_CAPTION_LINES as f32 * CAPTION_LINE_PITCH;
 
 /// Map a decoded image-subtitle rect from the stream's `cw`×`ch` authoring canvas onto the video
 /// rect — which is always the full panel here (the video track is authored 1920×1080; see the
@@ -2214,6 +2287,39 @@ pub(crate) fn overscan_rects(out: &mut Vec<(&'static str, Rect)>) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_plain_caption_is_54_px_by_default_and_follows_the_three_settings() {
+        use super::CaptionLook as L;
+        let normal = L::of(crate::route::SUBTITLE_SCALE_FACTORY, 0, 0);
+        assert_eq!((normal.size, normal.box_alpha), (54, None));
+        assert_eq!(normal.block_top(1, false) + normal.pitch(), super::SUB_BASE_Y);
+        let sizes: Vec<i32> = (0..5).map(|s| L::of(s, 0, 0).size).collect();
+        assert!(sizes.windows(2).all(|w| w[0] < w[1]), "{sizes:?}");
+        let tops: Vec<f32> = (0..5).map(|p| L::of(2, p, 0).block_top(2, false)).collect();
+        assert!(tops.windows(2).all(|w| w[0] > w[1]), "{tops:?}");
+        assert_eq!(tops[4], super::CAPTION_TOP_Y);
+        assert_eq!(L::of(2, 0, 1).box_alpha, Some(0.5));
+        assert_eq!(L::of(2, 0, 2).box_alpha, Some(1.0));
+    }
+
+    #[test]
+    fn captions_clear_the_transport_and_the_timing_capsule_at_every_step() {
+        use super::CaptionLook as L;
+        for scale in 0..5 {
+            for position in 0..5 {
+                let look = L::of(scale, position, 0);
+                for lines in 1..=super::MAX_CAPTION_LINES {
+                    let h = lines as f32 * look.pitch();
+                    let up = look.block_top(lines, true);
+                    assert!(up >= 0.0 && up + h <= super::CAPTION_CEIL_Y, "{look:?} {lines}");
+                    let (top, bottom) = (look.block_top(lines, false), look.capsule_bottom());
+                    let capsule_top = bottom - crate::ui::timing_capsule::CAPSULE_H;
+                    assert!(top + h <= capsule_top || top >= bottom, "{look:?} {lines}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn chapter_panel_retains_selection_without_borrowing_hud_focus() {
         assert_eq!(super::hud_tab_state(false, 2, 1, 1), (false, true));

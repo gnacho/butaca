@@ -232,7 +232,7 @@ impl TimingCapsule {
         self.offset_ms >= self.hi
     }
 
-    /// Paint the capsule, its bottom edge fixed at `bottom_y` (`player_hud::CAPSULE_BOTTOM_Y`) —
+    /// Paint the capsule, its bottom edge fixed at `bottom_y` (`player_hud::capsule_bottom_y`) —
     /// never the live caption's own baseline, which would make the capsule jump as a cue's line
     /// count changes. `appear` is the container's own appear fraction (`DrawFrame::page_alpha`),
     /// the same value every other player panel fades on.

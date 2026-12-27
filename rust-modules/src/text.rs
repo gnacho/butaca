@@ -130,6 +130,23 @@ pub(crate) enum FontRole {
     /// so drawing it at 15 renders 14.5px — the reference's subtitle exactly — and at 14 renders
     /// 13.53, its 13.5px card line. One file, two exact sizes.
     InterfaceSubTight = 7,
+    /// Plain subtitle text: the television's own LG Smart UI Regular, the face its web apps (and
+    /// Litefin) draw captions in. It is LG's and cannot be shipped, so a set without it, and every
+    /// host build, draws Poppins 400. Always the regular cut.
+    Caption = 8,
+}
+
+/// The television's interface face, borrowed for [`FontRole::Caption`].
+const LG_SMART_UI: &str = "/usr/share/fonts/LG_Smart_UI-Regular.ttf";
+
+/// The caption face this machine has. Asked once: a font file does not come and go mid-session.
+fn caption_file() -> &'static str {
+    static FILE: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    FILE.get_or_init(|| caption_file_from(std::path::Path::new(LG_SMART_UI).is_file()))
+}
+
+fn caption_file_from(has_lg_face: bool) -> &'static str {
+    if has_lg_face { LG_SMART_UI } else { "appfont-poppins-400.ttf" }
 }
 
 impl FontRole {
@@ -150,6 +167,9 @@ impl FontRole {
             FontRole::InterfaceSubTight => {
                 ("appfont-manrope-500-sub.ttf", "appfont-manrope-500-sub.ttf")
             }
+            // An absolute path when it is the set's own: `paths::in_app_dir` joins, and joining an
+            // absolute path yields that path.
+            FontRole::Caption => (caption_file(), caption_file()),
         }
     }
 
@@ -333,7 +353,7 @@ static mut FONTS_B: [[*mut TtfFont; FONT_SLOTS]; FONT_ROLES] =
 /// How many [`FontRole`] variants exist — the arrays above index by discriminant, so this is the
 /// one place the count is written and `font_at`'s bound is a debug assertion rather than a panic on
 /// the set (it was a hard index when a fourth role arrived, 2026-11-25).
-const FONT_ROLES: usize = 8;
+const FONT_ROLES: usize = 9;
 /// The retained Inter fallback face, one per pixel size, per weight. Shared by both roles behind
 /// their own primary face, so a role never opens it until a codepoint actually needs it.
 static mut FONTS_INTER: [*mut TtfFont; FONT_SLOTS] = [std::ptr::null_mut(); FONT_SLOTS];
@@ -2545,6 +2565,16 @@ mod tests {
     /// Anything Manrope fully covers must return `None`, which is the caller's signal to take the
     /// single-render path byte for byte. This is the performance contract of the whole feature:
     /// an English or Russian library pays nothing, and never even opens a fallback cmap.
+    #[test]
+    fn captions_use_the_sets_own_regular_face_and_fall_back_to_a_shipped_regular() {
+        use super::*;
+        assert_eq!(caption_file_from(true), LG_SMART_UI);
+        assert_eq!(crate::paths::in_app_dir(LG_SMART_UI), std::path::PathBuf::from(LG_SMART_UI));
+        assert_eq!(caption_file_from(false), "appfont-poppins-400.ttf");
+        let (regular, heavy) = FontRole::Caption.files();
+        assert_eq!(regular, heavy, "a caption is never drawn bold");
+    }
+
     #[test]
     fn strings_the_base_face_covers_take_the_untouched_fast_path() {
         for s in [
