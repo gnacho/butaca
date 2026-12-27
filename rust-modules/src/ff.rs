@@ -4221,7 +4221,10 @@ fn hls_fetch_text(
     net: &mut HlsNet,
     mut reserve: Option<&mut ReserveDeadlineState>,
 ) -> Result<(String, u128, crate::hls::Resource), HlsExit> {
-    const MAX_PLAYLIST_BYTES: usize = 1024 * 1024;
+    // Jellyfin lists the whole film at once and repeats the full query on every segment line: over
+    // half a kilobyte per six seconds, so a three-hour film passes 1 MiB. This only has to stop a
+    // response that never ends.
+    const MAX_PLAYLIST_BYTES: usize = 16 * 1024 * 1024;
     let request_path = auth
         .request_path(resource)
         .map_err(|_| HlsExit::Failed("playlist credential rejected"))?;

@@ -532,3 +532,55 @@ fn a_confined_curl_source_refuses_another_origin_outright() {
     );
     assert!(other.requests().is_empty(), "nothing was dialled");
 }
+
+/// Fetch and parse a VOD media playlist of `segments` six-second segments, each carrying a query
+/// as long as Jellyfin's, through the real plaintext open.
+fn fetch_long_playlist(segments: usize) -> (usize, Result<usize, String>) {
+    let query = "x".repeat(600);
+    let mut text = String::from(
+        "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:0\n",
+    );
+    for i in 0..segments {
+        text.push_str(&format!("#EXTINF:6.000000, nodesc\nhls1/main/{i}.ts?q={query}\n"));
+    }
+    text.push_str("#EXT-X-ENDLIST\n");
+    let bytes = text.len();
+    let srv = Scripted::start(move |_, _| ok_body(&text));
+    let resource = crate::hls::Resource {
+        origin: crate::origin::Origin::http("127.0.0.1", srv.port as i32),
+        path: "/videos/1/main.m3u8?api_key=k".into(),
+    };
+    let auth = crate::hls::InheritedAuth::capture(&resource).expect("one credential");
+    let mut hs = crate::stream::http_stream_boxed();
+    let mut aq = crate::aq::aq_new(1 << 20);
+    let mut net = HlsNet { hs: &mut *hs, curl: None };
+    let fetched = match hls_fetch_text(&resource, &auth, &mut *aq, &mut net, None) {
+        Ok((text, _, landed)) => crate::hls::parse_media(&landed, &text)
+            .map(|media| media.segments.len())
+            .map_err(|e| e.to_string()),
+        Err(HlsExit::Failed(why)) => Err(why.to_string()),
+        Err(_) => Err("another exit".to_string()),
+    };
+    // A refused body is still being written: hang up, or the server never finishes.
+    crate::stream::http_close(&mut *hs);
+    (bytes, fetched)
+}
+
+/// The server lists the whole film at once and repeats the query on every line, so three hours
+/// already pass 1 MiB.
+#[test]
+fn a_long_films_playlist_is_read_whole() {
+    for hours in [3, 8] {
+        let segments = hours * 600;
+        let (bytes, fetched) = fetch_long_playlist(segments);
+        assert!(bytes > 1024 * 1024, "{hours} h: {bytes} bytes");
+        assert_eq!(fetched, Ok(segments), "{hours} h");
+    }
+}
+
+#[test]
+fn a_runaway_playlist_is_still_refused() {
+    let (bytes, fetched) = fetch_long_playlist(28_000);
+    assert!(bytes > 16 * 1024 * 1024, "{bytes} bytes");
+    assert_eq!(fetched, Err("playlist exceeds size cap".to_string()));
+}
