@@ -1258,6 +1258,11 @@ pub(crate) const ELEM_SCRUB: u32 = 0;
 /// `+ 0..items()` for whatever occupies the row — the discs, the Skip pill, or both Up Next
 /// buttons, each at its own rect ([`ControlSlot::item_rect`]).
 pub(crate) const ELEM_ROW_BASE: u32 = 10;
+/// The scale of row item `i`: its focus spring's, or the small zoom of a control the pointer is
+/// over while focus is elsewhere.
+pub(crate) fn pointed_scale(pop: f32, focused: bool, pointed: Option<u32>, i: i32) -> f32 {
+    if !focused && pointed == Some(ELEM_ROW_BASE + i as u32) { pop * theme::DISC_FOCUS_SCALE } else { pop }
+}
 /// `+ 0..=1` — Info, then Chapters when the item has any.
 pub(crate) const ELEM_TAB_BASE: u32 = 20;
 /// `+ 0..actions().len()` — the failure read-out's row, one element per
@@ -2004,9 +2009,8 @@ pub(crate) fn draw_hud(
     now: u32,
     transport: bool,
     // Which transport disc the pointer is over, if any (#493). `None` = none; `draw_hud` gives
-    // that disc its distinct pointed face. Reached only while `slot` is [`ControlSlot::Discs`],
-    // since the Skip pill and Up Next pair have no pointed treatment of their own.
-    pointed: Option<i32>,
+    // that control its distinct pointed face, by element id.
+    pointed: Option<u32>,
     measure: &dyn crate::ui::machine::Measure,
     meta: crate::metadata::MetadataView<'_>,
     back_focused: bool,
@@ -2086,10 +2090,10 @@ pub(crate) fn draw_hud(
         // keypress activates are the same value, not two derivations of it.
         match slot {
             ControlSlot::UpNext(_) => {
-                crate::ui::up_next::draw(ps, row, up, p, focus == 1, btn, now, measure);
+                crate::ui::up_next::draw(ps, row, up, p, focus == 1, btn, pointed, now, measure);
             }
             ControlSlot::Skip(pr) => {
-                crate::screens::player::skip_pill::draw(row, p, pr, focus == 1, measure);
+                crate::screens::player::skip_pill::draw(row, p, pr, focus == 1, pointed, measure);
             }
             ControlSlot::Discs { next } => {
                 // The Play/Pause disc's mark follows the live transport state. Read once, here, so
@@ -2124,7 +2128,7 @@ pub(crate) fn draw_hud(
                         // unkeyed face legal: the picture is unreadable, but the ground under these
                         // discs is known to be dark.
                         .ground(ControlGround::Unkeyed)
-                        .pointed(pointed == Some(i))
+                        .pointed(pointed == Some(ELEM_ROW_BASE + i as u32))
                         .scale(pop)
                         .draw(&e, p);
                 }
@@ -2168,6 +2172,7 @@ pub(crate) fn draw_hud(
             TabPill::new(cs.as_ptr(), theme::size::BODY, Rect::new(px, py, pw, ph))
                 .focused(focused)
                 .selected(selected)
+                .pointed(pointed == Some(ELEM_TAB_BASE + i as u32))
                 // Same row band, same ramp, same ground as the transport discs — everything the
                 // HUD draws stands on the video plane (`ControlGround`).
                 .ground(ControlGround::Unkeyed)

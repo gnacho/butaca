@@ -358,6 +358,7 @@ pub(crate) fn draw(
     p: Painter,
     focused: bool,
     btn: c_int,
+    pointed: Option<u32>,
     now: u32,
     measure: &dyn crate::ui::machine::Measure,
 ) {
@@ -365,7 +366,8 @@ pub(crate) fn draw(
         return;
     };
     let l = layout(row, measure);
-    let (pop_credits, pop_next) = (row.scale(BTN_CREDITS), row.scale(BTN_NEXT));
+    let pop = |i| crate::ui::player_hud::pointed_scale(row.scale(i), focused && btn == i, pointed, i);
+    let (pop_credits, pop_next) = (pop(BTN_CREDITS), pop(BTN_NEXT));
     // NOT scaled: `CARD_FOCUS_SCALE` is the terminal value of a focus spring the shelves drive, and
     // passing it as a constant drew the still permanently 7% oversized — overhanging the column on
     // both sides. The still is decoration on a focusable row, not a focusable tile itself, so it
