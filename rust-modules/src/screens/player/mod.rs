@@ -652,12 +652,11 @@ impl<H: PlayerLike + crate::screens::registry::MetadataLike> Machine<H> for Play
                     // never saw a pointer event at all.
                     InputKind::Pointer { x, y, hit, .. } => {
                         self.hud.note_pointer_motion(*x, *y, input.at.ms);
-                        // A pointer over a transport disc gives it a pointed face (#493). The
-                        // discs ignore hover (focus never parks on them), so this screen tracks
-                        // which one the pointer is over from the hit map's own answer.
+                        // A pointer over a transport control gives it a pointed face (#493). They
+                        // ignore hover (focus never parks on them), so this screen tracks which
+                        // one the pointer is over from the hit map's own answer.
                         self.hud.pointed = (*hit)
-                            .filter(|e| (player_hud::ELEM_ROW_BASE..player_hud::ELEM_TAB_BASE).contains(e))
-                            .map(|e| (e - player_hud::ELEM_ROW_BASE) as i32);
+                            .filter(|e| (player_hud::ELEM_ROW_BASE..player_hud::ELEM_FAILURE_BASE).contains(e));
                         self.publish();
                         Handled::Yes
                     }
@@ -1803,7 +1802,7 @@ mod step_ladder_tests {
 
     /// Deliver one pointer-motion event (the hit map already resolved to `hit`), and return just
     /// the pointed disc it left behind - `step`'s pointer arm tracks it, not the focus engine.
-    fn pointer_hit(page: &mut PlayerScreen, hit: Option<u32>) -> Option<i32> {
+    fn pointer_hit(page: &mut PlayerScreen, hit: Option<u32>) -> Option<u32> {
         let mut out = Vec::new();
         let mut present = crate::ui::present::Present::new();
         let ev = ScreenEvent::<TestHost>::Input(InputEvent {
@@ -1823,18 +1822,19 @@ mod step_ladder_tests {
         page.hud.visible_at_press = true;
     }
 
-    /// **#493: a pointer over a transport disc marks it as pointed; anywhere else clears it.** The
-    /// discs ignore pointer hover (`Hover::Ignore`), so this screen tracks the pointer's hit itself
+    /// **#493: a pointer over a disc or a tab marks it as pointed; anywhere else clears it.** They
+    /// ignore pointer hover (`Hover::Ignore`), so this screen tracks the pointer's hit itself
     /// and hands it to `draw_hud`, which gives that disc its distinct pointed face.
     #[test]
-    fn a_pointer_over_a_disc_marks_it_pointed_and_nowhere_else_does() {
+    fn a_pointer_over_a_disc_or_a_tab_marks_it_pointed_and_nowhere_else_does() {
         let _g = crate::testlock::serial();
         let mut page = PlayerScreen::new(ENTRY);
-        assert_eq!(pointer_hit(&mut page, Some(player_hud::ELEM_ROW_BASE + 2)), Some(2));
-        assert_eq!(pointer_hit(&mut page, Some(player_hud::ELEM_ROW_BASE)), Some(0));
-        // the scrubber band, a tab, the picture itself: none of them is a disc.
+        assert_eq!(pointer_hit(&mut page, Some(player_hud::ELEM_ROW_BASE + 2)), Some(player_hud::ELEM_ROW_BASE + 2));
+        assert_eq!(pointer_hit(&mut page, Some(player_hud::ELEM_ROW_BASE)), Some(player_hud::ELEM_ROW_BASE));
+        assert_eq!(pointer_hit(&mut page, Some(player_hud::ELEM_TAB_BASE + 1)), Some(player_hud::ELEM_TAB_BASE + 1));
+        // the scrubber band, the picture itself: neither is one of these controls.
         assert_eq!(pointer_hit(&mut page, Some(player_hud::ELEM_SCRUB)), None);
-        assert_eq!(pointer_hit(&mut page, Some(player_hud::ELEM_TAB_BASE)), None);
+        assert_eq!(pointer_hit(&mut page, Some(player_hud::ELEM_TAB_BASE)), Some(player_hud::ELEM_TAB_BASE));
         assert_eq!(pointer_hit(&mut page, None), None);
     }
 

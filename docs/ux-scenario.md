@@ -169,11 +169,11 @@ promoted items; the dots under the action row show the position.
 | control | what OK does |
 |---|---|
 | **Play** / **Continue** | starts playback — *Continue* when the item has a resume point, *Play* when it does not |
-| **ⓘ** (info) | opens that item's detail page |
+| holding OK on **Play**, or a click anywhere else on the card | opens that item's detail page |
 
-Those are the only two. **The `›` beside them is an indicator, not a third button** — it is drawn,
-it never takes focus and it has no hit rect. The hero is paged by **RIGHT past the info disc** or
-**LEFT off the Play pill**, and it also advances itself every **8 s** while the row sits idle. The
+Play is the only button. **The `›` beside it is an indicator, not a second button** — it is drawn,
+it never takes focus and it has no hit rect. The hero is paged by **RIGHT past Play** or
+**LEFT off the Play pill**, and it also advances itself every **8 s** while the row sits idle (a pointer moving over the card restarts the count). The
 dots under the row show the position.
 
 **Above it**, the top tab strip: **Home**, then **one pill per library section the server reports**

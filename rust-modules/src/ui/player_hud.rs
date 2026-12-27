@@ -377,8 +377,14 @@ pub(crate) const fn back_disc_rect() -> Rect {
 }
 /// The title column: right of the back disc, with the reference's 28px of air.
 const TITLE_X: f32 = crate::ui::consts::MARGIN_X + crate::ui::widgets::BACK_DISC_D + 28.0;
-/// The kicker line's top and the display title's, on the back disc's own band.
-const TITLE_Y: f32 = crate::ui::consts::MARGIN_Y;
+/// The draw-y that puts a run's capitals on the back disc's centre line: the title and the clock.
+fn top_line_y(sz: i32, bold: i32) -> f32 {
+    crate::text::text_vcenter_y(sz, bold, back_disc_rect().cy())
+}
+/// The kicker's top, under the title.
+fn kicker_y() -> f32 {
+    top_line_y(HUD_TITLE_SZ, 1) + 47.0
+}
 /// **The row's one centre line.** Every item is centred on it whatever its diameter, so a 108px
 /// Play disc and a 72px tool sit level rather than sharing a top edge.
 ///
@@ -1258,6 +1264,11 @@ pub(crate) const ELEM_SCRUB: u32 = 0;
 /// `+ 0..items()` for whatever occupies the row — the discs, the Skip pill, or both Up Next
 /// buttons, each at its own rect ([`ControlSlot::item_rect`]).
 pub(crate) const ELEM_ROW_BASE: u32 = 10;
+/// The scale of row item `i`: its focus spring's, or the small zoom of a control the pointer is
+/// over while focus is elsewhere.
+pub(crate) fn pointed_scale(pop: f32, focused: bool, pointed: Option<u32>, i: i32) -> f32 {
+    if !focused && pointed == Some(ELEM_ROW_BASE + i as u32) { pop * theme::DISC_FOCUS_SCALE } else { pop }
+}
 /// `+ 0..=1` — Info, then Chapters when the item has any.
 pub(crate) const ELEM_TAB_BASE: u32 = 20;
 /// `+ 0..actions().len()` — the failure read-out's row, one element per
@@ -1553,7 +1564,7 @@ pub(crate) fn draw_scrim(p: Painter, back_focused: bool) {
             p.text(
                 cs.as_ptr(),
                 SCR_W - crate::ui::consts::MARGIN_X,
-                TITLE_Y + 24.0,
+                top_line_y(theme::size::BODY, 0),
                 theme::size::BODY,
                 theme::TEXT_SECONDARY,
                 2,
@@ -1563,20 +1574,20 @@ pub(crate) fn draw_scrim(p: Painter, back_focused: bool) {
     }
 }
 
-/// The line over a transport's display title. Non-owning `*const c_char`, the `Label` rule
+/// The line under a transport's display title. Non-owning `*const c_char`, the `Label` rule
 /// (`ui/CLAUDE.md`): keep the `CString` (or the session's fixed buffer) alive across the draw.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Kicker {
     /// an episode's own address and name ("S1, E1 · Pilot"): primary ink, bold — it IS the
-    /// episode's title, with the show's name as the display title under it
+    /// episode's title, with the show's name as the display title over it
     Episode(*const std::os::raw::c_char),
     /// a context label (`metadata::context_label`: an extra's kind, a movie's route ctxline):
     /// secondary ink, regular — it only says what the display title is
     Context(*const std::os::raw::c_char),
 }
 
-/// The title block at the TOP of the frame: the [`Kicker`] line over the [`HUD_TITLE_SZ`] display
-/// title, at the app's own margin. (Apple-TV layout.)
+/// The title block at the TOP of the frame: the [`HUD_TITLE_SZ`] display title, level with the back
+/// disc, over the [`Kicker`] line, at the app's own margin. (Apple-TV layout.)
 pub(crate) fn draw_title(p: Painter, kicker: Kicker, title: *const std::os::raw::c_char) {
     let (text, ink, bold) = match kicker {
         Kicker::Episode(text) => (text, theme::TEXT_PRIMARY, 1),
@@ -1585,8 +1596,8 @@ pub(crate) fn draw_title(p: Painter, kicker: Kicker, title: *const std::os::raw:
     // **The title belongs at the TOP of the frame**, which is where the reference puts it: the
     // bottom of the player is the transport's now, and a 54px title down there collided with the
     // left-aligned discs the moment the row stopped being right-anchored.
-    p.text(text, TITLE_X, TITLE_Y, theme::size::CAPTION, ink, 0, bold);
-    p.text(title, TITLE_X, TITLE_Y + 26.0, HUD_TITLE_SZ, theme::TEXT_PRIMARY, 0, 1);
+    p.text(title, TITLE_X, top_line_y(HUD_TITLE_SZ, 1), HUD_TITLE_SZ, theme::TEXT_PRIMARY, 0, 1);
+    p.text(text, TITLE_X, kicker_y(), theme::size::CAPTION, ink, 0, bold);
 }
 
 /// **The chapter under the playhead**, as its index and the chapter — `None` before the first
@@ -2004,9 +2015,8 @@ pub(crate) fn draw_hud(
     now: u32,
     transport: bool,
     // Which transport disc the pointer is over, if any (#493). `None` = none; `draw_hud` gives
-    // that disc its distinct pointed face. Reached only while `slot` is [`ControlSlot::Discs`],
-    // since the Skip pill and Up Next pair have no pointed treatment of their own.
-    pointed: Option<i32>,
+    // that control its distinct pointed face, by element id.
+    pointed: Option<u32>,
     measure: &dyn crate::ui::machine::Measure,
     meta: crate::metadata::MetadataView<'_>,
     back_focused: bool,
@@ -2086,10 +2096,10 @@ pub(crate) fn draw_hud(
         // keypress activates are the same value, not two derivations of it.
         match slot {
             ControlSlot::UpNext(_) => {
-                crate::ui::up_next::draw(ps, row, up, p, focus == 1, btn, now, measure);
+                crate::ui::up_next::draw(ps, row, up, p, focus == 1, btn, pointed, now, measure);
             }
             ControlSlot::Skip(pr) => {
-                crate::screens::player::skip_pill::draw(row, p, pr, focus == 1, measure);
+                crate::screens::player::skip_pill::draw(row, p, pr, focus == 1, pointed, measure);
             }
             ControlSlot::Discs { next } => {
                 // The Play/Pause disc's mark follows the live transport state. Read once, here, so
@@ -2124,7 +2134,7 @@ pub(crate) fn draw_hud(
                         // unkeyed face legal: the picture is unreadable, but the ground under these
                         // discs is known to be dark.
                         .ground(ControlGround::Unkeyed)
-                        .pointed(pointed == Some(i))
+                        .pointed(pointed == Some(ELEM_ROW_BASE + i as u32))
                         .scale(pop)
                         .draw(&e, p);
                 }
@@ -2168,6 +2178,7 @@ pub(crate) fn draw_hud(
             TabPill::new(cs.as_ptr(), theme::size::BODY, Rect::new(px, py, pw, ph))
                 .focused(focused)
                 .selected(selected)
+                .pointed(pointed == Some(ELEM_TAB_BASE + i as u32))
                 // Same row band, same ramp, same ground as the transport discs — everything the
                 // HUD draws stands on the video plane (`ControlGround`).
                 .ground(ControlGround::Unkeyed)
@@ -2216,6 +2227,19 @@ mod tests {
     use super::*;
     use crate::metadata::{Marker, MarkerKind};
     use crate::screens::player::skip_pill::SkipAction;
+
+    /// The back disc, the title and the clock share one centre line, and the kicker clears the title.
+    #[test]
+    fn the_title_and_the_clock_are_level_with_the_back_disc() {
+        for (sz, bold) in [(HUD_TITLE_SZ, 1), (theme::size::BODY, 0)] {
+            let (top, base) = crate::text::text_cap_band(sz, bold);
+            let centre = top_line_y(sz, bold) + (top + base) * 0.5;
+            assert!((centre - back_disc_rect().cy()).abs() < 0.5, "{sz}: {centre}");
+        }
+        let title_base = top_line_y(HUD_TITLE_SZ, 1) + crate::text::text_cap_band(HUD_TITLE_SZ, 1).1;
+        let kicker_top = kicker_y() + crate::text::text_cap_band(theme::size::CAPTION, 0).0;
+        assert!(kicker_top > title_base, "the kicker overlaps the title");
+    }
 
     /// **A chapter's mark lands where that chapter starts**, and the two chapter starts that would
     /// not say anything (the item's own origin, a rail with no length) draw nothing.

@@ -1127,7 +1127,7 @@ pub const RESUME_TRACK: [f32; 4] = with_a(WHITE, 0.22);
 /// disappeared into the amber rather than reading as a knockout.
 ///
 /// **No consumer today** — its one user was the amber watched DISC, which the 2026-08-13 evening
-/// sync replaced with a bare tick over a veil ([`TILE_MARK_INK`]). Kept because the design system
+/// sync replaced. Kept because the design system
 /// still carries the role, and because the next amber surface needs exactly this ink.
 pub const INK_ON_RESUME: [f32; 4] = WARM_1000;
 
@@ -1146,20 +1146,6 @@ pub const ROW_VALUE_INK_ON_DIM: [f32; 4] = with_a(ACCENT_INK, 0.38);
 /// quietened, as [`TEXT_SEPARATOR`] is, rather than a grey of its own.
 pub const ROW_VALUE_INK_DIM: [f32; 4] = with_a(TEXT_TERTIARY, 0.45);
 
-// ── The watched TICK on artwork (the tile's one state mark) ──────────────────
-/// The tick's ink: `COOL_0`, the same near-white a title is set in. **No disc, no plate** — the
-/// artwork stays visible and only the veil below touches it. (The mark was an amber disc with a
-/// knocked-out check for one day, 2026-08-13; the amber is now the resume bar's alone, so the two
-/// states cannot be mistaken for each other at a glance across a shelf.)
-pub const TILE_MARK_INK: [f32; 4] = WARM_0;
-/// The **veil**: a corner falloff under the tick, and the only thing that touches the picture. A
-/// white tick has no contrast of its own over a light frame — a snowfield, a white title card, the
-/// office's white backdrop — so this guarantees it reads without putting a plate on the artwork.
-/// Peak strength at the corner itself, gone by ~half the veil's box (`widgets::tile_mark_veil`).
-pub const TILE_MARK_VEIL: [f32; 4] = with_a(BLACK, 0.40);
-/// The tick's own soft drop shadow, INSIDE the veil — belt and braces on a bright frame, and what
-/// keeps the mark from dissolving into a busy one (the design's `drop-shadow(0 2px 7px …)`).
-pub const TILE_MARK_SHADOW: [f32; 4] = with_a(BLACK, 0.60);
 /// Error/destructive signal ink — the wrong-PIN dot flash. Desaturated toward the palette's
 /// warm neutrals so it reads as a state, not an alarm.
 pub const DANGER: [f32; 4] = RED_400;

@@ -194,13 +194,13 @@ pub(crate) struct HudState {
     /// When BACK last hid the transport, until another key or a click: a second BACK inside
     /// [`BACK_TWICE_MS`] leaves the player even if the transport has come back meanwhile.
     back_at: Option<u32>,
-    /// **Which transport disc the pointer is over, if any** (#493). `None` = none. It is the HUD's
+    /// **Which transport disc or tab the pointer is over, by element id, if any** (#493). `None` = none. It is the HUD's
     /// POINTER-derived presentation state, not logical state (like [`pointer_origin`](Self::pointer_origin)):
     /// the discs ignore pointer hover (`Hover::Ignore`), so the pointer never parks focus on them,
     /// and this field is what `draw_hud` reads to give a pointed disc its distinct third face. It is
     /// NOT canonicalised - a replay re-derives it from the replayed pointer events, and it moves no
     /// decision the recorder grades.
-    pub(crate) pointed: Option<i32>,
+    pub(crate) pointed: Option<u32>,
     /// the focus cursor, reset per session by `start_playback`
     pub(crate) nav: HudNav,
     /// **The auto-hide deadline, as an absolute `SDL_GetTicks` instant** — `0` = expired.
