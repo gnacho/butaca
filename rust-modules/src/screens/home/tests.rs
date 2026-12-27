@@ -127,7 +127,7 @@ fn every_tab_pill_round_trips_through_the_focus_packing() {
         assert_eq!(HomeScreen::request_for_strip(elem), Some(want));
     }
     assert_eq!(HomeScreen::request_for_strip(STRIP_FAVORITES_ELEM + 1), None);
-    for page_key in [HERO_PLAY_ELEM, HERO_INFO_ELEM, FIRST_ITEM_ELEM] {
+    for page_key in [HERO_PLAY_ELEM, HERO_CARD_ELEM, FIRST_ITEM_ELEM] {
         assert_eq!(HomeScreen::request_for_strip(page_key), None);
     }
 }
@@ -157,6 +157,50 @@ fn set_hero_focus_clamps_onto_the_last_drawable_pill() {
         .all(|g| g.id != crate::ui::containers::tabs::STRIP));
 }
 
+/// Holding OK on Play opens the film's page, and so does a click anywhere on the card.
+#[test]
+fn the_hero_opens_the_films_page_from_a_hold_and_from_its_card() {
+    let _guard = crate::testlock::serial();
+    let mut state = crate::catalog::CatalogState::default();
+    let adapter = std::sync::Arc::new(crate::catalog::CatalogAdapter::default());
+    crate::catalog::seed_for_test(&mut state, &adapter, 3, crate::catalog::HubState::Ready);
+    let snapshot = crate::catalog::hubs_snapshot(&state);
+    let events = [
+        (HERO_PLAY_ELEM, ScreenEvent::PressHold(crate::ui::machine::PressId(1))),
+        (HERO_CARD_ELEM, ScreenEvent::PressHold(crate::ui::machine::PressId(1))),
+        (HERO_CARD_ELEM, ScreenEvent::PressCommit(crate::ui::machine::PressId(1))),
+    ];
+    for (elem, event) in events {
+        let mut s = screen(snapshot.view());
+        let focus = Some(FocusKey { entry: s.entry, elem });
+        let (handled, out, _) = step(&mut s, snapshot.view(), focus, &event);
+        assert_eq!(handled, Handled::Yes);
+        assert!(has_home(&out, |req| matches!(req, HomeReq::Detail { .. })));
+        assert!(!has_home(&out, |req| matches!(req, HomeReq::Play { .. })));
+    }
+}
+
+/// The film cannot change under a click: a pointer moving over the hero restarts its dwell.
+#[test]
+fn a_pointer_over_the_hero_restarts_its_dwell() {
+    let _guard = crate::testlock::serial();
+    let mut state = crate::catalog::CatalogState::default();
+    let adapter = std::sync::Arc::new(crate::catalog::CatalogAdapter::default());
+    crate::catalog::seed_for_test(&mut state, &adapter, 3, crate::catalog::HubState::Ready);
+    let snapshot = crate::catalog::hubs_snapshot(&state);
+    let mut s = screen(snapshot.view());
+    for (hit, want) in [(None, 0.1), (Some(LIBRARY_ELEM), 0.1), (Some(HERO_PLAY_ELEM), HERO_AUTO_S), (Some(HERO_CARD_ELEM), HERO_AUTO_S)] {
+        s.hero_auto = 0.1;
+        let event = ScreenEvent::Input(InputEvent {
+            at: Tick::default(),
+            kind: InputKind::Pointer { x: 900.0, y: 300.0, hit },
+            source: Source::Sdl,
+        });
+        step(&mut s, snapshot.view(), None, &event);
+        assert_eq!(s.hero_auto, want, "{hit:?}");
+    }
+}
+
 #[test]
 fn the_pager_is_not_a_focus_stop_and_the_rows_end_pages_instead() {
     let _guard = crate::testlock::serial();
@@ -169,7 +213,7 @@ fn the_pager_is_not_a_focus_stop_and_the_rows_end_pages_instead() {
         snapshot.view(),
         Some(FocusKey {
             entry: s.entry,
-            elem: HERO_INFO_ELEM,
+            elem: HERO_CARD_ELEM,
         }),
     );
     let owner = InputOwner::Entry(s.entry);
@@ -189,7 +233,7 @@ fn the_pager_is_not_a_focus_stop_and_the_rows_end_pages_instead() {
     let before = s.carousel.clone();
     assert!(s.flip(snapshot.view(), 1));
     assert_ne!(s.carousel, before);
-    assert_eq!(engine.current(owner).unwrap().elem, HERO_INFO_ELEM);
+    assert_eq!(engine.current(owner).unwrap().elem, HERO_CARD_ELEM);
 }
 
 #[test]
@@ -1858,7 +1902,7 @@ fn loading_has_no_phantom_hero_and_terminal_status_has_one_action() {
             Step::Edge
         ));
         assert_eq!(
-            Focusable::<TestHost>::group_of(&s, &HERO_INFO_ELEM, &context),
+            Focusable::<TestHost>::group_of(&s, &HERO_CARD_ELEM, &context),
             None
         );
     }
