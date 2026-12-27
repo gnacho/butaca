@@ -481,11 +481,7 @@ mod tests {
         let mut text = stream(1, "es", "subrip");
         text.language_tag = "es-419".into();
         let line = sub_row_label(&text);
-        assert_eq!(
-            line.split(" \u{b7} ").last(),
-            Some("Latinoam\u{e9}rica"),
-            "got {line}"
-        );
+        assert!(line.contains(" \u{b7} Latin America"), "got {line}");
         // The host suite resolves the catalogue in the process language, so grade the row's own
         // words rather than a re-read of the same message.
         let plain = crate::i18n::msg::widgets_subs_plain_text();
@@ -499,7 +495,7 @@ mod tests {
         image.language_tag = "es-ES".into();
         let line = sub_row_label(&image);
         assert!(!line.contains(crate::i18n::msg::widgets_subs_plain_text()), "got {line}");
-        assert!(line.contains("Espa\u{f1}a"), "got {line}");
+        assert!(line.contains("Spain"), "got {line}");
     }
 
     #[test]
@@ -515,10 +511,10 @@ mod tests {
         assert!(row_label(&flagged).contains("SDH"));
         let mut latin = stream(4, "spa", "ac3");
         latin.title = "Español Latino DD 5.1".into();
-        assert_eq!(row_label(&latin), "Español \u{b7} Dolby Digital \u{b7} Latino");
+        assert_eq!(row_label(&latin), "Español \u{b7} Dolby Digital \u{b7} Latin America");
         let mut image = stream(5, "spa", "PGSSUB");
         image.title = "Castellano forzados (PGS)".into();
-        assert_eq!(row_label(&image), "Español \u{b7} PGS \u{b7} Forced");
+        assert_eq!(row_label(&image), "Español \u{b7} PGS \u{b7} Forced \u{b7} Spain");
         assert_eq!(row_label(&stream(3, "", "")), crate::i18n::msg::browse_detail_unknown());
     }
 }

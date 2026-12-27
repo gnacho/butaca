@@ -457,14 +457,16 @@ impl TrackMenuState {
             } else {
                 lang.to_string()
             };
-            let mut row = Row::new(label).checked(i as c_int == self.active_audio());
-            // The codec and channels, then whatever the title adds to them ("Latino", "Дубляж").
+            // The codec and channels, then whatever the title adds to them ("Дубляж").
             let name = track_label::track_name(
                 &s.title,
                 names.audio(crate::metadata::audio_ordinal(&d.audio, i)),
                 lang,
             );
             let parsed = track_label::parse(&name, lang, false, false);
+            // Beside the language, where a long codec line cannot cut it.
+            let label = with_region(label, parsed.region(&s.language_tag).as_deref());
+            let mut row = Row::new(label).checked(i as c_int == self.active_audio());
             let mut sub = audio_descriptor(s);
             // Some files name Atmos in the title only. AC-3 cannot carry it, whatever a title says.
             if s.has_atmos() || (s.codec != "ac3" && name.to_lowercase().contains("atmos")) {
@@ -885,10 +887,18 @@ fn row_badge(b: &RowBadge) -> Badge {
     }
 }
 
-/// A flat row: label = language, detail = source/region (+ "Track N" when this track needed one),
+/// "Español · Latin America": the variant is what a viewer picks between.
+fn with_region(label: String, region: Option<&str>) -> String {
+    match region {
+        Some(region) => format!("{label} \u{b7} {region}"),
+        None => label,
+    }
+}
+
+/// A flat row: label = language and region, detail = source (+ "Track N" when this track needed one),
 /// one badge. Used for a single-track "yours" language, and for every "Other languages" row.
 fn flat_row(t: &SubTrack, active_sub: c_int) -> Row {
-    let mut row = Row::new(t.lang.clone()).checked(active_sub >= 0 && t.i == active_sub as usize);
+    let mut row = Row::new(with_region(t.lang.clone(), t.region.as_deref())).checked(active_sub >= 0 && t.i == active_sub as usize);
     let mut parts: Vec<String> = Vec::new();
     if !t.detail.is_empty() {
         parts.push(t.detail.clone());
@@ -928,7 +938,7 @@ fn in_lang_row(t: &SubTrack, active_sub: c_int) -> Row {
     } else {
         t.kind.fallback_label().to_string()
     };
-    let mut row = Row::new(label).checked(active_sub >= 0 && t.i == active_sub as usize);
+    let mut row = Row::new(with_region(label, t.region.as_deref())).checked(active_sub >= 0 && t.i == active_sub as usize);
     let drop_badge_for_kind = t.detail.is_empty()
         && t.ordinal.is_none()
         && matches!(t.badge, Some(RowBadge::Forced) | Some(RowBadge::Sdh));
@@ -1578,11 +1588,11 @@ mod tests {
         let menu = TrackMenuState::new(&ps, meta.view(), 0, Vec::new());
         let rows: Vec<(String, String)> = menu.table.sections[0].rows.iter().map(|r| (r.label.clone(), r.detail.clone())).collect();
         let want = [
-            ("Español", "DTS 5.1"),
-            ("Español", "Dolby Digital 5.1 \u{b7} 640 kbps"),
-            ("Español", "Dolby Digital 5.1 \u{b7} 256 kbps"),
+            ("Español \u{b7} Spain", "DTS 5.1"),
+            ("Español \u{b7} Spain", "Dolby Digital 5.1 \u{b7} 640 kbps"),
+            ("Español \u{b7} Spain", "Dolby Digital 5.1 \u{b7} 256 kbps"),
             ("Original: English", "Dolby Digital 5.1"),
-            ("Español", "Dolby Digital Plus 5.1 Atmos \u{b7} Latino"),
+            ("Español \u{b7} Latin America", "Dolby Digital Plus 5.1 Atmos"),
         ];
         assert_eq!(rows, want.map(|(l, d)| (l.to_string(), d.to_string())));
     }
@@ -1610,7 +1620,7 @@ mod tests {
             .map(|r| (r.label.clone(), r.badges.iter().map(|b| b.text().to_string()).collect()))
             .collect();
         let row = |l: &str, b: &[&str]| (l.to_string(), b.iter().map(|b| b.to_string()).collect::<Vec<_>>());
-        assert_eq!(rows, [row("Full", &[]), row("Full", &["PGS"]), row("Forced", &[]), row("Forced", &["PGS"])]);
+        assert_eq!(rows, [row("Full \u{b7} Spain", &[]), row("Full \u{b7} Spain", &["PGS"]), row("Forced \u{b7} Spain", &[]), row("Forced \u{b7} Spain", &["PGS"])]);
     }
 
     #[test]
