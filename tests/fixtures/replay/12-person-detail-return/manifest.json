@@ -45,7 +45,7 @@
     "apply_pending": false,
     "authority": {
      "DevJf": {
-      "origin": "http://127.0.0.1:39175",
+      "origin": "http://127.0.0.1:36789",
       "token": "s00000002",
       "user_id": "s00000003",
       "user_name": "s00000004"
@@ -155,12 +155,12 @@
     "butaca-noidle",
     "butaca-detail",
     "butaca-detailsec",
-    "butaca-detailok",
-    "butaca-nowan"
+    "butaca-nowan",
+    "butaca-detailok"
    ],
    "version": 1
   },
-  "hash": 16914562555450807747,
+  "hash": 14462824138773829821,
   "probe": "controlled=home version=1"
  },
  "schema": 3,
@@ -172,7 +172,7 @@
   "butaca-noidle",
   "butaca-detail",
   "butaca-detailsec",
-  "butaca-detailok",
-  "butaca-nowan"
+  "butaca-nowan",
+  "butaca-detailok"
  ]
 }
