@@ -172,6 +172,12 @@ impl FontRole {
             FontRole::Caption => (caption_file(), caption_file()),
         }
     }
+
+    /// Whether Inter stands in for this role with its bold cut. A role whose regular file is
+    /// already a 600 is heavy without asking for bold, and drew thin titles in Russian.
+    fn inter_bold(self, bold: bool) -> bool {
+        bold || self.files().0.ends_with("-600.ttf")
+    }
 }
 
 /// The shipped fonts, addressed relative to wherever the ipk actually got installed
@@ -1054,7 +1060,7 @@ unsafe fn link_font(role: FontRole, link: Link, sz: c_int, bold: c_int) -> *mut 
     flush_stale_faces();
     match link {
         Link::Base => font_at(role, sz, bold),
-        Link::Inter => inter_font_at(sz, bold),
+        Link::Inter => inter_font_at(sz, role.inter_bold(bold != 0) as c_int),
         Link::Cjk | Link::Sys => {
             let sz = sz.clamp(8, FONT_SLOTS as c_int - 1) as usize;
             let arr = match link {
@@ -2462,6 +2468,13 @@ mod tests {
         split_runs_with(s, |link, cp| {
             cov[cov_index(FontRole::Interface, link)].is_some_and(|c| c.contains(cp))
         })
+    }
+
+    #[test]
+    fn a_heavy_role_stays_heavy_in_inter() {
+        assert!(FontRole::Avatar.inter_bold(false) && FontRole::InterfaceMedium.inter_bold(false));
+        assert!(!FontRole::Interface.inter_bold(false) && FontRole::Interface.inter_bold(true));
+        assert!(!FontRole::InterfaceSub.inter_bold(false));
     }
 
     /// Runs over the faces the interface is really set in.
