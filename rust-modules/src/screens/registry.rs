@@ -2006,6 +2006,24 @@ where
             ),
             AppArg::Content(ContentArg::Detail { sid, rk }) => {
                 let mut page = crate::screens::detail::DetailScreen::new(entry, *sid, rk.clone(), H::hubs(cx));
+                // The pressed card is on whichever page is under this one, and that page's store
+                // still holds it.
+                if page.needs_row() {
+                    let below = H::metadata(cx).current().filter(|d| d.sid == *sid);
+                    let card = H::listing(cx).find(*sid, rk)
+                        .or_else(|| H::section_hubs(cx).find(*sid, rk))
+                        .or_else(|| H::search(cx).find(*sid, rk))
+                        .or_else(|| H::person(cx).find(*sid, rk))
+                        .or_else(|| H::collection(cx).find(*sid, rk))
+                        .or_else(|| H::metadata(cx).card(*sid, rk));
+                    if let Some(card) = card {
+                        page.open_row(card, H::hubs(cx));
+                    } else if let Some(ep) = below.and_then(|d| {
+                        d.episodes.iter().chain(&d.sibling_episodes).find(|e| e.rk == *rk)
+                    }) {
+                        page.open_row_from_episode(ep);
+                    }
+                }
                 // No `RequestDetail` push here: `DetailScreen`'s own `Enter(Fresh)` handler (fired
                 // this same frame, right after mount) already decides whether the freshly mounted
                 // page needs a fetch (`refresh == None && request_status != Some(true)` — a fresh

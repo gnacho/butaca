@@ -467,7 +467,7 @@ impl SecItems {
         }
     }
     /// A read scan first: an optimistic edit must not clone unrelated retained pages.
-    fn set_watched(&mut self, sid: ServerId, rk: &str, on: bool) -> bool {
+    fn edit(&mut self, sid: ServerId, rk: &str, edit: crate::catalog::LocalEdit) -> bool {
         let matches = |m: &CatalogMovie| crate::registry::same_item((m.sid, &m.rk), (sid, rk));
         let mut hit = false;
         for p in 0..self.pages.len() {
@@ -483,7 +483,7 @@ impl SecItems {
                 .flatten()
                 .filter(|m| matches(m))
             {
-                crate::catalog::set_watched(m, on);
+                edit.apply(m);
                 hit = true;
             }
         }
@@ -919,10 +919,10 @@ impl BrowseState {
         }
         self.requery();
     }
-    fn set_watched_local(&mut self, sid: ServerId, rk: &str, on: bool) -> bool {
+    fn edit_local(&mut self, sid: ServerId, rk: &str, edit: crate::catalog::LocalEdit) -> bool {
         let mut hit = false;
         for state in &mut self.states {
-            hit |= state.items.set_watched(sid, rk, on);
+            hit |= state.items.edit(sid, rk, edit);
         }
         hit
     }
@@ -1912,9 +1912,9 @@ impl BrowseState {
                 self.hubs_invalidate_all();
                 true
             }
-            BrowseCmd::SetWatchedLocal { sid, rk, on } => {
-                let listing = self.set_watched_local(sid, &rk, on);
-                let hubs = self.hubs_set_watched_local(sid, &rk, on);
+            BrowseCmd::EditLocal { sid, rk, edit } => {
+                let listing = self.edit_local(sid, &rk, edit);
+                let hubs = self.hubs_edit_local(sid, &rk, edit);
                 listing || hubs
             }
             BrowseCmd::LeftTheDeck { sid, rk } => self.hubs_left_the_deck(sid, &rk),

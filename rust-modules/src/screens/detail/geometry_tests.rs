@@ -99,6 +99,8 @@ fn bare(sid: ServerId, rk: &str) -> DetailScreen {
         restore_intent: None,
         teardown_cleared: false,
             preplay_on_land: false,
+            opening: hero::Opening::default(),
+            press_on_land: None,
         refresh: DetailRefreshPhase::None,
         refresh_gen: 0,
         scroll: Spring::at(0.0),

@@ -9,7 +9,7 @@ use crate::ui::machine::{Chrome, Host, InputEvent, PressRead, ScreenId};
 use crate::ui::screen::{At, Focusable, ScreenArg};
 
 #[derive(Clone, PartialEq, Eq)]
-struct TestArg;
+pub(super) struct TestArg;
 impl LogicalState for TestArg {
     fn write(&self, c: &mut Canon) { c.u32(0); }
     fn probe(&self, _: &mut String) {}
@@ -30,7 +30,7 @@ impl ScreenArg for TestArg {
     }
 }
 
-struct TestHost;
+pub(super) struct TestHost;
 
 impl Host for TestHost {
     type Arg = TestArg;
@@ -58,7 +58,7 @@ thread_local! {
         std::cell::UnsafeCell::new(crate::stores::metadata::MetadataStore::default());
 }
 
-fn test_store() -> &'static mut crate::stores::metadata::MetadataStore {
+pub(super) fn test_store() -> &'static mut crate::stores::metadata::MetadataStore {
     TEST_METADATA.with(|cell| unsafe { &mut *cell.get() })
 }
 
@@ -113,6 +113,8 @@ fn bare(_guard: &crate::testlock::Serial, sid: ServerId, rk: &str) -> DetailScre
         restore_intent: None,
         teardown_cleared: false,
             preplay_on_land: false,
+            opening: hero::Opening::default(),
+            press_on_land: None,
         scroll: Spring::at(0.0),
         scroll_target: 0.0,
         episode_scroll: Spring::at(0.0),
@@ -187,7 +189,7 @@ fn install(d: Detail) -> crate::testlock::Serial {
     guard
 }
 
-fn clear() {
+pub(super) fn clear() {
     crate::metadata::set_current_for_test(test_store().state_mut(), None);
     // Process-wide too: a preview left playing makes the next test's BACK stop it instead of leaving.
     crate::player::preview::reset_for_test();
@@ -201,7 +203,7 @@ fn clear() {
     });
 }
 
-fn step(
+pub(super) fn step(
     screen: &mut DetailScreen,
     event: &ScreenEvent<TestHost>,
     focus: Option<u32>,
