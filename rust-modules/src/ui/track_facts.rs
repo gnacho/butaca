@@ -220,9 +220,9 @@ pub(crate) fn audio_choice(s: &Stream) -> String {
         parts.push(b);
     }
     let lang = crate::metadata::language_name(&s.lang);
-    let source = crate::metadata::track_label::parse(&s.title, &lang, false, false).source;
-    if !source.trim().is_empty() {
-        parts.push(source.trim().to_string());
+    let source = crate::metadata::track_label::parse(&s.title, &lang, false, false).detail(&s.language_tag);
+    if !source.is_empty() {
+        parts.push(source);
     }
     parts.join(" \u{b7} ")
 }
@@ -331,12 +331,9 @@ fn subtitle_head(s: &Stream, name: &str) -> String {
             };
         }
     }
-    if !label.source.trim().is_empty() && !label.source.eq_ignore_ascii_case(name) {
-        head = if head.is_empty() {
-            label.source.clone()
-        } else {
-            format!("{head} \u{b7} {}", label.source.trim())
-        };
+    let extra = label.detail(&s.language_tag);
+    if !extra.is_empty() && !extra.eq_ignore_ascii_case(name) {
+        head = if head.is_empty() { extra } else { format!("{head} \u{b7} {extra}") };
     }
     head
 }
@@ -448,16 +445,12 @@ pub(crate) fn channel_count(stream: &crate::metadata::Stream) -> Option<String> 
     }
 }
 
-/// A SUBTITLE row's line: the same language and codec, then whether the track is plain text and
-/// the country/region its tag names (the owner's 2026-11-10 pass: "los subs si son planos y
-/// pais"). A text codec is a subtitle one can restyle, which is the distinction a viewer makes.
+/// A SUBTITLE row's line: the same language, codec and region, then whether the track is plain
+/// text. A text codec is a subtitle one can restyle, which is the distinction a viewer makes.
 pub(crate) fn sub_row_label(stream: &crate::metadata::Stream) -> String {
     let mut text = row_label(stream);
     if is_plain_text_sub(stream) {
         text = format!("{text} \u{b7} {}", crate::i18n::msg::widgets_subs_plain_text());
-    }
-    if let Some(region) = crate::metadata::region_name(&stream.language_tag) {
-        text = format!("{text} \u{b7} {region}");
     }
     text
 }
@@ -499,9 +492,10 @@ pub(crate) fn row_label(stream: &crate::metadata::Stream) -> String {
             text = format!("{text} \u{b7} {tag}");
         }
     }
-    // What only the title says: "Latino", "Commentary by the director".
-    if !label.source.trim().is_empty() {
-        text = format!("{text} \u{b7} {}", label.source.trim());
+    // "Latin America", then what only the title says: "Commentary by the director".
+    let extra = label.detail(&stream.language_tag);
+    if !extra.is_empty() {
+        text = format!("{text} \u{b7} {extra}");
     }
     text
 }
