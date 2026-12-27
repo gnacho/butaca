@@ -819,7 +819,7 @@ impl TableView {
         let mut width: f32 = 0.0;
         for section in &self.sections {
             if !section.header.is_empty() {
-                let header = measure.width_str(&section.header.to_uppercase(), theme::size::CAPTION, false);
+                let header = measure.width_str(&crate::i18n::uppercase(&section.header), theme::size::CAPTION, false);
                 let accessory = if section.accessory.is_empty() { 0.0 } else {
                     GAP + measure.width_str(&section.accessory, theme::size::MICRO, false).min(ACCESSORY_W)
                 };
@@ -1655,9 +1655,9 @@ fn row_value_ink(row: &Row, focused: bool, cards: bool) -> [f32; 4] {
 /// (spacing a Cyrillic or CJK run letter by letter is noise, not emphasis).
 fn spaced_caps(text: &str) -> String {
     if !text.is_ascii() {
-        return text.to_uppercase();
+        return crate::i18n::uppercase(text);
     }
-    text.to_uppercase()
+    crate::i18n::uppercase(text)
         .chars()
         .map(|c| c.to_string())
         .collect::<Vec<_>>()

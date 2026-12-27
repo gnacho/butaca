@@ -862,7 +862,7 @@ mod focus_tests {
         use crate::route::{SleepChoice, SleepTimer};
         let mut ps = crate::route::PlaybackSession::IDLE;
         ps.sleep = SleepTimer::start(SleepChoice::Minutes(90), 0);
-        for language in [Preference::En, Preference::Es, Preference::Be] {
+        for &language in Preference::ALL {
             let _guard = language_on_this_thread_for_test(language);
             let menu = MoreMenuState::sleep_at(&ps, 0);
             let w = menu.table.measured_width(&ShippedMeasure);
@@ -881,7 +881,7 @@ mod focus_tests {
         use crate::route::{SleepChoice, SleepTimer};
         let mut ps = crate::route::PlaybackSession::default();
         let mut out = Vec::new();
-        for language in [Preference::En, Preference::Es, Preference::Be] {
+        for &language in Preference::ALL {
             let _guard = language_on_this_thread_for_test(language);
             let mut menus = Vec::new();
             for choice in [SleepChoice::Off, SleepChoice::Minutes(90), SleepChoice::EndOfVideo] {

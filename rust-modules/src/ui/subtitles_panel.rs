@@ -745,7 +745,7 @@ mod tests {
     fn every_row_fits_the_panel_in_every_language() {
         use crate::fontcov::advances::{ShippedMeasure, HEADROOM};
         let mut out = Vec::new();
-        for language in [Preference::En, Preference::Es, Preference::Be] {
+        for &language in Preference::ALL {
             let _guard = language_on_this_thread_for_test(language);
             for stage in [
                 Stage::Languages,
