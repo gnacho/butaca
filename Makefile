@@ -1101,6 +1101,8 @@ PRIVATE_LOG_TEST_BIN := $(or $(TMPDIR),/tmp/)butaca-private-log-test
 check-localization:
 	python3 ci/test_check_localization.py
 	python3 ci/check-localization.py
+	python3 ci/test_check_translations.py
+	python3 ci/check-translations.py
 
 # The plans track the work and NOTHING looked at them: #602 found `plans/litefin-redesign/todo.md`
 # five phases behind the tree while #449 pointed at it for what remained. Pure Python and no

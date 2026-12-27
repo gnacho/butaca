@@ -1191,7 +1191,7 @@ mod tests {
         let offered: Vec<usize> = (0..subs.len()).collect();
         let names = TrackNames::new();
         let mut out = Vec::new();
-        for language in [Preference::En, Preference::Es, Preference::Be] {
+        for &language in Preference::ALL {
             let _guard = language_on_this_thread_for_test(language);
             let (sections, _) =
                 sub_layout(&subs, &offered, &names, &["rus"], 1, true, -30_000, SubtitleTone::LightGrey);
@@ -2053,7 +2053,7 @@ mod enhancement_menu_tests {
     #[test]
     fn enh_locale_values_never_name_the_paid_tier() {
         use crate::i18n::{language_on_this_thread_for_test, Preference};
-        for language in [Preference::En, Preference::Es, Preference::Be] {
+        for &language in Preference::ALL {
             let _guard = language_on_this_thread_for_test(language);
             for value in [
                 crate::i18n::msg::widgets_tracks_boost_dialog(),
@@ -2079,7 +2079,7 @@ mod enhancement_menu_tests {
         use crate::fontcov::advances::{ShippedMeasure, HEADROOM};
         use crate::i18n::{language_on_this_thread_for_test, Preference};
         let mut out = Vec::new();
-        for language in [Preference::En, Preference::Es, Preference::Be] {
+        for &language in Preference::ALL {
             let _g = crate::testlock::serial();
             let _guard = language_on_this_thread_for_test(language);
             let (menu, ps) = audio_tab(EnhTestFixture {

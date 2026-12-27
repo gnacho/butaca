@@ -1326,7 +1326,7 @@ mod tests {
         }
         let measure = QuestionMeasure;
         let layout = RouteLayout::screen();
-        for preference in [crate::i18n::Preference::En, crate::i18n::Preference::Es, crate::i18n::Preference::Be] {
+        for &preference in crate::i18n::Preference::ALL {
             let locale = crate::i18n::LocaleContext::resolve(preference, None, None, None, None);
             for question in [crate::i18n::msg::settings_consent_crash_title_in(&locale),
                 crate::i18n::msg::settings_consent_product_title_in(&locale)] {
