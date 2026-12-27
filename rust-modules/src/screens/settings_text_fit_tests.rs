@@ -123,3 +123,30 @@ fn the_shipped_measure_sums_whole_pixel_advances_like_the_device() {
     assert!(m.width_str("Settings", theme::size::HEADLINE, true) > m.width_str("Settings", theme::size::HEADLINE, false),
         "the bold face is its own metrics");
 }
+
+/// A page title wraps between words; a word wider than its column is cut in the middle
+/// ("Lieblingsmediath / eken"), which no elision check sees.
+#[test]
+fn no_page_title_has_a_word_wider_than_its_column() {
+    use crate::ui::machine::Measure;
+    let column = RouteLayout::screen().narrative.w;
+    let mut out = Vec::new();
+    for &language in LANGUAGES {
+        let _guard = language_on_this_thread_for_test(language);
+        for title in [
+            msg::settings_libraries_title(),
+            msg::settings_onboard_title(),
+            msg::settings_profiles_title(),
+            msg::settings_consent_crash_title(),
+            msg::settings_consent_product_title(),
+        ] {
+            // Chinese, Japanese and Korean titles are allowed to break between characters.
+            for word in title.split_whitespace().filter(|w| w.chars().all(|c| (c as u32) < 0x2E80)) {
+                if ShippedMeasure.width_str(word, theme::size::HERO, true) > column {
+                    out.push(format!("{}: {word}", language.tag()));
+                }
+            }
+        }
+    }
+    assert!(out.is_empty(), "titles cut inside a word:\n  {}", out.join("\n  "));
+}
