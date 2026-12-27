@@ -500,6 +500,14 @@ Licence: **GPL-3.0-or-later**, the same as Butaca.
 The AC-3 conversion idea itself is **SchulzCode/WebOS-Jellyfin-Native**'s, released under 0BSD,
 as Native Jelly's own header records. No code from that project is included.
 
+### 2.8 Translations adapted from Fin Native and Native Jelly
+
+Part of the French, German, Italian, Portuguese (Brazil), Dutch, Polish, Russian, Chinese
+(Simplified) and Korean catalogs in `locales/` comes from **Fin Native**
+(https://github.com/tiper/fin-native) and **Native Jelly**, corrected and completed here. The
+line-breaking rules for Chinese and Japanese in `rust-modules/src/ui/text_view.rs` are adapted from
+Native Jelly's file of the same name. Licence of both: **GPL-3.0-or-later**.
+
 ---
 
 ## 3. Dynamically linked, not redistributed
