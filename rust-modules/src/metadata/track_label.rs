@@ -16,7 +16,7 @@
 /// A track's kind, in the SINGLE priority a Subtitles-panel row cares about (rank, badge, and the
 /// fallback label a nameless multi-track row shows). The mock's rank is exactly this order:
 /// `n.commentary ? 3 : forced ? 2 : sdh ? 1 : 0` (`player.html:953`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Kind {
     /// Neither forced, SDH, nor commentary — including a track whose title said "full"/"Полные"
     /// in so many words. The word itself is dropped from the source (`KIND_FULL` is never kept),
@@ -65,7 +65,7 @@ pub(crate) struct SubLabel {
 
 /// Forced-track spellings, lower-cased and with a trailing `.` already stripped (`форс.` and
 /// `форс` are the same word to this table — see [`normalize_word`]).
-const FORCED_WORDS: &[&str] = &["forced", "forsed", "форс", "форсированные", "форсовані", "sign", "signs"];
+const FORCED_WORDS: &[&str] = &["forced", "forsed", "форс", "форсированные", "форсовані", "sign", "signs", "forzado", "forzados", "forzada", "forzadas", "narrative"];
 /// SDH spellings, single-word only — the two-word Russian phrase is [`SDH_PHRASES`], checked
 /// BEFORE the generic word-by-word strip (this is the fix for the mock's split bug: naive
 /// whitespace tokenising breaks "для слабослышащих" into two words, neither of which matches this
@@ -73,11 +73,94 @@ const FORCED_WORDS: &[&str] = &["forced", "forsed", "форс", "форсиро�
 const SDH_WORDS: &[&str] = &["sdh", "cc", "hi", "sdh-colored"];
 /// Multi-word phrases that must be matched as a WHOLE before the generic tokeniser ever sees
 /// their pieces. Checked lower-cased against two adjacent words joined by one space.
-const SDH_PHRASES: &[&str] = &["для слабослышащих"];
-const FULL_WORDS: &[&str] = &["full", "полные", "полный", "повні", "повнi", "complete"];
+const SDH_PHRASES: &[&str] = &["для слабослышащих", "para sordos"];
+const FULL_WORDS: &[&str] = &["full", "полные", "полный", "повні", "повнi", "complete", "completo", "completos", "completa", "completas"];
 /// Substring test over the WHOLE original title, not a word — `player.html:439`'s
 /// `/commentary|комментари/i`.
-const COMMENTARY_MARKS: &[&str] = &["commentary", "комментари"];
+const COMMENTARY_MARKS: &[&str] = &["commentary", "комментари", "comentario"];
+
+/// What each language is called in a track title, besides its own name and its code: a row already
+/// says its language, so these are dropped. Folded as [`fold`] folds. The first column is
+/// [`super::language_name`]'s answer.
+const LANGUAGE_WORDS: &[(&str, &[&str])] = &[
+    ("Español", &["castellano", "castellana", "spanish", "castilian", "esp", "spa", "es"]),
+    ("English", &["ingles", "eng"]),
+    ("Français", &["frances", "french", "fra", "fre"]),
+    ("Deutsch", &["aleman", "german", "ger", "deu"]),
+    ("Italiano", &["italian", "ita"]),
+    ("Português", &["portuguese", "por"]),
+    ("Català", &["catalan", "cat"]),
+    ("Euskara", &["euskera", "vasco", "basque", "eus"]),
+    ("Galego", &["gallego", "galician", "glg"]),
+    ("日本語", &["japones", "japanese", "jap", "jpn"]),
+    ("한국어", &["coreano", "koreano", "korean", "kor"]),
+    ("中文", &["chino", "chinese", "chi", "zho"]),
+    ("Русский", &["ruso", "russian", "rus"]),
+    ("Українська", &["ucraniano", "ukrainian", "ukr"]),
+    ("Polski", &["polaco", "polish", "pol"]),
+    ("Nederlands", &["neerlandes", "holandes", "dutch"]),
+    ("Svenska", &["sueco", "swedish"]),
+    ("Norsk", &["noruego", "norwegian"]),
+    ("Dansk", &["danes", "danish"]),
+    ("Suomi", &["finlandes", "finnish"]),
+    ("Türkçe", &["turco", "turkish"]),
+    ("Ελληνικά", &["griego", "greek"]),
+    ("עברית", &["hebreo", "hebrew"]),
+    ("हिन्दी", &["hindi"]),
+    ("العربية", &["arabe", "arabic"]),
+    ("Čeština", &["checo", "czech"]),
+    ("Magyar", &["hungaro", "hungarian"]),
+    ("Română", &["rumano", "romanian"]),
+];
+
+/// Codecs, layouts and subtitle formats: facts the row states from the stream itself.
+const FORMAT_WORDS: &[&str] = &[
+    "dd", "dd+", "ddp", "ac3", "ac-3", "eac3", "e-ac3", "e-ac-3", "dts", "dts-hd", "ma", "hra", "truehd", "true-hd", "aac", "mp3",
+    "flac", "pcm", "lpcm", "opus", "atmos", "dolby", "surround", "stereo", "mono", "hr", "kbps", "kb", "s", "khz", "0khz", "planos", "plano",
+    "estilos", "srt", "subrip", "pgs", "psg", "ass", "ssa", "vobsub",
+];
+
+/// Lower-cased, without Latin accents in either Unicode form: files spell one word both ways.
+fn fold(w: &str) -> String {
+    w.to_lowercase()
+        .chars()
+        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' => 'a',
+            'é' | 'è' | 'ê' => 'e',
+            'í' => 'i',
+            'ó' | 'ô' | 'õ' => 'o',
+            'ú' | 'ü' => 'u',
+            'ñ' => 'n',
+            'ç' => 'c',
+            c => c,
+        })
+        .collect()
+}
+
+/// Does this word repeat what the row already says: the track's language, codec, channels or rate?
+/// `next` is the word after it, because "640" is a rate only before "kbps".
+fn is_redundant(w: &str, next: Option<&str>, lang: &str) -> bool {
+    let w = fold(w);
+    // "1.[Spa]": the track's place in the file
+    if w.strip_suffix('.').is_some_and(|n| n.len() == 1 && n.chars().all(|c| c.is_ascii_digit())) {
+        return true;
+    }
+    let w = w.trim_matches(|c| matches!(c, '.' | '@' | '-' | '>' | ':'));
+    let digits = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit() || c == '.');
+    if w.is_empty() || FORMAT_WORDS.contains(&w) {
+        return true;
+    }
+    // "5.1", "6ch", "640kbps", "5.1@640kbps"
+    if w.split('@').all(|p| p.contains('.') && digits(p) || ["ch", "kbps", "khz"].iter().any(|u| p.strip_suffix(u).is_some_and(digits))) {
+        return true;
+    }
+    if digits(w) {
+        return next.is_some_and(|n| matches!(fold(n).as_str(), "kbps" | "kb" | "khz" | "0khz"));
+    }
+    let own = super::language_name(lang);
+    w == fold(&own) || LANGUAGE_WORDS.iter().any(|(name, words)| *name == own && words.contains(&w))
+}
 
 fn normalize_word(w: &str) -> String {
     // Unicode-aware: `to_ascii_lowercase` leaves Cyrillic untouched (it only folds A-Z), so
@@ -159,7 +242,7 @@ fn naming_phrase_at_edge(words: &[Word], from_back: bool) -> bool {
 /// Stops at the first word/phrase that is NOT a kind word: a kind word mid-phrase is never
 /// touched, because by then it is no longer at the front. A [`NAMING_PHRASES`] run at the front
 /// stops it too.
-fn strip_leading(words: &mut Vec<Word>) -> Option<Kind> {
+fn strip_leading(words: &mut Vec<Word>, lang: &str) -> Option<Kind> {
     let mut found: Option<Kind> = None;
     loop {
         if naming_phrase_at_edge(words, false) {
@@ -178,6 +261,9 @@ fn strip_leading(words: &mut Vec<Word>) -> Option<Kind> {
                 found = Some(fold_kind(found, k));
                 words.remove(0);
             }
+            None if words.first().is_some_and(|w| is_redundant(&w.text, words.get(1).map(|n| n.text.as_str()), lang)) => {
+                words.remove(0);
+            }
             None => break,
         }
     }
@@ -185,7 +271,7 @@ fn strip_leading(words: &mut Vec<Word>) -> Option<Kind> {
 }
 
 /// The trailing mirror of [`strip_leading`].
-fn strip_trailing(words: &mut Vec<Word>) -> Option<Kind> {
+fn strip_trailing(words: &mut Vec<Word>, lang: &str) -> Option<Kind> {
     let mut found: Option<Kind> = None;
     loop {
         if naming_phrase_at_edge(words, true) {
@@ -200,9 +286,17 @@ fn strip_trailing(words: &mut Vec<Word>) -> Option<Kind> {
                 continue;
             }
         }
+        // the unit after a rate goes with it
+        if n >= 2 && is_redundant(&words[n - 2].text, Some(&words[n - 1].text), lang) && is_redundant(&words[n - 1].text, None, lang) {
+            words.truncate(n - 2);
+            continue;
+        }
         match words.last().and_then(|w| classify_word(&w.text)) {
             Some(k) => {
                 found = Some(fold_kind(found, k));
+                words.pop();
+            }
+            None if words.last().is_some_and(|w| is_redundant(&w.text, None, lang)) => {
                 words.pop();
             }
             None => break,
@@ -272,8 +366,8 @@ pub(crate) fn parse(name: &str, lang: &str, forced_flag: bool, sdh_flag: bool) -
         COMMENTARY_MARKS.iter().any(|m| lower.contains(m))
     };
     let mut words = split_words(name);
-    let front = strip_leading(&mut words);
-    let back = if words.is_empty() { None } else { strip_trailing(&mut words) };
+    let front = strip_leading(&mut words, lang);
+    let back = if words.is_empty() { None } else { strip_trailing(&mut words, lang) };
     let text_kind = match (front, back) {
         (Some(a), Some(b)) => Some(fold_kind(Some(a), b)),
         (Some(a), None) => Some(a),
@@ -282,6 +376,10 @@ pub(crate) fn parse(name: &str, lang: &str, forced_flag: bool, sdh_flag: bool) -
     };
     let mut source = reslice(name, &words);
     if !lang.trim().is_empty() && source.to_lowercase() == lang.trim().to_lowercase() {
+        source.clear();
+    }
+    // the muxer's own signature, never a name anybody gave the track
+    if source.to_lowercase().contains("handler") {
         source.clear();
     }
 
@@ -452,6 +550,29 @@ mod tests {
         assert_eq!(l.kind, Kind::Full);
     }
 
+    #[test]
+    fn a_title_keeps_only_what_its_row_does_not_say_already() {
+        for (title, lang, source, kind) in [
+            ("Castellano DTS 5.1", "Español", "", Kind::Full),
+            ("Ingl\u{e9}s DD+ 5.1 Atmos @ 768 kbps", "English", "", Kind::Full),
+            ("Ingle\u{301}s @EAC3 5.1 - 640kbps", "English", "", Kind::Full),
+            ("Español latino DD 5.1@640kbps", "Español", "latino", Kind::Full),
+            ("Castellano", "English", "Castellano", Kind::Full),
+            ("Castellano Forzados [Planos]", "Español", "", Kind::Forced),
+            ("Castellano completos (PGS)", "Español", "", Kind::Full),
+            ("Inglés Completos [Planos] (SDH)", "English", "", Kind::Sdh),
+            ("Inglés [Para sordos]", "English", "", Kind::Sdh),
+            ("English (United Kingdom)", "English", "United Kingdom", Kind::Full),
+            ("1.[Spa][640Kbps,48,0KHz,6ch,E-AC3]", "Español", "", Kind::Full),
+            ("English (Forced Narrative)", "English", "", Kind::Forced),
+            ("Studio 640", "English", "Studio 640", Kind::Full),
+            ("Core Media Audio Handler", "English", "", Kind::Full),
+        ] {
+            let l = parse(title, lang, false, false);
+            assert_eq!((l.source.as_str(), l.kind), (source, kind), "{title}");
+        }
+    }
+
     // ---- the multi-word SDH phrase (the mock's own split bug, fixed here) --------------------
 
     #[test]
@@ -603,7 +724,7 @@ mod tests {
             assert_eq!(l.source, "", "title {title:?}");
             assert_eq!(l.kind, kind, "title {title:?}");
         }
-        assert_eq!(parse("English Remux", "English", false, false).source, "English Remux");
+        assert_eq!(parse("English Remux", "English", false, false).source, "Remux");
     }
 
     #[test]
