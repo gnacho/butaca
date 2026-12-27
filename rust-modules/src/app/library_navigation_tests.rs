@@ -41,12 +41,12 @@ fn library_strip_profile_navigation_and_armed_pill_use_the_actual_engine_identit
             .map(|member| member.elem)
             .collect::<Vec<_>>(),
         {
-            // Inside a library the bar is that library's own row (2026-12-14): the profile chip,
-            // Back, the kind's Jellyfin-TV tabs, Search. No Home mark (2026-12-15).
-            let mut row = vec![base + 4, crate::app::chrome::BACK_KEY];
+            // Inside a library the bar is that library's own row (2026-12-14): Back, the
+            // kind's Jellyfin-TV tabs, Search, the profile chip. No Home mark (2026-12-15).
+            let mut row = vec![crate::app::chrome::BACK_KEY];
             row.extend(crate::collection::LibView::tabs(crate::browse::SecKind::Movie)
                 .iter().map(|view| crate::app::chrome::view_key(*view)));
-            row.push(base + 3);
+            row.extend([base + 3, base + 4]);
             row
         }
     );
@@ -70,18 +70,19 @@ fn library_strip_profile_navigation_and_armed_pill_use_the_actual_engine_identit
         Some(FocusKey { entry, elem: crate::app::chrome::BACK_KEY }),
         "Back leads the library row, left of the tabs"
     );
+    seat(&mut d, base + 3);
     for i in 82..86 {
         frame(
             &mut d,
             &mut rig,
             AppArg::Library,
             tick(i),
-            script_key(Key::Left, tick(i)),
+            script_key(Key::Right, tick(i)),
         );
         assert_eq!(
             d.focus(),
             Some(FocusKey { entry, elem: base + 4 }),
-            "the profile chip is the strip's left end, not a wrapping stop"
+            "the profile chip is the strip's right end, beside Search, not a wrapping stop"
         );
     }
     assert!(
@@ -129,7 +130,7 @@ fn library_strip_profile_navigation_and_armed_pill_use_the_actual_engine_identit
             .strip
             .iter()
             .position(|member| member.elem == search.elem),
-        Some(2 + crate::collection::LibView::tabs(crate::browse::SecKind::Movie).len()),
+        Some(1 + crate::collection::LibView::tabs(crate::browse::SecKind::Movie).len()),
         "Search's displayed slot is not its stable control identity"
     );
     rig.take_library_reqs();
