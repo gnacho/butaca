@@ -4,7 +4,7 @@
   "browse.action.more": "PLUS",
   "browse.action.retry": "Réessayer",
   "browse.action.retry_home": "Réessayer",
-  "browse.action.sign_in": "Se connecter",
+  "browse.action.sign_in": "Connexion",
   "browse.auth.authority_failed": "Impossible de changer de session. Réessayez.",
   "browse.auth.finish_failed": "Impossible de terminer la connexion. Réessayez.",
   "browse.auth.insecure": "Votre serveur Jellyfin a été trouvé, mais sans connexion sécurisée (HTTPS). Vérifiez qu’il l’autorise, puis réessayez.",
@@ -534,7 +534,7 @@
     "many": "{count} personnes",
     "other": "{count} personnes"
   },
-  "browse.search.placeholder": "Rechercher dans votre bibliothèque",
+  "browse.search.placeholder": "Rechercher un titre",
   "browse.search.recents": "RECHERCHES RÉCENTES",
   "browse.search.results": "RÉSULTATS DE RECHERCHE",
   "browse.search.summary": {

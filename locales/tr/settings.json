@@ -154,7 +154,7 @@
   "settings.plaintext.allowed": "Güvenli bağlantı kurulamazsa bu ağda izin verilir.",
   "settings.login.continue_unsaved": "Devam et",
   "settings.login.details": "Ayrıntılar",
-  "settings.login.send_report": "Rapor gönder",
+  "settings.login.send_report": "Gönder",
   "settings.login.close": "Kapat",
   "settings.login.report_question": "Bu oturum açma sorunu hakkında rapor gönderilsin mi?",
   "settings.login.report_body": "Rapor, oturum açmanın hangi adımının başarısız olduğunu, bağlantının nasıl yanıt verdiğini, depolama hatalarının aşamalarını ve hata numaralarını, ayrıca uygulama sürümünü içerir. Hesap adınızı, belirteçleri, PIN'i, oturum açma kodunu veya ağ adreslerini asla içermez.",

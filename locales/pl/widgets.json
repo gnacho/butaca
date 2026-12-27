@@ -75,7 +75,7 @@
   "widgets.menu.options": "Opcje",
   "widgets.menu.quality": "Jakość",
   "widgets.menu.sleep_timer": "Wyłącznik czasowy",
-  "widgets.menu.sleep_timer.end": "Koniec bieżącego wideo",
+  "widgets.menu.sleep_timer.end": "Po tym filmie",
   "widgets.menu.stats": "Statystyki",
   "widgets.next.still_watching": "Nadal oglądasz? · {episode}",
   "widgets.next.caption": "Następnie · {episode}",

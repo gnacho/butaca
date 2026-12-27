@@ -245,7 +245,7 @@
   "widgets.tracks.level": "Niveau",
   "widgets.tracks.mbps": "{rate} Mb/s",
   "widgets.tracks.mono": "Mono",
-  "widgets.tracks.normalize_loudness": "Normaliser le volume",
+  "widgets.tracks.normalize_loudness": "Égaliser le volume",
   "widgets.tracks.off": "Désactivé",
   "widgets.tracks.original": "Original : {language}",
   "widgets.tracks.other_languages": "Autres langues",
