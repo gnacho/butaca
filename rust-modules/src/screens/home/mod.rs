@@ -40,7 +40,7 @@ use crate::ui::screen::{
 use crate::ui::text_view::TextView;
 use crate::ui::theme;
 use crate::ui::widgets::{
-    AmbientWash, Art, Button, CircleButton, ControlPalette, ControlStyle, CtlPop, PageDots,
+    AmbientWash, Art, Button, ControlPalette, ControlStyle, CtlPop, PageDots,
     PageGround, StatusKind, StatusOverlay,
 };
 use crate::ui::{hero_alpha, on_axis, Env, Painter, Rect, Spring, View};
@@ -77,7 +77,9 @@ fn library_overlay_label(card: &LibraryCard, drew_art: bool) -> Option<&str> {
 }
 const FIRST_HUB_GROUP: u32 = 0x100;
 const HERO_PLAY_ELEM: u32 = 0;
-const HERO_INFO_ELEM: u32 = 1;
+/// The whole hero card: the pointer's way to the film's page. The arrows never land on it; from
+/// Play they hold OK instead.
+const HERO_CARD_ELEM: u32 = 1;
 const FIRST_ITEM_ELEM: u32 = 0x1000;
 const HERO_NBTN: usize = 2;
 /// "Connect without encryption?" over the failure read-out (`screens::plaintext_question`): its
@@ -120,7 +122,6 @@ const HERO_BLOCK_TO_ROW: f32 = theme::space::LG;
 /// **The reference's 64px control**: its primary button and its info disc are both 64, and the
 /// action row's height is their shared value — one control family, as everywhere else.
 const HERO_CTRL_D: f32 = 64.0;
-const HERO_CTRL_GAP: f32 = crate::ui::widgets::CTRL_GAP;
 /// The reference's `#hero .meta { gap: 14px }` between the identity row's runs and chips.
 const HERO_META_GAP: f32 = 14.0;
 
@@ -733,7 +734,7 @@ impl HomeScreen {
     fn locate(&self, elem: u32) -> Option<Located> {
         match elem {
             HERO_PLAY_ELEM => return Some(Located::Hero(0)),
-            HERO_INFO_ELEM => return Some(Located::Hero(1)),
+            HERO_CARD_ELEM => return Some(Located::Hero(1)),
             _ => {}
         }
         if elem >= LIBRARY_ELEM && (elem as usize) < LIBRARY_ELEM as usize + self.libraries.len() {
@@ -1116,9 +1117,16 @@ impl HomeScreen {
         ));
     }
 
-    fn emit_item_menu<H: HomeLike>(&self, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> Handled {
+    fn emit_item_menu<H: HomeLike>(&mut self, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> Handled {
         if self.snap.pos < 0.5 {
-            return Handled::No;
+            // Holding OK on the hero opens the film's page, where the arrows have no other way to it.
+            let view = H::hubs(cx);
+            let on_hero = matches!(self.focused_loc(cx.focus.current), Some(Located::Hero(_)));
+            if !on_hero || status_read(view).is_some() || self.selected_hero(view).is_none() {
+                return Handled::No;
+            }
+            self.activate(HERO_CARD_ELEM, cx, fx);
+            return Handled::Yes;
         }
         let Some((row, col)) = self.focused_grid(cx.focus.current) else {
             return Handled::No;
@@ -1456,6 +1464,11 @@ impl HomeScreen {
             hero_content(hero.item, display_source(hero.source), p, 0.0, measure);
             self.draw_hero_actions(hero.item, env, p, 0.0, true, page_alpha, focus, measure, press_scale);
         }
+        // The pointer on the card: the library cards' own outline, outside the plate.
+        if focus == Some(Located::Hero(1)) && status_read(view).is_none() {
+            let (gap, w) = (4.0, 4.0);
+            p.rring(landing_hero::CARD.inset(-gap - w), landing_hero::CARD_RAD + gap + w, w, theme::accent());
+        }
         if view.hero_count() > 1 {
             // Inside the card's bottom-right corner, where the reference puts them: the row's
             // right edge is the ring's inner margin and its foot the art's own.
@@ -1487,15 +1500,9 @@ impl HomeScreen {
             hero_pill_w(measure, label),
             HERO_CTRL_D,
         );
-        let info = Rect::new(
-            pill.x + pill.w + HERO_CTRL_GAP,
-            row_y,
-            HERO_CTRL_D,
-            HERO_CTRL_D,
-        );
         if !on_axis(
             HERO_COPY_X + dx,
-            info.x + info.w - MARGIN_X,
+            pill.x + pill.w - MARGIN_X,
             SCR_W,
             0.0,
         ) {
@@ -1503,7 +1510,7 @@ impl HomeScreen {
         }
         let may_read = live && dx.abs() < 0.5 && page_alpha >= 0.999;
         let palette = crate::gfx::sample_control_ground(
-            [pill.x + dx, pill.y, info.x + info.w - pill.x, pill.h],
+            [pill.x + dx, pill.y, pill.w, pill.h],
             may_read,
         )
         .map(ControlPalette::ambient)
@@ -1527,28 +1534,6 @@ impl HomeScreen {
             let out = theme::CONTROL_FOCUS_OFFSET + w * 0.5;
             let r = pill.scaled(primary_scale);
             let ring = r.inset(-out);
-            p.rring(ring, ring.h * 0.5, w, theme::accent());
-        }
-        // …and its info disc: a translucent white plate under a 2px white .25 ring — focus keeps
-        // the face, rides the pop, and wears the accent ring instead of a white highlight.
-        let info_focused = focus == Some(Located::Hero(1));
-        let (disc_fill, disc_ink) = (theme::with_a(theme::TEXT_PRIMARY, 0.12), theme::TEXT_PRIMARY);
-        let info_scale = pop(1);
-        CircleButton::new(c"".as_ptr())
-            .icon(Icon::Info)
-            .at(info.x, info.y)
-            .frame(info)
-            .style(ControlStyle::Custom { fill: disc_fill, ink: disc_ink })
-            .focused(false)
-            .palette(palette)
-            .scale(info_scale)
-            .draw(env, p);
-        let ir = info.scaled(info_scale);
-        p.rring(ir, ir.h * 0.5, 2.0, theme::with_a(theme::TEXT_PRIMARY, 0.25));
-        if info_focused {
-            let w = theme::DISC_FOCUS_W;
-            let out = theme::DISC_FOCUS_OFFSET + w * 0.5;
-            let ring = ir.inset(-out);
             p.rring(ring, ring.h * 0.5, w, theme::accent());
         }
     }
@@ -1697,12 +1682,17 @@ impl HomeScreen {
             HERO_NBTN
         };
         if self.snap.pos < 0.5 {
-            for i in 0..hero_len {
+            // The card first: Play sits on it, and the last stop under the pointer wins.
+            for i in (0..hero_len).rev() {
                 let elem = if i == 0 {
                     HERO_PLAY_ELEM
                 } else {
-                    HERO_INFO_ELEM
+                    HERO_CARD_ELEM
                 };
+                // Mid-slide two films share the card, so a click on it could open the wrong one.
+                if elem == HERO_CARD_ELEM && self.outgoing.is_some() && self.hero_slide.pos < 0.9 {
+                    continue;
+                }
                 let Some(placed) = Focusable::<H>::place(self, &elem, f.cx, At::Drawn) else {
                     continue;
                 };
@@ -1961,7 +1951,7 @@ impl<H: HomeLike> Focusable<H> for HomeScreen {
             .selected_hero(view)
             .map_or(HERO_TEXT_TOP, |hero| hero_row_y(hero.item));
         let hero_end = self
-            .hero_button_rect(view, hero_len.saturating_sub(1), cx.measure)
+            .hero_button_rect(view, 0, cx.measure)
             .unwrap_or(Rect::new(HERO_COPY_X, row_y, 0.0, HERO_CTRL_D));
         out.push(GroupSpec {
             id: HERO_GROUP,
@@ -1984,7 +1974,9 @@ impl<H: HomeLike> Focusable<H> for HomeScreen {
                 HERO_CTRL_D,
             ),
             len: hero_len,
-            elem: ElemKind::Control,
+            // A film's hero answers a HOLD (its page), so it arms the card's press. The failure
+            // read-out has nothing to hold for: a slow press on Retry must still retry.
+            elem: if status_read(view).is_some() { ElemKind::Control } else { ElemKind::Card },
         });
         // **"Mis medios" is a focus row of its own**, reached through links like the hero (its
         // cards are the user's libraries, not part of the billboard), and only while the page is
@@ -2052,15 +2044,13 @@ impl<H: HomeLike> Focusable<H> for HomeScreen {
         }
     }
 
-    fn neighbour(&self, key: FocusKey<u32>, dir: Dir, cx: &Cx<'_, H>) -> Step<u32> {
+    fn neighbour(&self, key: FocusKey<u32>, dir: Dir, _cx: &Cx<'_, H>) -> Step<u32> {
         if let Some(step) = self.plaintext_alert.neighbour(key, dir) {
             return step;
         }
-        let hero_len = hero_group_len(H::hubs(cx));
         let next = match self.locate(key.elem) {
             Some(Located::Hero(i)) => match dir {
                 Dir::Left if i > 0 => Some(HERO_PLAY_ELEM),
-                Dir::Right if i + 1 < hero_len => Some(HERO_INFO_ELEM),
                 _ => None,
             },
             Some(Located::Library(i)) => match dir {
@@ -2103,6 +2093,11 @@ impl<H: HomeLike> Focusable<H> for HomeScreen {
                 let mut base = self.hero_button_rect(view, index, cx.measure)?;
                 if status_read(view).is_some() {
                     // StatusOverlay's lone action has no focus pop or press scale by design.
+                    return Some(Placed { rect: base, rest_rect: base, clip: Rect::FULL,
+                        index: Some(index as u32) });
+                }
+                if index == 1 {
+                    // The card is the pointer's area: it neither pops nor slides with its film.
                     return Some(Placed { rect: base, rest_rect: base, clip: Rect::FULL,
                         index: Some(index as u32) });
                 }
@@ -2326,12 +2321,7 @@ impl HomeScreen {
         );
         match index {
             0 => Some(pill),
-            1 => Some(Rect::new(
-                pill.x + pill.w + HERO_CTRL_GAP,
-                row_y,
-                HERO_CTRL_D,
-                HERO_CTRL_D,
-            )),
+            1 => Some(landing_hero::CARD),
             _ => None,
         }
     }
@@ -2461,6 +2451,15 @@ impl<H: HomeLike> Machine<H> for HomeScreen {
             ScreenEvent::App(AppMsg::Home(command)) => {
                 self.sync_catalog(cx);
                 self.command(*command, cx, fx)
+            }
+            // A pointer moving over the hero restarts its dwell, so the film cannot change under a
+            // click that is about to land.
+            ScreenEvent::Input(InputEvent {
+                kind: InputKind::Pointer { hit: Some(HERO_PLAY_ELEM | HERO_CARD_ELEM), .. },
+                ..
+            }) => {
+                self.hero_auto = HERO_AUTO_S;
+                Handled::No
             }
             ScreenEvent::Input(InputEvent {
                 kind:
