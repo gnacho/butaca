@@ -238,10 +238,48 @@ fn chapters_from_dto(chs: &[super::dto::ChapterDto]) -> Vec<Chapter> {
         .map(|(i, ch)| Chapter {
             index: (i + 1) as i64,
             start_ms: ch.start_position_ticks / 10_000,
-            title: ch.name.clone().unwrap_or_default(),
+            title: chapter_own_name(ch.name.as_deref().unwrap_or("")),
             thumb: String::new(),
         })
         .collect()
+}
+
+/// What files call a chapter that has no name, lowercase. `capã\u{ad}tulo` is `capítulo` read in the
+/// wrong encoding with its soft hyphen dropped, as many files carry it.
+const CHAPTER_WORDS: [&str; 17] = [
+    "chapter", "capítulo", "capitulo", "capãtulo", "capitolo", "chapitre", "kapitel", "hoofdstuk",
+    "rozdział", "глава", "раздзел", "bölüm", "chương", "チャプター", "챕터", "scene", "escena",
+];
+
+/// A chapter's own name, or empty when the file only numbers it. The player already writes the
+/// localized `Chapter N`, so `Chapter 3` would say it twice; `Chapter 3 - Credits` and
+/// `3. Credits` leave `Credits`.
+fn chapter_own_name(raw: &str) -> String {
+    const SEPARATORS: [char; 8] = [' ', '\u{a0}', '.', ':', '-', '–', '·', '_'];
+    let clean: String = raw.chars().filter(|c| *c != '\u{ad}').collect();
+    let name = clean.trim();
+    let after_word = CHAPTER_WORDS.iter().find_map(|word| {
+        let end = name.char_indices().nth(word.chars().count()).map_or(name.len(), |(i, _)| i);
+        (name[..end].to_lowercase() == *word).then(|| &name[end..])
+    });
+    let numbered = after_word.unwrap_or(name).trim_start_matches(|c| SEPARATORS.contains(&c) || c == '#');
+    let rest = numbered.trim_start_matches(|c: char| c.is_ascii_digit());
+    let had_number = rest.len() < numbered.len();
+    let own = match after_word {
+        Some(_) if rest.is_empty() => "",
+        // `Scene of the Crime`, `Chapter 3rd`: words, not a number
+        Some(_) if !had_number || !rest.starts_with(SEPARATORS) => name,
+        Some(_) => rest.trim_start_matches(SEPARATORS),
+        None if had_number && rest.starts_with(". ") => rest.trim_start_matches(SEPARATORS),
+        None => name,
+    };
+    // only a number, a time code (`00:12:34`) or a length (`0 Hr 12 Min`)
+    let letters: String = own.chars().filter(|c| c.is_alphabetic()).flat_map(char::to_lowercase).collect();
+    if own.chars().any(char::is_alphanumeric) && !matches!(letters.as_str(), "" | "hrmin") {
+        own.to_string()
+    } else {
+        String::new()
+    }
 }
 
 /// Jellyfin kind → the internal spelling the UI reads. `None` (a kind the app has no page for) is
@@ -928,6 +966,30 @@ mod tests {
     /// Jellyfin numbers the files beside a film first, so the first external subtitle is stream 0
     /// (#646). It must be a track the player can hold, since id 0 is its "no track", while the file
     /// is still asked for by the server's own number.
+    #[test]
+    fn a_generic_chapter_title_is_no_title_and_a_real_one_stays() {
+        for generic in [
+            "Chapter 3", "Capítulo 12", " Capitulo 4", "Cap\u{c3}\u{ad}tulo 5", "Capí\u{ad}tulo 6",
+            "CHAPTER 07", "Chapter.8", "Chapter9", "Capitolo 1", "Chapitre 2", "Scene 3", "Escena 4",
+            "Chapter 3 - 0 Hr 12 Min", "(03)00:12:34:05", "00:12:34.500", "7", "Chapter", "", "  ",
+        ] {
+            assert_eq!(chapter_own_name(generic), "", "{generic:?}");
+        }
+        for (raw, own) in [
+            ("End Credits", "End Credits"),
+            ("Chapter 8 - Credits", "Credits"),
+            ("12. End Credits", "End Credits"),
+            ("Scene of the Crime", "Scene of the Crime"),
+            ("Chapters of Dune", "Chapters of Dune"),
+            ("Chapter 3rd", "Chapter 3rd"),
+            ("2 Fast", "2 Fast"),
+            ("Глава 3: Лес", "Лес"),
+            ("第一章", "第一章"),
+        ] {
+            assert_eq!(chapter_own_name(raw), own, "{raw:?}");
+        }
+    }
+
     #[test]
     fn an_external_subtitle_at_stream_zero_is_a_track_and_not_off() {
         let it: BaseItemDto = serde_json::from_str(
