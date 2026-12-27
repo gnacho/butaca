@@ -545,7 +545,7 @@
     "many": "{count} асоб",
     "other": "{count} асобы"
   },
-  "browse.search.placeholder": "Пошук у вашай бібліятэцы",
+  "browse.search.placeholder": "Пошук у бібліятэцы",
   "browse.search.recents": "НЯДАЎНІЯ ЗАПЫТЫ",
   "browse.search.results": "ВЫНІКІ ПОШУКУ",
   "browse.search.searching": "Пошук: {sources}",

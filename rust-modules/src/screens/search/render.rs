@@ -725,7 +725,7 @@ mod tests {
         let es = LocaleContext::resolve(Preference::Es, None, None, None, None);
         assert_eq!(msg::browse_search_partial_in(&es, "Biblioteca A", "Servidor B"),
             "No se puede conectar con Servidor B · solo hay resultados de Biblioteca A");
-        assert_eq!(msg::browse_search_placeholder_c_in(&be).to_str().unwrap(), "Пошук у вашай бібліятэцы");
+        assert_eq!(msg::browse_search_placeholder_c_in(&be).to_str().unwrap(), "Пошук у бібліятэцы");
     }
 
     use crate::search::{Item, Kind, State, TagHit};
