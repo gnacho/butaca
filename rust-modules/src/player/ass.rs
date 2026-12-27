@@ -808,10 +808,9 @@ impl Native {
         }
         let (data, script) = match &source.content {
             Content::Embedded { header, .. } => {
-                // A text track carries the header this app composed, so the viewer's appearance
-                // preference applies: libass reads overrides while loading, which is why this runs
-                // before `load` and why an already-loaded track refuses the call. An ASS/SSA track
-                // keeps its author's style and never gets here.
+                // An ASS track inside the container. libass reads overrides while loading, which is
+                // why this runs before `load`; with the settings untouched the list is empty and
+                // the author's style stands. Plain text never gets here: `player_hud` draws it.
                 let overrides = crate::route::subtitle_style_overrides();
                 if unsafe { butaca_ass_set_style(native.0, overrides.as_ptr().cast(), overrides.len()) } < 0 {
                     return Err(Fault::Unreadable);
