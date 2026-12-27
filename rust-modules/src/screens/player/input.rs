@@ -188,6 +188,12 @@ pub(crate) struct HudState {
     /// Origin of the pointer motion waiting to prove intent after a hand dismissal. Net displacement
     /// from this point must reach 4 logical px; sub-pixel drift around it never accumulates into a reveal.
     pointer_origin: Option<(f32, f32)>,
+    /// When a key press hid the transport. Pressing a button moves the Magic Remote, so for
+    /// [`POINTER_QUIET_MS`] afterwards the pointer cannot bring the transport back.
+    dismissed_at: Option<u32>,
+    /// When BACK last hid the transport, until another key or a click: a second BACK inside
+    /// [`BACK_TWICE_MS`] leaves the player even if the transport has come back meanwhile.
+    back_at: Option<u32>,
     /// **Which transport disc the pointer is over, if any** (#493). `None` = none. It is the HUD's
     /// POINTER-derived presentation state, not logical state (like [`pointer_origin`](Self::pointer_origin)):
     /// the discs ignore pointer hover (`Hover::Ignore`), so the pointer never parks focus on them,
@@ -234,6 +240,8 @@ impl HudState {
     /// Focus at rest, no timer, nothing dismissed, no segment seen yet, discs in the control row.
     pub(crate) const IDLE: HudState = HudState {
         pointer_origin: None,
+        dismissed_at: None,
+        back_at: None,
         pointed: None,
         nav: HudNav::HOME,
         until: 0,
@@ -271,12 +279,38 @@ impl HudState {
         self.pointer_origin = None;
     }
 
+    /// [`dismiss`](Self::dismiss) by a key press at `now`.
+    pub(crate) fn dismiss_by_key(&mut self, now: u32) {
+        self.dismiss();
+        self.dismissed_at = Some(now);
+    }
+
+    /// BACK arrived. `true` = leave the player: nothing was on screen, or this is the second BACK
+    /// in a row. Otherwise the press is spent hiding the transport.
+    pub(crate) fn back(&mut self, now: u32) -> bool {
+        let twice = self.back_at.is_some_and(|at| now.wrapping_sub(at) < BACK_TWICE_MS);
+        if twice || !self.visible_at_press {
+            return true;
+        }
+        self.dismiss_by_key(now);
+        self.back_at = Some(now);
+        false
+    }
+
+    /// The viewer did something other than BACK, so the next BACK is a first one.
+    pub(crate) fn forget_back(&mut self) {
+        self.back_at = None;
+    }
+
     /// Extend an active HUD on any pointer motion. A dismissed HUD instead waits for 4 logical px
     /// of net displacement from the first ignored event, so sub-pixel jitter cannot wake it.
     pub(crate) fn note_pointer_motion(&mut self, x: f32, y: f32, now: u32) {
         if !self.dismissed {
             self.pointer_origin = None;
             self.extend(now, HUD_LINGER_MS);
+            return;
+        }
+        if self.dismissed_at.is_some_and(|at| now.wrapping_sub(at) < POINTER_QUIET_MS) {
             return;
         }
         let Some((ox, oy)) = self.pointer_origin else {
@@ -360,6 +394,10 @@ pub(crate) use crate::ui::player_hud::{
 };
 // HUD auto-hide: how long the HUD lingers after the input that raised it.
 pub(crate) const HUD_LINGER_MS: u32 = crate::ui::player_hud::LINGER_MS; // plain transport/nav input
+/// How long the pointer is ignored after a key press hides the transport.
+const POINTER_QUIET_MS: u32 = 1000;
+/// How close together two BACK presses count as leaving the player.
+const BACK_TWICE_MS: u32 = 2000;
 pub(crate) const HUD_MENU_MS: u32 = 8000; // a modal menu is up (track/chapter nav) — longer read time
 pub(crate) const HUD_HEADLESS_MS: u32 = 60_000; // autoplay/headless runs pin the HUD up for capture
 
@@ -607,6 +645,37 @@ mod hud_visibility_tests {
         hud.note_pointer_motion(102.0, 102.0, 1_030);
         assert!(!hud.dismissed, "four pixels of net travel are deliberate motion");
         assert_eq!(hud.until, 1_030 + HUD_LINGER_MS);
+    }
+
+    #[test]
+    fn the_pointer_cannot_undo_a_key_dismissal_for_a_second() {
+        let mut hud = HudState::IDLE;
+        hud.dismiss_by_key(5_000);
+        for (ms, x) in [(5_010, 100.0), (5_300, 180.0), (5_999, 300.0)] {
+            hud.note_pointer_motion(x, 100.0, ms);
+            assert!(hud.dismissed, "{ms}");
+        }
+        hud.note_pointer_motion(400.0, 100.0, 6_000);
+        assert!(hud.dismissed, "travel is measured from the first motion after the wait");
+        hud.note_pointer_motion(410.0, 100.0, 6_050);
+        assert!(!hud.dismissed, "and then it reveals as ever");
+    }
+
+    #[test]
+    fn a_second_back_in_a_row_leaves_even_if_the_transport_came_back() {
+        let shown = || HudState { visible_at_press: true, ..HudState::IDLE };
+        let mut hud = shown();
+        assert!(!hud.back(1_000), "the first hides");
+        assert!(hud.back(2_900), "the second leaves");
+        let mut hud = shown();
+        assert!(!hud.back(1_000));
+        assert!(!hud.back(3_000), "too far apart: a first one again");
+        let mut hud = shown();
+        assert!(!hud.back(1_000));
+        hud.forget_back();
+        assert!(!hud.back(1_500), "another key came between");
+        let mut hidden = HudState::IDLE;
+        assert!(hidden.back(1_000), "nothing on screen: leave at once");
     }
 
     #[test]
