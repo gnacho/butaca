@@ -738,6 +738,7 @@ impl PlayerScreen {
         fx: &mut Effects<'_, H>,
     ) -> Handled {
         use player_hud::{ELEM_FAILURE_BASE, ELEM_FAILURE_END, ELEM_ROW_BASE, ELEM_SCRUB, ELEM_TAB_BASE};
+        self.hud.forget_back();
         let failed = crate::ui::player_hud::transport_hidden(ps);
         let Some(elem) = hit else {
             // **A click that lands on no control at all toggles play/pause** — the `else` arm of
@@ -865,6 +866,9 @@ impl PlayerScreen {
         meta: crate::metadata::MetadataView<'_>,
     ) -> Handled {
         use consts::Key;
+        if edge == Edge::Down && !matches!(key, Key::Back) {
+            self.hud.forget_back();
+        }
         // **A terminal failure owns the whole frame, so almost nothing may be driven on it.**
         // `draw_hud` returns before painting anything under a `Failed` read-out, and a control
         // that is not drawn must not be activatable — two blind presses (DOWN, OK) once opened the
@@ -924,14 +928,14 @@ impl PlayerScreen {
             // press is spent clearing the HUD, and playback keeps running), and only a bare player —
             // the HUD already gone — returns to the page the playback was started from. `visible_at_press`
             // is the sample `note_fresh_press` took before clearing `dismissed`, so it answers "was
-            // the transport on screen when BACK arrived" honestly.
+            // the transport on screen when BACK arrived" honestly. A second BACK in a row leaves
+            // whatever is on screen (`HudState::back`).
             Key::Back => {
                 if edge == Edge::Down {
-                    if self.hud.visible_at_press {
-                        self.hud.dismiss();
-                        self.publish();
-                    } else {
+                    if self.hud.back(now) {
                         Self::ask(fx, PlayerReq::Exit);
+                    } else {
+                        self.publish();
                     }
                 }
                 Handled::Yes
@@ -1017,7 +1021,7 @@ impl PlayerScreen {
             self.scrub.disengage();
         }
         if hide {
-            self.hud.dismiss();
+            self.hud.dismiss_by_key(now);
         } else {
             self.hud.extend(now, input::HUD_LINGER_MS);
         }
@@ -2597,6 +2601,29 @@ mod scrub_ownership_tests {
         assert!(reqs.is_empty());
 
         crate::player::SHARED.pb_state.store(was, Relaxed);
+    }
+
+    /// The Magic Remote moves under the thumb that presses BACK: the transport stays down for a
+    /// second, and the next BACK leaves even when a later movement has brought it back.
+    #[test]
+    fn two_backs_leave_the_player_with_a_restless_pointer() {
+        let _g = crate::testlock::serial();
+        let _f = Fixture::new(false);
+        let mut page = page_on_the_bar();
+        page.hud.visible_at_press = true;
+        let (_, reqs) = key_w(&mut page, 0, WCODE_BACK, Edge::Down, 1_000);
+        assert!(reqs.is_empty(), "the first only hides: {reqs:?}");
+        for (ms, x) in [(1_020, 100.0), (1_500, 200.0), (1_990, 300.0)] {
+            pointer(&mut page, InputKind::Pointer { x, y: 100.0, hit: None }, ms);
+            assert!(page.hud.dismissed, "{ms}");
+        }
+        for (ms, x) in [(2_100, 400.0), (2_120, 420.0)] {
+            pointer(&mut page, InputKind::Pointer { x, y: 100.0, hit: None }, ms);
+        }
+        assert!(!page.hud.dismissed, "after the wait the pointer works again");
+        page.hud.visible_at_press = true;
+        let (_, reqs) = key_w(&mut page, 0, WCODE_BACK, Edge::Down, 2_500);
+        assert_eq!(reqs, vec![PlayerReq::Exit]);
     }
 
     #[test]
