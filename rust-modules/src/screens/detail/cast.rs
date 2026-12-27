@@ -253,7 +253,8 @@ mod tests {
     fn combined_crew_captions_fit_two_caption_lines_at_both_safe_edges() {
         let measure = LabelMeasure;
         let safe = crate::ui::consts::SAFE;
-        for preference in [crate::i18n::Preference::En, crate::i18n::Preference::Es, crate::i18n::Preference::Be] {
+        let mut two_lines = false;
+        for &preference in crate::i18n::Preference::ALL {
             let locale = crate::i18n::LocaleContext::resolve(preference, None, None, None, None);
             let caption = crate::i18n::msg::browse_crew_director_writer_in(&locale);
             for center in [safe.x + RowStyle::CAST.w * 0.5,
@@ -262,9 +263,10 @@ mod tests {
                 let view = role_view(caption, &measure);
                 assert!(!view.truncates(frame.w), "combined {preference:?} job must remain complete");
                 assert!(view.measure_h(frame.w) <= frame.h);
-                assert!(view.measure_h(frame.w) > ROLE_LEADING, "exercise the old one-line truncation");
+                two_lines |= view.measure_h(frame.w) > ROLE_LEADING;
             }
         }
+        assert!(two_lines, "exercise the old one-line truncation");
     }
 
     #[test]

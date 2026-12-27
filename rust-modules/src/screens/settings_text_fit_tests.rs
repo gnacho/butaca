@@ -15,7 +15,7 @@ use crate::i18n::{language_on_this_thread_for_test, msg, Preference};
 use crate::ui::route_screen::RouteLayout;
 use crate::ui::table::{Row, Section, TableView};
 
-const LANGUAGES: [Preference; 3] = [Preference::En, Preference::Es, Preference::Be];
+const LANGUAGES: &[Preference] = Preference::ALL;
 
 /// Every row of `table` whose title or sub-line would be elided at the Settings column's width.
 fn overflowing(page: &str, table: &TableView, out: &mut Vec<String>) {
@@ -31,7 +31,7 @@ fn overflowing(page: &str, table: &TableView, out: &mut Vec<String>) {
 fn every_root_row_fits_its_grid_cell_in_every_language() {
     let frame_w = RootPage::layout().content.w;
     let mut out = Vec::new();
-    for language in LANGUAGES {
+    for &language in LANGUAGES {
         let _guard = language_on_this_thread_for_test(language);
         let root = RootPage::new(EntryId(0));
         out.extend(
@@ -55,7 +55,7 @@ fn a_long_value_elides_before_the_settings_label_it_trails() {
     let frame_w = RouteLayout::screen().sectioned_table().w;
     let mut out = Vec::new();
     let mut squeezed_values = 0;
-    for language in LANGUAGES {
+    for &language in LANGUAGES {
         let _guard = language_on_this_thread_for_test(language);
         for value in [msg::settings_playback_auto(), msg::settings_playback_forced(), msg::settings_playback_disabled()] {
             let mut table = TableView::new();
@@ -85,7 +85,7 @@ fn a_long_value_elides_before_the_settings_label_it_trails() {
 fn the_collections_row_fits_its_column_in_every_language() {
     let frame_w = RootPage::layout().content.w;
     let mut out = Vec::new();
-    for language in LANGUAGES {
+    for &language in LANGUAGES {
         let _guard = language_on_this_thread_for_test(language);
         let mut table = TableView::new();
         table.compact = false;

@@ -516,7 +516,11 @@ pub(crate) mod advances {
         pub(crate) fn width(&self, s: &str, size: i32) -> f32 {
             s.chars()
                 .map(|ch| {
-                    let g = self.glyph.get(&(ch as u32)).copied().unwrap_or(0) as usize;
+                    let Some(&g) = self.glyph.get(&(ch as u32)) else {
+                        // the app draws a character this face lacks from the shared CJK face
+                        return if std::ptr::eq(self, cjk()) { size as f32 } else { cjk().width(ch.encode_utf8(&mut [0; 4]), size) };
+                    };
+                    let g = g as usize;
                     // Glyphs past `numberOfHMetrics` share the last advance (the `hmtx` rule).
                     let units = self.advance.get(g).or(self.advance.last()).copied().unwrap_or(0);
                     (units as f32 * size as f32 / self.upem).round()
@@ -525,17 +529,25 @@ pub(crate) mod advances {
         }
     }
 
+    /// The bundled Chinese/Japanese/Korean fallback face.
+    fn cjk() -> &'static Face {
+        static CJK: std::sync::OnceLock<Face> = std::sync::OnceLock::new();
+        CJK.get_or_init(|| read("appfont-cjk.ttf"))
+    }
+
+    fn read(name: &str) -> Face {
+        let p = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../pkg")).join(name);
+        let bytes = std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+        Face::parse(&bytes).unwrap_or_else(|| panic!("{}: unreadable metrics tables", p.display()))
+    }
+
     /// One of the two shipped text faces, parsed once for the test binary.
     pub(crate) fn shipped(bold: bool) -> &'static Face {
         use std::sync::OnceLock;
         static REG: OnceLock<Face> = OnceLock::new();
         static BOLD: OnceLock<Face> = OnceLock::new();
         let (slot, name) = if bold { (&BOLD, "appfont-bold.ttf") } else { (&REG, "appfont.ttf") };
-        slot.get_or_init(|| {
-            let p = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../pkg")).join(name);
-            let bytes = std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
-            Face::parse(&bytes).unwrap_or_else(|| panic!("{}: unreadable metrics tables", p.display()))
-        })
+        slot.get_or_init(|| read(name))
     }
 
     /// The share of a column a line may fill under [`ShippedMeasure`]. The measure models the

@@ -753,7 +753,7 @@ mod focus_tests {
         use crate::i18n::{language_on_this_thread_for_test, Preference};
         let ps = crate::route::PlaybackSession::default();
         let mut out = Vec::new();
-        for language in [Preference::En, Preference::Es, Preference::Be] {
+        for &language in Preference::ALL {
             let _guard = language_on_this_thread_for_test(language);
             let menu = MoreMenuState::new(&ps);
             out.extend(menu.table.elided_rows(PANEL_W, &ShippedMeasure, HEADROOM)
