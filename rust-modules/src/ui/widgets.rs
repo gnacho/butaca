@@ -709,7 +709,7 @@ pub(crate) fn card(p: Painter, frame: Rect, art: Art, rad: f32, focused: bool, s
             // of them).
             if let Some(m) = m {
                 if poster_mark(m) == PosterMark::Watched {
-                    watched_mark(p, r, rad);
+                    draw_watched_disc(p, r, if focused { scale } else { 1.0 });
                 }
             }
         }
@@ -925,95 +925,6 @@ pub(crate) fn mark_unwatched_verb() -> &'static str { crate::i18n::msg::widgets_
 /// what that surface has to tell apart.
 pub(crate) fn play_from_start_verb() -> &'static str { crate::i18n::msg::widgets_action_play_start() }
 pub(crate) fn play_trailer_verb() -> &'static str { crate::i18n::msg::widgets_action_play_trailer() }
-
-/// The **watched tick** on a poster, as fractions of the tile's DRAWN width: the tick's box, its
-/// corner inset, then the veil's box. Anchored on the design system's `ArtTile` — a 26px tick inset
-/// 12px under a 104px corner veil, on a 250-wide poster — and held as ratios rather than pixels so
-/// the whole mark rides the focus pop as one object (a fixed 26px tick inside a tile growing to 1.09
-/// visibly shrinks and drifts inward). The component's second rung (20px/76px on a tile under 200
-/// wide) has no poster in this product: every poster shelf, the Library grid and Related are all
-/// `consts::CARD_W` 250.
-const TICK_RATIO: f32 = 26.0 / 250.0;
-const TICK_INSET: f32 = 12.0 / 250.0;
-const VEIL_RATIO: f32 = 104.0 / 250.0;
-/// The tick's drop shadow, as fractions of the TICK's box (the design's `0 2px 7px`).
-const TICK_SHADOW_BLUR: f32 = 7.0 / 26.0;
-const TICK_SHADOW_DY: f32 = 2.0 / 26.0;
-/// Where the veil's falloff reaches zero, as a fraction of its box — CSS
-/// `radial-gradient(72% 72% at 100% 0%, veil, transparent 70%)` resolves to `.72 × .70`.
-const VEIL_EXTENT: f32 = 0.72 * 0.70;
-/// The veil texture's resolution. A power of two (NPOT sampling is a documented Mali trap) and far
-/// finer than the ~52px of falloff it is stretched across, so the ramp is smooth under GL_LINEAR.
-const VEIL_TEX_PX: usize = 64;
-/// A safe atomic rather than `static mut`: the texture NAME is a plain `u32` (GL's `c_uint`,
-/// identical on every platform this targets), written once on the 0→nonzero transition below and
-/// read everywhere else — the same shape the diagnostic counters already uses in this file.
-static VEIL_TEX: AtomicU32 = AtomicU32::new(0);
-
-/// The corner **veil** texture: white RGB with a radial alpha falloff peaking at the TOP-RIGHT
-/// corner, generated once and reused at every size. It is a texture rather than geometry because the
-/// renderer has no radial gradient, and the two alternatives both fail on this shape: a `grad4` quad
-/// is bilinear and, worse, square — it would spill past the tile's 14px corner ARC onto the shelf at
-/// full strength, exactly where the mark is strongest; and stepping it as N rounded-rect bands (the
-/// `art_scrim` fallback) is what `hero_scrim`'s doc already rejected for a field this wide, at a visible
-/// alpha staircase with `GL_DITHER` off. `Painter::tex` takes a corner radius, so ONE draw of this
-/// gets the tile's own silhouette for free — the veil's other three corners live in fully
-/// transparent territory, so rounding them changes nothing.
-fn veil_tex() -> std::os::raw::c_uint {
-    let cached = VEIL_TEX.load(Relaxed);
-    if cached != 0 {
-        return cached;
-    }
-    let n = VEIL_TEX_PX;
-    let mut px = vec![0u8; n * n * 4];
-    for y in 0..n {
-        for x in 0..n {
-            // distance from the top-right corner, in units of the box's width
-            let dx = (n - 1 - x) as f32 / (n - 1) as f32;
-            let dy = y as f32 / (n - 1) as f32;
-            let a = (1.0 - (dx * dx + dy * dy).sqrt() / VEIL_EXTENT).clamp(0.0, 1.0);
-            let i = (y * n + x) * 4;
-            px[i] = 255;
-            px[i + 1] = 255;
-            px[i + 2] = 255;
-            px[i + 3] = (a * 255.0).round() as u8;
-        }
-    }
-    let tex = crate::gfx::upload_rgba(0, n as std::os::raw::c_int, n as std::os::raw::c_int, px.as_ptr());
-    VEIL_TEX.store(tex, Relaxed);
-    tex
-}
-
-/// The **watched** mark on a poster: a corner veil, then a bare tick over it. `card` is the rect
-/// actually drawn (the SCALED one while the tile is popped) and `rad` its corner radius, which the
-/// veil is masked to so nothing lands outside the tile's own silhouette.
-///
-/// No disc and no plate — the artwork stays visible and only the falloff touches it. The white tick
-/// carries no contrast of its own, so legibility is the veil's job with the tick's own soft shadow
-/// inside it; between them the mark holds on a snowfield and on a black-and-white title card, which
-/// is the case that decided against a bare tick alone.
-pub(crate) fn watched_mark(p: Painter, card: Rect, rad: f32) {
-    let v = card.w * VEIL_RATIO;
-    p.tex(
-        veil_tex(),
-        Rect::new(card.x + card.w - v, card.y, v, v),
-        rad,
-        theme::TILE_MARK_VEIL,
-    );
-    // Quantized to 4px so the focus pop reuses a handful of cached masks instead of rasterizing +
-    // uploading one per rounded pixel, and proportional to the DRAWN tile so the mark rides the pop.
-    let d = ((card.w * TICK_RATIO) / 4.0).round() * 4.0; // 24px on a 250 card (26 → nearest rung)
-    let ins = card.w * TICK_INSET;
-    let tick = Rect::new(card.x + card.w - ins - d, card.y + ins, d, d);
-    p.shadow(
-        tick,
-        d * 0.5,
-        d * TICK_SHADOW_BLUR,
-        d * TICK_SHADOW_DY,
-        theme::TILE_MARK_SHADOW,
-    );
-    crate::ui::icons::draw(p, crate::ui::icons::Icon::Check, tick, theme::TILE_MARK_INK);
-}
 
 /// Person-glyph box as a fraction of a headshot tile — the [`Art::Person`] fallback's one ratio.
 /// Deliberately TIGHTER than [`DISC_ICON_RATIO`] (0.54, the ratio every disc *control* glyph uses,
