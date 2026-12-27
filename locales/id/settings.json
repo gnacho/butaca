@@ -152,7 +152,7 @@
   "settings.plaintext.allowed": "Diizinkan di jaringan ini saat koneksi aman gagal.",
   "settings.login.continue_unsaved": "Lanjutkan",
   "settings.login.details": "Detail",
-  "settings.login.send_report": "Kirim laporan",
+  "settings.login.send_report": "Kirim",
   "settings.login.close": "Tutup",
   "settings.login.report_question": "Kirim laporan tentang masalah masuk ini?",
   "settings.login.report_body": "Laporan ini menyebutkan langkah masuk yang gagal dan bagaimana koneksi merespons, tahap kegagalan penyimpanan dan nomor kesalahan, serta versi aplikasi. Laporan tidak pernah menyertakan nama akun, token, PIN, kode masuk, atau alamat jaringan Anda.",
