@@ -2494,3 +2494,23 @@ fn the_hero_meta_row_is_the_reference_chips() {
     assert!(long.width(&measure, false) > long.width(&measure, true),
         "dropping the genres must actually make the row narrower");
 }
+
+/// The hero card wears ONE accent border. The pointer thickens that same stroke in place
+/// (4px -> 8px) instead of keeping the 4px one and floating a second ring outside it.
+#[test]
+fn the_hero_card_has_one_accent_border_and_the_pointer_thickens_it() {
+    let (rest, rest_rad, rest_w) = hero_ring(false);
+    let c = crate::ui::landing_hero::CARD;
+    assert_eq!((rest.x, rest.y, rest.w, rest.h), (c.x, c.y, c.w, c.h));
+    assert_eq!((rest_rad, rest_w), (crate::ui::landing_hero::CARD_RAD, 4.0));
+    let (foc, foc_rad, foc_w) = hero_ring(true);
+    assert_eq!(foc_w, 8.0, "one stroke, twice as thick");
+    assert_eq!(foc_rad, rest_rad + 4.0);
+    // Grown half outward, half inward: the inner edge is the resting ring's inner edge, so the
+    // art (which starts at CARD_INNER) is not covered any further, and the outer edge stays in
+    // the page margin.
+    assert_eq!(foc.x, rest.x - 4.0);
+    assert_eq!(foc.y, rest.y - 4.0);
+    assert_eq!(foc.x + foc.w, rest.x + rest.w + 4.0);
+    assert_eq!(foc.y + foc.h, rest.y + rest.h + 4.0);
+}
