@@ -74,6 +74,8 @@
   "widgets.menu.diagnostics": "Kirim diagnostik",
   "widgets.menu.options": "Opsi",
   "widgets.menu.quality": "Kualitas",
+  "widgets.menu.sleep_timer": "Pengatur waktu tidur",
+  "widgets.menu.sleep_timer.end": "Akhir video saat ini",
   "widgets.menu.stats": "Statistik teknis",
   "widgets.next.still_watching": "Masih menonton? · {episode}",
   "widgets.next.caption": "Berikutnya · {episode}",

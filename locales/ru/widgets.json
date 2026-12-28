@@ -74,6 +74,8 @@
   "widgets.menu.diagnostics": "Отправить диагностику",
   "widgets.menu.options": "Параметры",
   "widgets.menu.quality": "Качество",
+  "widgets.menu.sleep_timer": "Таймер сна",
+  "widgets.menu.sleep_timer.end": "Конец текущего видео",
   "widgets.menu.stats": "Статистика",
   "widgets.next.still_watching": "Ещё смотрите? · {episode}",
   "widgets.next.caption": "Далее · {episode}",

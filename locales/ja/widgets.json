@@ -74,6 +74,8 @@
   "widgets.menu.diagnostics": "診断情報を送信",
   "widgets.menu.options": "オプション",
   "widgets.menu.quality": "画質",
+  "widgets.menu.sleep_timer": "スリープタイマー",
+  "widgets.menu.sleep_timer.end": "再生中の動画の終了時",
   "widgets.menu.stats": "詳細統計情報",
   "widgets.next.still_watching": "まだ見ていますか? · {episode}",
   "widgets.next.caption": "次のエピソード · {episode}",

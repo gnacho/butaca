@@ -74,6 +74,8 @@
   "widgets.menu.diagnostics": "Diagnosedaten senden",
   "widgets.menu.options": "Optionen",
   "widgets.menu.quality": "Qualität",
+  "widgets.menu.sleep_timer": "Sleep-Timer",
+  "widgets.menu.sleep_timer.end": "Ende des Videos",
   "widgets.menu.stats": "Statistiken für Nerds",
   "widgets.next.still_watching": "Schaust du noch? · {episode}",
   "widgets.next.caption": "Als Nächstes · {episode}",

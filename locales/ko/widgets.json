@@ -74,6 +74,8 @@
   "widgets.menu.diagnostics": "진단 정보 보내기",
   "widgets.menu.options": "옵션",
   "widgets.menu.quality": "화질",
+  "widgets.menu.sleep_timer": "취침 타이머",
+  "widgets.menu.sleep_timer.end": "현재 동영상이 끝날 때",
   "widgets.menu.stats": "전문 통계",
   "widgets.next.still_watching": "계속 보시나요? · {episode}",
   "widgets.next.caption": "다음 재생 · {episode}",
