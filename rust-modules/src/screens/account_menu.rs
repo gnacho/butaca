@@ -69,6 +69,8 @@ const LABEL_SZ: std::os::raw::c_int = 22;
 const CHEVRON_INSET: f32 = 62.0;
 const CHEVRON_D: f32 = 20.0;
 const FOCUS_ZOOM: f32 = 1.12;
+/// The focused row's plate radius.
+const ROW_RAD: f32 = 16.0;
 const NAME_SZ: std::os::raw::c_int = 24;
 const SERVER_SZ: std::os::raw::c_int = 18;
 const AVATAR_INK_SZ: std::os::raw::c_int = 24;
@@ -385,15 +387,19 @@ impl<H: AppLike> Screen<H> for AccountMenuScreen {
             // At 1.02 the label grew by one pixel and nobody could see which row was focused.
             let zoom = if focused { FOCUS_ZOOM } else { 1.0 };
             let cy = rr.cy();
+            let ink = if focused { crate::ui::theme::focus_ink() } else { crate::ui::theme::TEXT_PRIMARY };
+            if focused {
+                p.rrect(rr, ROW_RAD, ROW_RAD, crate::ui::theme::focus_plate());
+            }
             let icon_d = ICON_D * zoom;
             if let Some(icon) = Self::icon_of(*action) {
                 crate::ui::icons::draw(p, icon,
                     Rect::new(r.x + ICON_X - (icon_d - ICON_D) * 0.5, cy - icon_d * 0.5, icon_d, icon_d),
-                    crate::ui::theme::TEXT_PRIMARY);
+                    ink);
             }
             let label_sz = (LABEL_SZ as f32 * zoom).round() as std::os::raw::c_int;
             if let Ok(cs) = std::ffi::CString::new(label(*action)) {
-                crate::ui::label::Label::new(cs.as_ptr(), label_sz, crate::ui::theme::TEXT_PRIMARY)
+                crate::ui::label::Label::new(cs.as_ptr(), label_sz, ink)
                     .face(crate::text::FontRole::InterfaceSubTight)
                     .v(crate::ui::label::VAlign::Middle)
                     .draw(p, Rect::new(r.x + LABEL_X, cy - 20.0, r.w - LABEL_X - CHEVRON_INSET, 40.0));
@@ -401,7 +407,7 @@ impl<H: AppLike> Screen<H> for AccountMenuScreen {
             let chev_d = CHEVRON_D * zoom;
             crate::ui::icons::draw(p, crate::ui::icons::Icon::Chevron,
                 Rect::new(r.x + r.w - CHEVRON_INSET - (chev_d - CHEVRON_D), cy - chev_d * 0.5, chev_d, chev_d),
-                crate::ui::theme::TEXT_PRIMARY);
+                ink);
             let placed = <Self as Focusable<H>>::place(self, &action.key(), f.cx, At::Drawn)
                 .unwrap_or(Placed { rect: rr, rest_rect: rr, clip: r, index: Some(i as u32) });
             f.stop(p, Stop {
