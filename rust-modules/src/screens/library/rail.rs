@@ -152,8 +152,8 @@ impl RailPart {
                 // spill over its neighbours.
                 let r = (RAIL_PITCH - 2.0) * 0.5;
                 let disc = Rect::new(slot.cx() - r, slot.cy() - r, r * 2.0, r * 2.0);
-                q.rect(disc, r, theme::FOCUS_PLATE, theme::FOCUS_PLATE, 0.0);
-                q.rring(disc, r, theme::FOCUS_RIM_W, theme::FOCUS_RIM);
+                q.rect(disc, r, theme::focus_plate(), theme::focus_plate(), 0.0);
+                q.rring(disc, r, theme::FOCUS_RIM_W, theme::focus_rim());
                 theme::TEXT_PRIMARY
             } else if current == Some(index) { theme::TEXT_PRIMARY } else { theme::TEXT_SECONDARY };
             crate::ui::label::Label::new(label.as_ptr(), theme::size::CAPTION, ink).bold()
