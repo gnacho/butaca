@@ -356,7 +356,7 @@ fn recents<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '_, H>, p
                 ),
                 crate::ui::table::PILL_RAD,
                 crate::ui::table::PILL_RAD,
-                theme::FOCUS_PLATE,
+                theme::focus_plate(),
             );
         }
         let Some(run) = screen.render.recent_runs.get(index) else {
@@ -366,7 +366,7 @@ fn recents<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '_, H>, p
             run.as_ptr(),
             theme::size::HEADLINE,
             if focused {
-                theme::ACCENT_INK
+                theme::focus_ink()
             } else {
                 theme::TEXT_PRIMARY
             },

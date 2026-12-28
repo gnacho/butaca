@@ -347,7 +347,7 @@ impl<H: AppLike> Screen<H> for AccountMenuScreen {
         let ax = r.x + PAD_LEFT;
         let ay = r.y + PAD_TOP;
         let avatar = Rect::new(ax, ay, AVATAR_D, AVATAR_D);
-        p.rrect(avatar, AVATAR_D * 0.5, AVATAR_D * 0.5, crate::ui::theme::FOCUS_PLATE);
+        p.rrect(avatar, AVATAR_D * 0.5, AVATAR_D * 0.5, crate::ui::theme::focus_plate());
         if let Ok(cs) = std::ffi::CString::new(self.initial.as_str()) {
             crate::ui::label::Label::new(cs.as_ptr(), AVATAR_INK_SZ, crate::ui::theme::TEXT_PRIMARY)
                 .face(crate::text::FontRole::Avatar)
