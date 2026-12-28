@@ -291,6 +291,13 @@ impl Backdrop {
         let outgoing_a = reveal(self.outgoing_tex.0, &self.outgoing_art);
         let card_a = (incoming_a * (1.0 - env.sp)).clamp(0.0, 1.0);
         p.rect(Rect::FULL, 0.0, theme::surface_app(), theme::surface_app(), 0.0);
+        // **The page's ground**: the ambient wash of the hero's own envelope (or the app's blue
+        // when the film carries none) under everything. The card is an inset plate, never the
+        // photograph at full bleed — but a flat #101010 around it read as a missing background
+        // (owner, 2026-12-28). The dive hands the wash to the focused shelf's envelope as before.
+        if ground_shown(&self.wash) {
+            self.wash.draw_ground(p, Rect::FULL, None, None);
+        }
         if card_a > 0.01 {
             let (inner, radius) = (landing_hero::CARD_INNER, landing_hero::CARD_RAD);
             let art = |tex: (u32, f32, f32), a: f32| {
@@ -340,13 +347,8 @@ impl Backdrop {
             let (ring, ring_rad, ring_w) = hero_ring(pointer);
             p.rring(ring, ring_rad, ring_w, theme::with_a(theme::accent(), card_a));
         }
-        // The DIVE: the panel takes the wash over as the card leaves, and the shelves rise on it.
+        // The DIVE: the shelves rise over the fading card, on the ground drawn at the top.
         if env.sp > 0.001 {
-            let wash = !wash_hidden(env.sp, incoming_a, slide.map(|_| outgoing_a))
-                && !self.wash.is_flat(theme::surface_app(), AmbientWash::FLAT_EPS);
-            if wash {
-                self.wash.draw_ground(p, Rect::FULL, None, None);
-            }
             if env.sp >= HERO_ART_CULL {
                 let alpha = shelf_art_alpha(self.tex.0, env.sp, incoming_a);
                 if alpha > 0.01 {
@@ -2755,8 +2757,10 @@ fn wash_corners(hero: Option<&CatalogMovie>, grid: [[f32; 4]; 4], snap: f32) -> 
     let grid = if grid == [theme::surface_app(); 4] { hero } else { grid };
     std::array::from_fn(|i| theme::mix(hero[i], grid[i], t))
 }
-fn wash_hidden(snap: f32, art: f32, outgoing: Option<f32>) -> bool {
-    snap <= 0.005 && art > 0.995 && outgoing.map(|a| a > 0.995).unwrap_or(true)
+/// Whether the page ground is worth a pass: a wash that matches the app surface exactly would
+/// only repaint it.
+fn ground_shown(wash: &AmbientWash) -> bool {
+    !wash.is_flat(theme::surface_app(), AmbientWash::FLAT_EPS)
 }
 /// The hero card's accent border: one trace, 4px at rest and 8px under the pointer.
 fn hero_ring(pointer: bool) -> (Rect, f32, f32) {
