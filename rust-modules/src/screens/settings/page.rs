@@ -112,16 +112,16 @@ fn mockup_grid() -> CardGrid {
         focus_ring: theme::with_a(theme::CHROME_TEXT, 0.35),
         focus_scale: 1.012,
         dot_w: 9.0,
-        header_sz: 13,
+        header_sz: 15,
         header_ink: theme::accent_text(),
         // `.set-group` is **800** and `.set-row .sl span` is **500**: the app's ladder has neither.
         header_role: crate::text::FontRole::Avatar,
         detail_role: crate::text::FontRole::InterfaceSub,
-        title_sz: 17,
+        title_sz: 20,
         title_ink: theme::CHROME_INK,
-        detail_sz: 14,
+        detail_sz: 16,
         detail_ink: theme::CHROME_MUTED,
-        value_sz: 16,
+        value_sz: 19,
         value_ink: theme::CHROME_TEXT,
     }
 }
