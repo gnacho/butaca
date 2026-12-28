@@ -154,6 +154,11 @@ Copyright Google LLC. Licence: **Apache License 2.0** (`licenses/Apache-2.0.txt`
 *Modified*: the transparent bounding-box path was removed and an explicit white fill added.
 The upstream repository contains no `NOTICE` file, so no NOTICE content is propagated.
 
+**Remix Icon** — the `seek-back` and `seek-forward` icons (`assets/icons/seek-back.svg`, `assets/icons/seek-forward.svg`)
+Copyright Remix Design. Licence: **Apache License 2.0** (`licenses/Apache-2.0.txt`).
+The path data is Remix Icon's `replay-10-line` and `forward-10-line`. *Modified*: viewBox set to
+24×24 and fill set to white.
+
 **Feather Icons** — the `delete` icon (`assets/icons/backspace.svg`)
 Copyright (c) 2013-2023 Cole Bemis. Licence: **MIT** (`licenses/MIT.txt`).
 *Modified*: stroke width 2 → 2.2, stroke colour set to white.

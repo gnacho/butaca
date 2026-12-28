@@ -1047,19 +1047,19 @@ pub(crate) unsafe fn activate_player_row(
             pages,
             bridge,
         );
-    } else if let crate::ui::player_hud::ControlSlot::Discs { next } = ctrl {
+    } else if let crate::ui::player_hud::ControlSlot::Discs { next, chapters } = ctrl {
         // Which disc this is, from the row's OWN table (`disc_action`), not from an index written
         // again here: the row is six discs wide now, one of them conditional, and two copies of
         // that order is how OK on "Stop" ends up opening the subtitle menu.
         use crate::ui::player_hud::DiscAction;
-        match crate::ui::player_hud::disc_action(btn, next) {
+        match crate::ui::player_hud::disc_action(btn, next, chapters) {
             // The two seek discs are a ten-second hop each, clamped to what the pipeline can
             // prime: `scrub_clamp_target` is the scrubber's own rule (never before zero, never
             // inside the last three seconds), reused so the discs and the bar cannot disagree
             // about where an item ends.
             Some(DiscAction::SeekBack) | Some(DiscAction::SeekForward) => {
                 let delta = if matches!(
-                    crate::ui::player_hud::disc_action(btn, next),
+                    crate::ui::player_hud::disc_action(btn, next, chapters),
                     Some(DiscAction::SeekBack)
                 ) {
                     -crate::ui::player_hud::SEEK_NUDGE_NS
@@ -1078,7 +1078,7 @@ pub(crate) unsafe fn activate_player_row(
             // seeking to zero.
             Some(DiscAction::PrevChapter) | Some(DiscAction::NextChapter) => {
                 let forward = matches!(
-                    crate::ui::player_hud::disc_action(btn, next),
+                    crate::ui::player_hud::disc_action(btn, next, chapters),
                     Some(DiscAction::NextChapter)
                 );
                 if let Some(ns) = crate::ui::player_hud::chapter_target(

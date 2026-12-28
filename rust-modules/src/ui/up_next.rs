@@ -498,7 +498,7 @@ mod tests {
         up.cancel();
         assert!(!up.continues_at_end(true));
         // the credits marker ends before the file does
-        up.tick(ControlSlot::Discs { next: true }, 2_000, true, Some(4_000));
+        up.tick(ControlSlot::Discs { next: true, chapters: true }, 2_000, true, Some(4_000));
         assert!(!up.continues_at_end(true), "Cancel holds to the end of the file");
         // seeking back and letting a second countdown run is a new answer
         up.tick(credits, 3_000, true, Some(5_000));
