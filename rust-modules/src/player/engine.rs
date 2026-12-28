@@ -2489,6 +2489,45 @@ thread_local! {
     static STALL: std::cell::RefCell<StallWatch> = const { std::cell::RefCell::new(StallWatch::new()) };
 }
 
+/// What a picture that ran out of media before its declared end amounts to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RanOut {
+    /// Practically over: a declared duration a little longer than the streams.
+    Finished,
+    /// Too early to be the end.
+    Cut,
+}
+
+/// Called on a picture that has stood still for the stall window. `None` unless EOS was pushed and
+/// everything fed has been presented: with media still ahead it is the pipeline that stands still,
+/// not the source that ran out.
+///
+/// The line is 90 % because that is where Jellyfin, by default, calls an item watched.
+fn ran_out(eos: bool, fed: i64, presented: i64, pos_ns: i64, dur_ns: i64) -> Option<RanOut> {
+    const PLAYED_OUT_NS: i64 = 1_000_000_000;
+    if !eos || presented == PRES_NONE || fed - presented > PLAYED_OUT_NS {
+        return None;
+    }
+    Some(if pos_ns >= dur_ns / 10 * 9 { RanOut::Finished } else { RanOut::Cut })
+}
+
+/// The way out of a picture whose media ran out short of `pump`'s end-of-stream line, which would
+/// otherwise hold the last frame until the viewer left (#683). A cut takes the source-failure
+/// path, so it gets the same recovery and the same read-out as a transfer that died.
+fn settle_ran_out(eng: &Engine, pos_ns: i64) {
+    if eng.rebase_pending || SHARED.seeking.load(Ordering::Relaxed) {
+        return;
+    }
+    let presented = SHARED.pres_fed.load(Ordering::Relaxed);
+    let dur_ns = SHARED.duration_ns.load(Ordering::Relaxed);
+    let Some(verdict) = ran_out(eng.eos_pushed, eng.max_fed_video_pts, presented, pos_ns, dur_ns) else { return };
+    log(&format!("media ran out at {}ms of {}ms: {verdict:?}", pos_ns / 1_000_000, dur_ns / 1_000_000));
+    match verdict {
+        RanOut::Finished => SHARED.ended.store(true, Ordering::Relaxed),
+        RanOut::Cut => SHARED.demux_io_failed.store(true, Ordering::Release),
+    }
+}
+
 pub(crate) fn feed_both_lanes(mt: &MainThread, eng: &mut Engine) {
     let now_ms = crate::diag::heartbeat::now_us() / 1_000;
     let pos_ns = SHARED.playpos_ns.load(std::sync::atomic::Ordering::Relaxed);
@@ -2511,6 +2550,7 @@ pub(crate) fn feed_both_lanes(mt: &MainThread, eng: &mut Engine) {
             // report exists to settle. Its target says which reload it was.
             super::readout::PendingStart::now(),
         ));
+        settle_ran_out(eng, pos_ns);
     }
     feed_stream(mt, eng);
     feed_audio_lane(mt, eng);
@@ -3367,6 +3407,46 @@ pub(super) mod prime_livelock_tests {
                 2,
             );
         }
+    }
+
+    /// #683: media that runs out short of its declared duration used to hold the last frame.
+    #[test]
+    fn media_that_runs_out_early_ends_or_fails_instead_of_freezing() {
+        let _serial = crate::testlock::serial();
+        const S: i64 = 1_000_000_000;
+        struct Restore([i64; 2], [bool; 3]);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                SHARED.pres_fed.store(self.0[0], Ordering::Relaxed);
+                SHARED.duration_ns.store(self.0[1], Ordering::Relaxed);
+                SHARED.ended.store(self.1[0], Ordering::Relaxed);
+                SHARED.demux_io_failed.store(self.1[1], Ordering::Relaxed);
+                SHARED.seeking.store(self.1[2], Ordering::Relaxed);
+            }
+        }
+        let _restore = Restore(
+            [SHARED.pres_fed.load(Ordering::Relaxed), SHARED.duration_ns.swap(100 * S, Ordering::Relaxed)],
+            [SHARED.ended.load(Ordering::Relaxed), SHARED.demux_io_failed.load(Ordering::Relaxed),
+                SHARED.seeking.load(Ordering::Relaxed)],
+        );
+        let mut eng = engine_after_reload();
+        // (ended, failed) for a picture standing still at `pos` with media fed up to `fed`.
+        let mut settle = |eos: bool, seeking: bool, fed: i64, pos: i64| {
+            SHARED.ended.store(false, Ordering::Relaxed);
+            SHARED.demux_io_failed.store(false, Ordering::Relaxed);
+            SHARED.seeking.store(seeking, Ordering::Relaxed);
+            SHARED.pres_fed.store(pos, Ordering::Relaxed);
+            eng.eos_pushed = eos;
+            eng.max_fed_video_pts = fed;
+            settle_ran_out(&eng, pos);
+            (SHARED.ended.load(Ordering::Relaxed), SHARED.demux_io_failed.load(Ordering::Relaxed))
+        };
+        assert_eq!(settle(true, false, 95 * S, 95 * S), (true, false), "practically over: it ends");
+        assert_eq!(settle(true, false, 11 * S, 11 * S), (false, true), "eleven seconds in: it fails");
+        assert_eq!(settle(false, false, 11 * S, 11 * S), (false, false), "no EOS: the source may still deliver");
+        assert_eq!(settle(true, false, 20 * S, 11 * S), (false, false), "media still ahead: not run out");
+        assert_eq!(settle(true, true, 11 * S, 11 * S), (false, false), "a seek is in flight");
+        assert_eq!(ran_out(true, 0, PRES_NONE, 0, 100 * S), None, "nothing presented yet");
     }
 
     /// One pump tick — the real one. [`super::pump::pump`] calls exactly this.
