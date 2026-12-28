@@ -74,6 +74,8 @@
   "widgets.menu.diagnostics": "Diagnose versturen",
   "widgets.menu.options": "Opties",
   "widgets.menu.quality": "Kwaliteit",
+  "widgets.menu.sleep_timer": "Slaaptimer",
+  "widgets.menu.sleep_timer.end": "Einde huidige video",
   "widgets.menu.stats": "Statistieken voor nerds",
   "widgets.next.still_watching": "Kijk je nog? · {episode}",
   "widgets.next.caption": "Hierna · {episode}",

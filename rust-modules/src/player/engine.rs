@@ -1683,6 +1683,16 @@ pub(crate) fn stop_bufferfeed(ps: &mut crate::route::PlaybackSession, pa: &mut s
     teardown(ps, pa, false);
 }
 
+/// Report the end of a playback an app switch parked: its engine is gone, and the item's duration
+/// outlives it (`Shared::reset_session_for_reload`). A zero position is not one to save.
+pub(crate) fn report_parked_stop(ps: &mut crate::route::PlaybackSession, pos_ns: i64) {
+    let rk = crate::route::cur_rk(ps);
+    let dur = SHARED.duration_ns.load(Ordering::Relaxed);
+    if !rk.is_empty() && dur > 0 && pos_ns > 0 {
+        crate::route::scrobble_stop(ps, Some((rk, pos_ns / 1_000_000, dur / 1_000_000)), None);
+    }
+}
+
 /// Suspend for an app-switch: tear the pipeline down (webOS reclaims the video plane while we're
 /// backgrounded) but PRESERVE the playback session — keep the URL + transcode session, and
 /// don't scrobble "stopped". This makes the foreground restore a clean same-item reload

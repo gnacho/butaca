@@ -74,6 +74,8 @@
   "widgets.menu.diagnostics": "Envoyer les diagnostics",
   "widgets.menu.options": "Options",
   "widgets.menu.quality": "Qualité",
+  "widgets.menu.sleep_timer": "Minuteur de veille",
+  "widgets.menu.sleep_timer.end": "Fin de la vidéo en cours",
   "widgets.menu.stats": "Statistiques avancées",
   "widgets.next.still_watching": "Toujours là ? · {episode}",
   "widgets.next.caption": "À suivre · {episode}",

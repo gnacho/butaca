@@ -74,6 +74,8 @@
   "widgets.menu.diagnostics": "Tanılama gönder",
   "widgets.menu.options": "Seçenekler",
   "widgets.menu.quality": "Kalite",
+  "widgets.menu.sleep_timer": "Uyku zamanlayıcısı",
+  "widgets.menu.sleep_timer.end": "Geçerli videonun sonu",
   "widgets.menu.stats": "İstatistikler",
   "widgets.next.still_watching": "İzliyor musunuz? · {episode}",
   "widgets.next.caption": "Sıradaki · {episode}",

@@ -74,6 +74,8 @@
   "widgets.menu.diagnostics": "发送诊断信息",
   "widgets.menu.options": "选项",
   "widgets.menu.quality": "画质",
+  "widgets.menu.sleep_timer": "睡眠定时器",
+  "widgets.menu.sleep_timer.end": "当前视频结束时",
   "widgets.menu.stats": "详细统计信息",
   "widgets.next.still_watching": "还在看吗？ · {episode}",
   "widgets.next.caption": "接下来 · {episode}",

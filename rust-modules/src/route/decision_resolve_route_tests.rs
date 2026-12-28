@@ -1920,3 +1920,40 @@ fn play_on_explicit_off_blocks_server_sidecar_restore() {
     assert!(should_restore_server_sidecar(None, false, false));
     assert!(!should_restore_server_sidecar(None, false, true));
 }
+
+/// The timer belongs to the sitting, not to the item: the next episode's plan keeps it, and the
+/// screens' copy of the session shows it.
+#[test]
+fn the_sleep_timer_outlives_the_item_it_was_set_on() {
+    use crate::route::{SleepChoice, SleepTimer};
+    let mut ps = crate::route::PlaybackSession::IDLE;
+    let _g = fresh_registry(&mut ps);
+    let timer = SleepTimer::start(SleepChoice::Minutes(30), 5_000);
+    ps.sleep = timer;
+    apply_plan(&mut ps, Plan { url: "http://fixture.invalid/next.mkv".into(), ..Default::default() }, "rk-next");
+    assert_eq!(ps.sleep, timer);
+    assert_eq!(ps.publication().sleep, timer);
+    reset_player_control_for_test(&ps);
+}
+
+/// "End of current video" keeps the next episode from starting, and is only worth offering where
+/// one would start.
+#[test]
+fn the_end_of_this_video_holds_the_next_episode_back() {
+    use crate::route::{SleepChoice, SleepTimer};
+    use crate::server::session::UpNextPolicy;
+    let mut ps = crate::route::PlaybackSession::IDLE;
+    let _g = fresh_registry(&mut ps);
+    let was = up_next_policy();
+    restore_up_next_policy(UpNextPolicy::Auto);
+    assert!(!sleep_at_end_offered(&ps), "a film has nothing after it");
+    ps.up_next = Some(UpNext::default());
+    assert!(sleep_at_end_offered(&ps) && goes_on_by_itself(&ps));
+    ps.sleep = SleepTimer::start(SleepChoice::Minutes(15), 0);
+    assert!(goes_on_by_itself(&ps));
+    ps.sleep = SleepTimer::start(SleepChoice::EndOfVideo, 0);
+    assert!(!goes_on_by_itself(&ps));
+    restore_up_next_policy(UpNextPolicy::Ask);
+    assert!(!sleep_at_end_offered(&ps));
+    restore_up_next_policy(was);
+}

@@ -74,6 +74,8 @@
   "widgets.menu.diagnostics": "Gửi chẩn đoán",
   "widgets.menu.options": "Tùy chọn",
   "widgets.menu.quality": "Chất lượng",
+  "widgets.menu.sleep_timer": "Hẹn giờ tắt",
+  "widgets.menu.sleep_timer.end": "Kết thúc video hiện tại",
   "widgets.menu.stats": "Thống kê",
   "widgets.next.still_watching": "Còn xem không? · {episode}",
   "widgets.next.caption": "Tiếp theo · {episode}",
