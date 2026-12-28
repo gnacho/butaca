@@ -414,53 +414,6 @@ pub(crate) fn language_name(raw: &str) -> String {
     name.to_string()
 }
 
-/// **The country/region a BCP-47 language tag names**, or `None` when it names none. "es-419" is
-/// Latin America, "en-GB" the United Kingdom, "pt-BR" Brazil. The region is what a viewer choosing
-/// between two tracks in their own language is actually choosing between.
-pub(crate) fn region_name(tag: &str) -> Option<String> {
-    let region = tag.split(['-', '_']).nth(1)?.trim();
-    if region.is_empty() || region.len() > 3 {
-        return None;
-    }
-    let named = match region.to_ascii_uppercase().as_str() {
-        "419" => "Latinoamérica",
-        "US" => "Estados Unidos",
-        "GB" | "UK" => "Reino Unido",
-        "ES" => "España",
-        "MX" => "México",
-        "AR" => "Argentina",
-        "CO" => "Colombia",
-        "CL" => "Chile",
-        "PE" => "Perú",
-        "BR" => "Brasil",
-        "PT" => "Portugal",
-        "FR" => "Francia",
-        "DE" => "Alemania",
-        "IT" => "Italia",
-        "CA" => "Canadá",
-        "AU" => "Australia",
-        "JP" => "Japón",
-        "CN" => "China",
-        "KR" => "Corea",
-        other => return Some(other.to_string()),
-    };
-    Some(named.to_string())
-}
-
-#[cfg(test)]
-mod region_tests {
-    use super::region_name;
-
-    #[test]
-    fn a_bcp47_tag_names_its_region() {
-        assert_eq!(region_name("es-419").as_deref(), Some("Latinoamérica"));
-        assert_eq!(region_name("es-ES").as_deref(), Some("España"));
-        assert_eq!(region_name("en-GB").as_deref(), Some("Reino Unido"));
-        assert_eq!(region_name("es"), None, "no region, no word");
-        assert_eq!(region_name(""), None);
-    }
-}
-
 /// One credit on the Cast & Crew shelf. Server ships crew (`Director[]`/`Writer[]`) in the SAME shape
 /// as the actors (`Role[]`) minus the `role` attribute, so a crew credit is this same struct with
 /// its JOB in `role` — see [`crew_credits`].
@@ -915,7 +868,10 @@ pub(crate) struct Stream {
     pub(crate) sdh: bool,
     pub(crate) ad: bool,
     pub(crate) forced: bool,
-    pub(crate) default: bool, // the file's default track (drives the "Original:" audio label)
+    pub(crate) default: bool, // the file's default track
+    /// The language the title was made in, by the server's own flag (drives the "Original:" label).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) original: bool,
     /// external/sidecar stream (downloaded .srt etc. — NOT inside the container). The DEMUXER
     /// cannot reach it; on direct play a TEXT sidecar is fetched and drawn by `player::sidecar`
     /// instead ([`Stream::sidecar_renderable`]), and a transcode burns it.

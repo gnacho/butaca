@@ -682,11 +682,12 @@ fn convert_stream(
         profile: st.profile.clone().unwrap_or_default(),
         bit_depth: st.bit_depth.unwrap_or(0) as i64,
         chroma: String::new(), // Jellyfin does not report chroma subsampling per stream
-        title: st.display_title.clone().unwrap_or_default(),
+        title: st.title.clone().unwrap_or_default(),
         sdh: st.is_sdh.unwrap_or(false),
         ad: false, // no standard field; a descriptive track reads as an ordinary one
         forced: st.is_forced,
         default: st.is_default,
+        original: st.is_original.unwrap_or(false),
         external: st.is_external,
         selected: st.index.is_some() && st.index == server_pick,
     }

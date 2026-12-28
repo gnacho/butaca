@@ -574,10 +574,13 @@ pub(crate) struct MediaStreamDto {
     pub(crate) index: Option<i32>,
     #[serde(rename = "Language")]
     pub(crate) language: Option<String>,
-    /// The server's own display name for the track ("English - AAC - Stereo - Default") — used
-    /// as the track TITLE; the language column keeps the ISO code.
-    #[serde(rename = "DisplayTitle")]
-    pub(crate) display_title: Option<String>,
+    /// The track's own title, as the file spells it. Not `DisplayTitle`, which the server composes
+    /// from this one, the language, the codec and "Default".
+    #[serde(rename = "Title")]
+    pub(crate) title: Option<String>,
+    /// Is this the language the title was made in? Servers before 12 do not say.
+    #[serde(rename = "IsOriginal")]
+    pub(crate) is_original: Option<bool>,
     #[serde(rename = "Channels")]
     pub(crate) channels: Option<i32>,
     #[serde(rename = "ChannelLayout")]
