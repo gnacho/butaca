@@ -28,6 +28,12 @@ impl<'a> MetadataView<'a> {
     pub(crate) fn current(&self) -> Option<&'a Detail> {
         self.state.current.as_ref()
     }
+    /// The card for `(sid, rk)` on the loaded page's own shelves.
+    pub(crate) fn card(&self, sid: crate::registry::ServerId, rk: &str) -> Option<&'a crate::catalog::CatalogMovie> {
+        let d = self.current()?;
+        let members = d.collection.iter().flat_map(|c| &c.members);
+        crate::catalog::find_card(d.related.iter().chain(members), sid, rk)
+    }
     pub(crate) fn now_playing(&self) -> Option<&'a NowPlaying> {
         self.state.now.as_ref()
     }
@@ -1805,12 +1811,18 @@ pub(crate) fn install_for_test(state: &mut MetadataState, d: Option<Detail>) {
 /// episode keeping its old `viewOffset` would still draw its resume bar and no check.
 ///
 /// The landed refresh is the truth and silently corrects any of this; see [`crate::viewstate`].
-/// The heart toggle's optimistic half: only the loaded item's flag — the heart is not drawn on
-/// cards, so there is no shelf fan-out to walk.
+/// The heart toggle's optimistic half: the loaded item's flag, and the one its shelves' cards carry
+/// to the page they open.
 fn set_favorite_local(state: &mut MetadataState, sid: crate::registry::ServerId, rk: &str, on: bool) -> bool {
     let Some(d) = state.current.as_mut() else {
         return false;
     };
+    let members = d.collection.iter_mut().flat_map(|c| c.members.iter_mut());
+    for m in d.related.iter_mut().chain(members) {
+        if crate::registry::same_item((m.sid, &m.rk), (sid, rk)) {
+            m.favorite = on;
+        }
+    }
     if d.sid == sid && d.rk == rk && d.is_favorite != on {
         d.is_favorite = on;
         return true;
@@ -2813,7 +2825,7 @@ fn supersede_detail(adapter: &MetadataAdapter) -> u32 {
 /// keyed by the item it fetched. An older fetch landing late is refused by [`pump_detail`]'s
 /// generation check, so ordering in the queue is never what protects a newer result. Called from
 /// the worker (and from the tests, which is the point of it being a named function).
-fn land_detail(adapter: &MetadataAdapter, sid: crate::registry::ServerId, rk: &str, gen: u32, d: Option<Detail>) {
+pub(crate) fn land_detail(adapter: &MetadataAdapter, sid: crate::registry::ServerId, rk: &str, gen: u32, d: Option<Detail>) {
     let addr = detail_addr(gen);
     // Full has already queued one Dropped terminal. Unknown/duplicate results queue nothing;
     // cancelled worker completions acknowledge only their own retained reservation.

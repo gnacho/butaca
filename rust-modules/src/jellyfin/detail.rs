@@ -517,18 +517,30 @@ fn source_version_from_dto(
     Some(v)
 }
 
+/// The source whose tracks describe the item: the first that names any.
+fn described_source(it: &BaseItemDto) -> Option<&super::dto::MediaSourceDto> {
+    let sources = it.media_sources.as_ref()?;
+    sources.iter().find(|s| !s.streams.is_empty()).or(sources.first())
+}
+
+/// What [`fill_streams`] will find in this item, counted for its card. `None` when the payload
+/// names no stream at all.
+pub(crate) fn stream_counts(it: &BaseItemDto) -> Option<crate::catalog::StreamCounts> {
+    let source = described_source(it).filter(|s| !s.streams.is_empty())?;
+    let count = |kind: &str| source.streams.iter().filter(|st| st.kind == kind).count() as u32;
+    Some(crate::catalog::StreamCounts {
+        audio: count("Audio"),
+        subtitles: count("Subtitle"),
+        versions: it.media_sources.iter().flatten().filter(|s| !s.streams.is_empty()).count() as u32,
+    })
+}
+
 /// The `Media[0].Part[0].Stream[]` block of [`Detail`], filled from the first MediaSource that
 /// carries streams. `part`/`vcodec`/`acodec` move ONLY here — for a leaf this is the item's own
 /// record, and a show deliberately never gets them (see [`fetch_full`]).
 fn fill_streams(it: &BaseItemDto, d: &mut Detail) {
     d.versions = versions_from_dto(it);
-    let Some(src) = it
-        .media_sources
-        .as_ref()
-        .and_then(|ss| ss.iter().find(|s| !s.streams.is_empty()).or(ss.first()))
-    else {
-        return;
-    };
+    let Some(src) = described_source(it) else { return };
     d.part = src.id.clone();
     d.container = src.container.clone().unwrap_or_default();
     d.file = src.path.clone().unwrap_or_default();

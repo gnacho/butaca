@@ -23,6 +23,7 @@
 //! engine identities instead of exposing those positional slots as focus keys.
 use std::ffi::CStr;
 
+use crate::catalog::CatalogMovie;
 use crate::metadata::{Detail, Episode, Extra};
 use crate::ui::machine::{GroupId, Measure};
 use crate::ui::widgets::PosterMark;
@@ -450,11 +451,152 @@ pub(crate) fn play_label(d: &Detail) -> String {
         // NOT the order the template writes them in.
         return crate::i18n::msg::browse_detail_season_episode_short(ep.index, ep.season);
     }
-    let resume_ms = hero_resume_ns(d) / 1_000_000;
+    film_label(hero_resume_ns(d))
+}
+
+fn film_label(resume_ns: i64) -> String {
+    let resume_ms = resume_ns / 1_000_000;
     if resume_ms < 60_000 {
         return String::new();
     }
     play_elapsed(resume_ms)
+}
+
+/// **What the row says while the item's own record is not in the store**: the answer of the card
+/// that was pressed, and after a landing the last one the record gave, so a page uncovered by Back
+/// keeps its row while it reads the item again.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Opening {
+    pub(crate) set: HeroSet,
+    pub(crate) label: String,
+    pub(crate) names_show: bool,
+    /// Whether anything told us the watched state and the heart. A disc whose state nobody knows
+    /// holds its slot without a face: drawing the "not watched" one would be a claim.
+    pub(crate) mark_known: bool,
+    pub(crate) favorite_known: bool,
+    is_show: bool,
+    resume_ns: i64,
+}
+
+impl Default for Opening {
+    /// Nothing known. The discs nearly every item ends up with hold their slots.
+    fn default() -> Self {
+        Opening {
+            set: HeroSet { favorite: Some(false), audio: true, subs: true, artwork: true, ..HeroSet::default() },
+            label: String::new(),
+            names_show: false,
+            mark_known: false,
+            favorite_known: false,
+            is_show: false,
+            resume_ns: 0,
+        }
+    }
+}
+
+impl Opening {
+    /// From the item's card and, for a show, the episode it would continue with.
+    pub(crate) fn of_card(card: Option<&CatalogMovie>, next: Option<&CatalogMovie>) -> Self {
+        let mut o = Opening::default();
+        o.is_show = next.is_some() || card.is_some_and(|m| m.kind == 1);
+        // The deck offers S1E1 of a show nobody has touched (`show_started`).
+        let next = next.filter(|e| e.resume_ms > 0 || (e.season_index, e.ep_index) != (1, 1));
+        let file = if o.is_show { next } else { card };
+        if let Some(m) = file {
+            o.resume_ns = crate::metadata::resume_ns(m.resume_ms, m.dur_ns / 1_000_000);
+        }
+        o.names_show = next.is_some();
+        o.label = match next {
+            Some(e) => crate::i18n::msg::browse_detail_season_episode_short(e.ep_index.into(), e.season_index.into()),
+            None => film_label(o.resume_ns),
+        };
+        o.set.restart = has_restart(o.resume_ns);
+        if let Some(n) = file.and_then(|m| m.streams) {
+            (o.set.audio, o.set.subs, o.set.version) = (n.audio > 1, n.subtitles > 0, n.versions > 1);
+        } else if card.is_some_and(|m| m.kind == 2) {
+            // A season's record names no tracks at all.
+            (o.set.audio, o.set.subs) = (false, false);
+        }
+        if let Some(m) = card {
+            o.set.favorite = Some(m.favorite);
+            o.favorite_known = true;
+            o.set_watched(m.watched);
+        }
+        o
+    }
+
+    /// From a row of a show's page, which states its progress and nothing else.
+    pub(crate) fn of_episode(ep: &Episode) -> Self {
+        let mut o = Opening::default();
+        o.resume_ns = crate::metadata::resume_ns(ep.resume_ms, ep.dur_ms);
+        o.label = film_label(o.resume_ns);
+        o.set.restart = has_restart(o.resume_ns);
+        o.set.mark = hero_watch_state(false, false, ep.watched, o.resume_ns);
+        o.mark_known = true;
+        o
+    }
+
+    pub(crate) fn of_detail(d: &Detail) -> Self {
+        Opening {
+            set: hero_set(d),
+            label: play_label(d),
+            names_show: watch_names_show(d),
+            mark_known: true,
+            favorite_known: true,
+            is_show: d.is_show,
+            resume_ns: hero_resume_ns(d),
+        }
+    }
+
+    fn set_watched(&mut self, on: bool) {
+        self.set.mark = hero_watch_state(self.is_show, self.names_show, on, self.resume_ns);
+        self.mark_known = true;
+    }
+
+    /// The viewer's own press, by `metadata::set_watched_local`'s rule: a leaf settles at once, a
+    /// started show keeps its progress until the server answers.
+    pub(crate) fn press_watched(&mut self, on: bool) {
+        if !self.is_show {
+            self.resume_ns = 0;
+            self.set.restart = false;
+            self.label.clear();
+        }
+        self.set_watched(on);
+    }
+
+    /// Does `ctl` have a face to show and a verb to do?
+    pub(crate) fn knows(&self, ctl: HeroCtl) -> bool {
+        match ctl {
+            HeroCtl::Favorite => self.favorite_known,
+            ctl if ctl.is_watch() => self.mark_known,
+            _ => true,
+        }
+    }
+}
+
+/// The row a landed item offers. *Also available* is the store's answer and not the item's, so the
+/// screen adds it.
+pub(crate) fn hero_set(d: &Detail) -> HeroSet {
+    HeroSet {
+        restart: has_restart(hero_resume_ns(d)),
+        // The preview path replaced the disc. Play Trailer stays in the item menu. (Confirmed as
+        // the shipped decision by `screens::detail::tests` — see
+        // `a_movie_trailer_disc_plays_the_extra_from_the_start` et al., which explicitly assert
+        // `!hero_set().trailer` and then drive `ELEM_TRAILER` directly to prove `activate_hero`'s
+        // handling stays correct even though the disc itself is never shown.)
+        trailer: false,
+        alt: false,
+        mark: hero_mark(d),
+        favorite: Some(d.is_favorite),
+        audio: d.audio.len() > 1,
+        subs: !d.subs.is_empty(),
+        // **The artwork disc rides on the item's id.** The remote-image routes are addressed by
+        // it, so any item can be offered the pictures the providers already hold for it; the
+        // picker itself says so when the server refuses the write.
+        artwork: !d.rk.is_empty(),
+        // **The versions disc rides on the item's own MediaSources**: one version means no
+        // choice, and the row does not grow a control that would open a list of one.
+        version: d.versions.len() > 1,
+    }
 }
 
 /// The PLAY control's width. With nothing to say it is a plain disc, the same diameter as the rest
