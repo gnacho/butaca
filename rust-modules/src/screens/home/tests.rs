@@ -812,34 +812,17 @@ fn the_prefetch_is_armed_only_from_a_settled_hero() {
 }
 
 #[test]
-fn the_ground_is_skipped_only_when_opaque_art_covers_it() {
-    assert!(
-        wash_hidden(0.0, 1.0, None),
-        "one fully revealed layer at rest covers the panel"
-    );
-    assert!(wash_hidden(0.0, 1.0, Some(1.0)), "…and so do two, mid-flip");
-    assert!(
-        !wash_hidden(0.0, 0.7, None),
-        "a layer still dissolving in shows the ground through"
-    );
-    assert!(
-        !wash_hidden(0.0, 1.0, Some(0.7)),
-        "…and so does the OTHER layer of a flip"
-    );
-    assert!(
-        !wash_hidden(0.0, 0.0, None),
-        "no art at all is exactly what the ground is for"
-    );
-    // the snap both fades the art by (1 - sp) and slides it up off the bottom of the panel, so
-    // full reveals do not mean coverage once the dive has begun
-    assert!(
-        !wash_hidden(0.2, 1.0, Some(1.0)),
-        "a diving hero uncovers the panel however revealed its art is"
-    );
-    assert!(
-        !wash_hidden(1.0, 1.0, None),
-        "the grid shows the ground (which by then is the flat surface)"
-    );
+fn the_home_ground_is_always_painted_while_a_wash_is_worth_it() {
+    // A flat surface needs no pass, but any hero — keyed to its envelope or the app's blue —
+    // puts colour under the page instead of a flat #101010.
+    assert!(!ground_shown(&AmbientWash::flat(theme::surface_app())));
+    let hero = blurred([[0.95, 0.1, 0.1]; 4]);
+    let mut wash = AmbientWash::flat(theme::surface_app());
+    wash.jump(wash_corners(Some(&hero), [theme::SURFACE_APP; 4], 0.0));
+    assert!(ground_shown(&wash), "the hero's wash shows under the card at rest");
+    let mut empty = AmbientWash::flat(theme::surface_app());
+    empty.jump(wash_corners(None, [theme::SURFACE_APP; 4], 0.0));
+    assert!(ground_shown(&empty), "even an artless pool carries the blue ground");
 }
 
 /// **The card's title cannot reach the card's own edge, let alone the tab track.** The billboard
