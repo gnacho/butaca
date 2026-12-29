@@ -582,6 +582,22 @@ impl CollectionScreen {
         if self.summary_more { view.draw_more(p, text_x, summary_y, text_w, h, focused && self.header_marked); }
     }
 
+    /// The member whose photograph grounds the page: drawn at random from the page's OWN
+    /// listing (Sugerencias, Favoritos, Colecciones, a genre or a studio), deterministic — a seed
+    /// over the page's identity, never the clock. `None` before the first page lands or on a
+    /// list with no artwork, leaving the wash alone.
+    fn backdrop_item<'a>(&self, collection: &'a Collection) -> Option<&'a CatalogMovie> {
+        let seed = crate::catalog::page_seed(
+            &[
+                u32::from(self.id.sid.raw()),
+                self.id.sec as u32,
+                self.id.tag as u32,
+            ],
+            &self.id.rk,
+        );
+        crate::catalog::backdrop_pick(collection.items.len(), |i| collection.items.get(i), seed)
+    }
+
     /// Card `index`'s persistent label: the one [`Self::sync`] built, or — for a landing the page
     /// has not synced yet — formatted now.
     fn label_at<'a>(&'a self, collection: &Collection, index: usize, item: &CatalogMovie) -> std::borrow::Cow<'a, str> {
@@ -852,6 +868,13 @@ impl<H: ContentLike + CollectionLike> Screen<H> for CollectionScreen {
         self.ground.draw(p, Rect::FULL);
         let collection = self.collection(f.cx);
         if let Some(collection) = collection {
+            // The page's photograph, over the wash and under the head and grid. Every listing
+            // page gets one — the library's own grid has had one all along, and these are the
+            // same family of pages (owner, 2026-12-29: "sugerencias no tiene foto de fondo…
+            // con favoritos y géneros igual").
+            if let Some(item) = self.backdrop_item(collection) {
+                widgets::page_backdrop(p, item);
+            }
             if Self::shows_head(collection) {
                 self.draw_header(p, collection, f.focus.current.is_some_and(|key| key.entry == self.entry && key.elem == HEADER_ELEM), f.measure);
             }
@@ -933,6 +956,34 @@ mod tests {
         Cx { views: view, tick: Tick::default(), measure: &FixtureMeasure,
             press: PressRead::default(), focus: FocusRead { current: focus, ..Default::default() },
             owner: InputOwner::Entry(EntryId(9)) }
+    }
+
+    /// Every listing page (Sugerencias, Favoritos, a genre…) takes its backdrop photograph from
+    /// its OWN members, deterministically; a page whose members have no art keeps the wash.
+    #[test]
+    fn a_listing_page_grounds_on_one_of_its_own_members() {
+        let id = CollectionRef::view(crate::registry::ServerId::UNSET,
+            crate::browse::SecKind::Movie, crate::collection::LibView::Suggestions);
+        let mut store = crate::stores::collection::CollectionStore::default();
+        store.run(CollectionCmd::Open { target: CollectionTarget { id: id.clone(), want: PAGE_SIZE } });
+        let pic = |rk: &str| CatalogMovie { rk: rk.into(), title: rk.into(),
+            thumb: format!("/{rk}.jpg"), ..Default::default() };
+        store.install_for_test(vec![item("noart"), pic("a"), pic("b")], CollectionStatus::Ready);
+        let mut screen = CollectionScreen::new(EntryId(9), id);
+        let c = store.view().current().unwrap();
+        screen.sync(c, &FixtureMeasure);
+        let pick = screen.backdrop_item(c).expect("a listing with art has a backdrop");
+        assert!(pick.rk == "a" || pick.rk == "b", "one of the listing's own members: {}", pick.rk);
+        assert_eq!(pick.rk, screen.backdrop_item(c).unwrap().rk, "the pick is deterministic");
+        // A page with no artwork at all keeps the wash.
+        let id2 = CollectionRef::favorites(crate::registry::ServerId::UNSET, "Favoritos");
+        let mut store2 = crate::stores::collection::CollectionStore::default();
+        store2.run(CollectionCmd::Open { target: CollectionTarget { id: id2.clone(), want: PAGE_SIZE } });
+        store2.install_for_test(vec![item("x"), item("y")], CollectionStatus::Ready);
+        let mut screen2 = CollectionScreen::new(EntryId(9), id2);
+        let c2 = store2.view().current().unwrap();
+        screen2.sync(c2, &FixtureMeasure);
+        assert!(screen2.backdrop_item(c2).is_none(), "artless listing: no photo");
     }
 
     #[test]
