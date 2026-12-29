@@ -369,9 +369,10 @@ pub(crate) const fn band(id: Icon) -> f32 {
         | Icon::SkipNext
         | Icon::ChapterBack
         | Icon::ChapterNext => 14.0 / 24.0,
-        // The ten-second discs are a ring with digits: their ink is 2..22, taller than the
-        // transport band so the "10" can be read from the sofa.
-        Icon::SeekBack | Icon::SeekForward => 20.0 / 24.0,
+        // The ten-second discs are a RING with digits inside: their ink is 2..22 on both axes,
+        // and the transport band would shrink only their HEIGHT, leaving an ellipse ("achatados").
+        // They declare no band of their own, so the box stays square and the circle is a circle.
+        Icon::SeekBack | Icon::SeekForward => 1.0,
         Icon::Play => 16.0 / 24.0,
         _ => 1.0,
     }
@@ -710,6 +711,23 @@ mod ink_tests {
             b,
             "play.svg is the off-band member; the scale exists for it"
         );
+    }
+
+    /// **The ten-second discs keep a square box.** They are a circular ring; `centred_on_ink`
+    /// shrinks a taller-than-family mark's HEIGHT alone, which turned the 10-disc into an
+    /// ellipse ("se ven achatados"). Declaring no band leaves the box untouched.
+    #[test]
+    fn the_ten_second_discs_keep_a_square_box() {
+        let box_rect = Rect::new(10.0, 20.0, 60.0, 60.0);
+        for id in [Icon::SeekBack, Icon::SeekForward] {
+            assert_eq!(band(id), 1.0, "{id:?} must declare no band of its own");
+            let got = centred_on_ink(id, box_rect, band(Icon::Pause));
+            assert_eq!(
+                (got.x, got.y, got.w, got.h),
+                (10.0, 20.0, 60.0, 60.0),
+                "{id:?} stays square: a circle, not a squashed ellipse"
+            );
+        }
     }
 
     /// Ink bounds are ordered and inside the viewBox — the shape every caller assumes.
