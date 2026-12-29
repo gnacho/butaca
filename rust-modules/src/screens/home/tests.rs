@@ -724,12 +724,13 @@ fn the_grid_end_of_the_dive_is_the_focused_tiles_ground() {
 }
 
 #[test]
-fn the_hero_backdrop_stays_visible_but_attenuated_under_shelves() {
-    assert_eq!(shelf_art_alpha(7, 0.5, 1.0), 0.0, "the hero itself uses the full backdrop");
-    let alpha = shelf_art_alpha(7, 1.0, 1.0);
-    assert!(alpha > 0.0, "the backdrop must not disappear when the hero leaves");
-    assert!(alpha < 0.2, "the shelves keep their content ahead of the art");
-    assert_eq!(shelf_art_alpha(0, 1.0, 1.0), 0.0, "no texture draws no backdrop");
+fn the_hero_photograph_grounds_the_page_at_rest_and_through_the_dive_alike() {
+    let at_rest = shelf_art_alpha(7, 0.0, 1.0);
+    assert!(at_rest > 0.0, "Home's ground carries the hero's photograph at rest: {at_rest}");
+    assert!(at_rest <= 0.25, "held to one low weight so the card stays the full copy: {at_rest}");
+    assert_eq!(shelf_art_alpha(7, 1.0, 1.0), at_rest, "the same weight through the dive");
+    assert_eq!(shelf_art_alpha(7, 0.5, 0.0), 0.0, "an unrevealed art draws nothing");
+    assert_eq!(shelf_art_alpha(0, 0.0, 1.0), 0.0, "no texture draws no photograph");
 }
 
 #[test]
