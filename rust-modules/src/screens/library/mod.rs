@@ -599,22 +599,27 @@ impl LibraryScreen {
     fn backdrop_item<'a, H: LibraryLike>(&self, cx: &Cx<'a, H>) -> Option<&'a crate::catalog::CatalogMovie> {
         let listing = H::listing(cx);
         let total = listing.total().max(0) as usize;
-        if total == 0 { return None; }
-        let id = listing.id()?;
+        if total == 0 { crate::log("lb.backdrop: total 0"); return None; }
+        let Some(id) = listing.id() else { crate::log("lb.backdrop: no id"); return None; };
+        crate::log(&format!("lb.backdrop: total={total} id.query={} sec={}", id.query, id.section));
         let mut h = 0x811c_9dc5u32;
         for word in [id.epoch, id.query, u32::from(id.sid.raw()), id.section as u32] {
             h ^= word;
             h = h.wrapping_mul(0x0100_0193);
         }
         let start = (h as usize) % total;
+        let mut artless = 0;
         for offset in 0..total {
             let index = (start + offset) % total;
             if let Some(item) = listing.item(index) {
                 if !item.art.is_empty() || !item.thumb.is_empty() {
+                    crate::log(&format!("lb.backdrop: picked idx={index} art={:?} thumb={:?}", !item.art.is_empty(), !item.thumb.is_empty()));
                     return Some(item);
                 }
             }
+            artless += 1;
         }
+        crate::log(&format!("lb.backdrop: none with art, checked {artless}"));
         None
     }
 
