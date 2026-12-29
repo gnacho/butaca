@@ -407,6 +407,7 @@
   "browse.kind.videos": "動画",
   "browse.library.all": "すべて",
   "browse.library.all_genres": "すべてのジャンル",
+  "browse.library.back_to_genres": "戻る（すべてのジャンル）",
   "browse.library.check_shares": "新しい共有を確認",
   "browse.listing.empty": "まだ何もありません",
   "browse.library.empty": "このサーバーにライブラリはありません",
