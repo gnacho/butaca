@@ -839,6 +839,29 @@ enum RuntimeFailure {
     LoadTimeout,
 }
 
+/// The file never showed a picture and nothing says the server or the link is at fault, so asking
+/// the server to convert it is worth one try before the failure read-out (#702). One try by
+/// construction: the retry is a transcode, and a transcode is never rescued.
+pub(crate) fn conversion_may_rescue(ps: &crate::route::PlaybackSession) -> bool {
+    use std::sync::atomic::Ordering::Acquire;
+    state(ps) == shared::PlaybackState::Error
+        && SHARED.frames.load(Relaxed) == 0
+        && !SHARED.demux_no_video.load(Relaxed)
+        && !crate::route::is_transcoding(ps)
+        && !crate::route::preview_request(ps)
+        && !crate::route::forced_direct_play(ps)
+        && crate::route::can_retry_current_play(ps)
+        && matches!(
+            runtime_failure(
+                SHARED.demux_failed.load(Acquire),
+                SHARED.demux_io_failed.load(Acquire),
+                SHARED.load_failed.load(Relaxed),
+                SHARED.load_timed_out.load(Relaxed),
+            ),
+            RuntimeFailure::TvPipeline | RuntimeFailure::MediaSource
+        )
+}
+
 /// PURE: turn the four terminal worker signals into one cause. More specific downstream evidence
 /// wins over the generic producer flag when concurrent teardown makes more than one bit visible.
 /// `load_timed_out` is checked FIRST and independently of `load_failed`, even though `pump.rs`
