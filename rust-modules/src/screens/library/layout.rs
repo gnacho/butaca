@@ -80,10 +80,6 @@ pub(super) const GRID_HEAD_H: f32 = CHIP_BAND_Y
     + crate::ui::consts::CARD_DY;
 pub(super) const RAIL_TRACK_W: f32 = crate::ui::poster_grid::RAIL_TRACK_W;
 pub(super) use crate::ui::letter_rail::{RAIL_ALPHABET, RAIL_CAP_PAD, RAIL_PITCH};
-/// The alphabet rail's band - the SHARED one ([`crate::ui::poster_grid::RAIL_BAND`]), because the
-/// grid's columns and Home's shelves have to sit on one lattice. Re-exported rather than
-/// re-declared, so the rail's own width cannot drift from the band it is given.
-pub(super) use crate::ui::poster_grid::RAIL_AIR;
 /// The grid's right edge: the shared poster band's end. Home draws nothing in the rail's band but
 /// reserves it too, which is what makes the two screens' columns line up.
 pub(super) const GRID_RIGHT: f32 = MARGIN_X + crate::ui::poster_grid::BAND_W;
@@ -395,6 +391,7 @@ pub(super) fn shelf_pitch(landscape: bool, expanded: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::poster_grid::RAIL_AIR;
 
     #[test]
     fn all_rows_without_focus_use_the_shared_collapsed_band() {
