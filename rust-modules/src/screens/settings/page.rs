@@ -681,15 +681,31 @@ impl RootPage {
         rail_elem(group.index())
     }
 
-    /// **The selector is a centered dialog** (2026-12-14, the "menú dinámico" canvas): its own
-    /// title and one line saying what the setting does over the dimmed page, then the options as
-    /// radio rows. Hanging it off the row put a 520px list wherever the row happened to be, often
-    /// pinned to the screen's foot.
+    /// **The selector hangs from the row that opened it** (owner, 2026-12-29: "las opciones de
+    /// ajustes aparecen centradas, deberían aparecer debajo de la opción donde se pincha"): its
+    /// own title and one line saying what the setting does over the dimmed page, then the options
+    /// as radio rows, its top edge sitting on the row's own foot. When a long list would run off
+    /// the screen's foot it flips above the row instead, and either way stays inside the panel.
     fn picker_dialog(&self) -> Rect {
         use crate::ui::consts::{SCR_H, SCR_W};
         let rows = self.picker_table.measured_height().min(PICKER_ROWS_MAX_H);
         let h = PICKER_HEAD_H + rows + PICKER_FOOT;
-        Rect::new(((SCR_W - PICKER_W) * 0.5).round(), ((SCR_H - h) * 0.5).round(), PICKER_W, h)
+        let anchor = (self.parent_row >= 0 && self.parent_row < self.table.n_rows())
+            .then(|| Self::row_rect(self.parent_row as usize));
+        let (x, y) = match anchor {
+            Some(a) => {
+                let x = a.x.clamp(0.0, (SCR_W - PICKER_W).max(0.0));
+                let below = a.y + a.h;
+                let y = if below + h <= SCR_H {
+                    below
+                } else {
+                    (a.y - h).clamp(0.0, (SCR_H - h).max(0.0))
+                };
+                (x, y)
+            }
+            None => ((SCR_W - PICKER_W) * 0.5, (SCR_H - h) * 0.5),
+        };
+        Rect::new(x.round(), y.round(), PICKER_W, h)
     }
 
     /// The options' own frame inside [`Self::picker_dialog`], under its title block.
@@ -3083,11 +3099,15 @@ mod tests {
         let dialog = page.picker_dialog();
         let frame = page.picker_frame();
         assert_eq!(dialog.w, PICKER_W, "the canvas's selector width, at the 1920 screen");
-        // **Centered on the screen** (2026-12-14), whatever row opened it, with the options under
-        // the dialog's own title block.
-        let (cx, cy) = (dialog.x + dialog.w * 0.5, dialog.y + dialog.h * 0.5);
-        assert!((cx - crate::ui::consts::SCR_W * 0.5).abs() <= 0.5, "centered across: {dialog:?}");
-        assert!((cy - crate::ui::consts::SCR_H * 0.5).abs() <= 0.5, "centered down: {dialog:?}");
+        // **Anchored under the row that opened it**, its top edge on the row's own foot, flush
+        // with the row's left edge; never centred on the screen.
+        let anchor = RootPage::row_rect(quality as usize);
+        assert_eq!(dialog.x, anchor.x, "flush with the row that opened it");
+        assert_eq!(dialog.y, anchor.y + anchor.h, "hangs from the row's foot: {dialog:?} vs {anchor:?}");
+        assert!(
+            (dialog.x + dialog.w * 0.5 - crate::ui::consts::SCR_W * 0.5).abs() > 1.0,
+            "not centred across: {dialog:?}"
+        );
         assert_eq!(frame.y, dialog.y + PICKER_HEAD_H, "the options sit under the title block");
         assert!(frame.x > dialog.x && frame.x + frame.w < dialog.x + dialog.w);
         assert!(page.picker_table.is_radio(), "a one-of-many selector draws radio rows");
