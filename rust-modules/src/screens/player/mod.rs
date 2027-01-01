@@ -184,7 +184,7 @@ impl PlayerScreen {
             row: TransportRow::new(),
             up_next: Countdown::default(),
             unattended: Default::default(),
-            slot: ControlSlot::Discs { next: false },
+            slot: ControlSlot::Discs { next: false, chapters: true },
             busy: crate::ui::player_hud::Busy::None,
             transport: true,
             hud_policy: HudPolicy::Normal,
@@ -326,6 +326,20 @@ impl PlayerScreen {
                 crate::screens::registry::HEADER_CRUMB,
                 crate::ui::player_hud::back_disc_rect(),
             );
+            if self.transport {
+                let rect = player_hud::title_hit_rect();
+                f.stop(
+                    crate::ui::Painter::root(),
+                    Stop {
+                        key: FocusKey { entry: self.entry, elem: player_hud::ELEM_TITLE },
+                        rect,
+                        rest_rect: rect,
+                        clip: crate::ui::Rect::FULL,
+                        hover: Hover::Ignore,
+                        activate: Activate::Direct,
+                    },
+                );
+            }
         }
     }
 
@@ -736,7 +750,7 @@ impl PlayerScreen {
         now: u32,
         fx: &mut Effects<'_, H>,
     ) -> Handled {
-        use player_hud::{ELEM_FAILURE_BASE, ELEM_FAILURE_END, ELEM_ROW_BASE, ELEM_SCRUB, ELEM_TAB_BASE};
+        use player_hud::{ELEM_FAILURE_BASE, ELEM_FAILURE_END, ELEM_ROW_BASE, ELEM_SCRUB, ELEM_TAB_BASE, ELEM_TITLE};
         self.hud.forget_back();
         let failed = crate::ui::player_hud::transport_hidden(ps);
         let Some(elem) = hit else {
@@ -791,16 +805,15 @@ impl PlayerScreen {
                 Self::ask(fx, PlayerReq::ArmControlRow);
                 Handled::Yes
             }
-            e if (ELEM_TAB_BASE..ELEM_FAILURE_BASE).contains(&e) => {
-                let tab = e - ELEM_TAB_BASE;
+            e if e == ELEM_TITLE => {
+                self.hud.nav.tab = 1; // no pill is the Info card's; keep Chapters unlit
+                Self::ask(fx, PlayerReq::OpenOverlay(overlay::OverlayKind::Info));
+                Handled::Yes
+            }
+            e if e == ELEM_TAB_BASE => {
                 self.hud.nav.focus = 2;
-                self.hud.nav.tab = tab as i32;
-                let kind = if tab == 0 {
-                    overlay::OverlayKind::Info
-                } else {
-                    overlay::OverlayKind::Chapters
-                };
-                Self::ask(fx, PlayerReq::OpenOverlay(kind));
+                self.hud.nav.tab = 0;
+                Self::ask(fx, PlayerReq::OpenOverlay(overlay::OverlayKind::Chapters));
                 Handled::Yes
             }
             _ => Handled::No,
@@ -941,7 +954,7 @@ impl PlayerScreen {
             }
             Key::Up | Key::Down => {
                 if edge == Edge::Down {
-                    self.key_updown(key, now);
+                    self.key_updown(key, now, crate::ui::chapters_panel::has_chapters(meta));
                 }
                 Handled::Yes
             }
@@ -975,16 +988,7 @@ impl PlayerScreen {
         if vis && self.hud.nav.focus == 1 {
             Self::ask(fx, PlayerReq::ArmControlRow);
         } else if vis && self.hud.nav.focus == 2 {
-            let kind = if self.hud.nav.tab == 0 {
-                Some(overlay::OverlayKind::Info)
-            } else if self.hud.nav.tab == 1 {
-                Some(overlay::OverlayKind::Chapters)
-            } else {
-                None
-            };
-            if let Some(kind) = kind {
-                Self::ask(fx, PlayerReq::OpenOverlay(kind));
-            }
+            Self::ask(fx, PlayerReq::OpenOverlay(overlay::OverlayKind::Chapters));
         } else {
             Self::ask(fx, PlayerReq::Transport(None));
         }
@@ -994,7 +998,7 @@ impl PlayerScreen {
 
     /// Port of `key_player_updown`: walk the HUD's ring (scrubber ↔ control row ↔ tabs), or reveal
     /// a hidden transport and move nothing.
-    fn key_updown(&mut self, key: consts::Key, now: u32) {
+    fn key_updown(&mut self, key: consts::Key, now: u32, chapters: bool) {
         let vis = self.hud.visible_at_press;
         let mut hide = false;
         if !vis {
@@ -1010,7 +1014,7 @@ impl PlayerScreen {
             }
         } else {
             match self.hud.nav.focus {
-                0 => self.hud.nav.focus = 2,
+                0 if chapters => self.hud.nav.focus = 2,
                 1 => self.hud.nav.focus = 0,
                 _ => {}
             }
@@ -1033,7 +1037,7 @@ impl PlayerScreen {
         ps: &crate::route::PlaybackSession,
         key: consts::Key,
         now: u32,
-        meta: crate::metadata::MetadataView<'_>,
+        _meta: crate::metadata::MetadataView<'_>,
     ) {
         let fwd = matches!(key, consts::Key::Right { .. });
         let dur = crate::player::duration_ns();
@@ -1061,9 +1065,7 @@ impl PlayerScreen {
                     (self.hud.nav.btn + if fwd { 1 } else { -1 }).clamp(0, self.slot.items() - 1);
             }
             input::ScrubPress::Tabs => {
-                let max_tab = if crate::ui::chapters_panel::has_chapters(meta) { 1 } else { 0 };
-                self.hud.nav.tab =
-                    (self.hud.nav.tab + if fwd { 1 } else { -1 }).clamp(0, max_tab);
+                self.hud.nav.tab = 0;
             }
             input::ScrubPress::Jump => {
                 // scrubber focus, FRESH press: the fixed 10 s hop, and NOTHING committed. A held
@@ -1273,7 +1275,7 @@ impl<H: PlayerLike + crate::screens::registry::MetadataLike> Focusable<H> for Pl
             reachable: AxisMask::BOTH,
             edge: [EdgeRule::Screen; 4],
             extent: player_hud::tab_hit_rect(0, has_ch, cx.measure).unwrap_or(Rect::FULL),
-            len: if has_ch { 2 } else { 1 },
+            len: usize::from(has_ch),
             elem: crate::ui::screen::ElemKind::Control,
         });
         if matches!(
@@ -1302,7 +1304,7 @@ impl<H: PlayerLike + crate::screens::registry::MetadataLike> Focusable<H> for Pl
         match *key {
             e if e == ELEM_SCRUB => Some(GROUP_SCRUB),
             e if (ELEM_ROW_BASE..ELEM_TAB_BASE).contains(&e) => Some(GROUP_ROW),
-            e if (ELEM_TAB_BASE..ELEM_FAILURE_BASE).contains(&e) => Some(GROUP_TABS),
+            e if e == ELEM_TAB_BASE => Some(GROUP_TABS),
             e if (ELEM_FAILURE_BASE..ELEM_FAILURE_END).contains(&e) => Some(GROUP_FAILURE),
             _ => None,
         }
@@ -1331,8 +1333,8 @@ impl<H: PlayerLike + crate::screens::registry::MetadataLike> Focusable<H> for Pl
             e if (ELEM_ROW_BASE..ELEM_TAB_BASE).contains(&e) => {
                 self.slot.item_rect(&self.row, (e - ELEM_ROW_BASE) as i32, cx.measure)?
             }
-            e if (ELEM_TAB_BASE..ELEM_FAILURE_BASE).contains(&e) => player_hud::tab_hit_rect(
-                (e - ELEM_TAB_BASE) as i32,
+            e if e == ELEM_TAB_BASE => player_hud::tab_hit_rect(
+                0,
                 crate::ui::chapters_panel::has_chapters(H::metadata(cx)),
                 cx.measure,
             )?,
@@ -1844,13 +1846,12 @@ mod step_ladder_tests {
     /// tabs and the visible Back control remain.
     #[test]
     fn a_control_the_frame_does_not_draw_registers_no_stop() {
-        use crate::ui::player_hud::ELEM_TAB_BASE;
         use crate::ui::screen::DrawFrame;
         let _g = crate::testlock::serial();
         for (transport, hud_drawn, want) in [
             (true, false, vec![]),
             (false, false, vec![]),
-            (false, true, vec![ELEM_TAB_BASE, crate::screens::registry::HEADER_CRUMB]),
+            (false, true, vec![crate::screens::registry::HEADER_CRUMB]),
         ] {
             let mut page = PlayerScreen::new(ENTRY);
             page.transport = transport;
@@ -1951,8 +1952,8 @@ mod step_ladder_tests {
         use crate::ui::screen::{At, DrawFrame};
         let _g = crate::testlock::serial();
         let marker = |kind| Marker { kind, start_ms: 1_000, end_ms: 2_000, final_seg: false };
-        let skip = player_hud::slot_for(Some(marker(MarkerKind::Intro)), false);
-        let up_next = player_hud::slot_for(Some(marker(MarkerKind::Credits)), true);
+        let skip = player_hud::slot_for(Some(marker(MarkerKind::Intro)), false, true);
+        let up_next = player_hud::slot_for(Some(marker(MarkerKind::Credits)), true, true);
         assert!(matches!(skip, ControlSlot::Skip(_)) && matches!(up_next, ControlSlot::UpNext(_)));
         let failed = Busy::Readout(crate::ui::widgets::StatusKind::Failed, c"Playback failed");
         let row = |n: u32| (0..n).map(|i| ELEM_ROW_BASE + i).collect::<Vec<_>>();
@@ -1961,11 +1962,13 @@ mod step_ladder_tests {
         let cases: [(&str, ControlSlot, Busy, Vec<u32>); 5] = [
             // The row is five discs on a movie and six on a series with another episode queued —
             // the element registry has to follow the count, not a constant.
-            ("discs", ControlSlot::Discs { next: false }, Busy::None, [row(5), vec![ELEM_TAB_BASE]].concat()),
-            ("discs with next", ControlSlot::Discs { next: true }, Busy::None, [row(6), vec![ELEM_TAB_BASE]].concat()),
-            ("skip", skip, Busy::None, [row(1), vec![ELEM_TAB_BASE]].concat()),
-            ("up next", up_next, Busy::None, [row(2), vec![ELEM_TAB_BASE]].concat()),
-            ("failed", ControlSlot::Discs { next: false }, failed, (0..failure_n).map(|i| ELEM_FAILURE_BASE + i).collect()),
+            // This host's item has no chapters, so the Chapters pill is not drawn and is not a
+            // control: the row is the discs alone.
+            ("discs", ControlSlot::Discs { next: false, chapters: true }, Busy::None, row(5)),
+            ("discs with next", ControlSlot::Discs { next: true, chapters: true }, Busy::None, row(6)),
+            ("skip", skip, Busy::None, row(1)),
+            ("up next", up_next, Busy::None, row(2)),
+            ("failed", ControlSlot::Discs { next: false, chapters: true }, failed, (0..failure_n).map(|i| ELEM_FAILURE_BASE + i).collect()),
         ];
         for (name, slot, busy, controls) in cases {
             let mut page = PlayerScreen::new(ENTRY);
@@ -2010,9 +2013,7 @@ mod step_ladder_tests {
                     assert_eq!(page.hud.nav.btn, (elem - ELEM_ROW_BASE) as i32, "{name}: the CLICKED item arms");
                     assert_eq!(reqs, vec![PlayerReq::ArmControlRow]);
                 }
-                if elem == ELEM_TAB_BASE {
-                    assert_eq!(reqs, vec![PlayerReq::OpenOverlay(overlay::OverlayKind::Info)], "{name}: Info");
-                }
+
             }
         }
     }
@@ -2109,12 +2110,22 @@ mod step_ladder_tests {
         assert_eq!(page.hud.nav.focus, 1, "scrubber -> control row");
         press(&mut page, SDLK_UP, 0, Edge::Down);
         assert_eq!(page.hud.nav.focus, 0, "control row has nothing above: hides+reparks");
+        // This host's item has no chapters: there is no bottom tab to walk to, so DOWN stays put.
         press(&mut page, SDLK_DOWN, 0, Edge::Down);
-        assert_eq!(page.hud.nav.focus, 2, "scrubber -> tabs");
-        press(&mut page, SDLK_DOWN, 0, Edge::Down);
-        assert_eq!(page.hud.nav.focus, 2, "tabs has nothing below: stays");
-        press(&mut page, SDLK_UP, 0, Edge::Down);
-        assert_eq!(page.hud.nav.focus, 0, "tabs -> scrubber");
+        assert_eq!(page.hud.nav.focus, 0, "no tabs without chapters");
+    }
+
+    /// A click on the title opens the Info card: the Info pill is gone and the heading took its
+    /// place as the target.
+    #[test]
+    fn a_click_on_the_title_opens_the_info_card() {
+        let _g = crate::testlock::serial();
+        let mut page = PlayerScreen::new(ENTRY);
+        fresh(&mut page);
+        let (handled, reqs) = click(&mut page, player_hud::ELEM_TITLE);
+        assert_eq!(handled, Handled::Yes);
+        assert_eq!(reqs, vec![PlayerReq::OpenOverlay(overlay::OverlayKind::Info)]);
+        assert_eq!(page.hud.nav.tab, 1, "the Chapters pill is not lit as the current one");
     }
 
     /// OK on the control row is the DEFERRED press (`ArmControlRow`), not an immediate action —
@@ -2141,7 +2152,7 @@ mod step_ladder_tests {
         let (_, reqs) = press(&mut page, SDLK_RETURN, 0, Edge::Down);
         assert_eq!(
             reqs,
-            vec![PlayerReq::OpenOverlay(overlay::OverlayKind::Info)]
+            vec![PlayerReq::OpenOverlay(overlay::OverlayKind::Chapters)]
         );
     }
 
@@ -2367,7 +2378,7 @@ mod scrub_ownership_tests {
         let mut page = PlayerScreen::new(crate::ui::machine::EntryId(1));
         page.slot = player_hud::slot_for(Some(Marker {
             kind: MarkerKind::Credits, start_ms: 1_000, end_ms: 60_000, final_seg: true,
-        }), true);
+        }), true, true);
         page.hud.dismissed = true;
         assert_eq!(page.hud.nav.focus, 0, "the hidden HUD rests on the scrubber");
         tick(&mut page, 50_000);

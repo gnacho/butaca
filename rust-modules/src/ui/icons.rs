@@ -340,9 +340,8 @@ pub(crate) const fn ink_x(id: Icon) -> (f32, f32) {
         // so that the triangle's AREA CENTROID lands on the viewBox's x=12 — see [`optical_x`].
         Icon::Play => (7.667 / 24.0, 20.667 / 24.0),
         Icon::Rewind | Icon::FastForward => (2.6 / 24.0, 21.4 / 24.0),
-        // One entry for the mirrored PAIR: the ring is 12 +/- 8.6 and the arrowhead sits inside
-        // it, so both arrows run 3.4..20.6 and the reflection maps that onto itself.
-        Icon::SeekBack | Icon::SeekForward => (3.4 / 24.0, 20.6 / 24.0),
+        // The "10" discs: the ring runs 2..22 on both axes and the reflection maps it onto itself.
+        Icon::SeekBack | Icon::SeekForward => (2.0 / 24.0, 22.0 / 24.0),
         // One entry for the mirrored pair: bar at 4.3, far triangle base at 19.7.
         Icon::ChapterBack | Icon::ChapterNext => (4.3 / 24.0, 19.7 / 24.0),
         // One entry for the mirrored pair: the reflected path has the same ink bounds.
@@ -368,10 +367,11 @@ pub(crate) const fn band(id: Icon) -> f32 {
         | Icon::FastForward
         | Icon::Stop
         | Icon::SkipNext
-        | Icon::SeekBack
-        | Icon::SeekForward
         | Icon::ChapterBack
         | Icon::ChapterNext => 14.0 / 24.0,
+        // The ten-second discs are a ring with digits: their ink is 2..22, taller than the
+        // transport band so the "10" can be read from the sofa.
+        Icon::SeekBack | Icon::SeekForward => 20.0 / 24.0,
         Icon::Play => 16.0 / 24.0,
         _ => 1.0,
     }
