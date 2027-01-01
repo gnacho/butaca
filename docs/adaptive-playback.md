@@ -506,6 +506,12 @@ Resume requires all of:
 - the user transport is not paused;
 - Starfish accepted `Play`.
 
+The three recovery conditions in the middle (a landed segment, `P <= 0` and `H`) give way when an
+application queue is at its byte cap or its producer reached EOF: holding the clock can then gain
+nothing. A segment larger than the video queue is the case that needs it. Its producer parks inside
+the push, so the epoch cannot count the segment until `Play` drains the queue. A viewer's Resume
+follows the same rule for its measured runway.
+
 The epoch is discarded after successful `Play`; old slow acquisitions cannot raise a later
 runtime floor. `R_s` remains only a retrospective fresh-Load/seek certificate and ABR diagnostic. A
 user Pause/Play cannot bypass an active internal hold. Failed `Pause`/`Play` calls do not mutate
@@ -708,7 +714,7 @@ hls: auto-rebuffer pause buf=... trial_reserve=... runway=... silent=...
 feed: progressive rebuffer hold arm=debt|silence S=... silent=... buf=...
 feed: progressive rebuffer resume reason=full|eof v=... a=...
 primed: v=... a=... runway=... -> Play
-primed: v=... a=... recovery_n=... debt=... runway=... -> Play
+primed: v=... a=... recovery_n=... debt=... runway=... queue=open|full|eof -> Play
 abr: mode chose=... why=... scale=... win[...] lose[...]
 abr: Original probe ... complete=... left=... verdict=...
 ```
