@@ -37,12 +37,16 @@ fn heading_of(elem: u32) -> Option<usize> {
     elem.checked_sub(HEADING_ELEM_BASE).map(|k| k as usize)
 }
 
-/// One shelf's linked heading: the genre name in the heading rung with the member count, a bare
+/// A card or a heading of this page, whether or not its shelf has landed.
+fn is_shelf_elem(elem: u32) -> bool {
+    (ELEM_BASE..HEADING_ELEM_BASE + 0x1_0000).contains(&elem)
+}
+
+/// One shelf's linked heading: the genre name in the heading rung, a bare
 /// heading at rest and the shared linked control face when focused.
 fn heading(shelf: &crate::collection::GenreShelf) -> LinkedHeading<'_> {
     LinkedHeading::heading(&shelf.name, "")
         .bounded(SCR_W - 2.0 * MARGIN_X)
-        .total(shelf.total)
 }
 const STRIP: GroupId = crate::ui::containers::tabs::STRIP;
 
@@ -271,7 +275,9 @@ impl GenreShelvesScreen {
             let col = focus.and_then(|(fk, slot)| if fk == k { slot.checked_sub(1) } else { None });
             self.rows[k].update(n, col, &STYLE, t.dt());
         }
-        self.scroll.step(self.scroll_target, K_SCROLL, t.dt());
+        // The first frame with shelves adopts its place: a page rebuilt on Back opens where it was.
+        if self.ground_seeded { self.scroll.step(self.scroll_target, K_SCROLL, t.dt()); }
+        else if !shelves.is_empty() { self.scroll.jump(self.scroll_target); }
         let focused = focus.and_then(|(k, slot)| (slot >= 1).then(|| shelves.get(k)?.items.get(slot - 1)).flatten());
         let first = shelves.first().and_then(|s| s.items.first());
         let target = PageGround::page_target(focused.or(first));
@@ -506,7 +512,8 @@ impl<H: ContentLike + CollectionLike> Focusable<H> for GenreShelvesScreen {
 
     fn reconcile(&self, want: crate::ui::machine::FocusKey<u32>, cx: &Cx<'_, H>) -> crate::ui::machine::FocusKey<u32> {
         let Some(collection) = self.collection(cx) else {
-            return crate::ui::machine::FocusKey { entry: self.entry, elem: ELEM_BASE };
+            let elem = if is_shelf_elem(want.elem) { want.elem } else { ELEM_BASE };
+            return crate::ui::machine::FocusKey { entry: self.entry, elem };
         };
         if self.located(collection, want.elem).is_some() {
             return crate::ui::machine::FocusKey { entry: self.entry, elem: want.elem };
@@ -514,6 +521,8 @@ impl<H: ContentLike + CollectionLike> Focusable<H> for GenreShelvesScreen {
         if want.elem == RETRY_ELEM && collection.status == CollectionStatus::Failed {
             return crate::ui::machine::FocusKey { entry: self.entry, elem: RETRY_ELEM };
         }
+        // A return whose shelves are still loading keeps the row it left.
+        if collection.status == CollectionStatus::Loading && is_shelf_elem(want.elem) { return want; }
         if let Some(elem) = self.elem_at(collection, 0, 0) {
             return crate::ui::machine::FocusKey { entry: self.entry, elem };
         }
@@ -877,17 +886,17 @@ mod tests {
     }
 
     /// Issue #620: a focused heading is slot 0 of its shelf and has no card of its own, so the
-    /// frame that follows must not look for card -1 (it took the app down). And its annotation is
-    /// the count alone, with no separators left dangling after it.
+    /// frame that follows must not look for card -1 (it took the app down). And it is the name
+    /// alone, with no count (issue #778).
     #[test]
-    fn a_focused_genre_heading_ticks_and_its_note_is_only_the_count() {
+    fn a_focused_genre_heading_ticks_and_carries_no_count() {
         let (store, mut screen) = seeded();
         let context = cx(store.view(), Some(crate::ui::machine::FocusKey { entry: EntryId(9), elem: heading_elem(1) }));
         let mut out = Vec::new();
         let mut present = crate::ui::present::Present::new();
         let mut fx = Effects::new(&mut out, crate::ui::machine::MachineId::Instance(crate::ui::machine::InstanceId(9)), &mut present);
         screen.tick(Tick::default(), &context, &mut fx);
-        assert_eq!(heading(&shelf("Comedia", 3)).note(), "3");
+        assert_eq!(heading(&shelf("Comedia", 3)).note(), "");
     }
 
     #[test]
