@@ -1722,6 +1722,13 @@ pub(crate) fn suspend_bufferfeed_if_attempt(
     owns_attempt
 }
 
+/// The position the closing report carries. Jellyfin marks an item played on stop only past its own
+/// threshold (90 % by default), and credits often start before it: a viewer who says "next episode"
+/// or skips the final credits is done, so that report says the end (issue #705).
+fn final_position_ns(pos: i64, dur: i64, viewer_finished: bool) -> i64 {
+    if viewer_finished { dur } else { pos }
+}
+
 /// The teardown body. `for_reload` = this is a direct-play seek reload (reload_at), NOT a real
 /// stop: preserve the playback session so start_bufferfeed can restart the SAME item — skip
 /// the "stopped" timeline scrobble, the server transcode stop, and the URL clear.
@@ -1780,11 +1787,9 @@ fn teardown(ps: &mut crate::route::PlaybackSession, pa: &mut super::adapter::Pla
         let rk = crate::route::cur_rk(ps);
         let dur = SHARED.duration_ns.load(Ordering::Relaxed);
         if !rk.is_empty() && dur > 0 {
-            Some((
-                rk,
-                SHARED.playpos_ns.load(Ordering::Relaxed) / 1_000_000,
-                dur / 1_000_000,
-            ))
+            let finished = SHARED.viewer_finished.load(Ordering::Relaxed);
+            let pos = SHARED.playpos_ns.load(Ordering::Relaxed);
+            Some((rk, final_position_ns(pos, dur, finished) / 1_000_000, dur / 1_000_000))
         } else {
             None
         }
@@ -2984,6 +2989,25 @@ mod native_lifecycle_host_seam_tests {
             "quarantine must remain a process-long refusal",
         );
         assert!(SHARED.retire_native_session(refused));
+    }
+}
+
+#[cfg(test)]
+mod viewer_finished_tests {
+    use super::*;
+
+    /// Issue #705: "next episode" at 85 % of the runtime, with credits rolling.
+    #[test]
+    fn a_viewer_who_finished_in_the_credits_reports_the_end() {
+        let _guard = crate::testlock::serial();
+        let (pos, dur) = (2_550_000_000_000, 3_000_000_000_000);
+        SHARED.reset_session();
+        let report = || final_position_ns(pos, dur, SHARED.viewer_finished.load(Ordering::Relaxed));
+        assert_eq!(report(), pos, "a plain stop keeps the resume point");
+        crate::player::mark_viewer_finished();
+        assert_eq!(report(), dur);
+        SHARED.reset_session();
+        assert_eq!(report(), pos, "the next item must not inherit it");
     }
 }
 
