@@ -34,6 +34,20 @@ pub(crate) struct AuthUser {
     pub(crate) name: String,
 }
 
+/// The one permission playback reads off `GET /Users/Me`. Absent counts as allowed, the server's
+/// own default.
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct UserPermissions {
+    #[serde(rename = "Policy", default)]
+    pub(crate) policy: UserPolicy,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct UserPolicy {
+    #[serde(rename = "EnableVideoPlaybackTranscoding")]
+    pub(crate) video_transcoding: Option<bool>,
+}
+
 /// `POST /QuickConnect/Initiate` / `GET /QuickConnect/Connect` — one Quick Connect request's
 /// state. Only what the flow reads is declared: the `Secret` (the poll/authenticate credential),
 /// the `Code` the viewer types on another device, and the `Authenticated` flag the poll waits on.

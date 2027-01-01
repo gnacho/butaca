@@ -406,6 +406,7 @@
   "browse.jellyfin.user_name": "Пользователь",
   "browse.jellyfin.verdict_refused": "Jellyfin отказал в воспроизведении ({code})",
   "browse.jellyfin.verdict_unplayable": "Jellyfin не может ни воспроизвести это на данном ТВ напрямую, ни транскодировать",
+  "browse.jellyfin.verdict_video_transcoding_off": "Вашему пользователю Jellyfin не разрешено преобразование видео. Администратор может изменить это в разделе «Панель > Пользователи».",
   "browse.kind.collections": "Коллекции",
   "browse.kind.episodes": "Серии",
   "browse.kind.favorites": "Избранное",

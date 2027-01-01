@@ -391,6 +391,7 @@
   "browse.jellyfin.user_name": "Nama pengguna",
   "browse.jellyfin.verdict_refused": "Jellyfin menolak pemutaran ({code})",
   "browse.jellyfin.verdict_unplayable": "Jellyfin tidak dapat memutar langsung maupun mentranskode item ini untuk TV ini",
+  "browse.jellyfin.verdict_video_transcoding_off": "Pengguna Jellyfin Anda tidak diizinkan mengonversi video. Administrator dapat mengubahnya di Dasbor > Pengguna.",
   "browse.kind.collections": "Koleksi",
   "browse.kind.episodes": "Episode",
   "browse.kind.favorites": "Favorit",

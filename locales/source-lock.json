@@ -381,6 +381,7 @@
 "browse.jellyfin.user_name": "826eb296289b",
 "browse.jellyfin.verdict_refused": "ae093f600da0",
 "browse.jellyfin.verdict_unplayable": "dfd88b3333fb",
+"browse.jellyfin.verdict_video_transcoding_off": "48d3f38db38a",
 "browse.kind.collections": "135af27a14a4",
 "browse.kind.episodes": "2dd22803a395",
 "browse.kind.favorites": "fe1f8148e322",

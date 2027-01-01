@@ -396,6 +396,7 @@
   "browse.jellyfin.user_name": "Kullanıcı adı",
   "browse.jellyfin.verdict_refused": "Jellyfin oynatmayı reddetti ({code})",
   "browse.jellyfin.verdict_unplayable": "Jellyfin bu öğeyi bu TV'de ne doğrudan oynatabiliyor ne de dönüştürebiliyor",
+  "browse.jellyfin.verdict_video_transcoding_off": "Jellyfin kullanıcınızın video dönüştürme izni yok. Bir yönetici bunu Kontrol Paneli > Kullanıcılar bölümünden değiştirebilir.",
   "browse.kind.collections": "Koleksiyonlar",
   "browse.kind.episodes": "Bölümler",
   "browse.kind.favorites": "Favoriler",
