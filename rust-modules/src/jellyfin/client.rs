@@ -1885,7 +1885,7 @@ struct SortNameRow {
 /// The rail label of one sort key: its first letter folded to A-Z, anything else "#". Jellyfin
 /// already folds Latin accents in `SortName` (`Adú` arrives as `adu`), so the accent table covers
 /// a server that leaves them in place rather than this one.
-fn rail_label(key: &str) -> char {
+pub(crate) fn rail_label(key: &str) -> char {
     let Some(c) = key.trim_start().chars().next() else {
         return '#';
     };
