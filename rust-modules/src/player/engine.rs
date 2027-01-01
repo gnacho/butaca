@@ -2286,10 +2286,13 @@ pub(crate) fn try_prime(mt: &MainThread, eng: &mut Engine) {
     } else {
         playable_vbuf >= observed_runway_ns
     };
-    let progressive_reason = if prime_kind == HlsPrimeKind::ProgressiveRebuffer {
-        progressive_resume_reason(eng)
-    } else {
+    // A continuation hold is over once the queues can take no more: an HLS segment larger than the
+    // video queue parks its producer before the recovery epoch counts it, and only Play drains the
+    // queue (#327). A fresh Load or seek keeps its accepted-only rule.
+    let queue_reason = if prime_kind == HlsPrimeKind::Fresh {
         None
+    } else {
+        progressive_resume_reason(eng)
     };
     let boundary_ready = match prime_kind {
         HlsPrimeKind::Rebuffer => {
@@ -2298,10 +2301,11 @@ pub(crate) fn try_prime(mt: &MainThread, eng: &mut Engine) {
             } else {
                 playable_vbuf
             };
-            recovery.ready(playable)
+            recovery.ready(playable) || queue_reason.is_some()
         }
-        HlsPrimeKind::ProgressiveRebuffer => progressive_reason.is_some(),
-        HlsPrimeKind::Fresh | HlsPrimeKind::Resume => balanced_runway_ready,
+        HlsPrimeKind::ProgressiveRebuffer => queue_reason.is_some(),
+        HlsPrimeKind::Resume => balanced_runway_ready || queue_reason.is_some(),
+        HlsPrimeKind::Fresh => balanced_runway_ready,
     };
     if decoder_ready && boundary_ready && TX.feed_allowed() {
         let Some((play_token, recovery)) =
@@ -2320,18 +2324,19 @@ pub(crate) fn try_prime(mt: &MainThread, eng: &mut Engine) {
                 if prime_kind == HlsPrimeKind::ProgressiveRebuffer {
                     log(&format!(
                         "feed: progressive rebuffer resume reason={} v={}ms a={}ms",
-                        progressive_reason.map_or("reserve", |reason| reason.word()),
+                        queue_reason.map_or("reserve", |reason| reason.word()),
                         playable_vbuf / 1_000_000,
                         playable_abuf / 1_000_000,
                     ));
                 } else if prime_kind == HlsPrimeKind::Rebuffer {
                     log(&format!(
-                        "primed: v={}ms a={}ms recovery_n={} debt={}ms runway={}ms -> Play",
+                        "primed: v={}ms a={}ms recovery_n={} debt={}ms runway={}ms queue={} -> Play",
                         playable_vbuf / 1_000_000,
                         playable_abuf / 1_000_000,
                         recovery.completed,
                         recovery.debt_us / 1_000,
                         recovery.runway_us / 1_000,
+                        queue_reason.map_or("open", |reason| reason.word()),
                     ));
                 } else {
                     log(&format!(
@@ -3602,6 +3607,67 @@ pub(super) mod prime_livelock_tests {
             assert_eq!(eng.max_fed_video_pts == 0, held, "a held landing feeds nothing");
         }
         SHARED.reset_session();
+    }
+
+    /// #327: a segment larger than the video queue parks its producer before the recovery epoch can
+    /// count it, and only Play drains the queue. Below the cap the hold still waits for a segment.
+    #[test]
+    fn a_rebuffer_held_behind_a_full_video_queue_resumes() {
+        let _serial = crate::testlock::serial();
+        SHARED.reset_session();
+        SHARED.reset_hls_clock_for_test();
+        TX.reset();
+        struct Cleanup;
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                ffi::force_play_result_for_test(None);
+                SHARED.reset_session();
+                SHARED.reset_hls_clock_for_test();
+                TX.reset();
+            }
+        }
+        let _cleanup = Cleanup;
+        ffi::force_play_result_for_test(Some(1));
+        let pause = SHARED.prepare_hls_rebuffer_pause().unwrap();
+        assert_eq!(
+            SHARED.complete_hls_rebuffer_pause(pause, true),
+            super::super::shared::HlsPauseCompletion::Accepted
+        );
+        let mt = unsafe { crate::task::MainThread::assume() };
+        let mut eng = engine_after_reload();
+        eng.stage = Stage::Playing;
+        eng.max_fed_video_pts = PRIME_NS;
+        eng.max_fed_audio_pts = PRIME_AUDIO_NS;
+        SHARED.hls_audio_expected.store(true, Ordering::Relaxed);
+        let half = vec![0u8; AQ_VIDEO_BYTES as usize / 2];
+        let qv = &mut **eng.aq_video.as_mut().unwrap() as *mut crate::aq::AuQueue;
+        let push = |pts| crate::aq::aq_push(qv, half.as_ptr(), half.len() as c_int, pts, 1, 1);
+
+        assert_eq!(push(PRIME_NS), 0);
+        try_prime(&mt, &mut eng);
+        assert!(eng.prime_play, "a queue with room can still receive the segment it waits for");
+
+        assert_eq!(push(2 * PRIME_NS), 0);
+        assert_eq!(SHARED.hls_recovery().completed, 0, "premise: no segment was counted");
+        try_prime(&mt, &mut eng);
+        assert!(!eng.prime_play, "a full queue can gain nothing more by holding the clock");
+        assert!(!SHARED.hls_rebuffering.load(Ordering::Acquire));
+
+        // The viewer's Resume waits for a measured runway, which the same full queue can make
+        // unreachable.
+        SHARED.hls_prime_runway_ms.store(60_000, Ordering::Relaxed);
+        let Some(super::super::shared::HlsUserPause::Issue(token)) = SHARED.prepare_hls_user_pause()
+        else {
+            panic!("premise: a running clock takes a viewer Pause");
+        };
+        SHARED.complete_hls_user_pause(token, true);
+        assert_eq!(
+            SHARED.prepare_hls_user_resume(true),
+            Some(super::super::shared::HlsUserResume::Prime)
+        );
+        eng.prime_play = true;
+        try_prime(&mt, &mut eng);
+        assert!(!eng.prime_play, "Resume must not wait for a runway the queue cannot hold");
     }
 
     #[test]
