@@ -210,6 +210,8 @@ struct Backdrop {
     outgoing_art: Spring,
     tex: (u32, f32, f32),
     outgoing_tex: (u32, f32, f32),
+    /// The hero photograph at [`BLUR_RES`], stretched over the page: the magnification is the blur.
+    blur_tex: (u32, f32, f32),
     keyed: Option<(crate::registry::ServerId, String)>,
 }
 
@@ -222,6 +224,7 @@ impl Backdrop {
             outgoing_art: Spring::at(0.0),
             tex: (0, 0.0, 0.0),
             outgoing_tex: (0, 0.0, 0.0),
+            blur_tex: (0, 0.0, 0.0),
             keyed: None,
         }
     }
@@ -235,14 +238,15 @@ impl Backdrop {
         snap: f32,
         dt: f32,
     ) {
-        let resolve = |h: Option<HeroRef<'_>>| {
-            h.map(|h| crate::ui::widgets::resolve_tex_wh_on(h.item.sid, &h.item.art, 1280, 720, 0))
+        let resolve = |h: Option<HeroRef<'_>>, (w, hh): (i32, i32)| {
+            h.map(|h| crate::ui::widgets::resolve_tex_wh_on(h.item.sid, &h.item.art, w, hh, 0))
                 .unwrap_or((0, 0.0, 0.0))
         };
         // Keep the current hero texture after the dive: the shelves draw it attenuated instead of
         // dropping the backdrop on the floor. The outgoing hero is still only a transition layer.
-        self.tex = resolve(hero);
-        self.outgoing_tex = resolve(outgoing);
+        self.tex = resolve(hero, (1280, 720));
+        self.outgoing_tex = resolve(outgoing, (1280, 720));
+        self.blur_tex = resolve(hero, BLUR_RES);
 
         let changed = match (self.keyed.as_ref(), selected) {
             (Some((a, x)), Some((b, y))) => a != b || x != y,
@@ -300,11 +304,13 @@ impl Backdrop {
         // art, cover-cropped to the panel and held to one low weight over the wash, so the page
         // carries the film's picture at rest and through the dive alike. The card is still the
         // only full-weight copy of it.
-        let back = shelf_art_alpha(self.tex.0, env.sp, incoming_a);
+        // It is drawn from a thumbnail, so what reaches the page is the picture's colour and light
+        // and never a second copy of the faces in the card (issue #779).
+        let back = shelf_art_alpha(self.blur_tex.0, env.sp, incoming_a);
         if back > 0.01 {
             p.tex(
-                self.tex.0,
-                Rect::new(0.0, 0.0, SCR_W, SCR_H).cover(self.tex.1, self.tex.2),
+                self.blur_tex.0,
+                Rect::new(0.0, 0.0, SCR_W, SCR_H).cover(self.blur_tex.1, self.blur_tex.2),
                 0.0,
                 theme::with_a(theme::TINT_WHITE, back),
             );
@@ -2781,6 +2787,9 @@ fn shelf_art_alpha(tex: u32, _snap: f32, reveal: f32) -> f32 {
 /// The photograph's share as a page background — low enough that the wash still reads as the
 /// page's colour and the hero card stays the one full-weight copy of the film.
 const PAGE_ART_A: f32 = 0.2;
+/// The size the page's copy of the photograph is fetched at. Each of its pixels covers about sixty
+/// of the panel's, which is the whole blur: one small quad, and no shader pass.
+const BLUR_RES: (i32, i32) = (32, 18);
 fn hero_logo_rk(item: &CatalogMovie) -> &str {
     if item.kind == 3 && !item.show_rk.is_empty() {
         &item.show_rk
