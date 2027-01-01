@@ -3714,6 +3714,19 @@ pub(crate) fn stream_dv_presentation(ps: &PlaybackSession) -> crate::metadata::D
     }
 }
 
+/// The route declares Dolby Vision and the picture underneath stands on its own without it.
+pub(crate) fn dolby_vision_can_be_withdrawn(ps: &PlaybackSession) -> bool {
+    stream_dv_presentation(ps).declared().is_some() && !ps.stream_dovi.base_layer_unusable()
+}
+
+/// Play the rest of this item on its base layer. The next play declares Dolby Vision again.
+pub(crate) fn withdraw_dolby_vision(ps: &mut PlaybackSession) {
+    if dolby_vision_can_be_withdrawn(ps) {
+        ps.stream_dv_decision.presentation = crate::metadata::DvPresentation::NotDv;
+        crate::player::log("dv: declaration withdrawn, the base layer plays for the rest of this item");
+    }
+}
+
 pub(crate) fn stream_dv_decision(ps: &PlaybackSession) -> crate::metadata::DvDecision {
     ps.stream_dv_decision
 }

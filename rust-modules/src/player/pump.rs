@@ -1257,6 +1257,20 @@ pub(crate) fn pump(ps: &mut crate::route::PlaybackSession, pa: &mut super::adapt
         ); // REPLACES the engine — eng dangles, return
         return;
     }
+    if let Some(landing) = eng.dv_refused_landing {
+        // Ahead of the stuck-watchdog, which would retry the same landing. A tap that arrived
+        // meanwhile is the newer wish.
+        let tap = TX.seek_to_ns.swap(-1, Relaxed);
+        if tap >= 0 {
+            crate::route::commit_user_seek();
+        }
+        crate::route::withdraw_dolby_vision(ps);
+        settle_reload(
+            super::engine::reload_at(ps, pa, if tap >= 0 { tap } else { landing }),
+            "Dolby Vision landing refused",
+        ); // REPLACES the engine — eng dangles, return
+        return;
+    }
     const SEEK_STUCK_MS: u32 = 1200;
     if eng.flushed
         && eng.rebase_pending
