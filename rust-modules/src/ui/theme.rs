@@ -370,6 +370,10 @@ pub fn card_focus_ring() -> [f32; 4] {
 pub const DISC_FOCUS_W: f32 = 3.0;
 pub const DISC_FOCUS_OFFSET: f32 = 3.0;
 pub const DISC_FOCUS_SCALE: f32 = 1.06;
+/// A focused action disc's accent ring: its stroke, and how far it reaches past the disc. The rest
+/// of the stroke lies over the disc's own edge.
+pub const DISC_RING_W: f32 = 6.0;
+pub const DISC_RING_OUT: f32 = 3.0;
 /// The mockup's `.ep` row (an episode): the accent outline at a 2px offset over a white 8% wash.
 pub const ROW_FOCUS_W: f32 = 4.0;
 pub const ROW_FOCUS_OFFSET: f32 = 2.0;
