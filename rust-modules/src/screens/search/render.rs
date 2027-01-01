@@ -10,6 +10,8 @@ use std::os::raw::c_int;
 
 const CARET_W: f32 = 5.0;
 const CARET_GAP: f32 = 8.0;
+/// How far the caret's capsule reaches beyond the cap band, above and below.
+const CARET_OVER: f32 = 4.0;
 const FIELD_TEXT: i32 = theme::size::HEADLINE;
 /// The empty field's hint, a step below what is typed: in the query's own bold it was cut at the
 /// box's edge ("Buscar en tu bibliotec").
@@ -291,17 +293,13 @@ fn field<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '_, H>, p: 
         label.draw(p, Rect::new(text_x + run_dx + hint_dx, rect.y, text_w, rect.h));
         let text_y = crate::text::text_vcenter_y(FIELD_TEXT, 1, centre);
         if caret_shown(screen.editing, screen.blink_us < super::BLINK_US) {
-            p.rect(
-                Rect::new(
-                    text_x + caret_dx,
-                    text_y + cap_top,
-                    CARET_W,
-                    cap_base - cap_top,
-                ),
-                0.0,
-                theme::TEXT_PRIMARY,
-                theme::TEXT_PRIMARY,
-                0.0,
+            // The accent's capsule, a little taller than the capitals: a white bar at cap height
+            // read as a blinking letter l from the sofa (owner, 2026-12-28).
+            p.rrect(
+                caret_rect(text_x + caret_dx, text_y, cap_top, cap_base),
+                CARET_W * 0.5,
+                CARET_W * 0.5,
+                theme::accent(),
             );
         }
         if ghost_shown(&data.query) {
@@ -609,6 +607,17 @@ fn run_caret_w(blank: bool, head_w: f32) -> f32 {
 fn ghost_shown(q: &str) -> bool {
     let n = q.trim().chars().count();
     n > 0 && n + 1 == crate::search::MIN_QUERY
+}
+
+/// Where the caret is painted: the accent's capsule, a little taller than the capitals and below
+/// the baseline.
+fn caret_rect(x: f32, text_y: f32, cap_top: f32, cap_base: f32) -> Rect {
+    Rect::new(
+        x,
+        text_y + cap_top - CARET_OVER,
+        CARET_W,
+        cap_base - cap_top + 2.0 * CARET_OVER,
+    )
 }
 
 fn caret_shown(editing: bool, phase_on: bool) -> bool {
@@ -1023,6 +1032,16 @@ mod tests {
         assert!(shared[2].5 && shared[3].5);
         assert!(!shared[0].5 && !shared[1].5);
         assert_eq!(runs("Collections", "", "").len(), 1);
+    }
+
+    #[test]
+    fn the_caret_is_a_capsule_a_little_taller_than_the_capitals() {
+        let r = caret_rect(100.0, 40.0, 4.0, 24.0);
+        assert_eq!(r.x, 100.0);
+        assert_eq!(r.w, CARET_W);
+        assert_eq!(r.y, 40.0);
+        assert_eq!(r.h, 28.0, "the cap band plus the overhang above and below");
+        assert_eq!(r.y + r.h, 40.0 + 4.0 + 20.0 + CARET_OVER, "cap top - over + cap band + over");
     }
 
     #[test]
