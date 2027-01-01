@@ -584,3 +584,16 @@ fn the_countdown_sweep_is_the_picked_accent_with_an_ink_that_reads_on_it() {
     }
     theme::set_accent_index(was);
 }
+
+/// Issue #780: the accent takes the place of a disc's white edge. Its stroke starts past the disc
+/// and ends inside the white edge, and it is heavier than any other control's ring.
+#[test]
+fn a_focused_discs_accent_ring_covers_its_white_edge() {
+    let plate = Rect::new(100.0, 40.0, 60.0, 60.0);
+    let ring = disc_focus_ring(plate);
+    let inner = ring.inset(theme::DISC_RING_W);
+    assert!(ring.x < plate.x, "the ring reaches past the disc");
+    assert!(inner.x >= plate.x + theme::CARD_SHEEN_W, "and runs over the whole white edge");
+    assert!(theme::DISC_RING_W > theme::CONTROL_FOCUS_W);
+    assert_eq!(control_rim_spec(true, ControlGround::Keyed).0, theme::control_focus_ring());
+}
