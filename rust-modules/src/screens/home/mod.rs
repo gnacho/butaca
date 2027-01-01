@@ -112,7 +112,6 @@ const SNAP_REST_POS: f32 = 0.002;
 /// critically damped tail the position test is blind to.
 const SNAP_REST_VEL: f32 = 0.01;
 const HERO_PREFETCH: usize = 1;
-const HERO_ART_CULL: f32 = 0.996;
 const HERO_WASH_W: [f32; 4] = [0.55, 0.55, 0.40, 0.40];
 
 /// **The air between the hero's text block and its action row** - the ladder's step from
@@ -298,6 +297,20 @@ impl Backdrop {
         if ground_shown(&self.wash) {
             self.wash.draw_ground(p, Rect::FULL, None, None);
         }
+        // **The photograph behind everything** (owner, 2026-12-29: "la sección principal sigue
+        // sin imagen de fondo, aunque es verdad que hace un degradado agradable"): the hero's own
+        // art, cover-cropped to the panel and held to one low weight over the wash, so the page
+        // carries the film's picture at rest and through the dive alike. The card is still the
+        // only full-weight copy of it.
+        let back = shelf_art_alpha(self.tex.0, env.sp, incoming_a);
+        if back > 0.01 {
+            p.tex(
+                self.tex.0,
+                Rect::new(0.0, 0.0, SCR_W, SCR_H).cover(self.tex.1, self.tex.2),
+                0.0,
+                theme::with_a(theme::TINT_WHITE, back),
+            );
+        }
         if card_a > 0.01 {
             let (inner, radius) = (landing_hero::CARD_INNER, landing_hero::CARD_RAD);
             let art = |tex: (u32, f32, f32), a: f32| {
@@ -346,20 +359,6 @@ impl Backdrop {
             // margin and half inward over nothing new: the art still starts at `CARD_INNER`.
             let (ring, ring_rad, ring_w) = hero_ring(pointer);
             p.rring(ring, ring_rad, ring_w, theme::with_a(theme::accent(), card_a));
-        }
-        // The DIVE: the shelves rise over the fading card, on the ground drawn at the top.
-        if env.sp > 0.001 {
-            if env.sp >= HERO_ART_CULL {
-                let alpha = shelf_art_alpha(self.tex.0, env.sp, incoming_a);
-                if alpha > 0.01 {
-                    p.tex(
-                        self.tex.0,
-                        Rect::new(0.0, 0.0, SCR_W, SCR_H).cover(self.tex.1, self.tex.2),
-                        0.0,
-                        theme::with_a(theme::TINT_WHITE, alpha),
-                    );
-                }
-            }
         }
     }
 }
@@ -2781,9 +2780,19 @@ fn reveal(tex: u32, spring: &Spring) -> f32 {
         spring.pos
     }
 }
-fn shelf_art_alpha(tex: u32, snap: f32, reveal: f32) -> f32 {
-    if tex == 0 || snap < HERO_ART_CULL { 0.0 } else { reveal * 0.16 }
+/// The hero photograph's weight as the page's background: the art revealed into the card,
+/// attenuated to one low share so the copy, the card and the shelves stay ahead of it. It no
+/// longer waits for the dive: Home carries the picture behind the card at rest too.
+fn shelf_art_alpha(tex: u32, _snap: f32, reveal: f32) -> f32 {
+    if tex == 0 {
+        0.0
+    } else {
+        reveal * PAGE_ART_A
+    }
 }
+/// The photograph's share as a page background — low enough that the wash still reads as the
+/// page's colour and the hero card stays the one full-weight copy of the film.
+const PAGE_ART_A: f32 = 0.2;
 fn hero_logo_rk(item: &CatalogMovie) -> &str {
     if item.kind == 3 && !item.show_rk.is_empty() {
         &item.show_rk
