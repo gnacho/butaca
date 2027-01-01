@@ -303,7 +303,7 @@ impl ServersPage {
             let detail_x = name_x + name_w + 22.0;
             let detail_w = draw_run(gp, &detail, Rect::new(detail_x, gy, 1200.0, GROUP_HEADER_H), 24, theme::CHROME_MUTED, false);
             if group.active {
-                let tag = crate::i18n::msg::settings_servers_active_tag().to_uppercase();
+                let tag = crate::i18n::uppercase(crate::i18n::msg::settings_servers_active_tag());
                 draw_tracked(gp, &tag, 18, theme::accent_text(), detail_x + detail_w + 24.0, cy);
             }
             let circle_y = gy + CIRCLE_DY;
@@ -314,7 +314,7 @@ impl ServersPage {
                 let is_active = idx == self.active;
                 let focused = focus == Some(self.item_elem_for_server(idx, &groups));
                 let p_circle = if group.online { content_p } else { content_p.alpha(0.42) };
-                p_circle.rrect(circle, PROFILE_D * 0.5, PROFILE_D * 0.5, theme::FOCUS_PLATE);
+                p_circle.rrect(circle, PROFILE_D * 0.5, PROFILE_D * 0.5, theme::focus_plate());
                 let init = initial_of(&entry.user);
                 if let Ok(cs) = std::ffi::CString::new(init) {
                     crate::ui::label::Label::new(cs.as_ptr(), 50, theme::TEXT_PRIMARY)

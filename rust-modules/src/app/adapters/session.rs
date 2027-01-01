@@ -439,6 +439,8 @@ impl SessionAdapter {
             // sign-out and delete-all-local-data: every account teardown funnels through here.
             {
                 crate::jellyfin::switch::abandon();
+                // Before the file goes: it is the only place the other servers' tokens are.
+                crate::jellyfin::sign_out::end_every_session();
                 crate::jellyfin::boot::erase_config();
                 crate::jellyfin::uninstall();
                 crate::jellyfin::signin::reset();

@@ -833,6 +833,8 @@ unsafe fn ingest_sdl_event_with_window(app: &mut App, fr: &mut Frame,
             // Reacquire only on DID foreground, before playback restoration and rendering.
             restore_window(app.win);
             crate::ui::idle::invalidate();
+            // Before the parked session reloads: a timer that ran out in standby must not restart it.
+            sleep_timer_tick(app);
             let activation = drive_foreground(
                 &mut app.player.lifecycle,
                 &mut app.player.session,
@@ -925,7 +927,7 @@ unsafe fn ingest_sdl_event_with_window(app: &mut App, fr: &mut Frame,
                 // `Edge::Repeat` as `press.note_alive`, so a swallowed beat is a hold that
                 // looks like a lost key-up and springs back without activating.
                 let ok = is_ok(sym);
-                if ok || app.modal_repeat.ready(tree_tick.ms) {
+                if ok || app.modal_repeat.held(tree_tick.ms, super::bridge::focus_on_card(&app.pages, &app.bridge)) {
                     app.inputs.push(super::bridge::key_input(sym, wcode, state, tree_tick, crate::ui::machine::Source::Sdl));
                 }
                 return;
@@ -938,6 +940,7 @@ unsafe fn ingest_sdl_event_with_window(app: &mut App, fr: &mut Frame,
         }
         // From here down this IS a fresh press, whatever the driver stamped on it.
         app.last_input = clock::now();
+        app.modal_repeat.fresh_press();
         begin_fresh_press(&mut app.player.session, 
             key,
             sym,
@@ -1406,10 +1409,62 @@ fn playback_may_run(app: &App) -> bool {
     app.window_activity.allow_present(true) && !app.player.lifecycle.awaiting_load()
 }
 
+/// What the sleep timer asks for on this tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SleepStep {
+    Wait,
+    /// The player is gone without `exit_player` (a sign-out, a profile switch): forget the timer.
+    Forget,
+    Leave,
+}
+
+fn sleep_step(timer: crate::route::SleepTimer, player_up: bool, now_ms: u64) -> SleepStep {
+    if timer == crate::route::SleepTimer::OFF {
+        SleepStep::Wait
+    } else if !player_up {
+        SleepStep::Forget
+    } else if timer.due(now_ms) {
+        SleepStep::Leave
+    } else {
+        SleepStep::Wait
+    }
+}
+
+/// Leave the player once the sleep timer is due, exactly as Stop does. Not gated on
+/// [`playback_may_run`]: a session parked by an app switch ends too, instead of reloading at the
+/// next foreground. Answers whether it left.
+fn sleep_timer_tick(app: &mut App) -> bool {
+    if app.player.session.sleep == crate::route::SleepTimer::OFF {
+        return false;
+    }
+    let player_up = super::bridge::player(&app.pages).is_some();
+    match sleep_step(app.player.session.sleep, player_up, clock::uptime_ms()) {
+        SleepStep::Wait => false,
+        SleepStep::Forget => {
+            app.player.session.sleep = crate::route::SleepTimer::OFF;
+            false
+        }
+        SleepStep::Leave => {
+            log("sleep timer: due, leaving the player");
+            // A parked session has no engine left to report where it stopped.
+            if let Some(ns) = app.player.lifecycle.parked_at() {
+                crate::player::report_parked_stop(&mut app.player.session, ns);
+            }
+            app.player.lifecycle.replace_with_new_playback(); // nothing is left to reload
+            exit_player(&mut app.player.session, &mut app.adapters.player, &mut app.refresh_hubs_at, &mut app.pages);
+            true
+        }
+    }
+}
+
 /// The playback side of an iteration before the tick: the engine pump, the foreground load
 /// poll, the reporter, EOS / Up Next, the hub refresh, the held key, the scrubber and the paused
 /// seek — everything that reads `fr.now` and no `dt`.
 pub(crate) unsafe fn playback_tick(app: &mut App, fr: &mut Frame) {
+        // Before every automatic hand-off: when the time is up nothing is started or asked.
+        if sleep_timer_tick(app) {
+            return;
+        }
         if playback_may_run(app) {
             if is_started() {
                 crate::player::pump(&mut app.player.session, &mut app.adapters.player, fr.now);
@@ -1499,6 +1554,7 @@ pub(crate) unsafe fn playback_tick(app: &mut App, fr: &mut Frame) {
         if playback_may_run(app)
             && super::bridge::player(&app.pages).is_some_and(|p| p.up_next.expired(fr.now))
         {
+            crate::player::mark_viewer_finished();
             if !play_up_next(&mut app.player.session,
                 &mut app.adapters.player,
                 HUD_LINGER_MS,
@@ -2084,6 +2140,7 @@ fn land_server_switch(app: &mut App) {
 /// Everything local happens here and now (the list, the uninstalled client, the route); the
 /// survivor's sign-in is the worker's, exactly as a picker row's switch is.
 fn jellyfin_disconnect_server(app: &mut App) {
+    crate::jellyfin::sign_out::end_active_session();
     let remaining = crate::jellyfin::boot::remove_active();
     crate::jellyfin::switch::abandon();
     crate::jellyfin::uninstall();
@@ -2346,9 +2403,8 @@ pub(crate) unsafe fn update(app: &mut App, fr: &mut Frame) {
         }
         // D7: the continuation half of `activate_card`'s show/season Play — see
         // `App::menu_play_await`/`input::menu_play_tick`'s own doc. Right beside the pump above
-        // for the same route-unconditional reason: the press that armed the wait may have come
-        // from Home while a different page is up by the time the landing (or its settled
-        // failure, or the ceiling) says the wait is over.
+        // for the same route-unconditional reason: a wait also ends once the viewer has moved to
+        // another page, whichever page that is.
         if app.menu_play_await.is_some() {
             menu_play_tick(&mut app.player.session, &mut app.adapters.player,
                 &mut app.pages, &mut app.bridge, &mut app.menu_play_await, fr.now);
@@ -3039,13 +3095,33 @@ unsafe fn controlled_key_input(app: &mut App, event: crate::ui::machine::InputEv
     match edge {
         Edge::Up => on_key_up(sym, app.ok_armed, &mut app.down_sym, &mut app.input.press),
         Edge::Repeat if sym == app.down_sym => {
-            if !app.modal_repeat.ready(event.at.ms) { return; }
+            let on_cards = super::bridge::focus_on_card(&app.pages, &app.bridge);
+            if !app.modal_repeat.held(event.at.ms, on_cards) { return; }
         }
         _ => {
             app.last_input = event.at.ms;
+            app.modal_repeat.fresh_press();
             begin_fresh_press(&mut app.player.session, classify(sym, wcode), sym, wcode,
                 event.at.ms, &mut app.down_sym, None, &mut app.ptr, &mut app.ok_armed, &mut app.input.press);
         }
     }
     app.inputs.push(event);
+}
+
+#[cfg(test)]
+mod sleep_timer_tests {
+    use super::{sleep_step, SleepStep};
+    use crate::route::{SleepChoice, SleepTimer};
+
+    #[test]
+    fn the_timer_leaves_when_due_and_is_forgotten_with_the_player() {
+        let t = SleepTimer::start(SleepChoice::Minutes(15), 0);
+        assert_eq!(sleep_step(t, true, 15 * 60_000 - 1), SleepStep::Wait);
+        assert_eq!(sleep_step(t, true, 15 * 60_000), SleepStep::Leave);
+        assert_eq!(sleep_step(t, false, 0), SleepStep::Forget);
+        assert_eq!(sleep_step(t, false, u64::MAX), SleepStep::Forget);
+        let end = SleepTimer::start(SleepChoice::EndOfVideo, 0);
+        assert_eq!(sleep_step(end, true, u64::MAX), SleepStep::Wait);
+        assert_eq!(sleep_step(SleepTimer::OFF, false, u64::MAX), SleepStep::Wait);
+    }
 }

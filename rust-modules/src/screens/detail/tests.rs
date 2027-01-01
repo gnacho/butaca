@@ -9,7 +9,7 @@ use crate::ui::machine::{Chrome, Host, InputEvent, PressRead, ScreenId};
 use crate::ui::screen::{At, Focusable, ScreenArg};
 
 #[derive(Clone, PartialEq, Eq)]
-struct TestArg;
+pub(super) struct TestArg;
 impl LogicalState for TestArg {
     fn write(&self, c: &mut Canon) { c.u32(0); }
     fn probe(&self, _: &mut String) {}
@@ -30,7 +30,7 @@ impl ScreenArg for TestArg {
     }
 }
 
-struct TestHost;
+pub(super) struct TestHost;
 
 impl Host for TestHost {
     type Arg = TestArg;
@@ -58,7 +58,7 @@ thread_local! {
         std::cell::UnsafeCell::new(crate::stores::metadata::MetadataStore::default());
 }
 
-fn test_store() -> &'static mut crate::stores::metadata::MetadataStore {
+pub(super) fn test_store() -> &'static mut crate::stores::metadata::MetadataStore {
     TEST_METADATA.with(|cell| unsafe { &mut *cell.get() })
 }
 
@@ -113,6 +113,8 @@ fn bare(_guard: &crate::testlock::Serial, sid: ServerId, rk: &str) -> DetailScre
         restore_intent: None,
         teardown_cleared: false,
             preplay_on_land: false,
+            opening: hero::Opening::default(),
+            press_on_land: None,
         scroll: Spring::at(0.0),
         scroll_target: 0.0,
         episode_scroll: Spring::at(0.0),
@@ -187,8 +189,10 @@ fn install(d: Detail) -> crate::testlock::Serial {
     guard
 }
 
-fn clear() {
+pub(super) fn clear() {
     crate::metadata::set_current_for_test(test_store().state_mut(), None);
+    // Process-wide too: a preview left playing makes the next test's BACK stop it instead of leaving.
+    crate::player::preview::reset_for_test();
     // The *Also available* store outlives a page, so a test that seeded it hands the next one an
     // empty one — the addressed store cannot MIS-answer, but it can answer for an item a later
     // test happens to reuse the pair of.
@@ -199,7 +203,7 @@ fn clear() {
     });
 }
 
-fn step(
+pub(super) fn step(
     screen: &mut DetailScreen,
     event: &ScreenEvent<TestHost>,
     focus: Option<u32>,
@@ -3483,8 +3487,8 @@ pub(super) fn linked_film(sid: ServerId, rk: &str) -> Detail {
 }
 
 /// **Every linked fact is a stop, and every stop opens what it names** (issue #620): the director
-/// and the writers on one line, genres and studios on the next, tags across the page. A value with
-/// no id is drawn and takes no stop.
+/// the writers, the genres and the studios on a row each (issue #694), tags across the page. A value
+/// with no id is drawn and takes no stop.
 #[test]
 fn every_linked_fact_places_and_opens_what_it_names() {
     use crate::screens::registry::ContentArg;
@@ -3496,11 +3500,16 @@ fn every_linked_fact_places_and_opens_what_it_names() {
     let words = |line: &super::table::Line| -> Vec<String> {
         line.chips.iter().map(|c| c.label.to_str().unwrap().to_owned()).collect()
     };
-    assert_eq!(links.facts.len(), 2, "two lines: people, then what it is");
-    assert_eq!(words(&links.facts[0]), ["Ana", "Ana", "Luis"], "the director, then both writers");
-    assert_eq!(links.facts[0].keys.len(), 2, "each field under its own key");
-    assert_eq!(links.facts[1].chips.len(), 5, "three genres and two studios share the line");
-    assert!(links.facts[1].chips[4].elem.is_none(), "a studio without an id goes nowhere");
+    assert_eq!(links.facts.len(), 4, "one row per fact");
+    assert_eq!(words(&links.facts[0]), ["Ana"], "the director");
+    assert_eq!(words(&links.facts[1]), ["Ana", "Luis"], "both writers");
+    assert_eq!(links.facts[2].chips.len(), 3, "the genres");
+    assert_eq!(words(&links.facts[3]), ["Studio One", "No Id"]);
+    assert!(links.facts[3].chips[1].elem.is_none(), "a studio without an id goes nowhere");
+    for pair in links.facts.windows(2) {
+        assert_eq!(pair[0].keys[0].1.x, pair[1].keys[0].1.x, "the keys share a column");
+        assert_eq!(pair[0].chips[0].rect.x, pair[1].chips[0].rect.x, "and so do the values");
+    }
     let tags = links.tags.as_ref().expect("the tags row");
     assert_eq!(words(tags), ["heist", "50/50"]);
     let poster_foot = crate::ui::detail_layout::POSTER_Y + crate::ui::detail_layout::POSTER_H;
@@ -3528,9 +3537,22 @@ fn every_linked_fact_places_and_opens_what_it_names() {
     clear();
 }
 
-/// A long list of facts wraps inside the copy column, with each key beside its first value.
+/// A fact the item does not state leaves no row and no gap, on a film and on a show.
 #[test]
-fn a_long_facts_line_wraps_inside_the_copy_column() {
+fn a_missing_fact_leaves_no_row() {
+    let measure = crate::ui::fixture::FixtureMeasure;
+    let full = linked_film(ServerId::UNSET, "rows");
+    for is_show in [false, true] {
+        let d = Detail { is_show, crew: Vec::new(), ..full.clone() };
+        let links = super::table::Links::of(&d, 500.0, 1000.0, &measure);
+        assert_eq!(links.facts.len(), 2, "genres and studios");
+        assert_eq!(links.facts[0].chips[0].rect.y, 500.0, "the first row takes the band's top");
+    }
+}
+
+/// A long list of facts wraps inside the copy column, under its own first value.
+#[test]
+fn a_long_facts_row_wraps_inside_the_copy_column() {
     use crate::ui::detail_layout::{HERO_TEXT_W, HERO_TEXT_X};
     let sid = ServerId::UNSET;
     let mut d = linked_film(sid, "wrap");
@@ -3538,7 +3560,9 @@ fn a_long_facts_line_wraps_inside_the_copy_column() {
     d.crew.extend((0..3).map(|i| crate::metadata::Cast {
         tag: format!("A Writer With A Remarkably Long Name {i}"), tag_key: format!("w{i}"), ..writer.clone() }));
     let links = super::table::Links::of(&d, 500.0, 1000.0, &crate::ui::fixture::FixtureMeasure);
-    assert!(links.facts.len() > 2, "premise: the writers do not fit beside the director");
+    assert!(links.facts.len() > 4, "premise: the writers do not fit on one row");
+    let values_x = links.facts[0].chips[0].rect.x;
+    assert!(links.facts.iter().all(|l| l.chips[0].rect.x == values_x), "a wrapped row keeps the column");
     for line in &links.facts {
         let mut x = HERO_TEXT_X;
         for (_, key) in &line.keys {

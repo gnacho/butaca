@@ -23,6 +23,8 @@ mod tests;
 #[cfg(test)]
 mod geometry_tests;
 #[cfg(test)]
+mod first_frame_tests;
+#[cfg(test)]
 mod identity_tests;
 
 use crate::metadata::{Detail, Extra, Spot};
@@ -230,6 +232,11 @@ pub(crate) struct DetailScreen {
     /// item, and cleared whether or not a window could be opened. Never hashed: it is one-shot
     /// mount bookkeeping, not a decision the viewer made.
     preplay_on_land: bool,
+    /// The action row until the item is in the store. Presentation, never hashed.
+    opening: hero::Opening,
+    /// A control pressed before the item it needs had landed: done on the landing, forgotten when
+    /// the viewer moves on. Never hashed, like the arm above.
+    press_on_land: Option<hero::HeroCtl>,
 
     // Render state.
     scroll: Spring,
@@ -466,6 +473,7 @@ fn closed_synopsis<'a>(
 impl DetailScreen {
     pub(crate) fn new(entry: EntryId, sid: ServerId, rk: String, hubs: crate::catalog::HubsView<'_>) -> Self {
         let selected = hubs.find(sid, &rk).cloned();
+        let opening = hero::Opening::of_card(selected.as_ref(), hubs.next_episode(sid, &rk));
         let mut ground = AmbientWash::flat(theme::surface_app());
         if let Some(m) = selected.as_ref().filter(|m| m.has_blur && crate::route::blurred_backdrop()) {
             ground.jump(AmbientWash::keyed(m.blur, [AmbientWash::GROUND_W; 4]));
@@ -499,6 +507,8 @@ impl DetailScreen {
             restore_intent: None,
             teardown_cleared: false,
             preplay_on_land: false,
+            opening,
+            press_on_land: None,
             scroll: Spring::at(0.0),
             scroll_target: 0.0,
             episode_scroll: Spring::at(0.0),
@@ -525,6 +535,21 @@ impl DetailScreen {
             audio_sid: None,
             sub_sid: None,
         }
+    }
+
+    /// Open the action row from wherever the pressed card lives, for an item Home does not hold
+    /// ([`new`](Self::new) has already asked Home).
+    pub(crate) fn open_row(&mut self, card: &crate::catalog::CatalogMovie, hubs: crate::catalog::HubsView<'_>) {
+        self.opening = hero::Opening::of_card(Some(card), hubs.next_episode(self.sid, &self.rk));
+    }
+
+    /// The same for an episode reached from its show's page, whose rows are not cards.
+    pub(crate) fn open_row_from_episode(&mut self, ep: &crate::metadata::Episode) {
+        self.opening = hero::Opening::of_episode(ep);
+    }
+
+    pub(crate) fn needs_row(&self) -> bool {
+        !self.opening.mark_known
     }
 
     pub(crate) fn restore_memory(&mut self, memory: &DetailMemory, meta: crate::metadata::MetadataView<'_>) {
@@ -580,6 +605,7 @@ impl DetailScreen {
         let pending_key = self.pending_season.and_then(season::elem).and_then(|local| self.engine_key(local));
         let mut identities = Vec::new();
         if let Some(d) = self.detail(meta) {
+            self.opening = hero::Opening::of_detail(d);
             for (i, season) in d.seasons.iter().enumerate() {
                 if let Some(local) = season::elem(i) {
                     identities.push((local, DetailIdentity::Season { sid: d.sid, show: d.rk.clone(), rk: season.rk.clone() }));
@@ -2194,6 +2220,7 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Machine<H> for Det
                 }
                 self.pump_restore(meta, fx);
                 self.land_preplay(fx, cx, meta);
+                self.land_press(fx, cx, meta);
                 self.reveal_focus(cx.focus.current, cx.measure, meta);
                 fx.invalidate(Provenance::Landing(fx.from()));
                 Handled::Yes
@@ -2202,6 +2229,7 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Machine<H> for Det
                 if matches!(by, By::Dir | By::Pointer) {
                     self.return_pending = false;
                     self.restore_intent = None;
+                    self.press_on_land = None;
                 }
                 self.reveal_focus(Some(*to), cx.measure, meta);
                 if let Some(located) = self.locate(to.elem, meta) {
@@ -2474,6 +2502,7 @@ impl<H: ContentLike + crate::screens::registry::MetadataLike> Machine<H> for Det
                 self.preview_started_for = None;
                 self.content(fx, ContentReq::PreviewStop);
                 self.restore_intent = None;
+                self.press_on_land = None;
                 self.refresh = DetailRefreshPhase::None;
                 self.return_pending = false;
                 // `&& !self.teardown_cleared`: see the field. One teardown, one `Clear`, even
@@ -3312,7 +3341,7 @@ impl DetailScreen {
                         hero::HeroCtl::Favorite => {
                             // One identity, two faces: the disc wears the filled heart while the
                             // loaded item IS favorited (the verb label already follows the flag).
-                            if self.detail(meta).map(|d| d.is_favorite).unwrap_or(false) {
+                            if set.favorite == Some(true) {
                                 crate::ui::icons::Icon::HeartFill
                             } else {
                                 crate::ui::icons::Icon::Heart
@@ -3330,9 +3359,11 @@ impl DetailScreen {
                         hero::HeroCtl::Version => crate::ui::icons::Icon::Collection,
                         _ => unreachable!(),
                     };
-                    CircleButton::new(c"".as_ptr())
-                        .icon(icon)
-                        .frame(rect)
+                    let mut disc = CircleButton::new(c"".as_ptr());
+                    if self.knows(ctl, meta) {
+                        disc = disc.icon(icon);
+                    }
+                    disc.frame(rect)
                         .focused(focused)
                         .palette(palette)
                         .ground(ground)
@@ -3978,8 +4009,8 @@ impl DetailScreen {
         self.ctl_pop.step(hero_index, dt);
         let named = match focused {
             Some(Located::Hero(c)) => {
-                let favorited = self.detail(meta).map(|d| d.is_favorite).unwrap_or(false);
-                hero::disc_verb(c, self.named_show(meta), favorited).is_some()
+                self.knows(c, meta)
+                    && hero::disc_verb(c, self.named_show(meta), hero_set.favorite == Some(true)).is_some()
             }
             _ => false,
         };
@@ -4385,51 +4416,17 @@ impl DetailScreen {
     /// What the Play capsule says, asked ONCE per pass: the measuring path and the drawing path
     /// both call this, so the capsule cannot be a different width from the string inside it.
     fn play_label(&self, meta: crate::metadata::MetadataView<'_>) -> String {
-        self.detail(meta).map(hero::play_label).unwrap_or_default()
+        self.detail(meta).map_or_else(|| self.opening.label.clone(), hero::play_label)
     }
 
     fn hero_set(&self, meta: crate::metadata::MetadataView<'_>) -> hero::HeroSet {
-        let (restart, mark) = self
-            .detail(meta)
-            .map(|d| {
-                (
-                    hero::has_restart(hero::hero_resume_ns(d)),
-                    hero::hero_mark(d),
-                )
-            })
-            .unwrap_or((false, PosterMark::None));
-        // The preview path replaced the disc. Play Trailer stays in the item menu. (Confirmed as
-        // the shipped decision by `screens::detail::tests` — see
-        // `a_movie_trailer_disc_plays_the_extra_from_the_start` et al., which explicitly assert
-        // `!hero_set().trailer` and then drive `ELEM_TRAILER` directly to prove `activate_hero`'s
-        // handling stays correct even though the disc itself is never shown.)
-        // The heart rides only where the backend HAS favorites: the Jellyfin flavor reads the
-        // loaded item's flag, and the retired build never drew the control.
-        let favorite = self.detail(meta).map(|d| d.is_favorite);
-        #[cfg(any())]
-        let favorite = None;
-        let (audio, subs) = self
-            .detail(meta)
-            .map(|d| (d.audio.len() > 1, !d.subs.is_empty()))
-            .unwrap_or((false, false));
-        hero::HeroSet {
-            restart,
-            trailer: false,
-            alt: self.alt_available(meta),
-            mark,
-            favorite,
-            audio,
-            subs,
-            // **The artwork disc rides on the loaded item.** The remote-image routes are addressed
-            // by item id, so any item the page can describe can be offered the pictures the
-            // providers already hold for it; the picker itself says so when the server refuses the
-            // write. It is absent while the item has not landed, because there is nothing yet to
-            // name.
-            artwork: self.detail(meta).is_some_and(|d| !d.rk.is_empty()),
-            // **The versions disc rides on the item's own MediaSources**: one version means no
-            // choice, and the row does not grow a control that would open a list of one.
-            version: self.detail(meta).is_some_and(|d| d.versions.len() > 1),
-        }
+        let set = self.detail(meta).map_or(self.opening.set, hero::hero_set);
+        hero::HeroSet { alt: self.alt_available(meta), ..set }
+    }
+
+    /// Whether the row can say what state `ctl` is in: the landed item always can.
+    fn knows(&self, ctl: hero::HeroCtl, meta: crate::metadata::MetadataView<'_>) -> bool {
+        self.detail(meta).is_some() || self.opening.knows(ctl)
     }
 
     /// **Is a second pinned source holding THIS page's item?** — the *Also available* pill's gate,
@@ -4449,7 +4446,7 @@ impl DetailScreen {
     /// press gate, and the page's own answer about the page's own item.
     ///
     fn named_show(&self, meta: crate::metadata::MetadataView<'_>) -> bool {
-        self.detail(meta).is_some_and(hero::watch_names_show)
+        self.detail(meta).map_or(self.opening.names_show, hero::watch_names_show)
     }
 
     fn activate<H: ContentLike + crate::screens::registry::MetadataLike>(&mut self, elem: u32, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) {
@@ -4600,6 +4597,13 @@ impl DetailScreen {
         meta: crate::metadata::MetadataView<'_>,
     ) {
         let measure = cx.measure;
+        if self.detail(meta).is_none() && !ctl.is_watch() && ctl != hero::HeroCtl::Favorite {
+            // Everything else needs the item: its file, its tracks, its pictures. The press is
+            // kept rather than dropped, and it outranks the window a poster press asked for.
+            self.preplay_on_land = false;
+            self.press_on_land = Some(ctl);
+            return;
+        }
         match ctl {
             hero::HeroCtl::Play => {
                 self.play_hero(false, fx, meta);
@@ -4683,44 +4687,61 @@ impl DetailScreen {
                 );
             }
             hero::HeroCtl::Favorite => {
-                if let Some(d) = self.detail(meta) {
-                    let on = !d.is_favorite;
-                    fx.push(Fx::App(AppFx::Store(
-                        StoreId::ViewState,
-                        StoreCmd::ViewState(ViewStateCmd::Request {
-                            sid: d.sid,
-                            rk: d.rk.clone(),
-                            write: crate::viewstate::Write::Favorite(on),
-                            detail: Some(crate::stores::viewstate::DetailRefresh {
-                                sid: d.sid,
-                                rk: d.rk.clone(),
-                                keep: None,
-                            }),
-                        }),
-                    )));
+                if !self.knows(ctl, meta) {
+                    return;
                 }
+                let on = self.hero_set(meta).favorite != Some(true);
+                self.opening.set.favorite = Some(on);
+                self.write_state(crate::viewstate::Write::Favorite(on), fx);
             }
             hero::HeroCtl::MarkWatched | hero::HeroCtl::MarkUnwatched => {
-                if let Some(d) = self.detail(meta) {
-                    fx.push(Fx::App(AppFx::Store(
-                        StoreId::ViewState,
-                        StoreCmd::ViewState(ViewStateCmd::Request {
-                            sid: d.sid,
-                            rk: d.rk.clone(),
-                            write: if ctl == hero::HeroCtl::MarkWatched {
-                                crate::viewstate::Write::Watched
-                            } else {
-                                crate::viewstate::Write::Unwatched
-                            },
-                            detail: Some(crate::stores::viewstate::DetailRefresh {
-                                sid: d.sid,
-                                rk: d.rk.clone(),
-                                keep: None,
-                            }),
-                        }),
-                    )));
+                if !self.knows(ctl, meta) {
+                    return;
                 }
+                let on = ctl == hero::HeroCtl::MarkWatched;
+                self.opening.press_watched(on);
+                self.write_state(
+                    if on { crate::viewstate::Write::Watched } else { crate::viewstate::Write::Unwatched },
+                    fx,
+                );
             }
+        }
+    }
+
+    /// Write the item's state, asking for its record again once the server has answered.
+    fn write_state<H: ContentLike>(&self, write: crate::viewstate::Write, fx: &mut Effects<'_, H>) {
+        fx.push(Fx::App(AppFx::Store(
+            StoreId::ViewState,
+            StoreCmd::ViewState(ViewStateCmd::Request {
+                sid: self.sid,
+                rk: self.rk.clone(),
+                write,
+                detail: Some(crate::stores::viewstate::DetailRefresh {
+                    sid: self.sid,
+                    rk: self.rk.clone(),
+                    keep: None,
+                }),
+            }),
+        )));
+    }
+
+    /// Do the press that was waiting for the item. A fetch that failed forgets it: a retry minutes
+    /// later must not start playing by itself.
+    fn land_press<H: ContentLike + crate::screens::registry::MetadataLike>(
+        &mut self,
+        fx: &mut Effects<'_, H>,
+        cx: &Cx<'_, H>,
+        meta: crate::metadata::MetadataView<'_>,
+    ) {
+        if self.detail(meta).is_none() {
+            if meta.detail_request_status(self.sid, &self.rk) == Some(false) {
+                self.press_on_land = None;
+            }
+            return;
+        }
+        let Some(ctl) = self.press_on_land.take() else { return };
+        if hero::index_of(self.hero_set(meta), ctl).is_some() {
+            self.activate_hero(ctl, cx, fx, meta);
         }
     }
 

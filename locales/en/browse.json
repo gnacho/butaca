@@ -1799,6 +1799,10 @@
     "value": "Jellyfin can neither direct-play nor transcode this item for this TV",
     "description": "Playback verdict when the server offers no playable shape: browse.jellyfin.verdict_unplayable"
   },
+  "browse.jellyfin.verdict_video_transcoding_off": {
+    "value": "Your Jellyfin user isn't allowed to convert video. An administrator can change this in Dashboard > Users.",
+    "description": "Failure read-out note when the TV cannot decode the video and the Jellyfin user may not have it transcoded. Dashboard and Users are Jellyfin's own menu names."
+  },
   "browse.kind.collections": {
     "value": "Collections",
     "description": "browse kind collections"
@@ -1862,6 +1866,10 @@
   "browse.library.all_genres": {
     "value": "All Genres",
     "description": "browse library all_genres"
+  },
+  "browse.library.back_to_genres": {
+    "value": "Back (all genres)",
+    "description": "Link at the top of a genre's item page that goes back to the full list of genres"
   },
   "browse.library.check_shares": {
     "value": "Check for new shares",

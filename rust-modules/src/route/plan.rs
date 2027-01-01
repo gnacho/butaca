@@ -478,6 +478,8 @@ pub(crate) enum PlayVerdict {
     Server(String),
     /// Direct Play is Disabled, and this stream can only be played as the original.
     DirectPlayDisabled,
+    /// The TV cannot play this video and the Jellyfin user may not have it converted (#775).
+    VideoTranscodingOff,
     /// Force Direct Play is on, and this is why the original cannot play.
     Forced(ForcedFailure),
 }
@@ -497,6 +499,7 @@ impl PlayVerdict {
         match self {
             Self::Server(sentence) => sentence,
             Self::DirectPlayDisabled => msg::widgets_verdict_direct_play_disabled(),
+            Self::VideoTranscodingOff => msg::browse_jellyfin_verdict_video_transcoding_off(),
             Self::Forced(why) => match why {
                 ForcedFailure::Video => msg::widgets_verdict_forced_video(),
                 ForcedFailure::AudioNeedsConversion => msg::widgets_verdict_forced_audio_conversion(),
@@ -1820,6 +1823,10 @@ fn build_stream_jellyfin(
         }
         return plan;
     }
+    if let Some(refused) = video_conversion_refusal(c, &vcodec, video_dp) {
+        plan.verdict = Some(refused);
+        return plan;
+    }
     // ---- transcode: ask the server to decide with this set's profile -------------------------
     let msid = media_source_id_for(rk, &part);
     // the client fills UserId itself — it owns the token state
@@ -1894,6 +1901,18 @@ fn build_stream_jellyfin(
         }
     }
     plan
+}
+
+/// Jellyfin never refuses a user who may not have video converted: it copies the original into the
+/// stream, which this TV has just been found unable to play (#775). Asked only for such a video, so
+/// any other play costs no request. An unnamed codec is left to the server.
+fn video_conversion_refusal(
+    c: &crate::jellyfin::client::JfClient,
+    vcodec: &str,
+    video_dp: bool,
+) -> Option<PlayVerdict> {
+    (!video_dp && !vcodec.is_empty() && !c.may_transcode_video())
+        .then_some(PlayVerdict::VideoTranscodingOff)
 }
 
 pub(super) fn part_is_streamable(part_key: &str) -> bool {
@@ -1973,3 +1992,7 @@ mod media_source_id_tests;
 #[cfg(test)]
 #[path = "plan_version_tests.rs"]
 mod version_tests;
+
+#[cfg(test)]
+#[path = "plan_transcode_permission_tests.rs"]
+mod transcode_permission_tests;

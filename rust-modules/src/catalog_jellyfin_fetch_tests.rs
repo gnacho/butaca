@@ -50,7 +50,7 @@ fn next_up_leads_the_shelves_and_a_failed_nextup_kills_nothing() {
 }
 
 #[test]
-fn a_failed_nextup_skips_the_shelf_not_the_source() {
+fn a_failed_nextup_fails_the_shelf_not_the_source() {
     let _guard = crate::testlock::serial();
     // Auth, Resume (empty), NextUp (HTTP 500), Views (one movies view), Latest (one movie).
     let server = MockServer::start(vec![
@@ -65,6 +65,50 @@ fn a_failed_nextup_skips_the_shelf_not_the_source() {
     crate::jellyfin::uninstall();
     server.finish();
 
-    assert_eq!(build.shelves.len(), 1, "only the Latest shelf survives");
-    assert!(build.shelves[0].hub_id.starts_with("jf.latest."));
+    let mut src = Src::new(ServerId::from_raw(0), String::new());
+    landed_ok(&mut src, build);
+    let shelves = &src.last.as_ref().unwrap().shelves;
+    assert_eq!(shelves.len(), 1, "with nothing to keep, only the Latest shelf is there");
+    assert!(shelves[0].hub_id.starts_with("jf.latest."));
+}
+
+/// One Home fetch against a server that answers Next Up, then one library's Latest, as told.
+fn fetch(next_up: (i32, String), latest: (i32, String)) -> SourceBuild {
+    let server = MockServer::start(vec![
+        (200, AUTH_OK.into()),
+        (200, r#"{"Items":[],"TotalRecordCount":0}"#.into()),
+        next_up,
+        (200, r#"{"Items":[{"Id":"v1","Name":"Movies","CollectionType":"movies"}]}"#.into()),
+        latest,
+    ]);
+    let c = installed_client(server.port);
+    let build = fetch_source_jellyfin(c, ServerId::from_raw(0)).expect("Resume answered");
+    crate::jellyfin::uninstall();
+    server.finish();
+    build
+}
+
+#[test]
+fn a_row_whose_request_failed_keeps_what_it_last_had_and_an_empty_answer_removes_it() {
+    let _guard = crate::testlock::serial();
+    let one = |item: &str| (200, format!(r#"{{"Items":[{item}],"TotalRecordCount":1}}"#));
+    let none = || (200, r#"{"Items":[],"TotalRecordCount":0}"#.to_string());
+    let failed = || (500, "{}".to_string());
+    let mut src = Src::new(ServerId::from_raw(0), String::new());
+    let rows = |src: &Src| -> Vec<(String, String)> {
+        src.last.as_ref().unwrap().shelves.iter()
+            .map(|s| (s.hub_id.clone(), s.items[0].rk.clone())).collect()
+    };
+    let both = vec![("jf.nextup".into(), "ep9".into()), ("jf.latest.v1".into(), "m1".into())];
+
+    landed_ok(&mut src, fetch(one(EPISODE), one(MOVIE)));
+    assert_eq!(rows(&src), both);
+    landed_ok(&mut src, fetch(failed(), one(MOVIE)));
+    assert_eq!(rows(&src), both, "Next Up keeps its row, and its place in front");
+    landed_ok(&mut src, fetch(one(EPISODE), failed()));
+    assert_eq!(rows(&src), both, "so does a library's Recently Added");
+    landed_ok(&mut src, fetch(failed(), failed()));
+    assert_eq!(rows(&src), both, "and a kept row can be kept again");
+    landed_ok(&mut src, fetch(none(), one(MOVIE)));
+    assert_eq!(rows(&src), both[1..], "a server that answered with nothing removes the row");
 }

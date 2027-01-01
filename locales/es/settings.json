@@ -119,7 +119,7 @@
  "settings.playback.subtitle_position_top": "Borde superior",
  "settings.playback.subtitle_background": "Fondo de los subtítulos",
  "settings.playback.subtitle_background_off": "Sin fondo",
- "settings.playback.subtitle_background_half": "Recuadro claro",
+ "settings.playback.subtitle_background_half": "Recuadro translúcido",
  "settings.playback.subtitle_background_solid": "Recuadro sólido",
  "settings.audio.language": "Idioma de audio preferido",
  "settings.audio.subtitles": "Subtítulos",

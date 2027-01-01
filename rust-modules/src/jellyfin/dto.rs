@@ -34,6 +34,20 @@ pub(crate) struct AuthUser {
     pub(crate) name: String,
 }
 
+/// The one permission playback reads off `GET /Users/Me`. Absent counts as allowed, the server's
+/// own default.
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct UserPermissions {
+    #[serde(rename = "Policy", default)]
+    pub(crate) policy: UserPolicy,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct UserPolicy {
+    #[serde(rename = "EnableVideoPlaybackTranscoding")]
+    pub(crate) video_transcoding: Option<bool>,
+}
+
 /// `POST /QuickConnect/Initiate` / `GET /QuickConnect/Connect` — one Quick Connect request's
 /// state. Only what the flow reads is declared: the `Secret` (the poll/authenticate credential),
 /// the `Code` the viewer types on another device, and the `Authenticated` flag the poll waits on.
@@ -364,6 +378,9 @@ pub(crate) struct ChapterDto {    #[serde(rename = "Name")]
     /// 100-ns ticks — the module doc's units rule applies (`/ 10_000` for the seek target).
     #[serde(rename = "StartPositionTicks")]
     pub(crate) start_position_ticks: i64,
+    /// Set only when the server extracted a still for this chapter.
+    #[serde(rename = "ImageTag", default)]
+    pub(crate) image_tag: Option<String>,
 }
 
 /// A named thing an item points at: a genre or a studio. The id is what its link opens, and it
@@ -574,10 +591,13 @@ pub(crate) struct MediaStreamDto {
     pub(crate) index: Option<i32>,
     #[serde(rename = "Language")]
     pub(crate) language: Option<String>,
-    /// The server's own display name for the track ("English - AAC - Stereo - Default") — used
-    /// as the track TITLE; the language column keeps the ISO code.
-    #[serde(rename = "DisplayTitle")]
-    pub(crate) display_title: Option<String>,
+    /// The track's own title, as the file spells it. Not `DisplayTitle`, which the server composes
+    /// from this one, the language, the codec and "Default".
+    #[serde(rename = "Title")]
+    pub(crate) title: Option<String>,
+    /// Is this the language the title was made in? Servers before 12 do not say.
+    #[serde(rename = "IsOriginal")]
+    pub(crate) is_original: Option<bool>,
     #[serde(rename = "Channels")]
     pub(crate) channels: Option<i32>,
     #[serde(rename = "ChannelLayout")]

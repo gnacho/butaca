@@ -208,6 +208,21 @@ impl CollectionRef {
         }
     }
 
+    /// One genre, studio or tag: a listing opened FROM a page, where the others are tabs.
+    pub(crate) fn is_drilled(&self) -> bool {
+        matches!(self.listing(), Some(Listing::Genre(..) | Listing::Studio(..) | Listing::Tag(..)))
+    }
+
+    /// Whether the page's rows are in title order, which is what an A-Z rail can jump through. The
+    /// upcoming and episode lists are in date order.
+    pub(crate) fn by_title(&self) -> bool {
+        self.is_listing() && !matches!(self.listing(), None | Some(Listing::View(LibView::Upcoming | LibView::Episodes, _)))
+    }
+
+    pub(crate) fn is_suggestions(&self) -> bool {
+        matches!(self.listing(), Some(Listing::View(LibView::Suggestions, _)))
+    }
+
     /// A link that knows the collection's item id (a library tile, a box set card).
     pub(crate) fn by_rk(sid: ServerId, rk: &str, sec: i64, name: &str) -> Self {
         Self { sid, rk: rk.to_owned(), sec, tag: 0, name: name.to_owned() }
@@ -326,16 +341,26 @@ pub(crate) struct CollectionView<'a> { current: Option<&'a Collection> }
 
 impl<'a> CollectionView<'a> {
     pub(crate) fn current(self) -> Option<&'a Collection> { self.current }
+
+    /// This page's card for `(sid, rk)`, among its members and its shelves.
+    pub(crate) fn find(self, sid: ServerId, rk: &str) -> Option<&'a CatalogMovie> {
+        let c = self.current?;
+        let shelves = c.shelves.iter().flatten().flat_map(|s| &s.items);
+        crate::catalog::find_card(c.items.iter().chain(shelves), sid, rk)
+    }
 }
 
 pub(crate) struct CollectionState {
     current: Option<Collection>,
+    /// The Géneros shelves while one of their genres is open. They cost one request per genre, so
+    /// coming back takes them from here and lands on the row it left (issue #778).
+    parked: Option<Collection>,
     generation: u32,
     retry_cd: u32,
 }
 
 impl Default for CollectionState {
-    fn default() -> Self { Self { current: None, generation: 0, retry_cd: 0 } }
+    fn default() -> Self { Self { current: None, parked: None, generation: 0, retry_cd: 0 } }
 }
 
 impl CollectionState {
@@ -362,22 +387,29 @@ impl CollectionState {
                     return current.want != old || retry;
                 }
                 self.supersede(adapter);
-                self.current = Some(Collection::loading(target.id, target.want.max(PAGE_SIZE)));
+                let parked = self.parked.take_if(|c| c.id.same_collection(&target.id));
+                if let Some(shelves) = self.current.take().filter(|c| c.shelves.is_some()) {
+                    self.parked = Some(shelves);
+                }
+                self.current = Some(parked.unwrap_or_else(||
+                    Collection::loading(target.id, target.want.max(PAGE_SIZE))));
                 true
             }
             CollectionCmd::Close | CollectionCmd::Reset => {
+                if matches!(cmd, CollectionCmd::Reset) { self.parked = None; }
                 self.supersede(adapter);
                 self.current.take().is_some()
             }
             // The item menu's Mark watched/unwatched reaches every store that can be drawing the
             // item (`viewstate`'s fan-out); a member's disc must flip on this page too, not one
             // refetch later.
-            CollectionCmd::SetWatchedLocal { sid, rk, on } => {
-                let Some(c) = self.current.as_mut() else { return false };
+            CollectionCmd::EditLocal { sid, rk, edit } => {
                 let mut hit = false;
-                for item in c.items.iter_mut()
+                for item in self.current.iter_mut().chain(self.parked.iter_mut())
+                    .flat_map(|c| c.items.iter_mut()
+                        .chain(c.shelves.iter_mut().flatten().flat_map(|s| s.items.iter_mut())))
                     .filter(|item| crate::registry::same_item((item.sid, &item.rk), (sid, &rk))) {
-                    crate::catalog::set_watched(item, on);
+                    edit.apply(item);
                     hit = true;
                 }
                 hit
@@ -472,6 +504,12 @@ impl CollectionState {
                 // A page of zero rows ends the listing whatever `totalSize` claimed, or a server
                 // that over-reports would be asked for the same empty offset forever.
                 c.more = got > 0 && c.offset < c.total;
+                // The server draws suggestions in a new random order on every read, so a second page
+                // repeats the first. The page is one draw, in title order for its A-Z rail.
+                if c.id.is_suggestions() {
+                    c.items.sort_by_cached_key(|m| crate::ui::letter_rail::sort_key(&m.title));
+                    c.more = false;
+                }
                 c.status = if !c.items.is_empty() { CollectionStatus::Ready }
                     else if c.more { CollectionStatus::Loading }
                     else { CollectionStatus::Empty };
@@ -743,6 +781,23 @@ mod tests {
     /// **The Géneros listing is one job that builds every shelf** (#545): opening the Genres view
     /// asks for `Job::GenreShelves` instead of a grid page, and the landing fills `shelves` and
     /// turns the page Ready.
+    /// Suggestions are one random draw: the page shows it in title order and asks for no second one.
+    #[test]
+    fn suggestions_are_one_page_in_title_order() {
+        let adapter = Arc::new(CollectionAdapter::default());
+        let mut state = CollectionState::default();
+        let id = CollectionRef::view(ServerId::UNSET, crate::browse::SecKind::Movie, LibView::Suggestions);
+        state.run(&adapter, CollectionCmd::Open { target: CollectionTarget { id, want: 2 * PAGE_SIZE } });
+        let items = ["Zodiac", "The Matrix", "Alien"]
+            .map(|t| CatalogMovie { rk: t.into(), title: t.into(), ..Default::default() }).to_vec();
+        adapter.fetch.claim();
+        adapter.land(state.generation(), Landing::Page { start: 0, got: 3, items, total: 900 });
+        assert!(state.take_landing_for_test(&adapter));
+        let titles: Vec<_> = state.view().current().unwrap().items.iter().map(|m| m.title.as_str()).collect();
+        assert_eq!(titles, ["Alien", "The Matrix", "Zodiac"]);
+        assert!(state.job().is_none());
+    }
+
     #[test]
     fn the_genres_listing_asks_for_shelves_and_lands_them_ready() {
         let adapter = Arc::new(CollectionAdapter::default());
@@ -766,6 +821,15 @@ mod tests {
         assert_eq!(c.shelves.as_ref().map(|s| s.len()), Some(2));
         assert_eq!(c.shelves.as_ref().unwrap()[0].name, "Acción");
         assert!(state.job().is_none(), "shelves are fetched once, not paged");
+        // Opening one genre parks them, and coming back needs no request.
+        let genre = CollectionRef::tagged(ServerId::UNSET, "genre", "g1", crate::browse::SecKind::Movie, "Acción");
+        let back = CollectionRef::view(ServerId::UNSET, crate::browse::SecKind::Movie, LibView::Genres);
+        state.run(&adapter, CollectionCmd::Open { target: CollectionTarget { id: genre, want: PAGE_SIZE } });
+        assert!(state.view().current().unwrap().shelves.is_none());
+        state.run(&adapter, CollectionCmd::Close);
+        state.run(&adapter, CollectionCmd::Open { target: CollectionTarget { id: back, want: PAGE_SIZE } });
+        assert_eq!(state.view().current().unwrap().shelves.as_ref().map(|s| s.len()), Some(2));
+        assert!(state.job().is_none());
     }
 
     #[test]
@@ -857,10 +921,10 @@ mod tests {
         state.run(&adapter, CollectionCmd::Open { target: set_target("50001", "Set") });
         state.install_for_test(vec![CatalogMovie { rk: "a".into(), unwatched: true, ..Default::default() }],
             CollectionStatus::Ready);
-        assert!(!state.run(&adapter, CollectionCmd::SetWatchedLocal { sid: ServerId::UNSET,
-            rk: "b".into(), on: true }), "an item not on the page changes nothing");
-        assert!(state.run(&adapter, CollectionCmd::SetWatchedLocal { sid: ServerId::UNSET,
-            rk: "a".into(), on: true }));
+        assert!(!state.run(&adapter, CollectionCmd::EditLocal { sid: ServerId::UNSET,
+            rk: "b".into(), edit: crate::catalog::LocalEdit::Watched(true) }), "an item not on the page changes nothing");
+        assert!(state.run(&adapter, CollectionCmd::EditLocal { sid: ServerId::UNSET,
+            rk: "a".into(), edit: crate::catalog::LocalEdit::Watched(true) }));
         let item = &state.view().current().unwrap().items[0];
         assert!(item.watched && !item.unwatched);
     }

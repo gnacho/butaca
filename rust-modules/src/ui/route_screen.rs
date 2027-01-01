@@ -1061,15 +1061,15 @@ impl RouteLayout {
     fn draw_crumb(self, p: Painter, top: f32, back_to: &str, measure: &dyn Measure, focused: bool) {
         let h = CRUMB_BAND;
         let cy = top + h * 0.5;
-        let ink = if focused { theme::TEXT_PRIMARY } else { theme::TEXT_SECONDARY };
+        let ink = if focused { theme::focus_ink() } else { theme::TEXT_SECONDARY };
         if focused {
             // The capsule stops at the narrative's left edge, i.e. on the safe margin: an inflated
             // one would put its own edge inside the overscan exclusion zone, which is the defect
             // `CHIP_FRAME` records for the profile chip. The chevron's bearing supplies the lead.
             let w = (self.crumb_rect(back_to, measure).w + theme::space::XS).min(self.narrative.w);
             let r = Rect::new(self.narrative.x, top, w, h);
-            p.rrect(r, h * 0.5, h * 0.5, theme::FOCUS_PLATE);
-            p.rring(r, h * 0.5, theme::FOCUS_RIM_W, theme::FOCUS_RIM);
+            p.rrect(r, h * 0.5, h * 0.5, theme::focus_plate());
+            p.rring(r, h * 0.5, theme::FOCUS_RIM_W, theme::focus_rim());
         }
         icons::draw(
             p,
@@ -1326,7 +1326,7 @@ mod tests {
         }
         let measure = QuestionMeasure;
         let layout = RouteLayout::screen();
-        for preference in [crate::i18n::Preference::En, crate::i18n::Preference::Es, crate::i18n::Preference::Be] {
+        for &preference in crate::i18n::Preference::ALL {
             let locale = crate::i18n::LocaleContext::resolve(preference, None, None, None, None);
             for question in [crate::i18n::msg::settings_consent_crash_title_in(&locale),
                 crate::i18n::msg::settings_consent_product_title_in(&locale)] {

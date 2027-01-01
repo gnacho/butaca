@@ -232,7 +232,7 @@ impl TimingCapsule {
         self.offset_ms >= self.hi
     }
 
-    /// Paint the capsule, its bottom edge fixed at `bottom_y` (`player_hud::CAPSULE_BOTTOM_Y`) —
+    /// Paint the capsule, its bottom edge fixed at `bottom_y` (`player_hud::capsule_bottom_y`) —
     /// never the live caption's own baseline, which would make the capsule jump as a cue's line
     /// count changes. `appear` is the container's own appear fraction (`DrawFrame::page_alpha`),
     /// the same value every other player panel fades on.
@@ -403,8 +403,8 @@ mod tests {
         use crate::i18n::{LocaleContext, Preference};
         use crate::ui::machine::Measure;
         let mut out = Vec::new();
-        for (language, region) in [(Preference::En, "en-US"), (Preference::Es, "es-ES"), (Preference::Be, "be-BY")] {
-            let locale = LocaleContext::resolve(language, None, Some(region), None, None);
+        for &language in Preference::ALL {
+            let locale = LocaleContext::resolve(language, None, None, None, None);
             for ms in [-30_000, 30_000, 0] {
                 let t = text_in(ms, &locale);
                 let w = ShippedMeasure.width_str(&t, theme::size::TITLE, true);

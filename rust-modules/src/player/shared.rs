@@ -629,6 +629,9 @@ pub(crate) struct Shared {
     /// is the answer, and a loop here would be a picture that never settles. Per session, like the
     /// codec correction above, and for the same reason: the recovery IS a reload.
     pub seek_landing_spent: AtomicBool,
+    /// The viewer said this item is finished (next episode from its card, or the final credits
+    /// skipped), so the closing report carries the end and the server marks it played (issue #705).
+    pub viewer_finished: AtomicBool,
     /// issue #74 D.1.4: set alongside `load_failed` ONLY by the two `NATIVE_LOAD_BUDGET` expiry
     /// arms in `pump.rs` — never by a synchronous Load refusal (`sf_load` returning 0) or a
     /// `type=18` pipeline refusal, both of which set `load_failed` alone. This is what lets
@@ -978,6 +981,7 @@ impl Shared {
             refusal_axis: AtomicU8::new(0),
             correction_spent: AtomicBool::new(false),
             seek_landing_spent: AtomicBool::new(false),
+            viewer_finished: AtomicBool::new(false),
             load_timed_out: AtomicBool::new(false),
             native_load_deferred_logged_epoch: AtomicU32::new(0),
             native_load_elapsed_ms: AtomicU64::new(0),
@@ -1567,6 +1571,7 @@ impl Shared {
         self.seek_target_ns.store(-1, Ordering::Relaxed);
         self.seeking.store(false, Ordering::Relaxed);
         self.seek_display_ns.store(-1, Ordering::Relaxed);
+        self.viewer_finished.store(false, Ordering::Relaxed);
         // NB: desired_audio_idx is NOT reset here — it persists across seeks/reloads so a
         // native audio-track choice survives seeking. It is reset on a new item (route).
         self.pb_state

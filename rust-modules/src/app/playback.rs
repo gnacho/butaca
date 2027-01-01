@@ -124,6 +124,12 @@ pub(crate) fn apply_more_action(ps: &mut crate::route::PlaybackSession, pa: &mut
         }
         // Lab builds only. Nothing about playback changes: the snapshot is taken and the toast
         // reports, over whatever the player is doing.
+        crate::ui::more_menu::Action::SetSleep(choice) => {
+            log(&format!("sleep timer: set to {choice:?}"));
+            ps.sleep = crate::route::SleepTimer::start(choice, clock::uptime_ms());
+        }
+        // The panel opens its own ([`PlayerOverlayScreen`]'s `activate`); nothing reaches here.
+        crate::ui::more_menu::Action::OpenSleep => {}
         crate::ui::more_menu::Action::SendDiagnostics => crate::lab::request_upload("menu", ps),
         crate::ui::more_menu::Action::None => {}
     }
@@ -719,6 +725,7 @@ pub(crate) fn exit_player(
     refresh_hubs_at: &mut u32,
     pages: &mut crate::ui::dispatch::Dispatcher<super::bridge::AppHost>,
 ) {
+    ps.sleep = crate::route::SleepTimer::OFF;
     crate::route::cancel_play(ps); // BACK during a load: supersede, drop the landing
     close_player_overlays(pages);
     crate::player::stop_bufferfeed(ps, pa);
@@ -742,7 +749,7 @@ pub(crate) fn exit_player(
 
 /// The episode is OVER — drained to EOS, or the user skipped a `final` credits marker.
 /// Starts the queued episode when the show has one and the user lets it start by itself
-/// (`Countdown::continues_at_end`), else leaves the player exactly as `exit_player` would.
+/// (`Countdown::continues_at_end`, `route::goes_on_by_itself`), else leaves the player exactly as `exit_player` would.
 ///
 /// Returns whether playback was handed off to Up Next (`true`) or the player was left (`false`).
 /// `exit_player`'s `PopTo` only PARKS the navigation (`Dispatcher::request`, applied at the next
@@ -756,7 +763,7 @@ pub(crate) fn finish_playback(
     pages: &mut crate::ui::dispatch::Dispatcher<super::bridge::AppHost>,
     bridge: &mut super::bridge::Bridge,
 ) -> bool {
-    let auto = crate::route::up_next_auto_advances();
+    let auto = crate::route::goes_on_by_itself(ps);
     let goes_on = super::bridge::player(pages).is_some_and(|p| p.up_next.continues_at_end(auto));
     if goes_on && play_up_next(ps, pa, HUD_LINGER_MS, pages, bridge) {
         return true;
@@ -792,6 +799,7 @@ pub(crate) fn activate_ctrl_row(
         // being caught out.
         ControlSlot::UpNext(_) => {
             if btn == crate::ui::up_next::BTN_NEXT {
+                crate::player::mark_viewer_finished();
                 play_up_next(ps, pa, HUD_LINGER_MS, pages, bridge)
             } else {
                 if let Some(player) = super::bridge::player_mut(pages) {
@@ -813,6 +821,7 @@ pub(crate) fn activate_ctrl_row(
                 }
                 // a `final` credits segment: skipping it IS finishing the item
                 SkipAction::Finish => {
+                    crate::player::mark_viewer_finished();
                     let _ = finish_playback(ps, pa, refresh_hubs_at, pages, bridge);
                     true
                 }
@@ -1059,19 +1068,19 @@ pub(crate) unsafe fn activate_player_row(
             pages,
             bridge,
         );
-    } else if let crate::ui::player_hud::ControlSlot::Discs { next } = ctrl {
+    } else if let crate::ui::player_hud::ControlSlot::Discs { next, chapters } = ctrl {
         // Which disc this is, from the row's OWN table (`disc_action`), not from an index written
         // again here: the row is six discs wide now, one of them conditional, and two copies of
         // that order is how OK on "Stop" ends up opening the subtitle menu.
         use crate::ui::player_hud::DiscAction;
-        match crate::ui::player_hud::disc_action(btn, next) {
+        match crate::ui::player_hud::disc_action(btn, next, chapters) {
             // The two seek discs are a ten-second hop each, clamped to what the pipeline can
             // prime: `scrub_clamp_target` is the scrubber's own rule (never before zero, never
             // inside the last three seconds), reused so the discs and the bar cannot disagree
             // about where an item ends.
             Some(DiscAction::SeekBack) | Some(DiscAction::SeekForward) => {
                 let delta = if matches!(
-                    crate::ui::player_hud::disc_action(btn, next),
+                    crate::ui::player_hud::disc_action(btn, next, chapters),
                     Some(DiscAction::SeekBack)
                 ) {
                     -crate::ui::player_hud::SEEK_NUDGE_NS
@@ -1090,7 +1099,7 @@ pub(crate) unsafe fn activate_player_row(
             // seeking to zero.
             Some(DiscAction::PrevChapter) | Some(DiscAction::NextChapter) => {
                 let forward = matches!(
-                    crate::ui::player_hud::disc_action(btn, next),
+                    crate::ui::player_hud::disc_action(btn, next, chapters),
                     Some(DiscAction::NextChapter)
                 );
                 if let Some(ns) = crate::ui::player_hud::chapter_target(

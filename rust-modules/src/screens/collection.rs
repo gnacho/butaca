@@ -11,6 +11,7 @@ use crate::stores::collection::CollectionCmd;
 use crate::ui::card_row::{self, TileLabel};
 use crate::ui::consts::*;
 use crate::ui::label::{Label, VAlign};
+use crate::ui::letter_rail::{self, Jump, LetterRail};
 use crate::ui::machine::{Canon, Cx, Edge, Effects, EntryId, GroupId, Handled, InputEvent,
     InputKind, Key, Leave, LogicalState, Machine, Tick};
 use crate::ui::present::{PresentEvent, Provenance};
@@ -71,10 +72,12 @@ const FAV_GRID_TOP: f32 = 273.0;
 const STATUS_FRAME: Rect = Rect { x: MARGIN_X, y: 460.0, w: SCR_W - 2.0 * MARGIN_X, h: 475.0 };
 /// The same region on the favourites page, where its higher grid would be.
 const FAV_STATUS_FRAME: Rect = Rect { x: MARGIN_X, y: FAV_GRID_TOP - 60.0, w: SCR_W - 2.0 * MARGIN_X, h: 475.0 };
+/// The A-Z rail hangs where the Library grid's does, so it stays put from one tab to the next.
+const RAIL_TOP: f32 = crate::ui::consts::GRID_TOP_Y;
 const LOAD_AHEAD: usize = crate::ui::poster_grid::COLS * 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Located { Header, Retry, Card(usize) }
+enum Located { Header, Retry, Letter(usize), Card(usize) }
 
 fn summary_view<'a>(summary: &'a str, measure: &'a dyn crate::ui::machine::Measure) -> TextView<'a> {
     TextView::new(summary, theme::size::BODY, theme::TEXT_READING)
@@ -124,6 +127,9 @@ fn head_alpha(scroll: f32, grid_top: f32) -> f32 {
 /// The header's meta line — "Collection · N items", or the kind alone ([`meta_key`]). A listing
 /// (favorites, a genre, a studio) is not a collection, so it says only how many items it has.
 fn meta_line(collection: &Collection) -> CString {
+    // Inside one genre, studio or tag the heading's name says it all (owner, 2027-01-01).
+    // Suggestions are one random draw, whose size says nothing.
+    if collection.id.is_drilled() || collection.id.is_suggestions() { return CString::default(); }
     if collection.id.is_listing() {
         return match meta_key(collection) {
             (_, true) => CString::default(),
@@ -204,6 +210,14 @@ pub(crate) struct CollectionScreen {
     /// motion (`ui::poster_grid::GridBands`), so a focused member's caption opens room under its
     /// row rather than drawing over the posters below. Presentation, not logical state.
     bands: crate::ui::poster_grid::GridBands,
+    /// The A-Z rail of a listing in title order, read by [`Self::sync`].
+    rail: LetterRail,
+    /// The member the page stands on: the focused one, or the one the last letter led to.
+    stand: usize,
+    /// A letter was chosen, so its row holds the top of the page while the rail has focus.
+    lettered: bool,
+    /// A letter whose titles are still on their way.
+    awaited: Option<usize>,
 }
 
 impl LogicalState for CollectionScreen {
@@ -229,7 +243,8 @@ impl CollectionScreen {
             elems: Vec::new(), labels: Vec::new(), meta: ((0, true), CString::default()), return_pending: false, teardown_closed: false,
             scroll: Spring::default(), scroll_target: 0.0, ground: PageGround::new(),
             ground_seeded: false, summary_more: false, links_c: Vec::new(), synced: None,
-            bands: crate::ui::poster_grid::GridBands::new() }
+            bands: crate::ui::poster_grid::GridBands::new(),
+            rail: LetterRail::default(), stand: 0, lettered: false, awaited: None }
     }
 
     fn target(&self, want: usize) -> CollectionTarget {
@@ -250,6 +265,12 @@ impl CollectionScreen {
         }
         if !self.id.is_listing() { return Handled::No; }
         let library = self.id.library_view();
+        // One genre, studio or tag is a page the viewer opened from another one, so the bar's arrow
+        // returns there (issue #778). A library tab was opened from Home.
+        if elem == crate::ui::dispatch::LIBRARY_BACK_KEY && self.id.is_drilled() {
+            fx.push(crate::ui::machine::Fx::App(AppFx::Content(ContentReq::Back)));
+            return Handled::Yes;
+        }
         let req = match elem.checked_sub(crate::ui::dispatch::STRIP_BASE) {
             _ if elem == crate::ui::dispatch::LIBRARY_BACK_KEY => {
                 library.map(|(kind, _)| LibraryReq::BackToHome { kind })
@@ -285,6 +306,7 @@ impl CollectionScreen {
             collection.items.iter().map(|item| (item.sid, item.rk.as_str())), "collection");
         self.labels = collection.items.iter().map(member_label).collect();
         self.meta = (meta_key(collection), meta_line(collection));
+        if self.id.by_title() { self.rail.read(collection.items.iter().map(|item| item.title.as_str())); }
         let text_w = self.text_w();
         self.summary_more = !collection.summary.is_empty() && summary_view(&collection.summary, measure).truncates(text_w);
         self.links_c.clear();
@@ -297,6 +319,10 @@ impl CollectionScreen {
             // focus graph: there is no visible strip for these links to reach.
             self.links_c.push(Link { from: STRIP, dir: Dir::Down, to: GRID_GROUP });
             self.links_c.push(Link { from: GRID_GROUP, dir: Dir::Up, to: STRIP });
+        }
+        if self.rail.shown() {
+            self.links_c.push(Link { from: GRID_GROUP, dir: Dir::Right, to: letter_rail::GROUP });
+            self.links_c.push(Link { from: letter_rail::GROUP, dir: Dir::Left, to: GRID_GROUP });
         }
     }
 
@@ -346,7 +372,28 @@ impl CollectionScreen {
             (identity.sid, identity.rk.as_str()), (item.sid, item.rk.as_str())))
     }
 
+    /// A letter of the rail: stand on its first title, asking for more pages while it is past the
+    /// ones loaded.
+    fn follow<H: ContentLike + CollectionLike>(&mut self, collection: &Collection, letter: usize, fx: &mut Effects<'_, H>) {
+        self.awaited = None;
+        match self.rail.jump(letter, collection.more) {
+            Jump::To(index) => {
+                self.stand = index;
+                self.lettered = true;
+                if let Some(elem) = self.elem_at(collection, index) { fx.remember(GRID_GROUP, elem); }
+                self.maybe_page(collection, index, fx);
+            }
+            Jump::Load => {
+                self.awaited = Some(letter);
+                self.request_store(collection.items.len().saturating_add(PAGE_SIZE), fx);
+            }
+            Jump::Nowhere => {}
+        }
+        fx.invalidate(Provenance::Input);
+    }
+
     fn locate(&self, collection: &Collection, elem: u32) -> Option<Located> {
+        if let Some(letter) = self.rail.letter_at(elem) { return Some(Located::Letter(letter)); }
         if elem == HEADER_ELEM && self.summary_more { return Some(Located::Header); }
         if elem == RETRY_ELEM && collection.status == CollectionStatus::Failed { return Some(Located::Retry); }
         self.item_index(collection, elem).map(Located::Card)
@@ -452,10 +499,18 @@ impl CollectionScreen {
         if self.synced != Some((collection.items.len(), collection.summary.len())) {
             self.sync(collection, cx.measure);
         }
+        let on_rail = cx.focus.current.is_some_and(|key| key.entry == self.entry && self.rail.letter_at(key.elem).is_some());
         if let Some(index) = cx.focus.current.filter(|key| key.entry == self.entry)
             .and_then(|key| self.item_index(collection, key.elem)) {
+            (self.stand, self.lettered, self.awaited) = (index, false, None);
             self.scroll_target = crate::ui::poster_grid::snap_row(self.scroll.pos,
                 index / crate::ui::poster_grid::COLS, collection.items.len(), self.grid_top(), CONTENT_TOP);
+        } else if on_rail {
+            // A letter's row goes to the top of the page, and reaching the rail moves nothing.
+            if self.lettered {
+                self.scroll_target = crate::ui::poster_grid::snap_row(f32::INFINITY,
+                    self.stand / crate::ui::poster_grid::COLS, collection.items.len(), self.grid_top(), CONTENT_TOP);
+            }
         } else { self.scroll_target = 0.0; }
         // A focus the reader did not move (a restore, a landing) adopts its band settled; a D-pad
         // move opens it with motion from `FocusMoved`, as the Library grid does.
@@ -467,6 +522,7 @@ impl CollectionScreen {
         }
         let focused = cx.focus.current.filter(|key| key.entry == self.entry)
             .and_then(|key| self.item_index(collection, key.elem))
+            .or(on_rail.then_some(self.stand))
             .and_then(|index| collection.items.get(index));
         let target = PageGround::page_target(focused.or_else(|| collection.items.first()));
         if self.ground_seeded { self.ground.key_target(target, t.dt()); }
@@ -517,7 +573,11 @@ impl CollectionScreen {
 
     /// The page's grid top: the shared geometry, or the compact one the favourites page uses
     /// because its header carries no art and no fetched summary (#318).
-    fn grid_top(&self) -> f32 { if self.id.is_listing() { FAV_GRID_TOP } else { GRID_TOP } }
+    fn grid_top(&self) -> f32 {
+        // Suggestions draw no heading, so their cards start where the Library grid's do.
+        if self.id.is_suggestions() { crate::ui::consts::GRID_TOP_Y }
+        else if self.id.is_listing() { FAV_GRID_TOP } else { GRID_TOP }
+    }
 
     /// The "Items" heading's cap top, under the header the page actually draws.
     fn items_heading_y(&self) -> f32 {
@@ -547,7 +607,7 @@ impl CollectionScreen {
                     theme::CARD_RING_RAD, false, 1.0, 0.0);
             }
         }
-        if collection.status == CollectionStatus::Ready {
+        if collection.status == CollectionStatus::Ready && !self.id.is_suggestions() {
             card_row::draw_heading(p, items_heading(&self.id), order_note(collection),
                 MARGIN_X, self.items_heading_y() + dy, SCR_W - 2.0 * MARGIN_X, measure);
         }
@@ -580,6 +640,22 @@ impl CollectionScreen {
         }
         view.draw(p, Rect::new(text_x, summary_y, text_w, h));
         if self.summary_more { view.draw_more(p, text_x, summary_y, text_w, h, focused && self.header_marked); }
+    }
+
+    /// The member whose photograph grounds the page: drawn at random from the page's OWN
+    /// listing (Sugerencias, Favoritos, Colecciones, a genre or a studio), deterministic — a seed
+    /// over the page's identity, never the clock. `None` before the first page lands or on a
+    /// list with no artwork, leaving the wash alone.
+    fn backdrop_item<'a>(&self, collection: &'a Collection) -> Option<&'a CatalogMovie> {
+        let seed = crate::catalog::page_seed(
+            &[
+                u32::from(self.id.sid.raw()),
+                self.id.sec as u32,
+                self.id.tag as u32,
+            ],
+            &self.id.rk,
+        );
+        crate::catalog::backdrop_pick(collection.items.len(), |i| collection.items.get(i), seed)
     }
 
     /// Card `index`'s persistent label: the one [`Self::sync`] built, or — for a landing the page
@@ -662,6 +738,7 @@ impl<H: ContentLike + CollectionLike> Focusable<H> for CollectionScreen {
                 extent: Rect::new(MARGIN_X, self.grid_top() - self.scroll.pos,
                     SCR_W - 2.0 * MARGIN_X, CARD_H), len: collection.items.len(), elem: ElemKind::Card });
         }
+        if self.rail.shown() { out.push(LetterRail::group_spec(RAIL_TOP)); }
         if self.summary_more {
             out.push(GroupSpec { id: HEADER_GROUP, kind: GroupKind::Free, seat: Seat::First,
                 reachable: AxisMask::VERTICAL, edge: [EdgeRule::Stop, EdgeRule::Geometric, EdgeRule::Stop, EdgeRule::Stop],
@@ -678,12 +755,14 @@ impl<H: ContentLike + CollectionLike> Focusable<H> for CollectionScreen {
     fn group_of(&self, key: &u32, cx: &Cx<'_, H>) -> Option<GroupId> {
         match self.locate(self.collection(cx)?, *key)? {
             Located::Header => Some(HEADER_GROUP), Located::Retry => Some(STATUS_GROUP),
+            Located::Letter(_) => Some(letter_rail::GROUP),
             Located::Card(_) => Some(GRID_GROUP),
         }
     }
 
     fn neighbour(&self, key: crate::ui::machine::FocusKey<u32>, dir: Dir, cx: &Cx<'_, H>) -> Step<u32> {
         let Some(collection) = self.collection(cx) else { return Step::Edge };
+        if let Some(letter) = self.rail.letter_at(key.elem) { return LetterRail::neighbour(self.entry, letter, dir); }
         let Some(index) = self.item_index(collection, key.elem) else { return Step::Edge };
         let next = crate::ui::poster_grid::neighbour(index, collection.items.len(),
             crate::ui::poster_grid::COLS, dir);
@@ -701,6 +780,7 @@ impl<H: ContentLike + CollectionLike> Focusable<H> for CollectionScreen {
                 let rect = Self::status_overlay(Some(collection), cx.tick.ms, cx.measure, self.id.is_listing()).action_frame_measured(cx.measure)?;
                 Some(Placed { rect, rest_rect: rect, clip: Rect::FULL, index: Some(0) })
             }
+            Located::Letter(letter) => Some(LetterRail::place(RAIL_TOP, letter)),
             Located::Card(index) => {
                 let rect = self.cell(index);
                 Some(Placed { rect: rect.scaled(crate::ui::poster_grid::STYLE.focus_scale),
@@ -725,6 +805,9 @@ impl<H: ContentLike + CollectionLike> Focusable<H> for CollectionScreen {
 
     fn seat(&self, group: GroupId, from: Placed, cx: &Cx<'_, H>) -> crate::ui::machine::FocusKey<u32> {
         let Some(collection) = self.collection(cx) else { return crate::ui::machine::FocusKey { entry: self.entry, elem: HEADER_ELEM } };
+        if group == letter_rail::GROUP {
+            return crate::ui::machine::FocusKey { entry: self.entry, elem: LetterRail::elem(self.rail.letter_of(self.stand)) };
+        }
         if group == HEADER_GROUP { return crate::ui::machine::FocusKey { entry: self.entry, elem: HEADER_ELEM }; }
         if group == STATUS_GROUP { return crate::ui::machine::FocusKey { entry: self.entry, elem: RETRY_ELEM }; }
         let col = (0..crate::ui::poster_grid::COLS).min_by(|&a, &b| {
@@ -746,12 +829,18 @@ impl<H: ContentLike + CollectionLike> Machine<H> for CollectionScreen {
             ScreenEvent::Enter(_) | ScreenEvent::Uncover => {
                 self.request_store(self.entry_want(), fx); fx.invalidate(Provenance::Nav); Handled::Yes
             }
-            ScreenEvent::FocusMoved { to, by, .. } => {
+            ScreenEvent::FocusMoved { from, to, by } => {
                 if matches!(by, By::Dir | By::Pointer) { self.return_pending = false; }
                 if let Some(collection) = self.collection(cx) {
                     let row = self.item_index(collection, to.elem).map(|index| index / crate::ui::poster_grid::COLS);
                     self.bands.focus(row, matches!(by, By::Dir | By::Pointer));
                     if let Some(index) = self.item_index(collection, to.elem) { self.maybe_page(collection, index, fx); }
+                    // Reaching the rail from the grid lights the letter of the row it left; a move
+                    // along the rail, or the pointer, chooses one.
+                    if let Some(letter) = self.rail.letter_at(to.elem).filter(|_| *by == By::Pointer
+                        || from.is_some_and(|key| self.rail.letter_at(key.elem).is_some())) {
+                        self.follow(collection, letter, fx);
+                    }
                     if to.elem == HEADER_ELEM && matches!(by, By::Dir | By::Pointer) { self.header_marked = true; }
                 }
                 fx.invalidate(Provenance::Input); Handled::Yes
@@ -764,6 +853,12 @@ impl<H: ContentLike + CollectionLike> Machine<H> for CollectionScreen {
                 && *elem == crate::screens::registry::CHROME_SETTINGS_ELEM => {
                 fx.push(crate::ui::machine::Fx::App(AppFx::Loop(
                     crate::screens::registry::LoopReq::AccountSettings))); Handled::Yes
+            }
+            ScreenEvent::Activate(elem) if self.rail.letter_at(*elem).is_some() => {
+                if let (Some(collection), Some(letter)) = (self.collection(cx), self.rail.letter_at(*elem)) {
+                    self.follow(collection, letter, fx);
+                }
+                Handled::Yes
             }
             ScreenEvent::Activate(elem) if *elem == RETRY_ELEM => {
                 self.request_store(PAGE_SIZE, fx); Handled::Yes
@@ -811,7 +906,10 @@ impl<H: ContentLike + CollectionLike> Machine<H> for CollectionScreen {
                 self.return_pending = false; Handled::No
             }
             ScreenEvent::StoreChanged(ord, _) if *ord == crate::stores::StoreId::Collection.ord() => {
-                if let Some(collection) = self.collection(cx) { self.sync(collection, cx.measure); }
+                if let Some(collection) = self.collection(cx) {
+                    self.sync(collection, cx.measure);
+                    if let Some(letter) = self.awaited { self.follow(collection, letter, fx); }
+                }
                 if self.return_pending {
                     let settled = cx.focus.current.filter(|key| key.entry == self.entry)
                         .is_some_and(|key| self.collection(cx).is_some_and(|c| !self.awaiting_restore(c, key.elem)));
@@ -852,6 +950,13 @@ impl<H: ContentLike + CollectionLike> Screen<H> for CollectionScreen {
         self.ground.draw(p, Rect::FULL);
         let collection = self.collection(f.cx);
         if let Some(collection) = collection {
+            // The page's photograph, over the wash and under the head and grid. Every listing
+            // page gets one — the library's own grid has had one all along, and these are the
+            // same family of pages (owner, 2026-12-29: "sugerencias no tiene foto de fondo…
+            // con favoritos y géneros igual").
+            if let Some(item) = self.backdrop_item(collection) {
+                widgets::page_backdrop(p, item);
+            }
             if Self::shows_head(collection) {
                 self.draw_header(p, collection, f.focus.current.is_some_and(|key| key.entry == self.entry && key.elem == HEADER_ELEM), f.measure);
             }
@@ -861,7 +966,10 @@ impl<H: ContentLike + CollectionLike> Screen<H> for CollectionScreen {
                     rect, rest_rect: rect, clip: Rect::FULL, hover: Hover::Focus,
                     activate: Activate::Direct });
             }
-            if collection.status == CollectionStatus::Ready { self.draw_grid(f, collection); }
+            if collection.status == CollectionStatus::Ready {
+                self.draw_grid(f, collection);
+                self.rail.draw(f, self.entry, RAIL_TOP, self.stand, false);
+            }
             else {
                 let overlay = Self::status_overlay(Some(collection), f.cx.tick.ms, f.measure, self.id.is_listing())
                     .focused(f.focus.current.is_some_and(|key| key.entry == self.entry && key.elem == RETRY_ELEM));
@@ -935,6 +1043,92 @@ mod tests {
             owner: InputOwner::Entry(EntryId(9)) }
     }
 
+    /// Every listing page (Sugerencias, Favoritos, a genre…) takes its backdrop photograph from
+    /// its OWN members, deterministically; a page whose members have no art keeps the wash.
+    #[test]
+    fn a_listing_page_grounds_on_one_of_its_own_members() {
+        let id = CollectionRef::view(crate::registry::ServerId::UNSET,
+            crate::browse::SecKind::Movie, crate::collection::LibView::Suggestions);
+        let mut store = crate::stores::collection::CollectionStore::default();
+        store.run(CollectionCmd::Open { target: CollectionTarget { id: id.clone(), want: PAGE_SIZE } });
+        let pic = |rk: &str| CatalogMovie { rk: rk.into(), title: rk.into(),
+            thumb: format!("/{rk}.jpg"), ..Default::default() };
+        store.install_for_test(vec![item("noart"), pic("a"), pic("b")], CollectionStatus::Ready);
+        let mut screen = CollectionScreen::new(EntryId(9), id);
+        let c = store.view().current().unwrap();
+        screen.sync(c, &FixtureMeasure);
+        let pick = screen.backdrop_item(c).expect("a listing with art has a backdrop");
+        assert!(pick.rk == "a" || pick.rk == "b", "one of the listing's own members: {}", pick.rk);
+        assert_eq!(pick.rk, screen.backdrop_item(c).unwrap().rk, "the pick is deterministic");
+        // A page with no artwork at all keeps the wash.
+        let id2 = CollectionRef::favorites(crate::registry::ServerId::UNSET, "Favoritos");
+        let mut store2 = crate::stores::collection::CollectionStore::default();
+        store2.run(CollectionCmd::Open { target: CollectionTarget { id: id2.clone(), want: PAGE_SIZE } });
+        store2.install_for_test(vec![item("x"), item("y")], CollectionStatus::Ready);
+        let mut screen2 = CollectionScreen::new(EntryId(9), id2);
+        let c2 = store2.view().current().unwrap();
+        screen2.sync(c2, &FixtureMeasure);
+        assert!(screen2.backdrop_item(c2).is_none(), "artless listing: no photo");
+    }
+
+    /// Issue #777: a listing in title order keeps the A-Z rail of the Library grid. The remote
+    /// enters it on the letter of the row it left, and a letter leads to its first title.
+    #[test]
+    fn a_listing_in_title_order_has_a_rail_that_leads_to_each_letter() {
+        let id = CollectionRef::favorites(crate::registry::ServerId::UNSET, "Favoritos");
+        let mut store = crate::stores::collection::CollectionStore::default();
+        store.run(CollectionCmd::Open { target: CollectionTarget { id: id.clone(), want: PAGE_SIZE } });
+        store.install_for_test(["Alien", "Aliens", "Brazil", "The Matrix", "Zodiac"].map(item).to_vec(), CollectionStatus::Ready);
+        let mut screen = CollectionScreen::new(EntryId(9), id);
+        screen.sync(store.view().current().unwrap(), &FixtureMeasure);
+        let key = |elem| crate::ui::machine::FocusKey { entry: EntryId(9), elem };
+        let letter = |c: &str| LetterRail::elem(letter_rail::RAIL_ALPHABET.iter().position(|l| *l == c).unwrap());
+        let context = cx(store.view(), None);
+        let mut links = Vec::new();
+        <CollectionScreen as Screen<CollectionHost>>::links(&screen, &mut links);
+        assert!(links.iter().any(|l| l.from == GRID_GROUP && l.dir == Dir::Right && l.to == letter_rail::GROUP));
+        assert!(links.iter().any(|l| l.from == letter_rail::GROUP && l.dir == Dir::Left && l.to == GRID_GROUP));
+
+        screen.stand = 2;
+        let from = Focusable::<CollectionHost>::place(&screen, &screen.elems[2], &context, At::Drawn).unwrap();
+        assert_eq!(Focusable::<CollectionHost>::seat(&screen, letter_rail::GROUP, from, &context), key(letter("B")));
+        let left = screen.elems[2];
+        step(&mut screen, ScreenEvent::FocusMoved { from: Some(key(left)), to: key(letter("B")), by: By::Dir }, &context);
+        assert_eq!((screen.stand, screen.lettered), (2, false), "entering the rail moves nothing");
+
+        let out = step(&mut screen, ScreenEvent::FocusMoved { from: Some(key(letter("B"))), to: key(letter("C")), by: By::Dir }, &context);
+        assert_eq!(screen.stand, 3, "C is empty, and the next title is The Matrix");
+        assert!(out.iter().any(|e| matches!(e.fx, crate::ui::machine::Fx::Remember { group, elem }
+            if group == GRID_GROUP && elem == screen.elems[3])), "Left returns to that title");
+        step(&mut screen, ScreenEvent::Activate(letter("A")), &context);
+        assert_eq!(screen.stand, 0);
+
+        // A letter past the loaded pages asks for more and is reached when they land.
+        store.edit_for_test(|c| { c.items.truncate(2); c.more = true; });
+        screen.sync(store.view().current().unwrap(), &FixtureMeasure);
+        let out = step(&mut screen, ScreenEvent::Activate(letter("Z")), &cx(store.view(), None));
+        assert!(out.iter().any(|e| matches!(&e.fx, crate::ui::machine::Fx::App(AppFx::Store(_,
+            crate::stores::StoreCmd::Collection(CollectionCmd::Open { target }))) if target.want > 2)));
+        store.edit_for_test(|c| { c.items.push(item("Zodiac")); c.more = false; });
+        step(&mut screen, ScreenEvent::StoreChanged(crate::stores::StoreId::Collection.ord(), Default::default()), &cx(store.view(), None));
+        assert_eq!((screen.stand, screen.awaited), (2, None));
+    }
+
+    /// A list in date order, and a box set in its owner's order, have no letters to jump to.
+    #[test]
+    fn a_list_in_another_order_has_no_rail() {
+        let episodes = CollectionRef::view(crate::registry::ServerId::UNSET,
+            crate::browse::SecKind::Show, crate::collection::LibView::Episodes);
+        for id in [episodes, set()] {
+            let mut store = crate::stores::collection::CollectionStore::default();
+            store.run(CollectionCmd::Open { target: CollectionTarget { id: id.clone(), want: PAGE_SIZE } });
+            store.install_for_test(vec![item("a"), item("b")], CollectionStatus::Ready);
+            let mut screen = CollectionScreen::new(EntryId(9), id);
+            screen.sync(store.view().current().unwrap(), &FixtureMeasure);
+            assert!(!screen.rail.shown());
+        }
+    }
+
     #[test]
     fn an_ordinary_collection_has_a_visible_back_control_but_favorites_does_not() {
         let (mut store, mut screen) = seeded();
@@ -959,6 +1153,31 @@ mod tests {
         crate::gfx::without_frame_clear(|| Screen::<CollectionHost>::draw(&mut screen, &mut frame));
         assert!(!frame.stops().iter().any(|stop| stop.key.elem == crate::screens::registry::HEADER_CRUMB),
             "Favorites is a tab root and keeps its account chip instead");
+    }
+
+    /// Issue #778: inside a genre the bar's arrow goes back to the page it was opened from, while a
+    /// library tab's own arrow still goes Home. The page names the genre and counts nothing.
+    #[test]
+    fn the_bars_arrow_leaves_a_genre_for_the_page_before_it() {
+        let genre = CollectionRef::tagged(crate::registry::ServerId::UNSET, "genre", "g1",
+            crate::browse::SecKind::Movie, "Comedia");
+        let tab = CollectionRef::view(crate::registry::ServerId::UNSET,
+            crate::browse::SecKind::Movie, crate::collection::LibView::Favorites);
+        for (id, drilled) in [(genre, true), (tab, false)] {
+            let mut store = crate::stores::collection::CollectionStore::default();
+            store.run(CollectionCmd::Open { target: CollectionTarget { id: id.clone(), want: PAGE_SIZE } });
+            store.install_for_test(vec![item("a"), item("b")], CollectionStatus::Ready);
+            let mut screen = CollectionScreen::new(EntryId(9), id);
+            screen.sync(store.view().current().unwrap(), &FixtureMeasure);
+            let out = step(&mut screen, ScreenEvent::Activate(crate::ui::dispatch::LIBRARY_BACK_KEY),
+                &cx(store.view(), None));
+            let back = out.iter().any(|e| matches!(e.fx,
+                crate::ui::machine::Fx::App(AppFx::Content(ContentReq::Back))));
+            let home = out.iter().any(|e| matches!(e.fx,
+                crate::ui::machine::Fx::App(AppFx::Library(LibraryReq::BackToHome { .. }))));
+            assert_eq!((back, home), (drilled, !drilled));
+            assert_eq!(meta_line(store.view().current().unwrap()).as_bytes().is_empty(), drilled);
+        }
     }
 
     #[test]
@@ -1005,6 +1224,18 @@ mod tests {
         assert!(out.iter().any(|event| matches!(event.fx,
             crate::ui::machine::Fx::App(AppFx::Library(LibraryReq::Tab(HomeTab::Search))))),
             "a committed press on Favorites' Search pill opens Search too");
+    }
+
+    /// Suggestions carry no count and no heading, and their cards take that room.
+    #[test]
+    fn suggestions_start_at_the_library_grid_top_with_no_count() {
+        let id = CollectionRef::view(crate::registry::ServerId::UNSET,
+            crate::browse::SecKind::Movie, crate::collection::LibView::Suggestions);
+        let mut store = crate::stores::collection::CollectionStore::default();
+        store.run(CollectionCmd::Open { target: CollectionTarget { id: id.clone(), want: PAGE_SIZE } });
+        store.install_for_test(vec![item("a"), item("b")], CollectionStatus::Ready);
+        assert!(meta_line(store.view().current().unwrap()).as_bytes().is_empty());
+        assert_eq!(CollectionScreen::new(EntryId(9), id).cell(0).y, crate::ui::consts::GRID_TOP_Y);
     }
 
     #[test]
@@ -1308,7 +1539,7 @@ mod tests {
         let m = ShippedMeasure;
         let mark_budget = (CARD_W - 2.0 * 16.0) * HEADROOM;
         let mut out = Vec::new();
-        for language in [Preference::En, Preference::Es, Preference::Be] {
+        for &language in Preference::ALL {
             let _guard = language_on_this_thread_for_test(language);
             let season = CatalogMovie { kind: 2, season_index: 99, ..Default::default() };
             let mark = member_label(&season);

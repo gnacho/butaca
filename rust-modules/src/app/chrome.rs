@@ -258,12 +258,13 @@ impl ChromeSnapshot {
     /// own; the `Bridge` methods that call this are the one place both live.
     pub(crate) fn members(&self, selected: i32, focus: Option<FocusKey<u32>>, scroll: f32, out: &mut Vec<StripMember<u32>>) {
         out.clear();
-        out.push(StripMember::new(STRIP_BASE + 4, widgets::CHIP_FRAME));
         widgets::tab_members(&self.widths, &self.keys, selected, self.focus(focus), scroll, out);
         // The bar's right-hand action disc, after the pills and beside the profile chip. The
         // profile chip itself opens the server/profile menu (owner, 2026-12-17: the separate
         // settings disc duplicated it and is removed; settings is a row of that menu).
         out.push(StripMember::new(STRIP_BASE + 3, widgets::SEARCH_DISC_FRAME));
+        // Published in the order it is drawn, which is the order LEFT and RIGHT walk.
+        out.push(StripMember::new(STRIP_BASE + 4, widgets::CHIP_FRAME));
     }
 
     #[cfg(test)]
@@ -356,10 +357,12 @@ mod tests {
         let mut members = Vec::new();
         snapshot.members(0, None, 0.0, &mut members);
         assert_eq!(members.iter().map(|member| member.elem).collect::<Vec<_>>(),
-            vec![STRIP_BASE + 4, STRIP_BASE, STRIP_BASE + 1, STRIP_BASE + 2,
-                STRIP_BASE + 6, STRIP_BASE + 3],
-            "the chip, the pills, then the bar's Search disc");
-        let chip = members[0].target;
+            vec![STRIP_BASE, STRIP_BASE + 1, STRIP_BASE + 2,
+                STRIP_BASE + 6, STRIP_BASE + 3, STRIP_BASE + 4],
+            "the pills, the bar's Search disc, then the chip");
+        assert!(members.windows(2).all(|m| m[0].target.x < m[1].target.x),
+            "LEFT and RIGHT walk the bar in the order it is drawn");
+        let chip = members[5].target;
         assert_eq!((chip.x, chip.y, chip.w, chip.h),
             (widgets::CHIP_FRAME.x, widgets::CHIP_FRAME.y, widgets::CHIP_FRAME.w, widgets::CHIP_FRAME.h),
             "the profile chip is the member the click test reads, at its own frame");

@@ -155,6 +155,23 @@ pub struct CatalogMovie {
     /// A collection's member count (`childCount`) — its tile's caption, "12 items". 0 on every
     /// other kind, where the listing's count fields mean leaves rather than members.
     pub(crate) child_count: i64,
+    /// `UserData.IsFavorite`. No card draws it; the detail page opens with it.
+    /// Optional-and-omitted for the same reason as [`CatalogMovie::genres`], like the next one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) favorite: bool,
+    /// What there is to choose between in the item's file. `None` when the listing named no
+    /// streams (a show, or a query without `MediaSources`), which is not "nothing to choose".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) streams: Option<StreamCounts>,
+}
+
+/// How many tracks and versions an item offers, counted by the detail record's own rules.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StreamCounts {
+    pub(crate) audio: u32,
+    pub(crate) subtitles: u32,
+    pub(crate) versions: u32,
 }
 
 impl CatalogMovie {
@@ -173,6 +190,51 @@ impl CatalogMovie {
             && self.resume_ms * 1_000_000 < self.dur_ns)
             .then(|| (self.resume_ms as f32 * 1_000_000.0 / self.dur_ns as f32).clamp(0.0, 1.0))
     }
+}
+
+/// A deterministic seed for a page's backdrop pick: FNV-1a over a few words and a text key. A
+/// page's own identity is the seed, never the wall clock, so captures and replays stay stable
+/// while the pick still reads as arbitrary rather than "the first title".
+pub(crate) fn page_seed(words: &[u32], text: &str) -> u32 {
+    let mut h = 0x811c_9dc5u32;
+    for w in words {
+        h ^= *w;
+        h = h.wrapping_mul(0x0100_0193);
+    }
+    for b in text.bytes() {
+        h ^= u32::from(b);
+        h = h.wrapping_mul(0x0100_0193);
+    }
+    h
+}
+
+/// The member whose photograph grounds a page: start at `seed % len` and walk forward to the
+/// first item that has artwork (landscape art, else its poster). `None` on an empty or artless
+/// list, which leaves the page on its wash.
+pub(crate) fn backdrop_pick<'a>(
+    len: usize,
+    at: impl Fn(usize) -> Option<&'a CatalogMovie>,
+    seed: u32,
+) -> Option<&'a CatalogMovie> {
+    if len == 0 {
+        return None;
+    }
+    let start = (seed as usize) % len;
+    for offset in 0..len {
+        if let Some(m) = at((start + offset) % len) {
+            if !m.art.is_empty() || !m.thumb.is_empty() {
+                return Some(m);
+            }
+        }
+    }
+    None
+}
+
+/// The card for `(sid, rk)` among `items`.
+pub(crate) fn find_card<'a>(
+    items: impl IntoIterator<Item = &'a CatalogMovie>, sid: ServerId, rk: &str,
+) -> Option<&'a CatalogMovie> {
+    items.into_iter().find(|m| crate::registry::same_item((m.sid, &m.rk), (sid, rk)))
 }
 
 // Published as one immutable allocation, on the main thread. Owned readers retain the Arc,
@@ -372,6 +434,20 @@ impl HubsSnapshot {
         Self { data: Arc::new(HomeCatalog::default()), generation: 0, state: HubState::Loading }
     }
 
+    /// A publication holding exactly these shelves, each a `(hub_id, rows)` pair.
+    #[cfg(test)]
+    pub(crate) fn with_shelves_for_test(shelves: Vec<(&str, Vec<CatalogMovie>)>) -> Self {
+        let mut data = HomeCatalog::default();
+        for (hub_id, rows) in shelves {
+            data.hubs.push(HubRow {
+                title: hub_id.into(), hub_id: hub_id.into(), key: String::new(), source: String::new(),
+                total: rows.len(), start: data.items.len(), len: rows.len(),
+            });
+            data.items.extend(rows);
+        }
+        Self { data: Arc::new(data), generation: 1, state: HubState::Ready }
+    }
+
     pub(crate) fn view(&self) -> HubsView<'_> {
         HubsView { data: &self.data, generation: self.generation, state: self.state }
     }
@@ -453,7 +529,16 @@ impl<'a> HubsView<'a> {
     /// Server-scoped catalog lookup by `(sid, rk)`, over the retained publication rather than a
     /// global — see [`index_of_rk`]'s doc for why the scan must not compare `rk` alone.
     pub(crate) fn find(self, sid: ServerId, rk: &str) -> Option<&'a CatalogMovie> {
-        self.data.items.iter().find(|m| crate::registry::same_item((m.sid, &m.rk), (sid, rk)))
+        find_card(&self.data.items, sid, rk)
+    }
+
+    /// The episode a started show would continue with, as Continue Watching and Next Up state it.
+    pub(crate) fn next_episode(self, sid: ServerId, show_rk: &str) -> Option<&'a CatalogMovie> {
+        self.data.hubs.iter()
+            .filter(|hub| matches!(hub.hub_id.as_str(), "home.continue" | "jf.nextup"))
+            .filter_map(|hub| self.data.items.get(hub.start..hub.start.checked_add(hub.len)?))
+            .flatten()
+            .find(|m| m.kind == 3 && crate::registry::same_item((m.sid, &m.show_rk), (sid, show_rk)))
     }
 }
 
@@ -536,9 +621,22 @@ fn request_refetch_hubs_with_scope(state: &mut CatalogState, adapter: &Arc<Catal
 pub(crate) enum LocalEdit {
     /// The item is now watched (`true`) or unwatched (`false`), everywhere it appears.
     Watched(bool),
+    /// The item's heart, which only the detail page draws and every card carries to it.
+    Favorite(bool),
     /// The item has been hidden from Continue Watching (`removeFromContinueWatching`) — it leaves
     /// the deck and NOTHING else about it changes, which is exactly what that endpoint does.
     LeftTheDeck,
+}
+
+impl LocalEdit {
+    /// The edit's effect on one matching card. Leaving the deck changes no card.
+    pub(crate) fn apply(self, m: &mut CatalogMovie) {
+        match self {
+            LocalEdit::Watched(on) => set_watched(m, on),
+            LocalEdit::Favorite(on) => m.favorite = on,
+            LocalEdit::LeftTheDeck => {}
+        }
+    }
 }
 
 /// Apply `edit` to every shelf row naming `(sid, rk)` and re-commit Home under the retained Browse
@@ -590,17 +688,17 @@ fn edit_item_with_scope(
 fn apply_edit(b: &mut SourceBuild, sid: ServerId, rk: &str, edit: LocalEdit) -> bool {
     let mine = |m: &CatalogMovie| crate::registry::same_item((m.sid, &m.rk), (sid, rk));
     match edit {
-        LocalEdit::Watched(on) => {
+        LocalEdit::Watched(_) | LocalEdit::Favorite(_) => {
             let mut hit = false;
             for c in b.cw.iter_mut() {
                 if mine(&c.m) {
-                    set_watched(&mut c.m, on);
+                    edit.apply(&mut c.m);
                     hit = true;
                 }
             }
             for m in b.shelves.iter_mut().flat_map(|s| s.items.iter_mut()) {
                 if mine(m) {
-                    set_watched(m, on);
+                    edit.apply(m);
                     hit = true;
                 }
             }
@@ -662,6 +760,34 @@ struct Shelf {
     total: usize,
 }
 
+impl Shelf {
+    /// The place of a shelf whose request FAILED, told apart from one the server answered with
+    /// nothing (which is never pushed at all). It carries no items, so it can hold the row's place
+    /// in the order until [`keep_failed_shelves`] settles it, and is never published.
+    fn unanswered(hub_id: String) -> Self {
+        Shelf { title: String::new(), hub_id, key: String::new(), items: Vec::new(), total: 0 }
+    }
+    fn is_unanswered(&self) -> bool {
+        self.items.is_empty()
+    }
+}
+
+/// Settle every shelf whose request failed: the last good one takes its place, and with none to
+/// show there is no row. One lost request on a refresh must not remove a row that was fine a
+/// moment ago, which is the rule a wholly failed source already had.
+fn keep_failed_shelves(b: &mut SourceBuild, last: Option<&SourceBuild>) {
+    b.shelves.retain_mut(|shelf| {
+        if !shelf.is_unanswered() {
+            return true;
+        }
+        let kept = last.and_then(|l| l.shelves.iter().find(|s| s.hub_id == shelf.hub_id));
+        if let Some(kept) = kept {
+            *shelf = kept.clone();
+        }
+        kept.is_some()
+    });
+}
+
 /// ONE source's whole contribution to Home — its Continue Watching items (merged with everyone
 /// else's into a single shelf) and its own shelves (kept whole, annotated with its owner's handle).
 ///
@@ -709,6 +835,7 @@ fn fetch_source_jellyfin(c: &'static crate::jellyfin::JfClient, sid: ServerId) -
     // shelves for exactly that reason. A failed NextUp fails nothing else: Resume already
     // committed above and the Latest shelves below are independent — the same one-shelf
     // isolation the Latest arm documents.
+    const NEXT_UP: &str = "jf.nextup";
     if let Some(next) = c.next_up_all(HUB_FETCH_COUNT) {
         let items: Vec<CatalogMovie> = next.items.iter().filter_map(keep).collect();
         if !items.is_empty() {
@@ -716,12 +843,14 @@ fn fetch_source_jellyfin(c: &'static crate::jellyfin::JfClient, sid: ServerId) -
                 title: crate::i18n::msg::browse_jellyfin_next_up().to_string(),
                 // Not hero-eligible on purpose: a billboard sells art, and this row sells the
                 // next episode of a specific show (hero_eligible names the accepted shapes).
-                hub_id: "jf.nextup".to_string(),
+                hub_id: NEXT_UP.to_string(),
                 key: String::new(),
                 total: items.len(),
                 items,
             });
         }
+    } else {
+        out.shelves.push(Shelf::unanswered(NEXT_UP.to_string()));
     }
 
     let views = c.views()?;
@@ -733,7 +862,9 @@ fn fetch_source_jellyfin(c: &'static crate::jellyfin::JfClient, sid: ServerId) -
         }
         // A failed Latest fails the SHELF, not the source: Resume already committed above, and
         // one unreadable library must not blank the deck with it.
+        let hub_id = format!("jf.latest.{}", v.id);
         let Some(latest) = c.latest(&v.id, HUB_FETCH_COUNT) else {
+            out.shelves.push(Shelf::unanswered(hub_id));
             continue;
         };
         let items: Vec<CatalogMovie> = latest.items.iter().filter_map(keep).collect();
@@ -742,7 +873,7 @@ fn fetch_source_jellyfin(c: &'static crate::jellyfin::JfClient, sid: ServerId) -
         }
         out.shelves.push(Shelf {
             title: format!("{} - {}", crate::i18n::msg::browse_library_hub_recently_added(), v.name),
-            hub_id: format!("jf.latest.{}", v.id),
+            hub_id,
             // The hub key the old shelves carried (what a click resolves to) has no Jellyfin
             // counterpart — a Latest shelf is a query, not an addressable hub.
             key: String::new(),
@@ -1363,7 +1494,12 @@ fn commit(state: &mut CatalogState, build: HubBuild) -> c_int {
 
 /// Record one source's success: it answers with this build from now on, and the backoff retires so
 /// its next failure starts at the bottom of the ladder instead of inheriting a 30 s wait.
-fn landed_ok(s: &mut Src, b: SourceBuild) {
+fn landed_ok(s: &mut Src, mut b: SourceBuild) {
+    let failed = b.shelves.iter().filter(|shelf| shelf.is_unanswered()).count();
+    keep_failed_shelves(&mut b, s.last.as_ref());
+    if failed > 0 {
+        crate::log(&format!("hubs: source {}: {failed} shelf request(s) failed", s.sid.raw()));
+    }
     // The success twin of `landed_fail`'s line. Without it a source that fetched and answered was
     // indistinguishable in the log from one still in flight — "hubs: source 1 fetching" with
     // nothing after it says only that the worker started. The SLOT, never the handle (a server

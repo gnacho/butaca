@@ -22,7 +22,7 @@ pub(crate) enum PersonCmd {
     /// The profile/account switch.
     Reset,
     /// The optimistic half of a view-state write, on the person's shelves.
-    SetWatchedLocal { sid: ServerId, rk: String, on: bool },
+    EditLocal { sid: ServerId, rk: String, edit: crate::catalog::LocalEdit },
 }
 
 /// One Person owner: logical state, the worker adapter all current requests capture, and notice.

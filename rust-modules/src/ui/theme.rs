@@ -329,14 +329,27 @@ pub mod logo {
 /// the page ground so a lit control separates from it without going white.
 pub const CHROME_LIT: [f32; 4] = JELLYFIN_VIOLET;
 pub const ACCENT: [f32; 4] = JELLYFIN_VIOLET;
-/// **The focus plate** — what every control, row, tab and crumb lights with when the remote is on
-/// it (2026-12-14). A dark lavender, deliberately NOT white and NOT [`ACCENT`]: the accent now
-/// means "selected" or "primary", and white shouted from the couch. Its ink is
-/// [`TEXT_PRIMARY`] (`widgets::ink_on_plate` picks it by contrast).
+/// **The focus fill** — every control, row, tab and crumb under the remote is painted with the
+/// accent this install picked (owner, 2026-12-28: "el acento debería cubrir el botón entero en
+/// todos los botones"). Its ink is [`focus_ink`], and its rim [`focus_rim`].
+pub fn focus_plate() -> [f32; 4] {
+    accent()
+}
+/// The focus plate's lit top stop: flat with the accent now that focus is a solid fill.
+pub fn focus_plate_top() -> [f32; 4] {
+    accent()
+}
+/// The focus plate's rim: the same accent.
+pub fn focus_rim() -> [f32; 4] {
+    accent()
+}
+/// Ink that reads on [`focus_plate`]: dark on the light accents, white on the rest.
+pub fn focus_ink() -> [f32; 4] {
+    ink_on_accent()
+}
+/// The old lavender plate. Kept for the contrast tests that still name it; nothing paints with it.
 pub const FOCUS_PLATE: [f32; 4] = LAVENDER_700;
-/// The focus plate's lit top stop — a step lighter, so a focused face keeps its two-stop volume.
 pub const FOCUS_PLATE_TOP: [f32; 4] = LAVENDER_650;
-/// The focus plate's rim: what separates it from a dark ground at TV distance.
 pub const FOCUS_RIM: [f32; 4] = LAVENDER_400;
 /// The focus rim's stroke width.
 pub const FOCUS_RIM_W: f32 = 2.0;
@@ -357,6 +370,10 @@ pub fn card_focus_ring() -> [f32; 4] {
 pub const DISC_FOCUS_W: f32 = 3.0;
 pub const DISC_FOCUS_OFFSET: f32 = 3.0;
 pub const DISC_FOCUS_SCALE: f32 = 1.06;
+/// A focused action disc's accent ring: its stroke, and how far it reaches past the disc. The rest
+/// of the stroke lies over the disc's own edge.
+pub const DISC_RING_W: f32 = 6.0;
+pub const DISC_RING_OUT: f32 = 3.0;
 /// The mockup's `.ep` row (an episode): the accent outline at a 2px offset over a white 8% wash.
 pub const ROW_FOCUS_W: f32 = 4.0;
 pub const ROW_FOCUS_OFFSET: f32 = 2.0;
@@ -1127,7 +1144,7 @@ pub const RESUME_TRACK: [f32; 4] = with_a(WHITE, 0.22);
 /// disappeared into the amber rather than reading as a knockout.
 ///
 /// **No consumer today** — its one user was the amber watched DISC, which the 2026-08-13 evening
-/// sync replaced with a bare tick over a veil ([`TILE_MARK_INK`]). Kept because the design system
+/// sync replaced. Kept because the design system
 /// still carries the role, and because the next amber surface needs exactly this ink.
 pub const INK_ON_RESUME: [f32; 4] = WARM_1000;
 
@@ -1146,20 +1163,6 @@ pub const ROW_VALUE_INK_ON_DIM: [f32; 4] = with_a(ACCENT_INK, 0.38);
 /// quietened, as [`TEXT_SEPARATOR`] is, rather than a grey of its own.
 pub const ROW_VALUE_INK_DIM: [f32; 4] = with_a(TEXT_TERTIARY, 0.45);
 
-// ── The watched TICK on artwork (the tile's one state mark) ──────────────────
-/// The tick's ink: `COOL_0`, the same near-white a title is set in. **No disc, no plate** — the
-/// artwork stays visible and only the veil below touches it. (The mark was an amber disc with a
-/// knocked-out check for one day, 2026-08-13; the amber is now the resume bar's alone, so the two
-/// states cannot be mistaken for each other at a glance across a shelf.)
-pub const TILE_MARK_INK: [f32; 4] = WARM_0;
-/// The **veil**: a corner falloff under the tick, and the only thing that touches the picture. A
-/// white tick has no contrast of its own over a light frame — a snowfield, a white title card, the
-/// office's white backdrop — so this guarantees it reads without putting a plate on the artwork.
-/// Peak strength at the corner itself, gone by ~half the veil's box (`widgets::tile_mark_veil`).
-pub const TILE_MARK_VEIL: [f32; 4] = with_a(BLACK, 0.40);
-/// The tick's own soft drop shadow, INSIDE the veil — belt and braces on a bright frame, and what
-/// keeps the mark from dissolving into a busy one (the design's `drop-shadow(0 2px 7px …)`).
-pub const TILE_MARK_SHADOW: [f32; 4] = with_a(BLACK, 0.60);
 /// Error/destructive signal ink — the wrong-PIN dot flash. Desaturated toward the palette's
 /// warm neutrals so it reads as a state, not an alarm.
 pub const DANGER: [f32; 4] = RED_400;

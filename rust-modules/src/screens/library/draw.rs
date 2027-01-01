@@ -141,22 +141,7 @@ impl LibraryScreen {
     /// exactly as a card does.
     fn draw_backdrop<H: LibraryLike>(&self, f: &DrawFrame<'_, '_, H>) {
         let Some(item) = self.backdrop_item(f.cx) else { return };
-        let path = if item.art.is_empty() { &item.thumb } else { &item.art };
-        let (tex, tw, th) = crate::ui::widgets::resolve_tex_wh_on(item.sid, path, 1280, 720, 0);
-        if tex == 0 { return; }
-        let p = f.painter.alpha(f.page_alpha);
-        let rect = Rect::FULL.cover(tw, th);
-        p.tex(tex, rect, 0.0, theme::with_a(theme::TINT_WHITE, 1.0));
-        // The scrim that keeps the head's copy legible over an arbitrary backdrop, graded top to
-        // bottom by one role (`underlay::PAGE_ART_TOP`/`PAGE_ART_FOOT`): a flat dim either loses
-        // the title over a bright still or flattens the artwork under the grid.
-        p.rect(
-            Rect::FULL,
-            0.0,
-            theme::scrim(theme::underlay::PAGE_ART_TOP),
-            theme::scrim(theme::underlay::PAGE_ART_FOOT),
-            0.0,
-        );
+        crate::ui::widgets::page_backdrop(f.painter.alpha(f.page_alpha), item);
     }
 
     fn draw_document<H: LibraryLike>(&self, f: &mut DrawFrame<'_, '_, H>) {
