@@ -52,7 +52,7 @@ pub(crate) struct Source {
     pub content: Content,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Rect {
     pub x: i32,
     pub y: i32,
@@ -263,6 +263,20 @@ pub(crate) fn clear() {
     clear_runtime(runtime());
 }
 
+/// MAIN THREAD: hide the picture while a seek loads, keeping the parsed header and fonts. Off and
+/// unmount still call [`clear`].
+pub(crate) fn suspend() {
+    suspend_runtime(runtime());
+}
+
+fn suspend_runtime(runtime: &Runtime) {
+    if runtime.source_id.load(Ordering::Acquire) == 0 {
+        return;
+    }
+    runtime.epoch.fetch_add(1, Ordering::AcqRel);
+    runtime.wake();
+}
+
 fn clear_runtime(runtime: &Runtime) {
     if runtime.source_id.swap(0, Ordering::AcqRel) == 0 {
         return;
@@ -461,11 +475,13 @@ fn prune_deadline(events: &[Event]) -> i64 {
         .unwrap_or(i64::MAX)
 }
 
+/// A seek gives the same track a new identity. Only its events are replaced, so the parsed header
+/// and fonts stay.
 fn same_embedded_resources(old: &Source, new: &Source) -> bool {
     matches!((&old.content, &new.content), (
         Content::Embedded { header: oh, fonts: of, .. },
         Content::Embedded { header: nh, fonts: nf, .. }
-    ) if old.id == new.id && oh == nh && of == nf)
+    ) if oh == nh && of == nf)
 }
 
 #[derive(Default)]
@@ -571,12 +587,27 @@ impl Engine {
             .expect("loaded ASS source")
             .render(key, previous);
         let frame = match result {
-            Ok(None) => {
-                if let Some(frame) = &self.frame {
-                    return frame.clone();
+            Ok(None) => match &self.frame {
+                Some(frame)
+                    if frame.error.is_none()
+                        && (frame.source_id != key.source_id
+                            || frame.width != key.width
+                            || frame.height != key.height) =>
+                {
+                    // A reused renderer can answer "unchanged" across a seek. The frame must
+                    // still name the source it now belongs to.
+                    Arc::new(Frame {
+                        source_id: key.source_id,
+                        serial: next_serial(),
+                        width: key.width,
+                        height: key.height,
+                        rects: frame.rects.clone(),
+                        error: None,
+                    })
                 }
-                error_frame(key, Fault::RenderFailed)
-            }
+                Some(frame) => return frame.clone(),
+                None => error_frame(key, Fault::RenderFailed),
+            },
             Ok(Some(rects)) => {
                 if let Some(old) = &self.frame {
                     if old.source_id == key.source_id
@@ -598,6 +629,8 @@ impl Engine {
                 })
             }
             Err(error) => {
+                // A renderer that failed is not reused by the next source.
+                self.native = None;
                 self.error = Some(error);
                 crate::log(&format!("subtitle: ASS render failed: {error:?}"));
                 error_frame(key, error)
