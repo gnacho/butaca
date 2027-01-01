@@ -531,6 +531,9 @@ pub struct Session {
     /// Install-wide subtitle background step (none, box, heavier box), same scope.
     #[serde(default, deserialize_with = "de_soft_u8", skip_serializing_if = "is_zero_u8")]
     pub(crate) subtitle_background: u8,
+    /// How far subtitles are dimmed over an HDR picture, a rung of `theme::SUBTITLE_INKS`. 0 = not.
+    #[serde(default, deserialize_with = "de_soft_u8", skip_serializing_if = "is_zero_u8")]
+    pub(crate) subtitle_hdr_dim: u8,
     /// **The install's look**: which background theme and which accent, as indices into
     /// `ui::theme`'s tables. Both default to 0 — today's background and Jellyfin's violet — and are
     /// skipped on write while 0, so a session persisted before this field existed round-trips
@@ -681,6 +684,8 @@ struct CanonicalSessionPreferences {
     #[serde(default, deserialize_with = "de_soft_u8", skip_serializing_if = "is_zero_u8")]
     subtitle_background: u8,
     #[serde(default, deserialize_with = "de_soft_u8", skip_serializing_if = "is_zero_u8")]
+    subtitle_hdr_dim: u8,
+    #[serde(default, deserialize_with = "de_soft_u8", skip_serializing_if = "is_zero_u8")]
     theme_index: u8,
     #[serde(default, deserialize_with = "de_soft_u8", skip_serializing_if = "is_zero_u8")]
     accent_index: u8,
@@ -745,6 +750,7 @@ impl Default for CanonicalSessionPreferences {
             subtitle_scale: crate::route::SUBTITLE_SCALE_FACTORY,
             subtitle_position: 0,
             subtitle_background: 0,
+            subtitle_hdr_dim: 0,
             theme_index: 0,
             accent_index: 0,
             up_next_policy: UpNextPolicy::default(),
@@ -805,6 +811,7 @@ fn split_public(session: &Session) -> Result<crate::storage::state::PublicPayloa
         subtitle_scale: session.subtitle_scale,
         subtitle_position: session.subtitle_position,
         subtitle_background: session.subtitle_background,
+        subtitle_hdr_dim: session.subtitle_hdr_dim,
         theme_index: session.theme_index,
         accent_index: session.accent_index,
         up_next_policy: session.up_next_policy,
@@ -887,6 +894,7 @@ pub(crate) fn join_canonical(
         subtitle_scale: preferences.subtitle_scale,
         subtitle_position: preferences.subtitle_position,
         subtitle_background: preferences.subtitle_background,
+        subtitle_hdr_dim: preferences.subtitle_hdr_dim,
         theme_index: preferences.theme_index,
         accent_index: preferences.accent_index,
         up_next_policy: preferences.up_next_policy,
@@ -929,6 +937,7 @@ fn public_session(public: &crate::storage::state::PublicPayload) -> Session {
         subtitle_scale: preferences.subtitle_scale,
         subtitle_position: preferences.subtitle_position,
         subtitle_background: preferences.subtitle_background,
+        subtitle_hdr_dim: preferences.subtitle_hdr_dim,
         theme_index: preferences.theme_index,
         accent_index: preferences.accent_index,
         up_next_policy: preferences.up_next_policy,
@@ -2155,6 +2164,10 @@ impl Session {
         self.subtitle_background
     }
 
+    pub(crate) fn subtitle_hdr_dim(&self) -> u8 {
+        self.subtitle_hdr_dim
+    }
+
     pub(crate) fn with_subtitle_scale(&self, step: u8) -> Self {
         let mut next = self.clone();
         next.subtitle_scale = step;
@@ -2170,6 +2183,12 @@ impl Session {
     pub(crate) fn with_subtitle_background(&self, step: u8) -> Self {
         let mut next = self.clone();
         next.subtitle_background = step;
+        next
+    }
+
+    pub(crate) fn with_subtitle_hdr_dim(&self, step: u8) -> Self {
+        let mut next = self.clone();
+        next.subtitle_hdr_dim = step;
         next
     }
 

@@ -241,6 +241,8 @@
   "settings.playback.subtitle_size.detail": "字幕の文字の大きさ。",
   "settings.playback.subtitle_position.detail": "字幕を表示する高さ。",
   "settings.playback.subtitle_background.detail": "文字の後ろの枠。",
+  "settings.playback.subtitle_hdr_brightness": "HDRでの字幕の明るさ",
+  "settings.playback.subtitle_hdr_brightness.detail": "HDRとDolby Visionの映像にのみ適用されます。",
   "settings.servers.change": "サーバーを変更",
   "settings.servers.active_tag": "使用中",
   "settings.servers.change.detail": "画面には使用中のサーバーが表示されます。サインイン情報はサーバーごとに保存されます。",

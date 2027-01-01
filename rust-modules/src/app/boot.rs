@@ -659,6 +659,7 @@ pub(crate) fn restore_subtitle_appearance(session: &crate::server::session::Sess
     crate::route::restore_subtitle_scale_step(session.subtitle_scale());
     crate::route::restore_subtitle_position_step(session.subtitle_position());
     crate::route::restore_subtitle_background_step(session.subtitle_background());
+    crate::route::restore_subtitle_hdr_dim_step(session.subtitle_hdr_dim());
 }
 
 pub(crate) unsafe fn boot(

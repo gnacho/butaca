@@ -245,6 +245,8 @@
   "settings.playback.subtitle_size.detail": "Taille du texte des sous-titres.",
   "settings.playback.subtitle_position.detail": "Hauteur d’affichage.",
   "settings.playback.subtitle_background.detail": "Cadre derrière le texte.",
+  "settings.playback.subtitle_hdr_brightness": "Luminosité des sous-titres en HDR",
+  "settings.playback.subtitle_hdr_brightness.detail": "Uniquement pour les vidéos HDR et Dolby Vision.",
   "settings.servers.change": "Changer de serveur",
   "settings.servers.active_tag": "Actif",
   "settings.servers.change.detail": "Les écrans affichent le serveur actif. Chacun conserve sa propre connexion.",
