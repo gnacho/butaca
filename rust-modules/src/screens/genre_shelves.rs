@@ -51,8 +51,9 @@ fn heading(shelf: &crate::collection::GenreShelf) -> LinkedHeading<'_> {
 }
 const STRIP: GroupId = crate::ui::containers::tabs::STRIP;
 
-/// Heading cap top → card top, the shared shelf pitch (`TITLE_DY + CARD_DY`, 60).
-const SHELF_LABEL_H: f32 = TITLE_DY + CARD_DY;
+/// Heading top → card top: the shared shelf pitch and one rung more, because every heading here is a
+/// link whose focused face is taller than the text and would all but touch the posters.
+const SHELF_LABEL_H: f32 = TITLE_DY + CARD_DY + crate::ui::theme::space::MD;
 /// One poster shelf's row style: the Home shelf's 300x450 portrait poster with its title band.
 const STYLE: RowStyle = RowStyle::HOME;
 /// How a row scrolls: its focused card stops short of the A-Z rail, which lies over the cards.
@@ -849,6 +850,15 @@ mod tests {
         let pick = screen.backdrop_item(c).expect("the shelves have art");
         assert!(["a-0", "a-1", "c-0"].contains(&pick.rk.as_str()), "de las propias estanterias: {}", pick.rk);
         assert_eq!(pick.rk, screen.backdrop_item(c).unwrap().rk, "the pick is deterministic");
+    }
+
+    /// A focused genre name keeps clear air between its face and the posters under it.
+    #[test]
+    fn a_focused_heading_stands_clear_of_its_posters() {
+        let link = LinkedHeading::heading("Action", "");
+        let face = link.face_rect(MARGIN_X, 0.0, 1.0, &link.measure(&FixtureMeasure));
+        let air = SHELF_LABEL_H - (face.y + face.h);
+        assert!(air >= crate::ui::theme::space::MD, "only {air} px");
     }
 
     /// Issue #777: a letter brings up the first genre at or after it, and Left from the rail goes
