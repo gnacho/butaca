@@ -927,7 +927,7 @@ unsafe fn ingest_sdl_event_with_window(app: &mut App, fr: &mut Frame,
                 // `Edge::Repeat` as `press.note_alive`, so a swallowed beat is a hold that
                 // looks like a lost key-up and springs back without activating.
                 let ok = is_ok(sym);
-                if ok || app.modal_repeat.ready(tree_tick.ms) {
+                if ok || app.modal_repeat.held(tree_tick.ms, super::bridge::focus_on_card(&app.pages, &app.bridge)) {
                     app.inputs.push(super::bridge::key_input(sym, wcode, state, tree_tick, crate::ui::machine::Source::Sdl));
                 }
                 return;
@@ -940,6 +940,7 @@ unsafe fn ingest_sdl_event_with_window(app: &mut App, fr: &mut Frame,
         }
         // From here down this IS a fresh press, whatever the driver stamped on it.
         app.last_input = clock::now();
+        app.modal_repeat.fresh_press();
         begin_fresh_press(&mut app.player.session, 
             key,
             sym,
@@ -2133,6 +2134,7 @@ fn land_server_switch(app: &mut App) {
 /// Everything local happens here and now (the list, the uninstalled client, the route); the
 /// survivor's sign-in is the worker's, exactly as a picker row's switch is.
 fn jellyfin_disconnect_server(app: &mut App) {
+    crate::jellyfin::sign_out::end_active_session();
     let remaining = crate::jellyfin::boot::remove_active();
     crate::jellyfin::switch::abandon();
     crate::jellyfin::uninstall();
@@ -3088,10 +3090,12 @@ unsafe fn controlled_key_input(app: &mut App, event: crate::ui::machine::InputEv
     match edge {
         Edge::Up => on_key_up(sym, app.ok_armed, &mut app.down_sym, &mut app.input.press),
         Edge::Repeat if sym == app.down_sym => {
-            if !app.modal_repeat.ready(event.at.ms) { return; }
+            let on_cards = super::bridge::focus_on_card(&app.pages, &app.bridge);
+            if !app.modal_repeat.held(event.at.ms, on_cards) { return; }
         }
         _ => {
             app.last_input = event.at.ms;
+            app.modal_repeat.fresh_press();
             begin_fresh_press(&mut app.player.session, classify(sym, wcode), sym, wcode,
                 event.at.ms, &mut app.down_sym, None, &mut app.ptr, &mut app.ok_armed, &mut app.input.press);
         }

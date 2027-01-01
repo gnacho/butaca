@@ -287,7 +287,9 @@ impl Backdrop {
     /// full-bleed wash was the thing that made a photograph reach every edge. The wash still
     /// exists — for the DIVE, where the art hands the panel over to the shelves — so it is drawn
     /// only once the card has started to leave.
-    fn draw(&self, p: Painter, env: &Env, slide: Option<(f32, f32)>) {
+    /// `pointer`: the pointer (or a click) is on the card, so its ONE accent border is drawn
+    /// thicker — never a second ring outside it.
+    fn draw(&self, p: Painter, env: &Env, slide: Option<(f32, f32)>, pointer: bool) {
         let incoming_a = reveal(self.tex.0, &self.art);
         let outgoing_a = reveal(self.outgoing_tex.0, &self.outgoing_art);
         let card_a = (incoming_a * (1.0 - env.sp)).clamp(0.0, 1.0);
@@ -358,9 +360,11 @@ impl Backdrop {
                 0.0,
             );
             // The ring LAST, so it survives the two washes: a 4px accent stroke on the card's own
-            // radius, which is the reference's `border: 4px solid var(--acc)`.
-            p.rring(landing_hero::CARD, radius, landing_hero::CARD_RING,
-                theme::with_a(theme::accent(), card_a));
+            // radius, which is the reference's `border: 4px solid var(--acc)`. Under the pointer
+            // it is the same single stroke at twice the width, grown half outward into the
+            // margin and half inward over nothing new: the art still starts at `CARD_INNER`.
+            let (ring, ring_rad, ring_w) = hero_ring(pointer);
+            p.rring(ring, ring_rad, ring_w, theme::with_a(theme::accent(), card_a));
         }
     }
 }
@@ -1343,7 +1347,8 @@ impl HomeScreen {
         let grid_focus = self.focused_grid(visible_focus);
         let p = f.painter.alpha(f.page_alpha);
         let slide = self.slide_offsets();
-        crate::ui::profile::phase("hm.backdrop", || self.backdrop.draw(p, &env, slide));
+        let on_card = focus == Some(Located::Hero(1)) && status_read(view).is_none();
+        crate::ui::profile::phase("hm.backdrop", || self.backdrop.draw(p, &env, slide, on_card));
         if env.hero_a > 0.01 {
             crate::ui::profile::phase("hm.hero", || {
                 self.draw_hero(
@@ -1470,11 +1475,6 @@ impl HomeScreen {
         } else {
             hero_content(hero.item, display_source(hero.source), p, 0.0, measure);
             self.draw_hero_actions(hero.item, env, p, 0.0, true, page_alpha, focus, measure, press_scale);
-        }
-        // The pointer on the card: the library cards' own outline, outside the plate.
-        if focus == Some(Located::Hero(1)) && status_read(view).is_none() {
-            let (gap, w) = (4.0, 4.0);
-            p.rring(landing_hero::CARD.inset(-gap - w), landing_hero::CARD_RAD + gap + w, w, theme::accent());
         }
         if view.hero_count() > 1 {
             // Inside the card's bottom-right corner, where the reference puts them: the row's
@@ -2766,6 +2766,18 @@ fn wash_corners(hero: Option<&CatalogMovie>, grid: [[f32; 4]; 4], snap: f32) -> 
 /// only repaint it.
 fn ground_shown(wash: &AmbientWash) -> bool {
     !wash.is_flat(theme::surface_app(), AmbientWash::FLAT_EPS)
+}
+/// The hero card's accent border: one trace, 4px at rest and 8px under the pointer.
+fn hero_ring(pointer: bool) -> (Rect, f32, f32) {
+    if pointer {
+        (
+            landing_hero::CARD.inset(-landing_hero::CARD_RING),
+            landing_hero::CARD_RAD + landing_hero::CARD_RING,
+            landing_hero::CARD_RING * 2.0,
+        )
+    } else {
+        (landing_hero::CARD, landing_hero::CARD_RAD, landing_hero::CARD_RING)
+    }
 }
 fn reveal(tex: u32, spring: &Spring) -> f32 {
     if tex == 0 {
