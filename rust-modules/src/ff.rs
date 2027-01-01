@@ -4942,6 +4942,15 @@ unsafe fn hls_demux_segment(
     // Every AU in this independently decodable segment has been read successfully. Buffer health
     // is the end of decoded content, not the start timestamp of the final video frame; using the
     // latter made a complete 2 s / 24 fps segment look 42 ms short and forced an immediate drop.
+    clock.settle();
+    if clock.duration() != segment.duration {
+        crate::player::log(&format!(
+            "hls: segment={} extinf={}ms carried={}ms",
+            segment.sequence,
+            segment.duration.as_millis(),
+            clock.duration().as_millis(),
+        ));
+    }
     let segment_end_ns = clock.end().0.saturating_mul(1_000_000);
     video_tail_ns = video_tail_ns.max(segment_end_ns);
     if audio_packets > 0 {
@@ -6748,7 +6757,7 @@ fn hls_demux(
     )> = None;
 
     'segments: loop {
-        let (segment, output, clock, fetch_abandoned) = if let Some(prefetched_round) =
+        let (mut segment, output, clock, fetch_abandoned) = if let Some(prefetched_round) =
             prefetched.take()
         {
             prefetched_round
@@ -6807,6 +6816,8 @@ fn hls_demux(
         // segment a commit would throw away and aged recovery across the GET. Held off-queue:
         // tails stay off SHARED until `hls_feed_segment`.
         if delivered {
+            // Recovery and ABR must weigh these bytes against the media they carried.
+            segment.duration = clock.duration();
             hls_feed_segment(&output, aq, aqa)?;
             // A recovery epoch accepts only complete media from the stream that owns playback.
             // Candidate acquisitions are deliberately excluded below: until commit they are not
