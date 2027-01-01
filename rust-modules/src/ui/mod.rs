@@ -108,9 +108,8 @@ pub mod xfade; // content cross-fade: fade out â†’ swap the data at the floor â†
 /// lights up with. The focused control (button, pill, menu row) fills ACCENT; its label/glyph
 /// draws in ACCENT_INK. Idle controls use a faint white fill + white ink.
 /// Canonical values now live in [`theme`]; re-exported so existing `theme::accent()` sites hold.
-pub use theme::ACCENT_INK;
 #[cfg(test)]
-pub use theme::ACCENT;
+pub use theme::ACCENT_INK;
 
 // ---- The UI panic barrier -------------------------------------------------------------------
 
