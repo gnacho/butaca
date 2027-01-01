@@ -4945,7 +4945,7 @@ unsafe fn hls_demux_segment(
     clock.settle();
     if clock.duration() != segment.duration {
         crate::player::log(&format!(
-            "hls: segment={} extinf={}ms carried={}ms",
+            "hls: extinf mismatch segment={} extinf={}ms carried={}ms",
             segment.sequence,
             segment.duration.as_millis(),
             clock.duration().as_millis(),

@@ -527,7 +527,7 @@ A segment normally advances the content timeline by its `EXTINF`. When the video
 by more than 100 ms, the video wins, for the timeline, recovery and ABR alike. Jellyfin writes a
 stream copy's playlist from the file's keyframes counted from zero, but ffmpeg restarted at a seek
 counts its cuts from there, so after a resume a segment can carry ten seconds more than its entry
-says. The log line is `hls: segment=N extinf=...ms carried=...ms`.
+says. The log line is `hls: extinf mismatch segment=N extinf=...ms carried=...ms`.
 
 An HLS rung swap can continue on the same normalized media timeline and is intended to be invisible.
 Moving between HLS and Original is different:
