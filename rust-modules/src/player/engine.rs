@@ -185,6 +185,9 @@ pub(crate) struct Engine {
     /// The post-seek keyframe has installed its segment but has not yet been accepted by
     /// Starfish. Native presentation callbacks remain fenced until that exact AU returns `O`.
     pub presentation_rearm_pending: bool,
+    /// Fed pts of this engine's first picture: the base of the video feed window while the clock is
+    /// still at zero, so a file whose first keyframe is late can fill a decode window (#769).
+    pub opening_video_pts: Option<i64>,
     pub max_fed_video_pts: i64, // high-water fed pts, VIDEO lane (g_max_fed_pts)
     pub max_fed_audio_pts: i64, // high-water fed pts, AUDIO lane (two-lane feed)
     /// **Audio AUs the stale-ahead guard dropped since this open or seek** — the count that turns a
@@ -1416,6 +1419,7 @@ fn start_bufferfeed_inner(
         seek_retries: 0,
         flushed: false,
         presentation_rearm_pending: false,
+        opening_video_pts: None,
         max_fed_video_pts: 0,
         max_fed_audio_pts: 0,
         audio_stale_dropped: 0,
@@ -2736,8 +2740,12 @@ fn feed_stream(mt: &MainThread, eng: &mut Engine) {
         // of the presented position — keep it pending and retry once the pipeline presents more.
         // Skipped while priming (feed freely to reach PRIME_NS before Play). Each lane's queue is
         // pts-ordered, so if the head is over budget everything behind it is too; breaking is right.
+        let opening = if es == 1 { *eng.opening_video_pts.get_or_insert(fp) } else { 0 };
         if !eng.prime_play {
-            let pres = SHARED.pres_fed.load(Ordering::Relaxed);
+            let mut pres = SHARED.pres_fed.load(Ordering::Relaxed);
+            if pres == 0 {
+                pres = opening;
+            }
             let budget = if es == 1 {
                 MAX_FEED_AHEAD_NS
             } else {
@@ -3430,6 +3438,7 @@ pub(super) mod prime_livelock_tests {
             seek_retries: 0,
             flushed: false,
             presentation_rearm_pending: false,
+            opening_video_pts: None,
             max_fed_video_pts: 0,
             max_fed_audio_pts: 0,
             audio_stale_dropped: 0,
@@ -3668,6 +3677,36 @@ pub(super) mod prime_livelock_tests {
         eng.prime_play = true;
         try_prime(&mt, &mut eng);
         assert!(!eng.prime_play, "Resume must not wait for a runway the queue cannot hold");
+    }
+
+    #[test]
+    fn a_late_first_keyframe_gets_one_feed_window_while_the_clock_is_at_zero() {
+        let _serial = crate::testlock::serial();
+        struct Restore;
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                ffi::force_clocksink_for_test(false);
+                SHARED.pres_fed.store(PRES_NONE, Ordering::Relaxed);
+            }
+        }
+        let _restore = Restore;
+        ffi::force_clocksink_for_test(true);
+        let mt = unsafe { crate::task::MainThread::assume() };
+        SHARED.seek_to_ns.store(-1, Ordering::Relaxed);
+        SHARED.pres_fed.store(0, Ordering::Relaxed);
+        let mut eng = engine_after_reload();
+        eng.prime_play = false; // Play ran before the demuxer found the first keyframe.
+        let first = 10_385_000_000;
+        push_segment_at(&mut eng, first);
+        let first = first + pts_nudge_ns();
+
+        feed_stream(&mt, &mut eng);
+        assert_eq!(eng.max_fed_video_pts, first + MAX_FEED_AHEAD_NS / V_STEP_NS * V_STEP_NS);
+        assert!(eng.pending_video.is_some(), "pictures beyond the window must wait");
+
+        SHARED.pres_fed.store(first + 500_000_000, Ordering::Relaxed);
+        feed_stream(&mt, &mut eng);
+        assert_eq!(eng.max_fed_video_pts, first + (VIDEO_AUS - 1) * V_STEP_NS);
     }
 
     #[test]
