@@ -44,8 +44,8 @@ pub(crate) fn draw_letter(p: Painter, slot: Rect, label: &std::ffi::CStr, focuse
         // spill over its neighbours.
         let r = (RAIL_PITCH - 2.0) * 0.5;
         let disc = Rect::new(slot.cx() - r, slot.cy() - r, r * 2.0, r * 2.0);
-        p.rect(disc, r, theme::FOCUS_PLATE, theme::FOCUS_PLATE, 0.0);
-        p.rring(disc, r, theme::FOCUS_RIM_W, theme::FOCUS_RIM);
+        p.rect(disc, r, theme::focus_plate(), theme::focus_plate(), 0.0);
+        p.rring(disc, r, theme::FOCUS_RIM_W, theme::focus_rim());
         theme::TEXT_PRIMARY
     } else if current { theme::TEXT_PRIMARY } else { theme::TEXT_SECONDARY };
     Label::new(label.as_ptr(), theme::size::CAPTION, ink).bold().h(HAlign::Center).draw(p, slot);

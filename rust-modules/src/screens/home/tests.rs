@@ -724,12 +724,13 @@ fn the_grid_end_of_the_dive_is_the_focused_tiles_ground() {
 }
 
 #[test]
-fn the_hero_backdrop_stays_visible_but_attenuated_under_shelves() {
-    assert_eq!(shelf_art_alpha(7, 0.5, 1.0), 0.0, "the hero itself uses the full backdrop");
-    let alpha = shelf_art_alpha(7, 1.0, 1.0);
-    assert!(alpha > 0.0, "the backdrop must not disappear when the hero leaves");
-    assert!(alpha < 0.2, "the shelves keep their content ahead of the art");
-    assert_eq!(shelf_art_alpha(0, 1.0, 1.0), 0.0, "no texture draws no backdrop");
+fn the_hero_photograph_grounds_the_page_at_rest_and_through_the_dive_alike() {
+    let at_rest = shelf_art_alpha(7, 0.0, 1.0);
+    assert!(at_rest > 0.0, "Home's ground carries the hero's photograph at rest: {at_rest}");
+    assert!(at_rest <= 0.25, "held to one low weight so the card stays the full copy: {at_rest}");
+    assert_eq!(shelf_art_alpha(7, 1.0, 1.0), at_rest, "the same weight through the dive");
+    assert_eq!(shelf_art_alpha(7, 0.5, 0.0), 0.0, "an unrevealed art draws nothing");
+    assert_eq!(shelf_art_alpha(0, 0.0, 1.0), 0.0, "no texture draws no photograph");
 }
 
 #[test]
@@ -812,34 +813,17 @@ fn the_prefetch_is_armed_only_from_a_settled_hero() {
 }
 
 #[test]
-fn the_ground_is_skipped_only_when_opaque_art_covers_it() {
-    assert!(
-        wash_hidden(0.0, 1.0, None),
-        "one fully revealed layer at rest covers the panel"
-    );
-    assert!(wash_hidden(0.0, 1.0, Some(1.0)), "…and so do two, mid-flip");
-    assert!(
-        !wash_hidden(0.0, 0.7, None),
-        "a layer still dissolving in shows the ground through"
-    );
-    assert!(
-        !wash_hidden(0.0, 1.0, Some(0.7)),
-        "…and so does the OTHER layer of a flip"
-    );
-    assert!(
-        !wash_hidden(0.0, 0.0, None),
-        "no art at all is exactly what the ground is for"
-    );
-    // the snap both fades the art by (1 - sp) and slides it up off the bottom of the panel, so
-    // full reveals do not mean coverage once the dive has begun
-    assert!(
-        !wash_hidden(0.2, 1.0, Some(1.0)),
-        "a diving hero uncovers the panel however revealed its art is"
-    );
-    assert!(
-        !wash_hidden(1.0, 1.0, None),
-        "the grid shows the ground (which by then is the flat surface)"
-    );
+fn the_home_ground_is_always_painted_while_a_wash_is_worth_it() {
+    // A flat surface needs no pass, but any hero — keyed to its envelope or the app's blue —
+    // puts colour under the page instead of a flat #101010.
+    assert!(!ground_shown(&AmbientWash::flat(theme::surface_app())));
+    let hero = blurred([[0.95, 0.1, 0.1]; 4]);
+    let mut wash = AmbientWash::flat(theme::surface_app());
+    wash.jump(wash_corners(Some(&hero), [theme::SURFACE_APP; 4], 0.0));
+    assert!(ground_shown(&wash), "the hero's wash shows under the card at rest");
+    let mut empty = AmbientWash::flat(theme::surface_app());
+    empty.jump(wash_corners(None, [theme::SURFACE_APP; 4], 0.0));
+    assert!(ground_shown(&empty), "even an artless pool carries the blue ground");
 }
 
 /// **The card's title cannot reach the card's own edge, let alone the tab track.** The billboard
@@ -2493,4 +2477,24 @@ fn the_hero_meta_row_is_the_reference_chips() {
     long.genres = Some((0..12).map(|i| format!("Genre{i}")).collect::<Vec<_>>().join(" \u{b7} "));
     assert!(long.width(&measure, false) > long.width(&measure, true),
         "dropping the genres must actually make the row narrower");
+}
+
+/// The hero card wears ONE accent border. The pointer thickens that same stroke in place
+/// (4px -> 8px) instead of keeping the 4px one and floating a second ring outside it.
+#[test]
+fn the_hero_card_has_one_accent_border_and_the_pointer_thickens_it() {
+    let (rest, rest_rad, rest_w) = hero_ring(false);
+    let c = crate::ui::landing_hero::CARD;
+    assert_eq!((rest.x, rest.y, rest.w, rest.h), (c.x, c.y, c.w, c.h));
+    assert_eq!((rest_rad, rest_w), (crate::ui::landing_hero::CARD_RAD, 4.0));
+    let (foc, foc_rad, foc_w) = hero_ring(true);
+    assert_eq!(foc_w, 8.0, "one stroke, twice as thick");
+    assert_eq!(foc_rad, rest_rad + 4.0);
+    // Grown half outward, half inward: the inner edge is the resting ring's inner edge, so the
+    // art (which starts at CARD_INNER) is not covered any further, and the outer edge stays in
+    // the page margin.
+    assert_eq!(foc.x, rest.x - 4.0);
+    assert_eq!(foc.y, rest.y - 4.0);
+    assert_eq!(foc.x + foc.w, rest.x + rest.w + 4.0);
+    assert_eq!(foc.y + foc.h, rest.y + rest.h + 4.0);
 }

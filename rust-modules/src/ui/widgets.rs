@@ -2865,20 +2865,14 @@ impl View for CircleButton {
             plate.h * 0.5,
             face.top,
             face.body,
-            plate_focused,
+            self.focused,
             self.ground,
         );
-        // Focus is a ring in the accent: clear of the disc on a page, on its edge over video.
+        // Focus REPLACES the disc's white edge with a thicker accent one (issue #780): a ring clear
+        // of the disc left the white edge standing inside it and read as two circles.
         if self.focused {
-            let (w, off) = if self.ground == ControlGround::Unkeyed {
-                (theme::DISC_FOCUS_W, 0.0)
-            } else {
-                (theme::DISC_FOCUS_W, theme::DISC_FOCUS_OFFSET)
-            };
-            let col = theme::control_focus_ring();
-            let out = off + w * 0.5;
-            let ring = plate.inset(-out);
-            p.rring(ring, ring.h * 0.5, w, col);
+            let ring = disc_focus_ring(plate);
+            p.rring(ring, ring.h * 0.5, theme::DISC_RING_W, theme::control_focus_ring());
         }
         if let Some(icon) = self.icon {
             // vector glyph at the shared DISC_ICON_RATIO box, centred on the DISC: one ratio for
@@ -2897,6 +2891,12 @@ impl View for CircleButton {
                 .draw(p, Rect::new(r.x, r.y, d, d));
         }
     }
+}
+
+/// The box of a focused disc's accent ring. The stroke runs inward from it, so the ring covers the
+/// disc's own edge and leaves no gap a second circle could show through.
+fn disc_focus_ring(plate: Rect) -> Rect {
+    plate.inset(-theme::DISC_RING_OUT)
 }
 
 /// The shared top-left Back control for a non-root page or a visible playback HUD.
@@ -2990,8 +2990,8 @@ where
 /// 2px inset keeps the row's own hairline edge visible instead of covering it.
 pub(crate) fn focus_plate(p: Painter, rect: Rect, radius: f32) {
     let r = rect.inset(2.0);
-    p.rect(r, radius, theme::FOCUS_PLATE_TOP, theme::FOCUS_PLATE, 0.0);
-    p.rring(r, radius, theme::FOCUS_RIM_W, theme::FOCUS_RIM);
+    p.rect(r, radius, theme::focus_plate_top(), theme::focus_plate(), 0.0);
+    p.rring(r, radius, theme::FOCUS_RIM_W, theme::focus_rim());
 }
 
 /// **The accent ring a rounded control wears** when the cursor is on it (a theme card, an
@@ -5069,8 +5069,8 @@ impl TabPill {
             None => match self.style {
                 // Focus is the accent ring [`control_rim`] draws; the face stays at rest (#629), so
                 // an ON toggle still says so while the remote is on it.
-                TabStyle::Button if self.focused && !self.selected => {
-                    (Some(self.ground.idle_fill()), theme::TEXT_PRIMARY, 1.0)
+                TabStyle::Button if self.focused => {
+                    (Some(theme::focus_plate()), theme::focus_ink(), 1.0)
                 }
                 TabStyle::Button if self.selected && self.ground == ControlGround::Unkeyed => {
                     // Over video the selected tab keeps the quiet plated tint: accent ink on a
@@ -5088,7 +5088,7 @@ impl TabPill {
                 // [`ControlGround`], and the rim it is drawn with below.
                 TabStyle::Button => (Some(self.ground.idle_fill()), theme::CONTROL_IDLE_INK, 1.0),
                 TabStyle::Segment { .. } if self.focused => {
-                    (Some(theme::FOCUS_PLATE), theme::TEXT_PRIMARY, 1.0)
+                    (Some(theme::focus_plate()), theme::focus_ink(), 1.0)
                 }
                 TabStyle::Segment { selected: true } if self.plated => {
                     (Some(theme::TAB_PLATE_SELECTED), theme::TEXT_PRIMARY, 1.0)
@@ -5722,7 +5722,7 @@ impl TabStrip {
         // and it had the identical defect for the identical reason, so `cast: true` below.
         match ground {
             TabGround::Plated { pop } => {
-                cap(&self.foc, theme::FOCUS_PLATE, Some(theme::FOCUS_RIM), pop, true)
+                cap(&self.foc, theme::focus_plate(), Some(theme::focus_rim()), pop, true)
             }
             // **The second comp's focused tab is the ACCENT**, not a white wash: `#mainnav
             // button.is-focused { background: var(--accent); color:#fff; transform:scale(1.07);
@@ -5741,10 +5741,10 @@ impl TabStrip {
                         TAB_PILL_RAD,
                         TAB_FOCUS_GLOW_BLUR,
                         TAB_FOCUS_GLOW_DY,
-                        theme::with_a(theme::TAB_FOCUS_FILL, TAB_FOCUS_GLOW_A),
+                        theme::with_a(theme::accent(), TAB_FOCUS_GLOW_A),
                     );
                 }
-                cap(&self.foc, theme::FOCUS_PLATE, Some(theme::FOCUS_RIM), TAB_FOCUS_SCALE, false)
+                cap(&self.foc, theme::focus_plate(), Some(theme::focus_rim()), TAB_FOCUS_SCALE, false)
             }
         }
     }
@@ -7484,8 +7484,8 @@ impl ControlPalette {
         // owner rejected on sight ("no me gusta el blanco de fondo"). The ambient key still tints
         // the IDLE face, so a row at rest keeps belonging to its artwork; focus is one fixed,
         // quieter colour the eye learns once.
-        let focus_top = theme::FOCUS_PLATE_TOP;
-        let focus_body = theme::FOCUS_PLATE;
+        let focus_top = theme::focus_plate_top();
+        let focus_body = theme::focus_plate();
         let idle = keyed(
             theme::CONTROL_IDLE_FACE_L,
             theme::CONTROL_IDLE_AMBIENT_C,
@@ -7744,8 +7744,8 @@ impl ControlStyle {
             // accent ring: the mockup's hover effect is the small scale, not a white face
             // (owner, 2026-12-16).
             ControlStyle::Accent if ground == ControlGround::Unkeyed && focused => flat(
-                theme::CONTROL_IDLE_FILL_UNKEYED,
-                theme::CONTROL_IDLE_INK,
+                theme::focus_plate(),
+                theme::focus_ink(),
                 theme::CONTROL_SPENT_FILL,
             ),
             ControlStyle::Accent if ground == ControlGround::Unkeyed => flat(
@@ -7758,19 +7758,15 @@ impl ControlStyle {
             // **`.btn` focus is a small zoom, not a white repaint** (owner, 2026-12-16: "el hover
             // de color blanco ... debería ser un pequeño zoom, no un cambio de color tan radical").
             // The face stays the palette's idle one; the pop and the control edge say "here".
+            ControlStyle::Accent if focused => flat(palette.focus_top, theme::focus_ink(), palette.spent),
             ControlStyle::Accent => flat(palette.idle, theme::CONTROL_IDLE_INK, palette.spent),
             ControlStyle::Custom { fill, ink } => flat(fill, ink, theme::CONTROL_SPENT_FILL),
             // **`.pill`: the border goes white and nothing else moves.** The pill's own fill is
             // its resting one, which is why both grounds answer the idle face here; the white
             // edge is drawn by `control_rim` from `focused`.
-            ControlStyle::Keyline if focused && ground == ControlGround::Keyed => flat(
-                theme::PILL_KEYLINE_BG,
-                theme::TEXT_HEADING,
-                theme::CONTROL_SPENT_FILL,
-            ),
             ControlStyle::Keyline if focused => flat(
-                theme::PILL_KEYLINE_BG,
-                theme::TEXT_HEADING,
+                theme::focus_plate(),
+                theme::focus_ink(),
                 theme::CONTROL_SPENT_FILL,
             ),
             ControlStyle::Keyline => flat(
