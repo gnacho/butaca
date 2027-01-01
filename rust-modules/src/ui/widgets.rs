@@ -2842,20 +2842,14 @@ impl View for CircleButton {
             plate.h * 0.5,
             face.top,
             face.body,
-            plate_focused,
+            self.focused,
             self.ground,
         );
-        // Focus is a ring in the accent: clear of the disc on a page, on its edge over video.
+        // Focus REPLACES the disc's white edge with a thicker accent one (issue #780): a ring clear
+        // of the disc left the white edge standing inside it and read as two circles.
         if self.focused {
-            let (w, off) = if self.ground == ControlGround::Unkeyed {
-                (theme::DISC_FOCUS_W, 0.0)
-            } else {
-                (theme::DISC_FOCUS_W, theme::DISC_FOCUS_OFFSET)
-            };
-            let col = theme::control_focus_ring();
-            let out = off + w * 0.5;
-            let ring = plate.inset(-out);
-            p.rring(ring, ring.h * 0.5, w, col);
+            let ring = disc_focus_ring(plate);
+            p.rring(ring, ring.h * 0.5, theme::DISC_RING_W, theme::control_focus_ring());
         }
         if let Some(icon) = self.icon {
             // vector glyph at the shared DISC_ICON_RATIO box, centred on the DISC: one ratio for
@@ -2874,6 +2868,12 @@ impl View for CircleButton {
                 .draw(p, Rect::new(r.x, r.y, d, d));
         }
     }
+}
+
+/// The box of a focused disc's accent ring. The stroke runs inward from it, so the ring covers the
+/// disc's own edge and leaves no gap a second circle could show through.
+fn disc_focus_ring(plate: Rect) -> Rect {
+    plate.inset(-theme::DISC_RING_OUT)
 }
 
 /// The shared top-left Back control for a non-root page or a visible playback HUD.
