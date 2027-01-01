@@ -444,6 +444,9 @@ pub(crate) fn validate_controlled(recording: &Recording, initial: &super::bootst
                     if envelope.payload["store"] == "metadata" {
                         detail.completion(&envelope.payload["data"])?;
                     }
+                    if envelope.payload["store"] == "season" {
+                        detail.season_completion(&envelope.payload["data"])?;
+                    }
                     result
                 }
                 Some("hubs") => (crate::stores::StoreId::Hubs,
@@ -457,7 +460,8 @@ pub(crate) fn validate_controlled(recording: &Recording, initial: &super::bootst
                 return Err("mismatched controlled result address");
             }
             stores.insert(store.ord().0);
-            if store == crate::stores::StoreId::Person {
+            // Metadata has two lanes, the detail and its seasons, and both can land on one frame.
+            if matches!(store, crate::stores::StoreId::Person | crate::stores::StoreId::Metadata) {
                 *counts.entry(store.ord().0).or_default() += 1;
             } else { counts.insert(store.ord().0, 1); }
         }
