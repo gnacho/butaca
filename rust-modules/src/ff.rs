@@ -9032,7 +9032,7 @@ pub(crate) fn demux(
                             &param_blob,
                             &mut aubuf,
                         );
-                        let opens = is_key || (*pkt).flags & AV_PKT_FLAG_KEY != 0;
+                        let opens = key_kind != 0 || (*pkt).flags & AV_PKT_FLAG_KEY != 0;
                         if hold_before_keyframe(&mut keyframe_wait, opens) {
                             av_packet_unref(pkt);
                             continue;
