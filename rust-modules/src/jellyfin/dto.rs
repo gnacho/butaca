@@ -180,6 +180,9 @@ pub(crate) struct BaseItemDto {
     pub(crate) media_sources: Option<Vec<MediaSourceDto>>,
     // ---- detail-page fields (present on the single-item fetch; empty on listings) ----
     /// Marketing one-liners, whose first is the About panel's line (the retired `tagline`).
+    /// Trailers the metadata providers link to, mostly on YouTube. Not files of the server.
+    #[serde(rename = "RemoteTrailers", default)]
+    pub(crate) remote_trailers: Option<Vec<MediaUrlDto>>,
     #[serde(rename = "Taglines", default)]
     pub(crate) taglines: Vec<String>,
     #[serde(rename = "Genres", default)]
@@ -381,6 +384,12 @@ pub(crate) struct ChapterDto {    #[serde(rename = "Name")]
     /// Set only when the server extracted a still for this chapter.
     #[serde(rename = "ImageTag", default)]
     pub(crate) image_tag: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct MediaUrlDto {
+    #[serde(rename = "Url", default)]
+    pub(crate) url: Option<String>,
 }
 
 /// A named thing an item points at: a genre or a studio. The id is what its link opens, and it

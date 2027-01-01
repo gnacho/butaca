@@ -480,6 +480,70 @@ pub(crate) fn go_home() {
 static HOME_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static HOME_MINIMIZE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// The YouTube app. The ad-free homebrew build replaces LG's under the same id and takes the same
+/// parameters, so nothing has to tell them apart.
+const YOUTUBE_APP_ID: &str = "youtube.leanback.v4";
+
+/// Believed present until the television says otherwise: a firmware that does not answer
+/// [`probe_youtube`] still gets the button, and the launch is what finds out.
+static YOUTUBE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub(crate) fn has_youtube() -> bool {
+    YOUTUBE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Ask once, at boot, whether the television has the YouTube app.
+pub(crate) fn probe_youtube() {
+    crate::task::spawn_small("youtube probe", || {
+        let reply = youtube_call("getAppLoadStatus", &serde_json::json!({ "appId": YOUTUBE_APP_ID }));
+        if reply.as_ref().and_then(|r| r["exist"].as_bool()) == Some(false) {
+            no_youtube();
+        }
+    });
+}
+
+/// Open a video in the YouTube app. This app goes to the background, as with any other launch.
+pub(crate) fn open_youtube(video: &str) {
+    let payload = youtube_payload(video);
+    crate::task::spawn_small("youtube", move || {
+        let reply = youtube_call("launch", &payload);
+        let ok = reply.as_ref().and_then(|r| r["returnValue"].as_bool());
+        if ok == Some(false) {
+            no_youtube();
+        }
+    });
+}
+
+fn youtube_payload(video: &str) -> serde_json::Value {
+    serde_json::json!({ "id": YOUTUBE_APP_ID, "params": { "contentTarget": format!("v={video}") } })
+}
+
+fn no_youtube() {
+    YOUTUBE.store(false, std::sync::atomic::Ordering::Relaxed);
+    crate::ui::idle::invalidate();
+}
+
+#[cfg(any(feature = "hostsim", test))]
+fn youtube_call(method: &str, payload: &serde_json::Value) -> Option<serde_json::Value> {
+    crate::log(&format!("youtube: no LS2 bus off-device, {method} {payload}"));
+    None
+}
+
+#[cfg(all(not(feature = "hostsim"), not(test)))]
+fn youtube_call(method: &str, payload: &serde_json::Value) -> Option<serde_json::Value> {
+    let uri = format!("luna://com.webos.applicationManager/{method}");
+    match ls2::call_once(&uri, &payload.to_string()) {
+        Ok(reply) => {
+            crate::log(&format!("youtube: {method} -> {reply}"));
+            serde_json::from_str(&reply).ok()
+        }
+        Err(_) => {
+            crate::log(&format!("youtube: {method} got no answer"));
+            None
+        }
+    }
+}
+
 /// LS2 waits on its own context off-thread; only the SDL fallback returns to the frame thread.
 pub(crate) fn poll_home() {
     if HOME_MINIMIZE.swap(false, std::sync::atomic::Ordering::AcqRel) { minimize(); }
@@ -542,6 +606,15 @@ static HOME_REQUESTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU3
 #[cfg(test)]
 pub(crate) fn home_requests() -> u32 {
     HOME_REQUESTS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(test)]
+#[test]
+fn the_youtube_app_is_asked_for_one_video() {
+    assert_eq!(
+        youtube_payload("aqz-KE-bpKQ"),
+        serde_json::json!({"id": "youtube.leanback.v4", "params": {"contentTarget": "v=aqz-KE-bpKQ"}})
+    );
 }
 
 #[cfg(test)]

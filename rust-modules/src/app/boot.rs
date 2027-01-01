@@ -824,6 +824,7 @@ pub(crate) unsafe fn construct(
     // turned off for as long as this app is up. Best effort: a firmware that refuses the setting
     // changes nothing else (issue #413).
     crate::webos::suppress_platform_screensaver();
+    crate::webos::probe_youtube();
     // vsync on → the frame rate locks to the panel refresh. `/tmp/butaca-novsync` uncaps it so
     // `fps=` reports the true GPU render rate. WSLg's X11/GLX swap accepts interval 1 without
     // blocking, so the software budget in `run` follows the same switch.

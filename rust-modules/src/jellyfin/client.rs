@@ -1187,7 +1187,7 @@ impl JfClient {
     /// [`Self::LISTING_FIELDS`]. Jellyfin answers a single-item GET as the bare `BaseItemDto`
     /// (no envelope), which is why this has its own method rather than sharing `items_page`'s.
     const DETAIL_FIELDS: &'static str =
-        "MediaSources,Overview,Genres,Studios,Tags,People,Chapters,Taglines,ProductionLocations,OfficialRating,CommunityRating";
+        "MediaSources,Overview,Genres,Studios,Tags,People,Chapters,Taglines,ProductionLocations,OfficialRating,CommunityRating,RemoteTrailers";
 
     /// One item's full record (`GET /Users/{uid}/Items/{id}`) — the detail page's main fetch,
     /// and also how a show borrows its hero episode's streams.

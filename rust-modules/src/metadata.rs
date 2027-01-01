@@ -1664,6 +1664,9 @@ pub(crate) struct Detail {
     /// Rating key of the picker winner inside [`Self::extras`]. Empty when there is none.
     #[serde(default)]
     pub(crate) trailer_rk: String,
+    /// The YouTube video of a trailer the server only links to. Empty when there is none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) youtube_trailer: String,
 }
 
 impl Detail {
@@ -1702,6 +1705,13 @@ impl Detail {
             }
         }
         self.extras.iter().find(|e| e.playable() && e.is_trailer())
+    }
+
+    /// The YouTube video the Trailer disc opens: only with no trailer on the server, which plays
+    /// without leaving the app, and on a television that has the YouTube app.
+    pub(crate) fn youtube(&self) -> Option<&str> {
+        (!self.youtube_trailer.is_empty() && self.trailer().is_none() && crate::webos::has_youtube())
+            .then_some(self.youtube_trailer.as_str())
     }
 
     /// **WHOSE copy this is** — the credit for the server this item came from, or empty when there
