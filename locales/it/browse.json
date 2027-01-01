@@ -401,6 +401,7 @@
   "browse.jellyfin.user_name": "Nome utente",
   "browse.jellyfin.verdict_refused": "Jellyfin ha rifiutato la riproduzione ({code})",
   "browse.jellyfin.verdict_unplayable": "Jellyfin non può riprodurre questo titolo su questa TV, né con Direct Play né con transcodifica",
+  "browse.jellyfin.verdict_video_transcoding_off": "Il tuo utente Jellyfin non è autorizzato a convertire i video. Un amministratore può cambiarlo in Pannello di controllo > Utenti.",
   "browse.kind.collections": "Raccolte",
   "browse.kind.episodes": "Episodi",
   "browse.kind.favorites": "Preferiti",

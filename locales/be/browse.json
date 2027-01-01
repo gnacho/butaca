@@ -406,6 +406,7 @@
   "browse.jellyfin.user_name": "Імя карыстальніка",
   "browse.jellyfin.verdict_refused": "Jellyfin адмовіў у прайграванні ({code})",
   "browse.jellyfin.verdict_unplayable": "Jellyfin не можа прайграць гэты тытул на гэтым тэлевізары ні напрамую, ні транскадаваннем",
+  "browse.jellyfin.verdict_video_transcoding_off": "Вашаму карыстальніку Jellyfin не дазволена пераўтварэнне відэа. Адміністратар можа змяніць гэта ў раздзеле «Панэль > Карыстальнікі».",
   "browse.kind.collections": "Калекцыі",
   "browse.kind.episodes": "Серыі",
   "browse.kind.favorites": "Выбранае",

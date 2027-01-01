@@ -396,6 +396,7 @@
   "browse.jellyfin.user_name": "Gebruiker",
   "browse.jellyfin.verdict_refused": "Jellyfin weigerde het afspelen ({code})",
   "browse.jellyfin.verdict_unplayable": "Jellyfin kan dit item voor deze tv niet direct afspelen en ook niet transcoderen",
+  "browse.jellyfin.verdict_video_transcoding_off": "Je Jellyfin-gebruiker mag geen video laten converteren. Een beheerder kan dit wijzigen via Dashboard > Gebruikers.",
   "browse.kind.collections": "Collecties",
   "browse.kind.episodes": "Afleveringen",
   "browse.kind.favorites": "Favorieten",

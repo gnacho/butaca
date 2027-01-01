@@ -396,6 +396,7 @@
   "browse.jellyfin.user_name": "Benutzer",
   "browse.jellyfin.verdict_refused": "Jellyfin lehnt die Wiedergabe ab ({code})",
   "browse.jellyfin.verdict_unplayable": "Jellyfin kann diesen Titel für diesen Fernseher weder direkt abspielen noch transkodieren",
+  "browse.jellyfin.verdict_video_transcoding_off": "Dein Jellyfin-Benutzer darf keine Videos umwandeln lassen. Ein Administrator kann das unter Dashboard > Benutzer ändern.",
   "browse.kind.collections": "Sammlungen",
   "browse.kind.episodes": "Episoden",
   "browse.kind.favorites": "Favoriten",

@@ -391,6 +391,7 @@
   "browse.jellyfin.user_name": "用户名",
   "browse.jellyfin.verdict_refused": "Jellyfin 拒绝播放（{code}）",
   "browse.jellyfin.verdict_unplayable": "Jellyfin 无法在此电视上直接播放此内容，也无法为其转码",
+  "browse.jellyfin.verdict_video_transcoding_off": "您的 Jellyfin 用户无权转换视频。管理员可在“控制台 > 用户”中更改。",
   "browse.kind.collections": "合集",
   "browse.kind.episodes": "单集",
   "browse.kind.favorites": "收藏",

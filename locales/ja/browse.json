@@ -391,6 +391,7 @@
   "browse.jellyfin.user_name": "ユーザー名",
   "browse.jellyfin.verdict_refused": "Jellyfinが再生を拒否しました ({code})",
   "browse.jellyfin.verdict_unplayable": "Jellyfinはこの作品をこのテレビ向けにダイレクト再生もトランスコードもできません",
+  "browse.jellyfin.verdict_video_transcoding_off": "このJellyfinユーザーには動画の変換が許可されていません。管理者がダッシュボード > ユーザーで変更できます。",
   "browse.kind.collections": "コレクション",
   "browse.kind.episodes": "エピソード",
   "browse.kind.favorites": "お気に入り",

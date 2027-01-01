@@ -401,6 +401,7 @@
   "browse.jellyfin.user_name": "Utilisateur",
   "browse.jellyfin.verdict_refused": "Jellyfin a refusé la lecture ({code})",
   "browse.jellyfin.verdict_unplayable": "Jellyfin ne peut ni lire directement ni transcoder ce titre pour cette TV",
+  "browse.jellyfin.verdict_video_transcoding_off": "Votre utilisateur Jellyfin n'est pas autorisé à convertir la vidéo. Un administrateur peut modifier cela dans Tableau de bord > Utilisateurs.",
   "browse.kind.collections": "Collections",
   "browse.kind.episodes": "Épisodes",
   "browse.kind.favorites": "Favoris",
