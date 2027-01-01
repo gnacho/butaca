@@ -927,7 +927,7 @@ unsafe fn ingest_sdl_event_with_window(app: &mut App, fr: &mut Frame,
                 // `Edge::Repeat` as `press.note_alive`, so a swallowed beat is a hold that
                 // looks like a lost key-up and springs back without activating.
                 let ok = is_ok(sym);
-                if ok || app.modal_repeat.ready(tree_tick.ms) {
+                if ok || app.modal_repeat.held(tree_tick.ms, super::bridge::focus_on_card(&app.pages, &app.bridge)) {
                     app.inputs.push(super::bridge::key_input(sym, wcode, state, tree_tick, crate::ui::machine::Source::Sdl));
                 }
                 return;
@@ -940,6 +940,7 @@ unsafe fn ingest_sdl_event_with_window(app: &mut App, fr: &mut Frame,
         }
         // From here down this IS a fresh press, whatever the driver stamped on it.
         app.last_input = clock::now();
+        app.modal_repeat.fresh_press();
         begin_fresh_press(&mut app.player.session, 
             key,
             sym,
@@ -1467,6 +1468,11 @@ pub(crate) unsafe fn playback_tick(app: &mut App, fr: &mut Frame) {
         if playback_may_run(app) {
             if is_started() {
                 crate::player::pump(&mut app.player.session, &mut app.adapters.player, fr.now);
+                super::playback::rescue_refused_file(
+                    &mut app.player.session,
+                    &mut app.adapters.player,
+                    app.bridge.metadata_mut(),
+                );
             }
             // Outside `is_started`: a refused preview landing or a stale machine has no engine,
             // and is exactly what must still be settled back to Idle.
@@ -1548,6 +1554,7 @@ pub(crate) unsafe fn playback_tick(app: &mut App, fr: &mut Frame) {
         if playback_may_run(app)
             && super::bridge::player(&app.pages).is_some_and(|p| p.up_next.expired(fr.now))
         {
+            crate::player::mark_viewer_finished();
             if !play_up_next(&mut app.player.session,
                 &mut app.adapters.player,
                 HUD_LINGER_MS,
@@ -2133,6 +2140,7 @@ fn land_server_switch(app: &mut App) {
 /// Everything local happens here and now (the list, the uninstalled client, the route); the
 /// survivor's sign-in is the worker's, exactly as a picker row's switch is.
 fn jellyfin_disconnect_server(app: &mut App) {
+    crate::jellyfin::sign_out::end_active_session();
     let remaining = crate::jellyfin::boot::remove_active();
     crate::jellyfin::switch::abandon();
     crate::jellyfin::uninstall();
@@ -2395,9 +2403,8 @@ pub(crate) unsafe fn update(app: &mut App, fr: &mut Frame) {
         }
         // D7: the continuation half of `activate_card`'s show/season Play — see
         // `App::menu_play_await`/`input::menu_play_tick`'s own doc. Right beside the pump above
-        // for the same route-unconditional reason: the press that armed the wait may have come
-        // from Home while a different page is up by the time the landing (or its settled
-        // failure, or the ceiling) says the wait is over.
+        // for the same route-unconditional reason: a wait also ends once the viewer has moved to
+        // another page, whichever page that is.
         if app.menu_play_await.is_some() {
             menu_play_tick(&mut app.player.session, &mut app.adapters.player,
                 &mut app.pages, &mut app.bridge, &mut app.menu_play_await, fr.now);
@@ -3088,10 +3095,12 @@ unsafe fn controlled_key_input(app: &mut App, event: crate::ui::machine::InputEv
     match edge {
         Edge::Up => on_key_up(sym, app.ok_armed, &mut app.down_sym, &mut app.input.press),
         Edge::Repeat if sym == app.down_sym => {
-            if !app.modal_repeat.ready(event.at.ms) { return; }
+            let on_cards = super::bridge::focus_on_card(&app.pages, &app.bridge);
+            if !app.modal_repeat.held(event.at.ms, on_cards) { return; }
         }
         _ => {
             app.last_input = event.at.ms;
+            app.modal_repeat.fresh_press();
             begin_fresh_press(&mut app.player.session, classify(sym, wcode), sym, wcode,
                 event.at.ms, &mut app.down_sym, None, &mut app.ptr, &mut app.ok_armed, &mut app.input.press);
         }

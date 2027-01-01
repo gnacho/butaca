@@ -314,7 +314,7 @@ impl ServersPage {
                 let is_active = idx == self.active;
                 let focused = focus == Some(self.item_elem_for_server(idx, &groups));
                 let p_circle = if group.online { content_p } else { content_p.alpha(0.42) };
-                p_circle.rrect(circle, PROFILE_D * 0.5, PROFILE_D * 0.5, theme::FOCUS_PLATE);
+                p_circle.rrect(circle, PROFILE_D * 0.5, PROFILE_D * 0.5, theme::focus_plate());
                 let init = initial_of(&entry.user);
                 if let Ok(cs) = std::ffi::CString::new(init) {
                     crate::ui::label::Label::new(cs.as_ptr(), 50, theme::TEXT_PRIMARY)

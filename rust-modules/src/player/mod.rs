@@ -529,6 +529,11 @@ pub(crate) fn abandon_seek() {
         TX.finish_seek_preroll();
     }
 }
+/// The viewer is done with this item: call it just before the stop that ends the playback, whose
+/// report then says the end instead of the playhead. See `Shared::viewer_finished`.
+pub(crate) fn mark_viewer_finished() {
+    SHARED.viewer_finished.store(true, Relaxed);
+}
 /// true while a seek is resolving (request → reopen/reload → prime → Play): the HUD shows a
 /// spinner and freezes the playhead at `seek_display_ns` instead of wobbling through the reopen.
 pub(crate) fn loading(ps: &crate::route::PlaybackSession) -> bool {
@@ -832,6 +837,29 @@ enum RuntimeFailure {
     /// Issue #74 D.1.4's `NATIVE_LOAD_BUDGET` fired — a hang, not a firmware refusal. See
     /// [`FailureKind::LoadTimeout`].
     LoadTimeout,
+}
+
+/// The file never showed a picture and nothing says the server or the link is at fault, so asking
+/// the server to convert it is worth one try before the failure read-out (#702). One try by
+/// construction: the retry is a transcode, and a transcode is never rescued.
+pub(crate) fn conversion_may_rescue(ps: &crate::route::PlaybackSession) -> bool {
+    use std::sync::atomic::Ordering::Acquire;
+    state(ps) == shared::PlaybackState::Error
+        && SHARED.frames.load(Relaxed) == 0
+        && !SHARED.demux_no_video.load(Relaxed)
+        && !crate::route::is_transcoding(ps)
+        && !crate::route::preview_request(ps)
+        && !crate::route::forced_direct_play(ps)
+        && crate::route::can_retry_current_play(ps)
+        && matches!(
+            runtime_failure(
+                SHARED.demux_failed.load(Acquire),
+                SHARED.demux_io_failed.load(Acquire),
+                SHARED.load_failed.load(Relaxed),
+                SHARED.load_timed_out.load(Relaxed),
+            ),
+            RuntimeFailure::TvPipeline | RuntimeFailure::MediaSource
+        )
 }
 
 /// PURE: turn the four terminal worker signals into one cause. More specific downstream evidence

@@ -1251,6 +1251,18 @@ enum SubKind {
     Bitmap,  // PGS / VobSub / DVB / teletext: image subtitle, not renderable here
 }
 
+/// When a text subtitle packet's cue ends. A packet that carries no length gets four seconds, so a
+/// plain line is readable. An ASS event is different: its End equals its Start on purpose (typeset
+/// karaoke is full of them) and it is never meant to be seen, so it ends where it starts and
+/// `ass_source` drops it.
+fn text_cue_end(kind: SubKind, start_ns: i64, duration_ns: Option<i64>) -> i64 {
+    match duration_ns {
+        Some(d) => start_ns + d,
+        None if kind == SubKind::Ass => start_ns,
+        None => start_ns + 4_000_000_000,
+    }
+}
+
 unsafe fn sub_kind(codec_id: c_int) -> SubKind {
     let name = std::ffi::CStr::from_ptr(avcodec_get_name(codec_id)).to_string_lossy();
     match name.as_ref() {
@@ -2558,16 +2570,15 @@ impl AvioState {
     }
 
     /// Whether a cut at the byte reached may be healed by reopening there: a direct-play
-    /// (no acquisition, so not an HLS segment) plaintext socket with a known length and `off`
-    /// still inside it. Unsized transcodes cannot be reopened at a byte, curl heals on its own
-    /// terms, and a position at or past the end is a position, not a cut. One predicate for every
+    /// (no acquisition, so not an HLS segment) source with a known length and `off` still inside
+    /// it. Unsized transcodes cannot be reopened at a byte, and a position at or past the end is a position, not a cut. One predicate for every
     /// heal site, so the drain path cannot drift from the read path.
     fn may_heal_at_offset(&self) -> bool {
         self.acquisition.is_none()
             && self.size > 0
             && self.off >= 0
             && self.off < self.size
-            && matches!(self.src, Src::Socket { .. })
+            && !matches!(self.src, Src::Idle)
     }
 
     /// Drain the live media socket into [`Self::bounce`] without blocking. Called from
@@ -2920,14 +2931,16 @@ extern "C" fn read_cb(op: *mut c_void, dst: *mut u8, n: c_int) -> c_int {
                 // there and keep reading instead of letting the demuxer call the film finished
                 // (issue #74, measured at t=1319s/2646s with the socket still open).
                 //
-                // The plaintext socket heals sized bodies only (see the silence deadline above).
+                // Direct play heals sized bodies only (see the silence deadline above).
                 // `heal_at_offset` reopens through `seek_cb`, which refuses a reopen that is not
                 // a 206 from the byte asked for, and the per-offset budget bounds a server that
                 // keeps cutting.
                 if s.may_heal_at_offset() && s.heal.take(s.off) && heal_at_offset(s) {
                     continue;
                 }
-                if s.short_body_retries < MAX_SHORT_BODY_RETRIES
+                // An HLS segment over curl keeps its own small allowance.
+                if !direct_play
+                    && s.short_body_retries < MAX_SHORT_BODY_RETRIES
                     && matches!(&s.src, Src::Curl(cs) if cs.stopped_short())
                 {
                     s.short_body_retries += 1;
@@ -3383,6 +3396,25 @@ fn h264_slice_is_intra(nal: &[u8]) -> bool {
     ue().and_then(|_| ue()).is_some_and(|t| t == 2 || t == 7)
 }
 
+/// Must this H.264 picture be skipped because no keyframe has come yet? A file can start mid-GOP, and
+/// the decoder cannot use a picture before the parameter sets sent with the first keyframe (#769).
+/// `wait` counts the pictures skipped so far; `None` once the gate is open. `opens` also takes the
+/// container's own keyframe flag, so a stream whose flagged packets are not I-slices still plays.
+fn hold_before_keyframe(wait: &mut Option<u32>, opens: bool) -> bool {
+    let Some(skipped) = wait else { return false };
+    if opens {
+        if *skipped > 0 {
+            crate::player::log(&format!(
+                "ff: H.264: skipped {skipped} video packets before the first keyframe"
+            ));
+        }
+        *wait = None;
+        return false;
+    }
+    *skipped += 1;
+    true
+}
+
 /// Convert one length-prefixed video packet to Annex-B (4-byte start codes) into `out`,
 /// prepending `param` (VPS/SPS/PPS) when the AU is a keyframe (H264 IDR type 5, or a non-IDR
 /// I-slice at a random access point, see `container_key`; HEVC IRAP types 16-23). Returns true if
@@ -3513,6 +3545,26 @@ fn dts_core_packet(packet: &[u8]) -> Option<std::borrow::Cow<'_, [u8]>> {
         Cow::Borrowed(bytes) => Cow::Borrowed(&bytes[..size]),
         Cow::Owned(mut bytes) => { bytes.truncate(size); Cow::Owned(bytes) }
     })
+}
+
+#[cfg(test)]
+mod keyframe_wait_tests {
+    use super::hold_before_keyframe;
+
+    #[test]
+    fn pictures_before_the_first_keyframe_are_skipped_and_none_after_it() {
+        let mut wait = Some(0);
+        assert!(hold_before_keyframe(&mut wait, false));
+        assert!(hold_before_keyframe(&mut wait, false));
+        assert_eq!(wait, Some(2));
+        assert!(!hold_before_keyframe(&mut wait, true), "the keyframe itself is fed");
+        assert!(!hold_before_keyframe(&mut wait, false), "and so is every picture after it");
+    }
+
+    #[test]
+    fn a_stream_with_no_gate_skips_nothing() {
+        assert!(!hold_before_keyframe(&mut None, false));
+    }
 }
 
 #[cfg(test)]
@@ -4930,6 +4982,15 @@ unsafe fn hls_demux_segment(
     // Every AU in this independently decodable segment has been read successfully. Buffer health
     // is the end of decoded content, not the start timestamp of the final video frame; using the
     // latter made a complete 2 s / 24 fps segment look 42 ms short and forced an immediate drop.
+    clock.settle();
+    if clock.duration() != segment.duration {
+        crate::player::log(&format!(
+            "hls: extinf mismatch segment={} extinf={}ms carried={}ms",
+            segment.sequence,
+            segment.duration.as_millis(),
+            clock.duration().as_millis(),
+        ));
+    }
     let segment_end_ns = clock.end().0.saturating_mul(1_000_000);
     video_tail_ns = video_tail_ns.max(segment_end_ns);
     if audio_packets > 0 {
@@ -6736,7 +6797,7 @@ fn hls_demux(
     )> = None;
 
     'segments: loop {
-        let (segment, output, clock, fetch_abandoned) = if let Some(prefetched_round) =
+        let (mut segment, output, clock, fetch_abandoned) = if let Some(prefetched_round) =
             prefetched.take()
         {
             prefetched_round
@@ -6795,6 +6856,8 @@ fn hls_demux(
         // segment a commit would throw away and aged recovery across the GET. Held off-queue:
         // tails stay off SHARED until `hls_feed_segment`.
         if delivered {
+            // Recovery and ABR must weigh these bytes against the media they carried.
+            segment.duration = clock.duration();
             hls_feed_segment(&output, aq, aqa)?;
             // A recovery epoch accepts only complete media from the stream that owns playback.
             // Candidate acquisitions are deliberately excluded below: until commit they are not
@@ -8857,6 +8920,7 @@ pub(crate) fn demux(
                     in_band_params
                 ));
                 let mut aubuf: Vec<u8> = Vec::with_capacity(4 * 1024 * 1024);
+                let mut keyframe_wait = (!is_hevc).then_some(0u32);
 
                 let pkt = av_packet_alloc();
                 if pkt.is_null() {
@@ -8961,6 +9025,11 @@ pub(crate) fn demux(
                             &param_blob,
                             &mut aubuf,
                         );
+                        let opens = is_key || (*pkt).flags & AV_PKT_FLAG_KEY != 0;
+                        if hold_before_keyframe(&mut keyframe_wait, opens) {
+                            av_packet_unref(pkt);
+                            continue;
+                        }
                         let pts = pts_ns(pkt, vst);
                         if DIAG_FIRST.swap(false, Ordering::Relaxed) {
                             let n = aubuf.len().min(40);
@@ -9193,11 +9262,11 @@ pub(crate) fn demux(
                             let sst = *streams.add(si as usize);
                             let start = pts_ns(pkt, sst);
                             let dur = (*pkt).duration;
-                            let end = if dur > 0 {
-                                start + av_rescale_q(dur, stream_time_base(sst), NS_TB)
-                            } else {
-                                start + 4_000_000_000
-                            };
+                            let end = text_cue_end(
+                                kind,
+                                start,
+                                (dur > 0).then(|| av_rescale_q(dur, stream_time_base(sst), NS_TB)),
+                            );
                             let sz = (*pkt).size.max(0) as usize;
                             if !(*pkt).data.is_null() && sz > 0 {
                                 let raw = std::slice::from_raw_parts((*pkt).data, sz);
@@ -9438,6 +9507,10 @@ mod stall_guard_tests;
 #[cfg(test)]
 #[path = "ff_image_subtitle_tests.rs"]
 mod image_subtitle_tests;
+
+#[cfg(test)]
+#[path = "ff_text_cue_tests.rs"]
+mod text_cue_tests;
 
 #[cfg(test)]
 #[path = "ff_redirect_tests.rs"]

@@ -18,6 +18,8 @@ state. `player::ass_source` retains immutable snapshots and a bounded event wind
 history needed for subtitle delay. It keeps all embedded ASS tracks so selecting another language
 can use the already-read portion of the file. A seek changes source identities while retaining known
 events, headers and fonts: Matroska does not resend earlier signs spanning the seek target.
+The loading state of a seek hides the picture but keeps the native renderer, which is reused when
+header and fonts match. Off and leaving the player release it.
 Reread packets are deduplicated, and pruning follows a backward seek before the native clock
 rebases; a new playback discards the previous media's sources.
 Reload-based seeks and demux reopens also retain known events, after revalidating the exact
