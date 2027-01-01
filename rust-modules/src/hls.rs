@@ -95,7 +95,8 @@ impl InheritedAuth {
 
 /// Converts every fresh MPEG-TS demux context's local timestamps into one integer-millisecond
 /// content timeline. Segment boundaries advance by EXTINF duration, not by the last packet seen;
-/// that prevents encoder lead-in and time-base resets from accumulating between contexts.
+/// that prevents encoder lead-in and time-base resets from accumulating between contexts. The
+/// exception is a body that is not the one its EXTINF describes: see [`SegmentClock::settle`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SegmentTimeline {
     next_start_ns: i64,
@@ -114,6 +115,8 @@ impl SegmentTimeline {
             next_start_ns,
             video_origin_ns: None,
             audio_origin_ns: None,
+            video_last_ns: 0,
+            video_frames: 0,
         })
     }
 
@@ -139,11 +142,41 @@ pub(crate) struct SegmentClock {
     next_start_ns: i64,
     video_origin_ns: Option<i64>,
     audio_origin_ns: Option<i64>,
+    /// The latest video frame seen, relative to the segment's first.
+    video_last_ns: i64,
+    video_frames: i64,
 }
+
+/// How far a body may run from its EXTINF before the body wins. Above the rounding and lead-in an
+/// encoder adds, below the shortest GOP a stream copy can misplace.
+const EXTINF_TOLERANCE_NS: i64 = 100_000_000;
 
 impl SegmentClock {
     pub(crate) fn end(self) -> MediaTimeMs {
         MediaTimeMs(self.next_start_ns / 1_000_000)
+    }
+
+    /// The segment's length on the content timeline: its EXTINF until [`Self::settle`] corrects it.
+    pub(crate) fn duration(self) -> Duration {
+        Duration::from_nanos(self.next_start_ns.saturating_sub(self.base_ns).max(0) as u64)
+    }
+
+    /// Once the whole body is read, let the video it carried replace an EXTINF that describes some
+    /// other body. Jellyfin writes the playlist of a stream copy from the file's keyframes counted
+    /// from zero, while ffmpeg, restarted at a seek, counts its cuts from there. After a resume,
+    /// "1.5 s" can name 11.9 s of film, and trusting it stamps the next segment in the past (#327).
+    pub(crate) fn settle(&mut self) {
+        if self.video_frames < 2 {
+            return;
+        }
+        let frame_ns = self.video_last_ns / (self.video_frames - 1);
+        let end_ns = self
+            .base_ns
+            .saturating_add(self.video_last_ns)
+            .saturating_add(frame_ns);
+        if (end_ns - self.next_start_ns).abs() > EXTINF_TOLERANCE_NS {
+            self.next_start_ns = end_ns;
+        }
     }
 
     fn normalize_from(base_ns: i64, origin: &mut Option<i64>, raw_ns: i64) -> MediaTimeMs {
@@ -157,6 +190,9 @@ impl SegmentClock {
     /// first packet observed makes the later-discovered lane inherit an arbitrary packet-order
     /// offset. The controller consumes only this content timeline, never raw FFmpeg PTS.
     pub(crate) fn normalize_video(&mut self, raw_ns: i64) -> MediaTimeMs {
+        let origin = *self.video_origin_ns.get_or_insert(raw_ns);
+        self.video_last_ns = self.video_last_ns.max(raw_ns.saturating_sub(origin));
+        self.video_frames += 1;
         Self::normalize_from(self.base_ns, &mut self.video_origin_ns, raw_ns)
     }
 
@@ -1607,6 +1643,43 @@ mod tests {
         timeline.commit(second);
         assert_eq!(timeline.end(), MediaTimeMs(4_002));
         assert_eq!(timeline.end_ns(), 4_002_000_000);
+    }
+
+    /// #327, measured on a film resumed at 1:10:46: playlist and ffmpeg cut the same keyframes
+    /// into different segments, and the film's own timestamps stay continuous across them.
+    #[test]
+    fn a_body_that_is_not_the_one_its_extinf_names_keeps_the_film_in_order() {
+        const START: i64 = 4_256_002;
+        let mut timeline = SegmentTimeline::default();
+        // (EXTINF ms, first and last frame of the body in film ms, frames)
+        for (extinf, first, last, frames) in [
+            (1_501, 4_256_002, 4_267_847, 285),
+            (10_386, 4_267_889, 4_269_932, 50),
+            (2_085, 4_269_974, 4_280_317, 249),
+        ] {
+            let mut clock = timeline.begin(Duration::from_millis(extinf)).unwrap();
+            let step = (last - first) * 1_000_000 / (frames - 1);
+            for frame in 0..frames {
+                let raw = first * 1_000_000 + frame * step;
+                let MediaTimeMs(at) = clock.normalize_video(raw);
+                let film = raw / 1_000_000 - START;
+                assert!((at - film).abs() <= 2, "frame at {film} ms was stamped {at} ms");
+            }
+            clock.settle();
+            timeline.commit(clock);
+        }
+    }
+
+    #[test]
+    fn a_body_within_rounding_of_its_extinf_keeps_the_extinf() {
+        let mut clock = SegmentTimeline::default()
+            .begin(Duration::from_millis(2_002))
+            .unwrap();
+        for frame in 0..48 {
+            clock.normalize_video(frame * 41_666_667);
+        }
+        clock.settle();
+        assert_eq!(clock.duration(), Duration::from_millis(2_002));
     }
 
     #[test]

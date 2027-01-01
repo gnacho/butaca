@@ -506,6 +506,12 @@ Resume requires all of:
 - the user transport is not paused;
 - Starfish accepted `Play`.
 
+The three recovery conditions in the middle (a landed segment, `P <= 0` and `H`) give way when an
+application queue is at its byte cap or its producer reached EOF: holding the clock can then gain
+nothing. A segment larger than the video queue is the case that needs it. Its producer parks inside
+the push, so the epoch cannot count the segment until `Play` drains the queue. A viewer's Resume
+follows the same rule for its measured runway.
+
 The epoch is discarded after successful `Play`; old slow acquisitions cannot raise a later
 runtime floor. `R_s` remains only a retrospective fresh-Load/seek certificate and ABR diagnostic. A
 user Pause/Play cannot bypass an active internal hold. Failed `Pause`/`Play` calls do not mutate
@@ -516,6 +522,12 @@ arrive. A short body cannot be credited with the segment's full `EXTINF`, which 
 the model to resume on media that did not exist.
 
 ## 6. Original is a mode, not the top HLS rung
+
+A segment normally advances the content timeline by its `EXTINF`. When the video it carried differs
+by more than 100 ms, the video wins, for the timeline, recovery and ABR alike. Jellyfin writes a
+stream copy's playlist from the file's keyframes counted from zero, but ffmpeg restarted at a seek
+counts its cuts from there, so after a resume a segment can carry ten seconds more than its entry
+says. The log line is `hls: extinf mismatch segment=N extinf=...ms carried=...ms`.
 
 An HLS rung swap can continue on the same normalized media timeline and is intended to be invisible.
 Moving between HLS and Original is different:
@@ -708,7 +720,7 @@ hls: auto-rebuffer pause buf=... trial_reserve=... runway=... silent=...
 feed: progressive rebuffer hold arm=debt|silence S=... silent=... buf=...
 feed: progressive rebuffer resume reason=full|eof v=... a=...
 primed: v=... a=... runway=... -> Play
-primed: v=... a=... recovery_n=... debt=... runway=... -> Play
+primed: v=... a=... recovery_n=... debt=... runway=... queue=open|full|eof -> Play
 abr: mode chose=... why=... scale=... win[...] lose[...]
 abr: Original probe ... complete=... left=... verdict=...
 ```
