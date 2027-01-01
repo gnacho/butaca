@@ -581,6 +581,11 @@ fn the_countdown_sweep_is_the_picked_accent_with_an_ink_that_reads_on_it() {
         assert_eq!(fill, *accent, "accent {i}");
         // White on Jellyfin's blue is 2.86, the app-wide `ink_on_accent` pairing.
         assert!(contrast(fill, ink) >= 2.8, "accent {i}: {}", contrast(fill, ink));
+        // The focused button is the one that counts, and its own face is the accent too.
+        let focused = ControlStyle::Accent.face(true, ControlGround::Unkeyed, ControlPalette::default());
+        let rest = Button::counting_face(focused);
+        assert!(contrast(fill, rest.top) >= 1.8, "accent {i} hides its sweep: {}", contrast(fill, rest.top));
+        assert!(contrast(rest.ink, rest.top) >= 4.5, "the label before the sweep reaches it");
     }
     theme::set_accent_index(was);
 }

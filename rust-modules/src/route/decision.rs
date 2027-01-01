@@ -4873,7 +4873,7 @@ static UP_NEXT_POLICY: AtomicU8 = AtomicU8::new(0);
 
 /// Seconds before the end at which the Up Next card appears where the server marks no credits.
 static UP_NEXT_WINDOW_S: AtomicI64 =
-    AtomicI64::new(crate::server::session::UP_NEXT_WINDOW_DEFAULT_S);
+    AtomicI64::new(crate::server::session::UP_NEXT_WINDOW_AUTO);
 
 /// Episodes that may start by themselves with nobody at the remote. 0 = never ask.
 static STILL_WATCHING: AtomicU8 = AtomicU8::new(0);
@@ -4967,9 +4967,19 @@ pub(crate) fn up_next_window_s() -> i64 {
     UP_NEXT_WINDOW_S.load(Ordering::Relaxed)
 }
 
-/// The window in milliseconds, which is what the marker arithmetic speaks.
-pub(crate) fn up_next_window_ms() -> i64 {
-    up_next_window_s() * 1_000
+/// The window for an episode of `dur_ms`, in milliseconds: the viewer's seconds, or a share of the
+/// episode when the setting is automatic.
+pub(crate) fn up_next_window_ms(dur_ms: i64) -> i64 {
+    match up_next_window_s() {
+        crate::server::session::UP_NEXT_WINDOW_AUTO => auto_up_next_window_ms(dur_ms),
+        seconds => seconds * 1_000,
+    }
+}
+
+/// Jellyfin's own 40 seconds for a 50-minute episode, in proportion for a shorter one: its fixed
+/// 30 is a long time in a twelve-minute cartoon. Never under ten, so there is time to answer.
+pub(crate) fn auto_up_next_window_ms(dur_ms: i64) -> i64 {
+    (dur_ms / 75).clamp(10_000, 40_000)
 }
 
 pub(crate) fn up_next_window_range_s() -> (i64, i64) {
@@ -4981,7 +4991,7 @@ pub(crate) fn up_next_window_range_s() -> (i64, i64) {
 
 pub(crate) fn clamp_up_next_window_s(seconds: i64) -> i64 {
     let (min, max) = up_next_window_range_s();
-    seconds.clamp(min, max)
+    if seconds == crate::server::session::UP_NEXT_WINDOW_AUTO { seconds } else { seconds.clamp(min, max) }
 }
 
 /// Restore the persisted preference without writing it back, exactly as
