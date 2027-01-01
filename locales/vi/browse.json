@@ -391,6 +391,7 @@
   "browse.jellyfin.user_name": "Tên người dùng",
   "browse.jellyfin.verdict_refused": "Jellyfin từ chối phát ({code})",
   "browse.jellyfin.verdict_unplayable": "Jellyfin không thể Direct Play hay chuyển mã mục này cho TV này",
+  "browse.jellyfin.verdict_video_transcoding_off": "Người dùng Jellyfin của bạn không được phép chuyển đổi video. Quản trị viên có thể thay đổi trong Bảng điều khiển > Người dùng.",
   "browse.kind.collections": "Bộ sưu tập",
   "browse.kind.episodes": "Tập",
   "browse.kind.favorites": "Yêu thích",

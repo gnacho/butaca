@@ -406,6 +406,7 @@
   "browse.jellyfin.user_name": "Użytkownik",
   "browse.jellyfin.verdict_refused": "Jellyfin odmówił odtwarzania ({code})",
   "browse.jellyfin.verdict_unplayable": "Jellyfin nie może odtworzyć tego tytułu na tym TV ani bezpośrednio, ani przez transkodowanie",
+  "browse.jellyfin.verdict_video_transcoding_off": "Twój użytkownik Jellyfin nie ma uprawnień do konwersji wideo. Administrator może to zmienić w sekcji Panel > Użytkownicy.",
   "browse.kind.collections": "Kolekcje",
   "browse.kind.episodes": "Odcinki",
   "browse.kind.favorites": "Ulubione",

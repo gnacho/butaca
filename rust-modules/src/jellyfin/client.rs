@@ -513,6 +513,19 @@ impl JfClient {
         })
     }
 
+    /// May the server convert video for this user? Read fresh each time, because an administrator
+    /// can change it mid-session. No answer counts as allowed, the server's default.
+    pub(crate) fn may_transcode_video(&self) -> bool {
+        let allowed = self
+            .get_json::<super::dto::UserPermissions>("/Users/Me")
+            .and_then(|u| u.policy.video_transcoding)
+            .unwrap_or(true);
+        if !allowed {
+            crate::log("jellyfin: this user may not have video transcoded");
+        }
+        allowed
+    }
+
     /// The signed-in user's display name, once the login landed (None before it). The account
     /// chip reads it: the Jellyfin token names the user, there is no session record to ask.
     pub(crate) fn user_name(&self) -> Option<String> {
