@@ -44,13 +44,15 @@ pub(crate) fn reserve_ready(video: QueueStatus, audio: QueueStatus) -> bool {
     resume_reason(video, audio).is_some()
 }
 
+/// The file itself is playing and no Auto watchdog owns a starved link. The quality choice is not
+/// asked: a Jellyfin resolve never arms that watchdog, so an Auto direct play has no other answer
+/// to an empty queue than holding the clock.
 pub(crate) fn route_eligible(
-    quality: crate::route::Quality,
     transcoding: bool,
     preview: bool,
     auto_original_watched: bool,
 ) -> bool {
-    quality == crate::route::Quality::Original && !transcoding && !preview && !auto_original_watched
+    !transcoding && !preview && !auto_original_watched
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -226,13 +228,10 @@ mod tests {
 
     #[test]
     fn only_unsupervised_progressive_original_is_eligible() {
-        use crate::route::Quality;
-        assert!(route_eligible(Quality::Original, false, false, false));
-        assert!(!route_eligible(Quality::Auto, false, false, true));
-        assert!(!route_eligible(Quality::Original, true, false, false));
-        assert!(!route_eligible(Quality::Original, false, true, false));
-        assert!(!route_eligible(Quality::Original, false, false, true));
-        assert!(!route_eligible(Quality::P1080, true, false, false));
+        assert!(route_eligible(false, false, false));
+        assert!(!route_eligible(true, false, false));
+        assert!(!route_eligible(false, true, false));
+        assert!(!route_eligible(false, false, true));
     }
 
     #[test]
