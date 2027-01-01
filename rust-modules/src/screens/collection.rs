@@ -27,11 +27,14 @@ use super::registry::{AppFx, CardKeys, CardPageMemory, CollectionLike, ContentAr
 
 const HEADER_ELEM: u32 = 0;
 const RETRY_ELEM: u32 = 1;
+/// The genre page's link back to the full list of genres: the single header line's first piece.
+const BACK_ELEM: u32 = 2;
 const FIRST_CARD_ELEM: u32 = 0x1000;
 const STRIP: GroupId = crate::ui::containers::tabs::STRIP;
 const GRID_GROUP: GroupId = GroupId(0);
 const HEADER_GROUP: GroupId = GroupId(1);
 const STATUS_GROUP: GroupId = GroupId(2);
+const BACK_GROUP: GroupId = GroupId(3);
 
 // ── The page's geometry: `Collections.dc.html` C1, measured from its DOM (a 1920×1080 stage).
 
@@ -66,6 +69,12 @@ const GRID_TOP: f32 = 520.0;
 /// under it instead of leaving the art's 300px band empty (#318).
 const FAV_ITEMS_HEADING_Y: f32 = 200.0;
 const FAV_GRID_TOP: f32 = 273.0;
+/// The genre page's header line: the back link's chevron box, the air after it, and its target's
+/// vertical box (the row's cap top sits `GENRE_BACK_PAD_Y` below the target's top).
+const GENRE_BACK_ICON: f32 = 28.0;
+const GENRE_BACK_GAP: f32 = 8.0;
+const GENRE_BACK_PAD_Y: f32 = 14.0;
+const GENRE_BACK_H: f32 = 56.0;
 /// C4a: the quiet read-outs' region, where the grid would be (`left:96; right:96; top:460;
 /// height:475`), its copy centred in it.
 const STATUS_FRAME: Rect = Rect { x: MARGIN_X, y: 460.0, w: SCR_W - 2.0 * MARGIN_X, h: 475.0 };
@@ -74,7 +83,7 @@ const FAV_STATUS_FRAME: Rect = Rect { x: MARGIN_X, y: FAV_GRID_TOP - 60.0, w: SC
 const LOAD_AHEAD: usize = crate::ui::poster_grid::COLS * 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Located { Header, Retry, Card(usize) }
+enum Located { Back, Header, Retry, Card(usize) }
 
 fn summary_view<'a>(summary: &'a str, measure: &'a dyn crate::ui::machine::Measure) -> TextView<'a> {
     TextView::new(summary, theme::size::BODY, theme::TEXT_READING)
@@ -295,8 +304,17 @@ impl CollectionScreen {
         if self.id.is_listing() && !collection.items.is_empty() {
             // Favorites wears the shared tab bar. An ordinary collection keeps its own full-page
             // focus graph: there is no visible strip for these links to reach.
-            self.links_c.push(Link { from: STRIP, dir: Dir::Down, to: GRID_GROUP });
-            self.links_c.push(Link { from: GRID_GROUP, dir: Dir::Up, to: STRIP });
+            if self.genre_back() {
+                // The genre page's header line is the link back to all genres: DOWN from the
+                // strip lands on it, DOWN again reaches the grid, UP walks back the same road.
+                self.links_c.push(Link { from: STRIP, dir: Dir::Down, to: BACK_GROUP });
+                self.links_c.push(Link { from: BACK_GROUP, dir: Dir::Down, to: GRID_GROUP });
+                self.links_c.push(Link { from: GRID_GROUP, dir: Dir::Up, to: BACK_GROUP });
+                self.links_c.push(Link { from: BACK_GROUP, dir: Dir::Up, to: STRIP });
+            } else {
+                self.links_c.push(Link { from: STRIP, dir: Dir::Down, to: GRID_GROUP });
+                self.links_c.push(Link { from: GRID_GROUP, dir: Dir::Up, to: STRIP });
+            }
         }
     }
 
@@ -347,6 +365,7 @@ impl CollectionScreen {
     }
 
     fn locate(&self, collection: &Collection, elem: u32) -> Option<Located> {
+        if elem == BACK_ELEM { return self.genre_back().then_some(Located::Back); }
         if elem == HEADER_ELEM && self.summary_more { return Some(Located::Header); }
         if elem == RETRY_ELEM && collection.status == CollectionStatus::Failed { return Some(Located::Retry); }
         self.item_index(collection, elem).map(Located::Card)
@@ -529,8 +548,40 @@ impl CollectionScreen {
     fn text_x(&self) -> f32 { if self.id.is_listing() { MARGIN_X } else { COL_X } }
     fn text_w(&self) -> f32 { if self.id.is_listing() { SCR_W - 2.0 * MARGIN_X } else { TEXT_W } }
 
-    fn draw_header(&self, p: Painter, collection: &Collection, focused: bool,
+    /// **The genre page's ONE header line** (owner, 2026-12-29: "debería mostrarse un (<) volver
+    /// (a todos los géneros) - Animación - 229 elementos"): the link back to all genres, then the
+    /// genre's name and its member count on the same line, instead of the count stacked over the
+    /// name. The name and count keep the list heading's own treatment (`draw_heading`).
+    fn draw_genre_header(&self, p: Painter, collection: &Collection, back_focused: bool,
         measure: &dyn crate::ui::machine::Measure) {
+        let dy = -self.scroll.pos;
+        let alpha = head_alpha(self.scroll.pos, self.grid_top());
+        if alpha <= 0.0 { return; }
+        let p = p.alpha(alpha);
+        let y = FAV_ITEMS_HEADING_Y + dy;
+        let text = self.genre_back_text();
+        let cs = std::ffi::CString::new(text).unwrap_or_default();
+        let ink = if back_focused { theme::accent() } else { theme::TEXT_SECONDARY };
+        let cap = measure.cap_h(theme::size::HEADLINE);
+        let icon = Rect::new(MARGIN_X, y + cap * 0.5 - GENRE_BACK_ICON * 0.5, GENRE_BACK_ICON, GENRE_BACK_ICON);
+        crate::ui::icons::draw(p, crate::ui::icons::Icon::ChevronLeft, icon, ink);
+        let tx = MARGIN_X + GENRE_BACK_ICON + GENRE_BACK_GAP;
+        let by = crate::text::baseline_y(theme::size::BODY, 0, theme::size::HEADLINE, 1, y);
+        p.text(cs.as_ptr(), tx, by, theme::size::BODY, ink, 0, 0);
+        // …then the genre's name and its member count, as the list heading says them.
+        let title_x = tx + measure.width_str(text, theme::size::BODY, false) + GENRE_BACK_GAP + theme::space::LG + 8.0;
+        let name = items_heading(&self.id);
+        let count = crate::ui::fmt::item_count(meta_key(collection).0);
+        let max_w = (SCR_W - MARGIN_X - title_x).max(0.0);
+        card_row::draw_heading(p, name, &count, title_x, y, max_w, measure);
+    }
+
+    fn draw_header(&self, p: Painter, collection: &Collection, focused: bool, back_focused: bool,
+        measure: &dyn crate::ui::machine::Measure) {
+        if self.genre_back() {
+            self.draw_genre_header(p, collection, back_focused, measure);
+            return;
+        }
         let dy = -self.scroll.pos;
         let alpha = head_alpha(self.scroll.pos, self.grid_top());
         if alpha <= 0.0 { return; }
@@ -596,6 +647,25 @@ impl CollectionScreen {
             &self.id.rk,
         );
         crate::catalog::backdrop_pick(collection.items.len(), |i| collection.items.get(i), seed)
+    }
+
+    /// The genre page's link back to the full list of genres. Every genre listing opened from
+    /// the Géneros shelves carries one; the other listings are tabs of the library itself.
+    fn genre_back(&self) -> bool {
+        matches!(self.id.listing(), Some(crate::collection::Listing::Genre(..)))
+    }
+
+    fn genre_back_text(&self) -> &'static str {
+        crate::i18n::msg::browse_library_back_to_genres()
+    }
+
+    /// The back link's face: the chevron box plus the label, its top on the row's cap line and
+    /// tall enough for a remote target.
+    fn genre_back_rect(&self, measure: &dyn crate::ui::machine::Measure) -> Rect {
+        let text = self.genre_back_text();
+        let w = GENRE_BACK_ICON + GENRE_BACK_GAP
+            + measure.width_str(text, theme::size::BODY, false);
+        Rect::new(MARGIN_X, FAV_ITEMS_HEADING_Y - GENRE_BACK_PAD_Y, w, GENRE_BACK_H)
     }
 
     /// Card `index`'s persistent label: the one [`Self::sync`] built, or — for a landing the page
@@ -670,6 +740,12 @@ impl CollectionScreen {
 impl<H: ContentLike + CollectionLike> Focusable<H> for CollectionScreen {
     fn groups(&self, cx: &Cx<'_, H>, out: &mut Vec<GroupSpec>) {
         let Some(collection) = self.collection(cx) else { return };
+        if self.genre_back() {
+            out.push(GroupSpec { id: BACK_GROUP, kind: GroupKind::Free, seat: Seat::First,
+                reachable: AxisMask::VERTICAL,
+                edge: [EdgeRule::Stop, EdgeRule::Geometric, EdgeRule::Stop, EdgeRule::Stop],
+                extent: self.genre_back_rect(cx.measure), len: 1, elem: ElemKind::Bare });
+        }
         if !collection.items.is_empty() {
             out.push(GroupSpec { id: GRID_GROUP,
                 kind: GroupKind::Grid { cols: crate::ui::poster_grid::COLS, holes: &[] },
@@ -693,6 +769,7 @@ impl<H: ContentLike + CollectionLike> Focusable<H> for CollectionScreen {
 
     fn group_of(&self, key: &u32, cx: &Cx<'_, H>) -> Option<GroupId> {
         match self.locate(self.collection(cx)?, *key)? {
+            Located::Back => Some(BACK_GROUP),
             Located::Header => Some(HEADER_GROUP), Located::Retry => Some(STATUS_GROUP),
             Located::Card(_) => Some(GRID_GROUP),
         }
@@ -709,6 +786,10 @@ impl<H: ContentLike + CollectionLike> Focusable<H> for CollectionScreen {
     fn place(&self, key: &u32, cx: &Cx<'_, H>, _at: At) -> Option<Placed> {
         let collection = self.collection(cx)?;
         match self.locate(collection, *key)? {
+            Located::Back => {
+                let rect = self.genre_back_rect(cx.measure);
+                Some(Placed { rect, rest_rect: rect, clip: Rect::FULL, index: Some(0) })
+            }
             Located::Header => {
                 let rect = self.header_rect();
                 Some(Placed { rect, rest_rect: rect, clip: Rect::FULL, index: Some(0) })
@@ -741,6 +822,7 @@ impl<H: ContentLike + CollectionLike> Focusable<H> for CollectionScreen {
 
     fn seat(&self, group: GroupId, from: Placed, cx: &Cx<'_, H>) -> crate::ui::machine::FocusKey<u32> {
         let Some(collection) = self.collection(cx) else { return crate::ui::machine::FocusKey { entry: self.entry, elem: HEADER_ELEM } };
+        if group == BACK_GROUP { return crate::ui::machine::FocusKey { entry: self.entry, elem: BACK_ELEM }; }
         if group == HEADER_GROUP { return crate::ui::machine::FocusKey { entry: self.entry, elem: HEADER_ELEM }; }
         if group == STATUS_GROUP { return crate::ui::machine::FocusKey { entry: self.entry, elem: RETRY_ELEM }; }
         let col = (0..crate::ui::poster_grid::COLS).min_by(|&a, &b| {
@@ -783,6 +865,9 @@ impl<H: ContentLike + CollectionLike> Machine<H> for CollectionScreen {
             }
             ScreenEvent::Activate(elem) if *elem == RETRY_ELEM => {
                 self.request_store(PAGE_SIZE, fx); Handled::Yes
+            }
+            ScreenEvent::Activate(elem) if *elem == BACK_ELEM && self.genre_back() => {
+                fx.push(crate::ui::machine::Fx::App(AppFx::Content(ContentReq::Back))); Handled::Yes
             }
             ScreenEvent::Activate(elem) if *elem == HEADER_ELEM => {
                 self.activate_header(cx, fx); Handled::Yes
@@ -876,7 +961,13 @@ impl<H: ContentLike + CollectionLike> Screen<H> for CollectionScreen {
                 widgets::page_backdrop(p, item);
             }
             if Self::shows_head(collection) {
-                self.draw_header(p, collection, f.focus.current.is_some_and(|key| key.entry == self.entry && key.elem == HEADER_ELEM), f.measure);
+                let back_focused = f.focus.current.is_some_and(|key| key.entry == self.entry && key.elem == BACK_ELEM);
+                self.draw_header(p, collection, f.focus.current.is_some_and(|key| key.entry == self.entry && key.elem == HEADER_ELEM), back_focused, f.measure);
+                if self.genre_back() {
+                    let rect = self.genre_back_rect(f.measure);
+                    f.stop(f.painter, Stop { key: crate::ui::machine::FocusKey { entry: self.entry, elem: BACK_ELEM },
+                        rect, rest_rect: rect, clip: Rect::FULL, hover: Hover::Focus, activate: Activate::Direct });
+                }
             }
             if self.summary_more && Self::shows_head(collection) {
                 let rect = self.header_rect();
@@ -1010,6 +1101,50 @@ mod tests {
         crate::gfx::without_frame_clear(|| Screen::<CollectionHost>::draw(&mut screen, &mut frame));
         assert!(!frame.stops().iter().any(|stop| stop.key.elem == crate::screens::registry::HEADER_CRUMB),
             "Favorites is a tab root and keeps its account chip instead");
+    }
+
+    /// **The genre page's header is ONE line**: a link back to all genres, then the genre and its
+    /// count beside it (owner, 2026-12-29), not the count stacked over the name. The link is a
+    /// remote target (its own group above the grid) and activating it goes back.
+    #[test]
+    fn a_genre_page_has_one_header_line_starting_with_a_link_back_to_all_genres() {
+        let fav = CollectionScreen::new(EntryId(9),
+            CollectionRef::favorites(crate::registry::ServerId::UNSET, "Favoritos"));
+        assert!(!fav.genre_back(), "a library tab has no back link");
+
+        let id = CollectionRef::tagged(crate::registry::ServerId::UNSET, "genre", "g1",
+            crate::browse::SecKind::Movie, "Comedia");
+        let mut store = crate::stores::collection::CollectionStore::default();
+        store.run(CollectionCmd::Open { target: CollectionTarget { id: id.clone(), want: PAGE_SIZE } });
+        store.install_for_test(vec![item("a"), item("b")], CollectionStatus::Ready);
+        let mut screen = CollectionScreen::new(EntryId(9), id);
+        screen.sync(store.view().current().unwrap(), &FixtureMeasure);
+        assert!(screen.genre_back());
+
+        let back = screen.genre_back_rect(&FixtureMeasure);
+        assert_eq!(back.x, MARGIN_X, "the line starts at the page's content edge");
+        assert!(back.y + back.h <= FAV_GRID_TOP, "the header is one row above the grid: {back:?}");
+        assert!(back.y < FAV_GRID_TOP, "above the grid");
+
+        let key = crate::ui::machine::FocusKey { entry: EntryId(9), elem: BACK_ELEM };
+        let view = store.view();
+        let context = cx(view, Some(key));
+        let placed = Focusable::<CollectionHost>::place(&screen, &BACK_ELEM, &context, At::Drawn)
+            .expect("the link is placed");
+        assert_eq!(Focusable::<CollectionHost>::group_of(&screen, &BACK_ELEM, &context), Some(BACK_GROUP));
+        assert_eq!((placed.rect.x, placed.rect.y), (back.x, back.y));
+        let mut links = Vec::new();
+        <CollectionScreen as Screen<CollectionHost>>::links(&screen, &mut links);
+        assert!(links.iter().any(|l| l.from == GRID_GROUP && l.dir == Dir::Up && l.to == BACK_GROUP),
+            "UP from the grid reaches the back link");
+        assert!(links.iter().any(|l| l.from == BACK_GROUP && l.dir == Dir::Down && l.to == GRID_GROUP),
+            "DOWN from the back link reaches the grid");
+        assert!(links.iter().any(|l| l.from == STRIP && l.dir == Dir::Down && l.to == BACK_GROUP),
+            "DOWN from the strip lands on the back link first");
+
+        let out = step(&mut screen, ScreenEvent::Activate(BACK_ELEM), &context);
+        assert!(out.iter().any(|e| matches!(e.fx, crate::ui::machine::Fx::App(
+            AppFx::Content(ContentReq::Back)))), "the link goes back to all genres");
     }
 
     #[test]
