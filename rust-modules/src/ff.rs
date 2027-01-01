@@ -3395,6 +3395,25 @@ fn h264_slice_is_intra(nal: &[u8]) -> bool {
     ue().and_then(|_| ue()).is_some_and(|t| t == 2 || t == 7)
 }
 
+/// Must this H.264 picture be skipped because no keyframe has come yet? A file can start mid-GOP, and
+/// the decoder cannot use a picture before the parameter sets sent with the first keyframe (#769).
+/// `wait` counts the pictures skipped so far; `None` once the gate is open. `opens` also takes the
+/// container's own keyframe flag, so a stream whose flagged packets are not I-slices still plays.
+fn hold_before_keyframe(wait: &mut Option<u32>, opens: bool) -> bool {
+    let Some(skipped) = wait else { return false };
+    if opens {
+        if *skipped > 0 {
+            crate::player::log(&format!(
+                "ff: H.264: skipped {skipped} video packets before the first keyframe"
+            ));
+        }
+        *wait = None;
+        return false;
+    }
+    *skipped += 1;
+    true
+}
+
 /// Convert one length-prefixed video packet to Annex-B (4-byte start codes) into `out`,
 /// prepending `param` (VPS/SPS/PPS) when the AU is a keyframe (H264 IDR type 5, or a non-IDR
 /// I-slice at a random access point, see `container_key`; HEVC IRAP types 16-23). Returns true if
@@ -3525,6 +3544,26 @@ fn dts_core_packet(packet: &[u8]) -> Option<std::borrow::Cow<'_, [u8]>> {
         Cow::Borrowed(bytes) => Cow::Borrowed(&bytes[..size]),
         Cow::Owned(mut bytes) => { bytes.truncate(size); Cow::Owned(bytes) }
     })
+}
+
+#[cfg(test)]
+mod keyframe_wait_tests {
+    use super::hold_before_keyframe;
+
+    #[test]
+    fn pictures_before_the_first_keyframe_are_skipped_and_none_after_it() {
+        let mut wait = Some(0);
+        assert!(hold_before_keyframe(&mut wait, false));
+        assert!(hold_before_keyframe(&mut wait, false));
+        assert_eq!(wait, Some(2));
+        assert!(!hold_before_keyframe(&mut wait, true), "the keyframe itself is fed");
+        assert!(!hold_before_keyframe(&mut wait, false), "and so is every picture after it");
+    }
+
+    #[test]
+    fn a_stream_with_no_gate_skips_nothing() {
+        assert!(!hold_before_keyframe(&mut None, false));
+    }
 }
 
 #[cfg(test)]
@@ -8869,6 +8908,7 @@ pub(crate) fn demux(
                     in_band_params
                 ));
                 let mut aubuf: Vec<u8> = Vec::with_capacity(4 * 1024 * 1024);
+                let mut keyframe_wait = (!is_hevc).then_some(0u32);
 
                 let pkt = av_packet_alloc();
                 if pkt.is_null() {
@@ -8973,6 +9013,11 @@ pub(crate) fn demux(
                             &param_blob,
                             &mut aubuf,
                         );
+                        let opens = is_key || (*pkt).flags & AV_PKT_FLAG_KEY != 0;
+                        if hold_before_keyframe(&mut keyframe_wait, opens) {
+                            av_packet_unref(pkt);
+                            continue;
+                        }
                         let pts = pts_ns(pkt, vst);
                         if DIAG_FIRST.swap(false, Ordering::Relaxed) {
                             let n = aubuf.len().min(40);
