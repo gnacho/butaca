@@ -244,6 +244,8 @@
  "settings.playback.still_watching.detail": "Pregunta antes de seguir si nadie toca el mando.",
  "settings.playback.up_next_window.detail": "Cuánto antes aparece la tarjeta.",
  "settings.playback.skip_markers.detail": "Intros y créditos del servidor.",
+ "settings.playback.hide_spoilers": "Ocultar spoilers de episodios",
+ "settings.playback.hide_spoilers.detail": "Difumina la imagen y oculta la sinopsis de los episodios que no has empezado.",
  "settings.playback.subtitle_size.detail": "Tamaño del texto de los subtítulos.",
  "settings.playback.subtitle_position.detail": "Altura a la que aparecen.",
  "settings.playback.subtitle_background.detail": "Recuadro detrás del texto.",

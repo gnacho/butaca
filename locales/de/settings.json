@@ -240,6 +240,8 @@
   "settings.playback.still_watching.detail": "Fragt nach, wenn niemand die Fernbedienung nutzt.",
   "settings.playback.up_next_window.detail": "Wie früh die Karte erscheint.",
   "settings.playback.skip_markers.detail": "Vom Server markierte Stellen.",
+  "settings.playback.hide_spoilers": "Spoiler bei Folgen ausblenden",
+  "settings.playback.hide_spoilers.detail": "Zeigt Bilder nicht begonnener Folgen unscharf und blendet ihre Handlung aus.",
   "settings.playback.subtitle_size.detail": "Größe des Untertiteltexts.",
   "settings.playback.subtitle_position.detail": "Wie hoch sie erscheinen.",
   "settings.playback.subtitle_background.detail": "Kasten hinter dem Text.",

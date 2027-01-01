@@ -217,7 +217,7 @@ pub(crate) fn meta_layout(ep: &Episode, width: f32, measure: &dyn crate::ui::mac
         title_h
     };
     let summary_y = above_summary + TEXT_GAP_Y;
-    let summary_lines = if ep.summary.is_empty() {
+    let summary_lines = if ep.blurb().is_empty() {
         0
     } else {
         (((H - summary_y) / SUMMARY_LEAD).floor().max(0.0) as usize).min(SUMMARY_MAX_LINES)
@@ -225,7 +225,7 @@ pub(crate) fn meta_layout(ep: &Episode, width: f32, measure: &dyn crate::ui::mac
     let summary_h = if summary_lines == 0 {
         0.0
     } else {
-        TextView::new(&ep.summary, theme::size::CAPTION, theme::TEXT_SECONDARY)
+        TextView::new(ep.blurb(), theme::size::CAPTION, theme::TEXT_SECONDARY)
             .with_measure(measure)
             .leading(SUMMARY_LEAD)
             .max_lines(summary_lines)
@@ -393,7 +393,7 @@ fn draw_cell(
         card,
         d.sid,
         &ep.thumb,
-        (W as c_int, H as c_int),
+        widgets::still_res(ep.is_spoiler(), (W as c_int, H as c_int)),
         STILL_RAD,
         still_focused || scale > 1.001,
         scale,
@@ -491,7 +491,7 @@ fn draw_cell(
     }
     if lay.summary_lines > 0 {
         TextView::new(
-            &ep.summary,
+            ep.blurb(),
             theme::size::CAPTION,
             if row.is_some() {
                 theme::TEXT_SECONDARY
@@ -621,6 +621,28 @@ mod tests {
         // A server that stated no number prints no zero.
         let unnumbered = Episode { index: 0, title: "Pilot".into(), ..Default::default() };
         assert_eq!(title_line(&unnumbered), "Pilot");
+    }
+
+    /// Issue #786: what is hidden is the episode NOT STARTED, and only with the setting on.
+    #[test]
+    fn hiding_spoilers_covers_the_episodes_not_started() {
+        let _serial = crate::testlock::serial();
+        let mut ep = Episode { summary: "Who did it.".into(), dur_ms: 1_000, ..Default::default() };
+        assert!(!ep.is_spoiler() && ep.blurb() == "Who did it.", "off by default");
+        crate::route::restore_hide_spoilers(true);
+        assert!(ep.is_spoiler() && ep.blurb().is_empty());
+        assert_eq!(widgets::still_res(ep.is_spoiler(), (320, 180)), (16, 9));
+        ep.resume_ms = 500;
+        assert!(!ep.is_spoiler(), "started");
+        ep.resume_ms = 0;
+        ep.watched = true;
+        assert!(!ep.is_spoiler() && ep.blurb() == "Who did it.");
+        assert_eq!(widgets::still_res(ep.is_spoiler(), (320, 180)), (320, 180));
+        let mut row = crate::catalog::CatalogMovie { kind: 3, unwatched: true, ..Default::default() };
+        assert!(row.is_spoiler());
+        row.kind = 1;
+        assert!(!row.is_spoiler(), "a film is not an episode");
+        crate::route::restore_hide_spoilers(false);
     }
 
     #[test]

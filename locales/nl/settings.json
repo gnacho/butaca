@@ -240,6 +240,8 @@
   "settings.playback.still_watching.detail": "Vraagt het als niemand de afstandsbediening gebruikt.",
   "settings.playback.up_next_window.detail": "Hoe vroeg de kaart verschijnt.",
   "settings.playback.skip_markers.detail": "Door de server gemarkeerd.",
+  "settings.playback.hide_spoilers": "Spoilers van afleveringen verbergen",
+  "settings.playback.hide_spoilers.detail": "Vervaagt het beeld en verbergt de plot van afleveringen die je nog niet bent begonnen.",
   "settings.playback.subtitle_size.detail": "Grootte van de ondertiteltekst.",
   "settings.playback.subtitle_position.detail": "Hoe hoog ze verschijnen.",
   "settings.playback.subtitle_background.detail": "Vak achter de tekst.",

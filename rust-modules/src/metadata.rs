@@ -1666,7 +1666,25 @@ pub(crate) struct Detail {
     pub(crate) trailer_rk: String,
 }
 
+impl Episode {
+    /// See [`crate::catalog::CatalogMovie::is_spoiler`].
+    pub(crate) fn is_spoiler(&self) -> bool {
+        !self.watched && self.resume_ms == 0 && crate::route::hide_spoilers()
+    }
+
+    /// The synopsis a listing may show. The episode's own page shows the whole of it: opening the
+    /// page is asking for it.
+    pub(crate) fn blurb(&self) -> &str {
+        if self.is_spoiler() { "" } else { &self.summary }
+    }
+}
+
 impl Detail {
+    /// An episode's own page, for an episode [`Episode::is_spoiler`] would hide.
+    pub(crate) fn is_spoiler(&self) -> bool {
+        self.kind == "episode" && !self.watched && self.resume_ms == 0 && crate::route::hide_spoilers()
+    }
+
     /// **Does this item have a FILE of its own?** — the rule behind the *Track information* sheet
     /// (`screens::tracks_panel`) and the Languages column's press gate on the detail page.
     ///

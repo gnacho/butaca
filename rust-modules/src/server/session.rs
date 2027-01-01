@@ -596,6 +596,9 @@ pub struct Session {
     /// **Show the library's Colecciones tab** (owner, #545). Absence is on.
     #[serde(default = "default_true", deserialize_with = "de_soft_bool_on", skip_serializing_if = "is_true")]
     pub(crate) collections: bool,
+    /// Hide the picture and the plot of episodes the viewer has not started (#786).
+    #[serde(default, deserialize_with = "de_soft_bool", skip_serializing_if = "is_false")]
+    pub(crate) hide_spoilers: bool,
     /// **How bright the client-rendered subtitles are drawn** — white, or a rung of the grey
     /// ladder under it. Install-wide like [`Session::playback_quality`], because it answers a fact
     /// about the PANEL (an HDR picture maps graphics white to a searing level) rather than about
@@ -716,6 +719,8 @@ struct CanonicalSessionPreferences {
     show_clock: bool,
     #[serde(default = "default_true", deserialize_with = "de_soft_bool_on", skip_serializing_if = "is_true")]
     collections: bool,
+    #[serde(default, deserialize_with = "de_soft_bool", skip_serializing_if = "is_false")]
+    hide_spoilers: bool,
     #[serde(default, deserialize_with = "de_soft_subtitle_tone")]
     subtitle_tone: SubtitleTone,
     #[serde(default, deserialize_with = "de_soft_vec", skip_serializing_if = "Vec::is_empty")]
@@ -763,6 +768,7 @@ impl Default for CanonicalSessionPreferences {
             backdrop_blur: true,
             show_clock: true,
             collections: true,
+            hide_spoilers: false,
             subtitle_tone: SubtitleTone::White,
             plaintext_consent: Vec::new(),
             audio_enhancements: crate::playback::AudioEnhancements::NONE,
@@ -823,6 +829,7 @@ fn split_public(session: &Session) -> Result<crate::storage::state::PublicPayloa
         backdrop_blur: session.backdrop_blur,
         show_clock: session.show_clock,
         collections: session.collections,
+        hide_spoilers: session.hide_spoilers,
         subtitle_tone: session.subtitle_tone,
         plaintext_consent: session.plaintext_consent.clone(),
         audio_enhancements: session.audio_enhancements,
@@ -905,6 +912,7 @@ pub(crate) fn join_canonical(
         backdrop_blur: preferences.backdrop_blur,
         show_clock: preferences.show_clock,
         collections: preferences.collections,
+        hide_spoilers: preferences.hide_spoilers,
         subtitle_tone: preferences.subtitle_tone,
         plaintext_consent: preferences.plaintext_consent,
         audio_enhancements: preferences.audio_enhancements,
@@ -947,6 +955,7 @@ fn public_session(public: &crate::storage::state::PublicPayload) -> Session {
         backdrop_blur: preferences.backdrop_blur,
         show_clock: preferences.show_clock,
         collections: preferences.collections,
+        hide_spoilers: preferences.hide_spoilers,
         subtitle_tone: preferences.subtitle_tone,
         plaintext_consent: preferences.plaintext_consent,
         audio_enhancements: preferences.audio_enhancements,
@@ -2013,6 +2022,10 @@ fn is_true(value: &bool) -> bool {
     *value
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 fn de_soft_u8_opt<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u8>, D::Error> {
     let value = Value::deserialize(d)?;
     Ok(serde_json::from_value(value).ok())
@@ -2273,6 +2286,16 @@ impl Session {
     pub(crate) fn with_show_clock(&self, on: bool) -> Self {
         let mut next = self.clone();
         next.show_clock = on;
+        next
+    }
+
+    pub(crate) fn hide_spoilers(&self) -> bool {
+        self.hide_spoilers
+    }
+
+    pub(crate) fn with_hide_spoilers(&self, on: bool) -> Self {
+        let mut next = self.clone();
+        next.hide_spoilers = on;
         next
     }
 
@@ -5175,6 +5198,16 @@ mod up_next_preference_tests {
         })).unwrap();
         assert_eq!((back.text_scale, back.card_labels, back.backdrop_blur, back.show_clock),
             (Some(2), Some(2), false, false), "the canonical preferences object carries them");
+    }
+
+    #[test]
+    fn hide_spoilers_is_off_by_default_and_round_trips() {
+        for value in [serde_json::json!({}), serde_json::json!({"hide_spoilers": 7})] {
+            assert!(!serde_json::from_value::<Session>(value).unwrap().hide_spoilers());
+        }
+        assert!(serde_json::to_value(Session::default()).unwrap().get("hide_spoilers").is_none());
+        let on = serde_json::to_value(Session::default().with_hide_spoilers(true)).unwrap();
+        assert!(serde_json::from_value::<Session>(on).unwrap().hide_spoilers());
     }
 
     #[test]

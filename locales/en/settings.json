@@ -979,6 +979,14 @@
   "value": "Intros and credits the server marks.",
   "description": "Settings root: the skip-markers row's detail line."
  },
+ "settings.playback.hide_spoilers": {
+  "value": "Hide episode spoilers",
+  "description": "Settings: title of the switch that hides what episodes not started yet would give away."
+ },
+ "settings.playback.hide_spoilers.detail": {
+  "value": "Blurs the picture and hides the plot of episodes you have not started.",
+  "description": "Settings: detail line of the hide-spoilers row."
+ },
  "settings.playback.subtitle_size.detail": {
   "value": "Size of the subtitle text.",
   "description": "Settings root: the subtitle-size row's detail line."

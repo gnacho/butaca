@@ -238,6 +238,8 @@
   "settings.playback.still_watching.detail": "Hỏi trước khi phát tiếp nếu không ai chạm điều khiển.",
   "settings.playback.up_next_window.detail": "Thẻ hiện trước bao lâu.",
   "settings.playback.skip_markers.detail": "Giới thiệu, credit do máy chủ đánh dấu.",
+  "settings.playback.hide_spoilers": "Ẩn nội dung tiết lộ của tập phim",
+  "settings.playback.hide_spoilers.detail": "Làm mờ hình ảnh và ẩn tóm tắt của các tập bạn chưa xem.",
   "settings.playback.subtitle_size.detail": "Cỡ chữ của phụ đề.",
   "settings.playback.subtitle_position.detail": "Độ cao hiển thị phụ đề.",
   "settings.playback.subtitle_background.detail": "Khung phía sau chữ.",

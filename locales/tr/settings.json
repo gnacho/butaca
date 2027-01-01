@@ -240,6 +240,8 @@
   "settings.playback.still_watching.detail": "Kumandaya dokunulmazsa devam etmeden önce sorar.",
   "settings.playback.up_next_window.detail": "Kartın ne kadar önce görüneceği.",
   "settings.playback.skip_markers.detail": "Sunucudaki intro ve jenerikler.",
+  "settings.playback.hide_spoilers": "Bölüm spoilerlarını gizle",
+  "settings.playback.hide_spoilers.detail": "Başlamadığınız bölümlerin görselini bulanıklaştırır ve özetini gizler.",
   "settings.playback.subtitle_size.detail": "Altyazı metninin boyutu.",
   "settings.playback.subtitle_position.detail": "Altyazının yüksekliği.",
   "settings.playback.subtitle_background.detail": "Metnin arkasındaki kutu.",
