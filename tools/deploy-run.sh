@@ -8,6 +8,10 @@
 # It also refuses to install while the app is running: an install under a live app leaves the
 # television running the old binary and reports success.
 #
+# The stable artifact weighs 125 MB because it carries the sources, and the download has been
+# measured at 0.2 MB/s, so this takes about ten minutes and wants TMPDIR on a disk: /tmp is tmpfs
+# here, and 125 MB of it is 125 MB of RAM.
+#
 # Usage: deploy-run.sh <tv> <app-id> <run-id>
 set -euo pipefail
 
@@ -21,7 +25,10 @@ trap 'rm -rf "$WORK"' EXIT
 
 echo "deploy-run: $REPO run $RUN -> $APPID on $TV"
 
-PROCS=$(ssh -o BatchMode=yes "root@$TV" "ps | grep -c '[b]utaca'" 2>/dev/null || echo 0)
+# `grep -c` prints 0 AND exits 1 when it matches nothing, so a `|| echo 0` fallback answers with
+# two lines and the test below dies on "integer expected". The count is taken on the remote side,
+# where `|| true` keeps the zero, and only the first line is read.
+PROCS=$(ssh -o BatchMode=yes "root@$TV" "ps | grep -c '[b]utaca' || true" 2>/dev/null | head -1 | tr -cd '0-9')
 if [ "${PROCS:-0}" -gt 0 ]; then
   echo "deploy-run: Butaca is running ($PROCS), close it first" >&2
   exit 1
