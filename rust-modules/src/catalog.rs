@@ -192,6 +192,44 @@ impl CatalogMovie {
     }
 }
 
+/// A deterministic seed for a page's backdrop pick: FNV-1a over a few words and a text key. A
+/// page's own identity is the seed, never the wall clock, so captures and replays stay stable
+/// while the pick still reads as arbitrary rather than "the first title".
+pub(crate) fn page_seed(words: &[u32], text: &str) -> u32 {
+    let mut h = 0x811c_9dc5u32;
+    for w in words {
+        h ^= *w;
+        h = h.wrapping_mul(0x0100_0193);
+    }
+    for b in text.bytes() {
+        h ^= u32::from(b);
+        h = h.wrapping_mul(0x0100_0193);
+    }
+    h
+}
+
+/// The member whose photograph grounds a page: start at `seed % len` and walk forward to the
+/// first item that has artwork (landscape art, else its poster). `None` on an empty or artless
+/// list, which leaves the page on its wash.
+pub(crate) fn backdrop_pick<'a>(
+    len: usize,
+    at: impl Fn(usize) -> Option<&'a CatalogMovie>,
+    seed: u32,
+) -> Option<&'a CatalogMovie> {
+    if len == 0 {
+        return None;
+    }
+    let start = (seed as usize) % len;
+    for offset in 0..len {
+        if let Some(m) = at((start + offset) % len) {
+            if !m.art.is_empty() || !m.thumb.is_empty() {
+                return Some(m);
+            }
+        }
+    }
+    None
+}
+
 /// The card for `(sid, rk)` among `items`.
 pub(crate) fn find_card<'a>(
     items: impl IntoIterator<Item = &'a CatalogMovie>, sid: ServerId, rk: &str,

@@ -121,6 +121,25 @@ impl GenreShelvesScreen {
         H::collection(cx).current().filter(|c| c.id.same_collection(&self.id))
     }
 
+    /// The member whose photograph grounds the page: drawn at random from the shelves' own
+    /// members, deterministic (FNV over the page's identity, never the clock). The flat list the
+    /// rows already index maps a position back to its shelf and member.
+    fn backdrop_item<'a>(&self, collection: &'a Collection) -> Option<&'a CatalogMovie> {
+        let shelves = self.shelves(collection);
+        let seed = crate::catalog::page_seed(
+            &[u32::from(self.id.sid.raw()), self.id.sec as u32, self.id.tag as u32],
+            &self.id.rk,
+        );
+        crate::catalog::backdrop_pick(
+            self.flat.len(),
+            |i| {
+                let (k, j) = *self.flat.get(i)?;
+                shelves.get(k)?.items.get(j)
+            },
+            seed,
+        )
+    }
+
     fn shelves<'a>(&self, collection: &'a Collection) -> &'a [crate::collection::GenreShelf] {
         collection.shelves.as_deref().unwrap_or(&[])
     }
@@ -677,6 +696,9 @@ impl<H: ContentLike + CollectionLike> Screen<H> for GenreShelvesScreen {
         self.ground.draw(p, Rect::FULL);
         let collection = self.collection(f.cx);
         if let Some(collection) = collection {
+            if let Some(item) = self.backdrop_item(collection) {
+                crate::ui::widgets::page_backdrop(p, item);
+            }
             if collection.status == CollectionStatus::Ready {
                 self.draw_shelves(f, collection);
             } else {
@@ -758,6 +780,29 @@ mod tests {
         Cx { views: view, tick: Tick::default(), measure: &FixtureMeasure,
             press: PressRead::default(), focus: FocusRead { current: focus, ..Default::default() },
             owner: InputOwner::Entry(EntryId(9)) }
+    }
+
+    /// The Géneros page takes its backdrop photograph from the shelves' own members, walking
+    /// the flat index back to its shelf and column.
+    #[test]
+    fn the_genres_page_grounds_on_one_of_its_own_members() {
+        let id = CollectionRef::view(crate::registry::ServerId::UNSET, crate::browse::SecKind::Movie, crate::collection::LibView::Genres);
+        let shelf_of = |name: &str, rks: &[&str]| GenreShelf {
+            id: format!("id-{name}"),
+            name: name.into(),
+            items: rks.iter().map(|rk| CatalogMovie { rk: (*rk).into(), title: (*rk).into(),
+                thumb: format!("/{rk}.jpg"), ..Default::default() }).collect(),
+            total: rks.len(),
+        };
+        let mut store = crate::stores::collection::CollectionStore::default();
+        store.run(CollectionCmd::Open { target: CollectionTarget { id: id.clone(), want: PAGE_SIZE } });
+        store.install_shelves_for_test(vec![shelf_of("Accion", &["a-0", "a-1"]), shelf_of("Comedia", &["c-0"])]);
+        let mut screen = GenreShelvesScreen::new(EntryId(9), id);
+        let c = store.view().current().unwrap();
+        screen.sync(c);
+        let pick = screen.backdrop_item(c).expect("the shelves have art");
+        assert!(["a-0", "a-1", "c-0"].contains(&pick.rk.as_str()), "de las propias estanterias: {}", pick.rk);
+        assert_eq!(pick.rk, screen.backdrop_item(c).unwrap().rk, "the pick is deterministic");
     }
 
     #[test]
