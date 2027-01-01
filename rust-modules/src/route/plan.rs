@@ -685,6 +685,8 @@ pub(crate) struct ResolveEnv {
     pub quality: Quality,
     /// Captured with the quality preference; never re-read by a worker.
     pub direct_play_mode: DirectPlayMode,
+    /// The television refused this file, so the server has to re-encode the picture (#702).
+    pub reencode: bool,
     /// The SOURCE's whole-stream bitrate in **kbps**, or `0` when nobody has measured it — the
     /// other half of what [`quality_policy`] needs, beside the frame size the playing-item store
     /// already carries.
@@ -1527,6 +1529,7 @@ pub(crate) fn transcode_request(
     media_source_id: &str,
     audio: Option<i64>,
     subtitle_index: Option<i32>,
+    no_video_copy: bool,
 ) -> serde_json::Value {
     crate::jellyfin::profile::playback_info_body_for(
         ceiling,
@@ -1534,7 +1537,14 @@ pub(crate) fn transcode_request(
         media_source_id,
         audio.and_then(crate::metadata::stream_index_of),
         subtitle_index,
+        no_video_copy,
     )
+}
+
+/// Whether this resolve may hand the file itself to the television: not when it has just refused it
+/// (#702), nor when the viewer turned direct play off. A hero preview has no other route.
+pub(super) fn may_play_the_file(env: &ResolveEnv) -> bool {
+    !env.reencode && (env.preview || env.direct_play_mode != DirectPlayMode::Disabled)
 }
 
 pub(crate) fn pick_version<'a>(
@@ -1680,6 +1690,7 @@ fn build_stream_jellyfin(
         .filter(|&v| v > 0)
         .unwrap_or(src_kbps);
     plan.contract.ceiling = env.quality.ceiling();
+    plan.contract.no_video_copy = env.reencode;
     let dovi = chosen
         .as_ref()
         .map(|v| v.dovi)
@@ -1737,7 +1748,7 @@ fn build_stream_jellyfin(
     // is an ask, and the only way to honour it is the branch where the server applies the bound.
     let quality = quality_policy(env.quality, true, src_kbps, src_w, src_h);
     let subtitle_transcode = requested_subtitle_requires_transcode(subs, env.start_tracks);
-    let directplay = quality.direct_play && video_dp && streamable && audio_sel.is_some()
+    let directplay = may_play_the_file(env) && quality.direct_play && video_dp && streamable && audio_sel.is_some()
         && !subtitle_transcode;
     crate::player::log(&format!(
         "route(jellyfin): {vcodec}/{acodec} {src_w}x{src_h} {container} — video_dp={video_dp} audio_dp={} streamable={streamable} quality_dp={} → {}",
@@ -1823,6 +1834,7 @@ fn build_stream_jellyfin(
         msid,
         audio,
         playback_info_subtitle_index(pick),
+        plan.contract.no_video_copy,
     );
     let info = match c.playback_info(rk, msid, &body) {
         Ok(info) => info,
