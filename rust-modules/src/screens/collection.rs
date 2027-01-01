@@ -128,7 +128,8 @@ fn head_alpha(scroll: f32, grid_top: f32) -> f32 {
 /// (favorites, a genre, a studio) is not a collection, so it says only how many items it has.
 fn meta_line(collection: &Collection) -> CString {
     // Inside one genre, studio or tag the heading's name says it all (owner, 2027-01-01).
-    if collection.id.is_drilled() { return CString::default(); }
+    // Suggestions are one random draw, whose size says nothing.
+    if collection.id.is_drilled() || collection.id.is_suggestions() { return CString::default(); }
     if collection.id.is_listing() {
         return match meta_key(collection) {
             (_, true) => CString::default(),
@@ -572,7 +573,11 @@ impl CollectionScreen {
 
     /// The page's grid top: the shared geometry, or the compact one the favourites page uses
     /// because its header carries no art and no fetched summary (#318).
-    fn grid_top(&self) -> f32 { if self.id.is_listing() { FAV_GRID_TOP } else { GRID_TOP } }
+    fn grid_top(&self) -> f32 {
+        // Suggestions draw no heading, so their cards start where the Library grid's do.
+        if self.id.is_suggestions() { crate::ui::consts::GRID_TOP_Y }
+        else if self.id.is_listing() { FAV_GRID_TOP } else { GRID_TOP }
+    }
 
     /// The "Items" heading's cap top, under the header the page actually draws.
     fn items_heading_y(&self) -> f32 {
@@ -602,7 +607,7 @@ impl CollectionScreen {
                     theme::CARD_RING_RAD, false, 1.0, 0.0);
             }
         }
-        if collection.status == CollectionStatus::Ready {
+        if collection.status == CollectionStatus::Ready && !self.id.is_suggestions() {
             card_row::draw_heading(p, items_heading(&self.id), order_note(collection),
                 MARGIN_X, self.items_heading_y() + dy, SCR_W - 2.0 * MARGIN_X, measure);
         }
@@ -1219,6 +1224,18 @@ mod tests {
         assert!(out.iter().any(|event| matches!(event.fx,
             crate::ui::machine::Fx::App(AppFx::Library(LibraryReq::Tab(HomeTab::Search))))),
             "a committed press on Favorites' Search pill opens Search too");
+    }
+
+    /// Suggestions carry no count and no heading, and their cards take that room.
+    #[test]
+    fn suggestions_start_at_the_library_grid_top_with_no_count() {
+        let id = CollectionRef::view(crate::registry::ServerId::UNSET,
+            crate::browse::SecKind::Movie, crate::collection::LibView::Suggestions);
+        let mut store = crate::stores::collection::CollectionStore::default();
+        store.run(CollectionCmd::Open { target: CollectionTarget { id: id.clone(), want: PAGE_SIZE } });
+        store.install_for_test(vec![item("a"), item("b")], CollectionStatus::Ready);
+        assert!(meta_line(store.view().current().unwrap()).as_bytes().is_empty());
+        assert_eq!(CollectionScreen::new(EntryId(9), id).cell(0).y, crate::ui::consts::GRID_TOP_Y);
     }
 
     #[test]
