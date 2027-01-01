@@ -213,6 +213,16 @@ impl CollectionRef {
         matches!(self.listing(), Some(Listing::Genre(..) | Listing::Studio(..) | Listing::Tag(..)))
     }
 
+    /// Whether the page's rows are in title order, which is what an A-Z rail can jump through. The
+    /// upcoming and episode lists are in date order.
+    pub(crate) fn by_title(&self) -> bool {
+        self.is_listing() && !matches!(self.listing(), None | Some(Listing::View(LibView::Upcoming | LibView::Episodes, _)))
+    }
+
+    fn is_suggestions(&self) -> bool {
+        matches!(self.listing(), Some(Listing::View(LibView::Suggestions, _)))
+    }
+
     /// A link that knows the collection's item id (a library tile, a box set card).
     pub(crate) fn by_rk(sid: ServerId, rk: &str, sec: i64, name: &str) -> Self {
         Self { sid, rk: rk.to_owned(), sec, tag: 0, name: name.to_owned() }
@@ -494,6 +504,12 @@ impl CollectionState {
                 // A page of zero rows ends the listing whatever `totalSize` claimed, or a server
                 // that over-reports would be asked for the same empty offset forever.
                 c.more = got > 0 && c.offset < c.total;
+                // The server draws suggestions in a new random order on every read, so a second page
+                // repeats the first. The page is one draw, in title order for its A-Z rail.
+                if c.id.is_suggestions() {
+                    c.items.sort_by_cached_key(|m| crate::ui::letter_rail::sort_key(&m.title));
+                    c.more = false;
+                }
                 c.status = if !c.items.is_empty() { CollectionStatus::Ready }
                     else if c.more { CollectionStatus::Loading }
                     else { CollectionStatus::Empty };
@@ -765,6 +781,23 @@ mod tests {
     /// **The Géneros listing is one job that builds every shelf** (#545): opening the Genres view
     /// asks for `Job::GenreShelves` instead of a grid page, and the landing fills `shelves` and
     /// turns the page Ready.
+    /// Suggestions are one random draw: the page shows it in title order and asks for no second one.
+    #[test]
+    fn suggestions_are_one_page_in_title_order() {
+        let adapter = Arc::new(CollectionAdapter::default());
+        let mut state = CollectionState::default();
+        let id = CollectionRef::view(ServerId::UNSET, crate::browse::SecKind::Movie, LibView::Suggestions);
+        state.run(&adapter, CollectionCmd::Open { target: CollectionTarget { id, want: 2 * PAGE_SIZE } });
+        let items = ["Zodiac", "The Matrix", "Alien"]
+            .map(|t| CatalogMovie { rk: t.into(), title: t.into(), ..Default::default() }).to_vec();
+        adapter.fetch.claim();
+        adapter.land(state.generation(), Landing::Page { start: 0, got: 3, items, total: 900 });
+        assert!(state.take_landing_for_test(&adapter));
+        let titles: Vec<_> = state.view().current().unwrap().items.iter().map(|m| m.title.as_str()).collect();
+        assert_eq!(titles, ["Alien", "The Matrix", "Zodiac"]);
+        assert!(state.job().is_none());
+    }
+
     #[test]
     fn the_genres_listing_asks_for_shelves_and_lands_them_ready() {
         let adapter = Arc::new(CollectionAdapter::default());

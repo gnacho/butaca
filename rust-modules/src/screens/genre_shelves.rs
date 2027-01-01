@@ -10,11 +10,12 @@ use crate::catalog::CatalogMovie;
 use crate::collection::{Collection, CollectionRef, CollectionStatus, CollectionTarget, PAGE_SIZE};
 use crate::stores::collection::CollectionCmd;
 use crate::ui::card_row::{self, CardRow, RowStyle};
+use crate::ui::letter_rail::{self, Jump, LetterRail};
 use crate::ui::linked_heading::LinkedHeading;
 use crate::ui::consts::{CARD_DY, GRID_TOP_Y, K_SCROLL, MARGIN_X, MARGIN_Y, SCR_H, SCR_W, TITLE_DY, UNDER_LABEL_AIR};
 use crate::ui::machine::{Canon, Cx, Edge, Effects, EntryId, GroupId, Handled, InputEvent, InputKind, Key, Leave, LogicalState, Machine, Tick};
 use crate::ui::present::Provenance;
-use crate::ui::screen::{Activate, At, AxisMask, Dir, DrawFrame, EdgeRule, ElemKind, FocusSource, Focusable, GroupKind, GroupSpec, HitSource, Hover, Link, Placed, RenderStrategy, Screen, ScreenEvent, Seat, Step, Stop};
+use crate::ui::screen::{Activate, At, AxisMask, By, Dir, DrawFrame, EdgeRule, ElemKind, FocusSource, Focusable, GroupKind, GroupSpec, HitSource, Hover, Link, Placed, RenderStrategy, Screen, ScreenEvent, Seat, Step, Stop};
 use crate::ui::widgets::{Art, PageGround, StatusOverlay};
 use crate::ui::{Env, Rect, Spring};
 
@@ -54,6 +55,8 @@ const STRIP: GroupId = crate::ui::containers::tabs::STRIP;
 const SHELF_LABEL_H: f32 = TITLE_DY + CARD_DY;
 /// One poster shelf's row style: the Home shelf's 300x450 portrait poster with its title band.
 const STYLE: RowStyle = RowStyle::HOME;
+/// How a row scrolls: its focused card stops short of the A-Z rail, which lies over the cards.
+const ROW_STYLE: RowStyle = STYLE.with_right_reserve(SCR_W - MARGIN_X - crate::ui::poster_grid::BAND_W);
 /// The row's vertical pitch: heading, cards, the always-reserved label block, and the air between
 /// two shelves.
 fn shelf_pitch() -> f32 {
@@ -90,6 +93,9 @@ pub(crate) struct GenreShelvesScreen {
     /// `(shelves, total items)` the last sync saw — the re-sync trigger.
     synced: Option<(usize, usize)>,
     links_c: Vec<Link>,
+    /// The A-Z rail over the genre names, and the shelf the page stands on.
+    rail: LetterRail,
+    stand: usize,
 }
 
 impl LogicalState for GenreShelvesScreen {
@@ -118,6 +124,8 @@ impl GenreShelvesScreen {
             flat: Vec::new(),
             synced: None,
             links_c: Vec::new(),
+            rail: LetterRail::default(),
+            stand: 0,
         }
     }
 
@@ -156,6 +164,7 @@ impl GenreShelvesScreen {
         self.bases.clear();
         self.flat.clear();
         self.links_c.clear();
+        self.rail.read(shelves.iter().map(|s| s.name.as_str()));
         let mut next = 0usize;
         for (k, shelf) in shelves.iter().enumerate() {
             self.bases.push(ELEM_BASE + next as u32);
@@ -166,6 +175,7 @@ impl GenreShelvesScreen {
         }
         for k in 0..shelves.len() {
             self.links_c.push(Link { from: shelf_group(k), dir: Dir::Up, to: STRIP });
+            self.links_c.push(Link { from: shelf_group(k), dir: Dir::Right, to: letter_rail::GROUP });
         }
         if !shelves.is_empty() {
             self.links_c.push(Link { from: STRIP, dir: Dir::Down, to: shelf_group(0) });
@@ -263,8 +273,12 @@ impl GenreShelvesScreen {
             self.sync(collection);
         }
         let focus = cx.focus.current.filter(|key| key.entry == self.entry).and_then(|key| self.located(collection, key.elem));
+        let on_rail = cx.focus.current.is_some_and(|key| key.entry == self.entry && self.rail.letter_at(key.elem).is_some());
         if let Some((k, _)) = focus {
-            self.scroll_target = Self::scroll_for(collection, k);
+            self.stand = k;
+        }
+        if focus.is_some() || on_rail {
+            self.scroll_target = Self::scroll_for(collection, self.stand);
         } else if focus.is_none() {
             // Keep the seat on a shelf when focus sits on a chrome/retry stop: the first one.
             self.scroll_target = 0.0;
@@ -273,7 +287,7 @@ impl GenreShelvesScreen {
         for k in 0..self.rows.len().min(shelves.len()) {
             let n = shelves[k].items.len();
             let col = focus.and_then(|(fk, slot)| if fk == k { slot.checked_sub(1) } else { None });
-            self.rows[k].update(n, col, &STYLE, t.dt());
+            self.rows[k].update(n, col, &ROW_STYLE, t.dt());
         }
         // The first frame with shelves adopts its place: a page rebuilt on Back opens where it was.
         if self.ground_seeded { self.scroll.step(self.scroll_target, K_SCROLL, t.dt()); }
@@ -288,6 +302,12 @@ impl GenreShelvesScreen {
             self.ground_seeded = true;
         }
         let _ = fx;
+    }
+
+    /// A letter of the rail: stand on the first genre at or after it.
+    fn follow<H: ContentLike + CollectionLike>(&mut self, letter: usize, fx: &mut Effects<'_, H>) {
+        if let Jump::To(k) = self.rail.jump(letter, false) { self.stand = k; }
+        fx.invalidate(Provenance::Input);
     }
 
     fn request_store<H: ContentLike + CollectionLike>(&mut self, want: usize, fx: &mut Effects<'_, H>) {
@@ -440,6 +460,7 @@ impl<H: ContentLike + CollectionLike> Focusable<H> for GenreShelvesScreen {
                 elem: ElemKind::Card,
             });
         }
+        if self.rail.shown() { out.push(LetterRail::group_spec(GRID_TOP_Y)); }
         if collection.status == CollectionStatus::Failed {
             let rect = status_overlay(Some(collection), cx.tick.ms, cx.measure, true)
                 .action_frame_measured(cx.measure)
@@ -462,11 +483,13 @@ impl<H: ContentLike + CollectionLike> Focusable<H> for GenreShelvesScreen {
         if *key == RETRY_ELEM && collection.status == CollectionStatus::Failed {
             return Some(GroupId(1));
         }
+        if self.rail.letter_at(*key).is_some() { return Some(letter_rail::GROUP); }
         self.located(collection, *key).map(|(k, _)| shelf_group(k))
     }
 
     fn neighbour(&self, key: crate::ui::machine::FocusKey<u32>, dir: Dir, cx: &Cx<'_, H>) -> Step<u32> {
         let Some(collection) = self.collection(cx) else { return Step::Edge };
+        if let Some(letter) = self.rail.letter_at(key.elem) { return LetterRail::neighbour(self.entry, letter, dir); }
         let Some((k, slot)) = self.located(collection, key.elem) else { return Step::Edge };
         let shelves = self.shelves(collection);
         let len = shelves.get(k).map_or(0, |s| 1 + s.items.len());
@@ -481,6 +504,7 @@ impl<H: ContentLike + CollectionLike> Focusable<H> for GenreShelvesScreen {
 
     fn place(&self, key: &u32, cx: &Cx<'_, H>, at: At) -> Option<Placed> {
         let collection = self.collection(cx)?;
+        if let Some(letter) = self.rail.letter_at(*key) { return Some(LetterRail::place(GRID_TOP_Y, letter)); }
         if let Some(k) = heading_of(*key) {
             let shelf = self.shelves(collection).get(k)?;
             let vertical = if at == At::Drawn { self.scroll.pos } else { self.scroll_target };
@@ -515,7 +539,7 @@ impl<H: ContentLike + CollectionLike> Focusable<H> for GenreShelvesScreen {
             let elem = if is_shelf_elem(want.elem) { want.elem } else { ELEM_BASE };
             return crate::ui::machine::FocusKey { entry: self.entry, elem };
         };
-        if self.located(collection, want.elem).is_some() {
+        if self.located(collection, want.elem).is_some() || self.rail.letter_at(want.elem).is_some() {
             return crate::ui::machine::FocusKey { entry: self.entry, elem: want.elem };
         }
         if want.elem == RETRY_ELEM && collection.status == CollectionStatus::Failed {
@@ -536,6 +560,9 @@ impl<H: ContentLike + CollectionLike> Focusable<H> for GenreShelvesScreen {
         let Some(collection) = self.collection(cx) else {
             return crate::ui::machine::FocusKey { entry: self.entry, elem: ELEM_BASE };
         };
+        if group == letter_rail::GROUP {
+            return crate::ui::machine::FocusKey { entry: self.entry, elem: LetterRail::elem(self.rail.letter_of(self.stand)) };
+        }
         if group == GroupId(1) {
             return crate::ui::machine::FocusKey { entry: self.entry, elem: RETRY_ELEM };
         }
@@ -610,8 +637,16 @@ impl<H: ContentLike + CollectionLike> Machine<H> for GenreShelvesScreen {
                 fx.invalidate(Provenance::Nav);
                 Handled::Yes
             }
-            ScreenEvent::FocusMoved { .. } => {
+            ScreenEvent::FocusMoved { from, to, by } => {
+                if let Some(letter) = self.rail.letter_at(to.elem).filter(|_| *by == By::Pointer
+                    || from.is_some_and(|key| self.rail.letter_at(key.elem).is_some())) {
+                    self.follow(letter, fx);
+                }
                 fx.invalidate(Provenance::Input);
+                Handled::Yes
+            }
+            ScreenEvent::Activate(elem) if self.rail.letter_at(*elem).is_some() => {
+                if let Some(letter) = self.rail.letter_at(*elem) { self.follow(letter, fx); }
                 Handled::Yes
             }
             ScreenEvent::Activate(elem) if *elem == RETRY_ELEM => {
@@ -710,6 +745,7 @@ impl<H: ContentLike + CollectionLike> Screen<H> for GenreShelvesScreen {
             }
             if collection.status == CollectionStatus::Ready {
                 self.draw_shelves(f, collection);
+                self.rail.draw(f, self.entry, GRID_TOP_Y, self.stand, true);
             } else {
                 let overlay: StatusOverlay = status_overlay(Some(collection), f.cx.tick.ms, f.measure, true)
                     .focused(f.focus.current.is_some_and(|key| key.entry == self.entry && key.elem == RETRY_ELEM));
@@ -736,6 +772,7 @@ impl<H: ContentLike + CollectionLike> Screen<H> for GenreShelvesScreen {
     }
     fn links(&self, out: &mut Vec<Link>) {
         out.extend(self.links_c.iter().copied());
+        if self.rail.shown() { out.push(Link { from: letter_rail::GROUP, dir: Dir::Left, to: shelf_group(self.stand) }); }
     }
     fn as_any(&self) -> Option<&dyn std::any::Any> {
         Some(self)
@@ -814,13 +851,31 @@ mod tests {
         assert_eq!(pick.rk, screen.backdrop_item(c).unwrap().rk, "the pick is deterministic");
     }
 
+    /// Issue #777: a letter brings up the first genre at or after it, and Left from the rail goes
+    /// to that genre's row.
+    #[test]
+    fn a_letter_leads_to_the_first_genre_at_or_after_it() {
+        let (store, mut screen) = seeded();
+        let context = cx(store.view(), None);
+        let b = LetterRail::elem(2);
+        let mut fx_out = Vec::new();
+        let mut present = crate::ui::present::Present::new();
+        let mut fx = Effects::new(&mut fx_out, crate::ui::machine::MachineId::Instance(crate::ui::machine::InstanceId(9)), &mut present);
+        screen.step(&ScreenEvent::Activate(b), &context, &mut fx);
+        assert_eq!(screen.stand, 1, "B is empty, and the next genre is Comedia");
+        let mut links = Vec::new();
+        <GenreShelvesScreen as Screen<ShelfHost>>::links(&screen, &mut links);
+        assert!(links.iter().any(|l| l.from == letter_rail::GROUP && l.dir == Dir::Left && l.to == shelf_group(1)));
+        assert!(links.iter().any(|l| l.from == shelf_group(1) && l.dir == Dir::Right && l.to == letter_rail::GROUP));
+    }
+
     #[test]
     fn every_genre_is_a_row_group_and_both_axes_move_between_its_tiles() {
         let (store, screen) = seeded();
         let context = cx(store.view(), None);
         let mut groups = Vec::new();
         Focusable::<ShelfHost>::groups(&screen, &context, &mut groups);
-        assert_eq!(groups.len(), 2, "one row group per genre");
+        assert_eq!(groups.len(), 3, "one row group per genre, and the A-Z rail");
         assert_eq!(groups[0].len, 8, "the genre heading plus its seven cards");
         assert_eq!(groups[1].len, 4, "the genre heading plus its three cards");
         assert_eq!(screen.bases, vec![ELEM_BASE, ELEM_BASE + 7]);
