@@ -529,6 +529,11 @@ pub(crate) fn abandon_seek() {
         TX.finish_seek_preroll();
     }
 }
+/// The viewer is done with this item: call it just before the stop that ends the playback, whose
+/// report then says the end instead of the playhead. See `Shared::viewer_finished`.
+pub(crate) fn mark_viewer_finished() {
+    SHARED.viewer_finished.store(true, Relaxed);
+}
 /// true while a seek is resolving (request → reopen/reload → prime → Play): the HUD shows a
 /// spinner and freezes the playhead at `seek_display_ns` instead of wobbling through the reopen.
 pub(crate) fn loading(ps: &crate::route::PlaybackSession) -> bool {
