@@ -219,7 +219,7 @@ impl CollectionRef {
         self.is_listing() && !matches!(self.listing(), None | Some(Listing::View(LibView::Upcoming | LibView::Episodes, _)))
     }
 
-    fn is_suggestions(&self) -> bool {
+    pub(crate) fn is_suggestions(&self) -> bool {
         matches!(self.listing(), Some(Listing::View(LibView::Suggestions, _)))
     }
 
