@@ -232,6 +232,29 @@ pub(crate) fn resolve_tex_wh_on(
     crate::ui::tex::resolve_wh_on(srv.raw(), path, w, h, png != 0)
 }
 
+/// A page's photo backdrop: the picked member's landscape art (or its poster when it carries no
+/// landscape), cover-cropped to the panel, under the shared scrim that keeps the head's copy
+/// legible. A page with no artwork simply keeps its wash: a missing texture draws nothing, the
+/// same absent-resource rule a card follows.
+pub(crate) fn page_backdrop(p: Painter, item: &crate::catalog::CatalogMovie) {
+    let path = if item.art.is_empty() { &item.thumb } else { &item.art };
+    if path.is_empty() {
+        return;
+    }
+    let (tex, tw, th) = resolve_tex_wh_on(item.sid, path, 1280, 720, 0);
+    if tex == 0 {
+        return;
+    }
+    p.tex(tex, Rect::FULL.cover(tw, th), 0.0, theme::with_a(theme::TINT_WHITE, 1.0));
+    p.rect(
+        Rect::FULL,
+        0.0,
+        theme::scrim(theme::underlay::PAGE_ART_TOP),
+        theme::scrim(theme::underlay::PAGE_ART_FOOT),
+        0.0,
+    );
+}
+
 /// The prefetch twin of [`resolve_tex_wh_on`]: the same key through `ui::tex::warm_on` — start the
 /// fetch, take no texture, take no LRU protection. Same arguments on purpose, so a screen warms EXACTLY the key it will later
 /// resolve; a warm at a different size — or on a different server — is a different slot and buys
