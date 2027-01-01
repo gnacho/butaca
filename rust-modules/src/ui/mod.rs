@@ -59,6 +59,7 @@ pub mod lab_toast; // the Lab Diagnostics upload read-out (lab builds only — s
 #[cfg(feature = "threadcheck")]
 pub(crate) mod runtime_warning;
 pub mod label;
+pub(crate) mod letter_rail; // the A-Z rail: shared geometry and letter face, and the listing pages' own rail
 pub(crate) mod linked_heading; // linked shelf-entry control: shared entry/heading geometry, focus and hits
 pub(crate) mod landgate; // RESTRUCTURE (spec §3.3 step 3): a replay delivers a landing on its RECORDED frame
 pub(crate) mod landing; // RESTRUCTURE spike (spec §5.2): the bounded per-addressee result queue

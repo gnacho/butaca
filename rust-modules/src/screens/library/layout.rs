@@ -79,21 +79,7 @@ pub(super) const GRID_HEAD_H: f32 = CHIP_BAND_Y
     + CHIP_H
     + crate::ui::consts::CARD_DY;
 pub(super) const RAIL_TRACK_W: f32 = crate::ui::poster_grid::RAIL_TRACK_W;
-/// The rail's slot height. 27 letters (#, A-Z) at this pitch are 810 px, which fits the band the
-/// rail is given on a 1080 screen with no scroll and no fade (owner, 2026-12-15: the whole A-Z has
-/// to fit vertically).
-pub(super) const RAIL_PITCH: f32 = 30.0;
-pub(super) const RAIL_CAP_PAD: f32 = 10.0;
-/// The letters the rail always shows, in order — the reference's rail without its Ñ (the server
-/// folds Ñ and N into one run, so a separate Ñ would be a second N).
-pub(super) const RAIL_ALPHABET: [&str; 27] = [
-    "#", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
-    "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
-];
-/// The alphabet rail's band - the SHARED one ([`crate::ui::poster_grid::RAIL_BAND`]), because the
-/// grid's columns and Home's shelves have to sit on one lattice. Re-exported rather than
-/// re-declared, so the rail's own width cannot drift from the band it is given.
-pub(super) use crate::ui::poster_grid::RAIL_AIR;
+pub(super) use crate::ui::letter_rail::{RAIL_ALPHABET, RAIL_CAP_PAD, RAIL_PITCH};
 /// The grid's right edge: the shared poster band's end. Home draws nothing in the rail's band but
 /// reserves it too, which is what makes the two screens' columns line up.
 pub(super) const GRID_RIGHT: f32 = MARGIN_X + crate::ui::poster_grid::BAND_W;
@@ -363,11 +349,7 @@ pub(super) fn rail_geom(n: usize) -> (f32, f32, f32, f32) {
     // the whole alphabet fits vertically (owner, 2026-12-15). The control row no longer reaches
     // the rail's strip: the TYPE chip that pushed the chevrons under the rail (#504) is gone, and
     // the row now ends well left of `GRID_RIGHT`.
-    const TOP: f32 = CONTENT_TOP;
-    let visible = ((SCR_H - MARGIN_Y - TOP - RAIL_CAP_PAD) / RAIL_PITCH).floor().max(1.0);
-    let height = visible.min(n as f32) * RAIL_PITCH;
-    let cx = GRID_RIGHT + RAIL_AIR + RAIL_TRACK_W * 0.5;
-    (TOP, cx, height, (n as f32 * RAIL_PITCH - height).max(0.0))
+    crate::ui::letter_rail::rail_geom(n, CONTENT_TOP)
 }
 
 pub(super) fn rail_scroll_target(scroll: f32, drive: usize, n: usize) -> f32 {
@@ -409,6 +391,7 @@ pub(super) fn shelf_pitch(landscape: bool, expanded: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::poster_grid::RAIL_AIR;
 
     #[test]
     fn all_rows_without_focus_use_the_shared_collapsed_band() {
