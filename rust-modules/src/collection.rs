@@ -208,6 +208,11 @@ impl CollectionRef {
         }
     }
 
+    /// One genre, studio or tag: a listing opened FROM a page, where the others are tabs.
+    pub(crate) fn is_drilled(&self) -> bool {
+        matches!(self.listing(), Some(Listing::Genre(..) | Listing::Studio(..) | Listing::Tag(..)))
+    }
+
     /// A link that knows the collection's item id (a library tile, a box set card).
     pub(crate) fn by_rk(sid: ServerId, rk: &str, sec: i64, name: &str) -> Self {
         Self { sid, rk: rk.to_owned(), sec, tag: 0, name: name.to_owned() }
@@ -337,12 +342,15 @@ impl<'a> CollectionView<'a> {
 
 pub(crate) struct CollectionState {
     current: Option<Collection>,
+    /// The Géneros shelves while one of their genres is open. They cost one request per genre, so
+    /// coming back takes them from here and lands on the row it left (issue #778).
+    parked: Option<Collection>,
     generation: u32,
     retry_cd: u32,
 }
 
 impl Default for CollectionState {
-    fn default() -> Self { Self { current: None, generation: 0, retry_cd: 0 } }
+    fn default() -> Self { Self { current: None, parked: None, generation: 0, retry_cd: 0 } }
 }
 
 impl CollectionState {
@@ -369,10 +377,16 @@ impl CollectionState {
                     return current.want != old || retry;
                 }
                 self.supersede(adapter);
-                self.current = Some(Collection::loading(target.id, target.want.max(PAGE_SIZE)));
+                let parked = self.parked.take_if(|c| c.id.same_collection(&target.id));
+                if let Some(shelves) = self.current.take().filter(|c| c.shelves.is_some()) {
+                    self.parked = Some(shelves);
+                }
+                self.current = Some(parked.unwrap_or_else(||
+                    Collection::loading(target.id, target.want.max(PAGE_SIZE))));
                 true
             }
             CollectionCmd::Close | CollectionCmd::Reset => {
+                if matches!(cmd, CollectionCmd::Reset) { self.parked = None; }
                 self.supersede(adapter);
                 self.current.take().is_some()
             }
@@ -380,10 +394,10 @@ impl CollectionState {
             // item (`viewstate`'s fan-out); a member's disc must flip on this page too, not one
             // refetch later.
             CollectionCmd::EditLocal { sid, rk, edit } => {
-                let Some(c) = self.current.as_mut() else { return false };
                 let mut hit = false;
-                let shelves = c.shelves.iter_mut().flatten().flat_map(|s| s.items.iter_mut());
-                for item in c.items.iter_mut().chain(shelves)
+                for item in self.current.iter_mut().chain(self.parked.iter_mut())
+                    .flat_map(|c| c.items.iter_mut()
+                        .chain(c.shelves.iter_mut().flatten().flat_map(|s| s.items.iter_mut())))
                     .filter(|item| crate::registry::same_item((item.sid, &item.rk), (sid, &rk))) {
                     edit.apply(item);
                     hit = true;
@@ -774,6 +788,15 @@ mod tests {
         assert_eq!(c.shelves.as_ref().map(|s| s.len()), Some(2));
         assert_eq!(c.shelves.as_ref().unwrap()[0].name, "Acción");
         assert!(state.job().is_none(), "shelves are fetched once, not paged");
+        // Opening one genre parks them, and coming back needs no request.
+        let genre = CollectionRef::tagged(ServerId::UNSET, "genre", "g1", crate::browse::SecKind::Movie, "Acción");
+        let back = CollectionRef::view(ServerId::UNSET, crate::browse::SecKind::Movie, LibView::Genres);
+        state.run(&adapter, CollectionCmd::Open { target: CollectionTarget { id: genre, want: PAGE_SIZE } });
+        assert!(state.view().current().unwrap().shelves.is_none());
+        state.run(&adapter, CollectionCmd::Close);
+        state.run(&adapter, CollectionCmd::Open { target: CollectionTarget { id: back, want: PAGE_SIZE } });
+        assert_eq!(state.view().current().unwrap().shelves.as_ref().map(|s| s.len()), Some(2));
+        assert!(state.job().is_none());
     }
 
     #[test]

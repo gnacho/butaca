@@ -1867,10 +1867,6 @@
     "value": "All Genres",
     "description": "browse library all_genres"
   },
-  "browse.library.back_to_genres": {
-    "value": "Back (all genres)",
-    "description": "Link at the top of a genre's item page that goes back to the full list of genres"
-  },
   "browse.library.check_shares": {
     "value": "Check for new shares",
     "description": "browse library check_shares"
