@@ -1131,13 +1131,13 @@ impl TableView {
         // weight on its cards), not the violet `#7373cb` the app lit its menus with. One token for
         // every table in the app: a menu, a picker and a list all light the same way.
         // On a page the plate also wears the accent's edge (#629), like every focused control.
-        self.draw_with_selection(p, frame, measure, theme::ROW_FOCUS_FILL, true);
+        self.draw_with_selection(p, frame, measure, theme::accent(), true);
     }
 
     /// The same table over a playing film: the focused row is the plate alone, with no coloured edge
     /// on a moving picture.
     pub(crate) fn draw_over_video(&self, p: Painter, frame: Rect, measure: &dyn crate::ui::machine::Measure) {
-        self.draw_with_selection(p, frame, measure, theme::ROW_FOCUS_FILL, false);
+        self.draw_with_selection(p, frame, measure, theme::accent(), false);
     }
 
     fn draw_with_selection(
@@ -1172,11 +1172,7 @@ impl TableView {
         let dimc = theme::TEXT_TERTIARY; // was #8a8a8e; unified onto the tertiary grey
         // Ink over the SOLID capsule is near-black; over a card's wash it is the reading ink,
         // which is the whole point of the wash (the label stays legible on a dark plate).
-        let ink = if self.cards {
-            theme::TEXT_PRIMARY
-        } else {
-            crate::ui::ACCENT_INK
-        };
+        let ink = theme::focus_ink();
         let cards = self.cards;
         // **The measured pack, or the app's own numbers.** Every expression below reads one of
         // these, so a table either wears the mockup's geometry in full or the couch ladder in full
@@ -1371,11 +1367,8 @@ impl TableView {
             };
             let row_bg = if !focused {
                 if cards { theme::TABLE_CARD_FILL } else { PANEL_BG }
-            } else if cards {
-                // a badge knocked out of the focused card gets the wash's flattened colour
-                theme::mix(theme::TABLE_CARD_FILL, theme::FOCUS_PLATE, 0.5)
             } else {
-                theme::FOCUS_PLATE
+                theme::focus_plate()
             };
             let cyc = sy + h * 0.5; // row vertical center
 
@@ -1473,7 +1466,7 @@ impl TableView {
             trailing += dot;
             if let Some(v) = row.readout() {
                 let ink = match pack {
-                    Some(g) if !row.dim && !row.value_dim => g.value_ink,
+                    Some(g) if !row.dim && !row.value_dim && !focused => g.value_ink,
                     _ => row_value_ink(row, focused, cards),
                 };
                 // the value gives way before the label (`row_columns`): elided to its column
@@ -1549,8 +1542,8 @@ impl TableView {
             // while the badges sat on the title's line: right-aligned and row-centred, a chip now
             // occupies the sub-line's band too, and an unbounded sub-line would run under it.
             if !row.detail.is_empty() {
-                let sub = if focused && !cards {
-                    theme::ROW_VALUE_INK_ON
+                let sub = if focused {
+                    theme::with_a(theme::focus_ink(), theme::ROW_VALUE_INK_ON[3])
                 } else if row.dim {
                     dimc
                 } else {
@@ -1641,8 +1634,8 @@ fn row_value_ink(row: &Row, focused: bool, cards: bool) -> [f32; 4] {
         };
     }
     match (focused, row.dim, row.value_dim) {
-        (true, false, false) => theme::ROW_VALUE_INK_ON,
-        (true, _, _) => theme::ROW_VALUE_INK_ON_DIM,
+        (true, false, false) => theme::with_a(theme::focus_ink(), theme::ROW_VALUE_INK_ON[3]),
+        (true, _, _) => theme::with_a(theme::focus_ink(), theme::ROW_VALUE_INK_ON_DIM[3]),
         (false, true, _) => theme::ROW_VALUE_INK_DIM,
         (false, false, false) => theme::TEXT_SECONDARY,
         (false, false, true) => theme::TEXT_TERTIARY,

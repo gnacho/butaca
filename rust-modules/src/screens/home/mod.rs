@@ -112,7 +112,6 @@ const SNAP_REST_POS: f32 = 0.002;
 /// critically damped tail the position test is blind to.
 const SNAP_REST_VEL: f32 = 0.01;
 const HERO_PREFETCH: usize = 1;
-const HERO_ART_CULL: f32 = 0.996;
 const HERO_WASH_W: [f32; 4] = [0.55, 0.55, 0.40, 0.40];
 
 /// **The air between the hero's text block and its action row** - the ladder's step from
@@ -211,6 +210,8 @@ struct Backdrop {
     outgoing_art: Spring,
     tex: (u32, f32, f32),
     outgoing_tex: (u32, f32, f32),
+    /// The hero photograph at [`BLUR_RES`], stretched over the page: the magnification is the blur.
+    blur_tex: (u32, f32, f32),
     keyed: Option<(crate::registry::ServerId, String)>,
 }
 
@@ -223,6 +224,7 @@ impl Backdrop {
             outgoing_art: Spring::at(0.0),
             tex: (0, 0.0, 0.0),
             outgoing_tex: (0, 0.0, 0.0),
+            blur_tex: (0, 0.0, 0.0),
             keyed: None,
         }
     }
@@ -236,14 +238,15 @@ impl Backdrop {
         snap: f32,
         dt: f32,
     ) {
-        let resolve = |h: Option<HeroRef<'_>>| {
-            h.map(|h| crate::ui::widgets::resolve_tex_wh_on(h.item.sid, &h.item.art, 1280, 720, 0))
+        let resolve = |h: Option<HeroRef<'_>>, (w, hh): (i32, i32)| {
+            h.map(|h| crate::ui::widgets::resolve_tex_wh_on(h.item.sid, &h.item.art, w, hh, 0))
                 .unwrap_or((0, 0.0, 0.0))
         };
         // Keep the current hero texture after the dive: the shelves draw it attenuated instead of
         // dropping the backdrop on the floor. The outgoing hero is still only a transition layer.
-        self.tex = resolve(hero);
-        self.outgoing_tex = resolve(outgoing);
+        self.tex = resolve(hero, (1280, 720));
+        self.outgoing_tex = resolve(outgoing, (1280, 720));
+        self.blur_tex = resolve(hero, BLUR_RES);
 
         let changed = match (self.keyed.as_ref(), selected) {
             (Some((a, x)), Some((b, y))) => a != b || x != y,
@@ -284,11 +287,36 @@ impl Backdrop {
     /// full-bleed wash was the thing that made a photograph reach every edge. The wash still
     /// exists — for the DIVE, where the art hands the panel over to the shelves — so it is drawn
     /// only once the card has started to leave.
-    fn draw(&self, p: Painter, env: &Env, slide: Option<(f32, f32)>) {
+    /// `pointer`: the pointer (or a click) is on the card, so its ONE accent border is drawn
+    /// thicker — never a second ring outside it.
+    fn draw(&self, p: Painter, env: &Env, slide: Option<(f32, f32)>, pointer: bool) {
         let incoming_a = reveal(self.tex.0, &self.art);
         let outgoing_a = reveal(self.outgoing_tex.0, &self.outgoing_art);
         let card_a = (incoming_a * (1.0 - env.sp)).clamp(0.0, 1.0);
         p.rect(Rect::FULL, 0.0, theme::surface_app(), theme::surface_app(), 0.0);
+        // **The page's ground**: the ambient wash of the hero's own envelope (or the app's blue
+        // when the film carries none) under everything. The card is an inset plate, never the
+        // photograph at full bleed — but a flat #101010 around it read as a missing background
+        // (owner, 2026-12-28). The dive hands the wash to the focused shelf's envelope as before.
+        if ground_shown(&self.wash) {
+            self.wash.draw_ground(p, Rect::FULL, None, None);
+        }
+        // **The photograph behind everything** (owner, 2026-12-29: "la sección principal sigue
+        // sin imagen de fondo, aunque es verdad que hace un degradado agradable"): the hero's own
+        // art, cover-cropped to the panel and held to one low weight over the wash, so the page
+        // carries the film's picture at rest and through the dive alike. The card is still the
+        // only full-weight copy of it.
+        // It is drawn from a thumbnail, so what reaches the page is the picture's colour and light
+        // and never a second copy of the faces in the card (issue #779).
+        let back = shelf_art_alpha(self.blur_tex.0, env.sp, incoming_a);
+        if back > 0.01 {
+            p.tex(
+                self.blur_tex.0,
+                Rect::new(0.0, 0.0, SCR_W, SCR_H).cover(self.blur_tex.1, self.blur_tex.2),
+                0.0,
+                theme::with_a(theme::TINT_WHITE, back),
+            );
+        }
         if card_a > 0.01 {
             let (inner, radius) = (landing_hero::CARD_INNER, landing_hero::CARD_RAD);
             let art = |tex: (u32, f32, f32), a: f32| {
@@ -332,28 +360,11 @@ impl Backdrop {
                 0.0,
             );
             // The ring LAST, so it survives the two washes: a 4px accent stroke on the card's own
-            // radius, which is the reference's `border: 4px solid var(--acc)`.
-            p.rring(landing_hero::CARD, radius, landing_hero::CARD_RING,
-                theme::with_a(theme::accent(), card_a));
-        }
-        // The DIVE: the panel takes the wash over as the card leaves, and the shelves rise on it.
-        if env.sp > 0.001 {
-            let wash = !wash_hidden(env.sp, incoming_a, slide.map(|_| outgoing_a))
-                && !self.wash.is_flat(theme::surface_app(), AmbientWash::FLAT_EPS);
-            if wash {
-                self.wash.draw_ground(p, Rect::FULL, None, None);
-            }
-            if env.sp >= HERO_ART_CULL {
-                let alpha = shelf_art_alpha(self.tex.0, env.sp, incoming_a);
-                if alpha > 0.01 {
-                    p.tex(
-                        self.tex.0,
-                        Rect::new(0.0, 0.0, SCR_W, SCR_H).cover(self.tex.1, self.tex.2),
-                        0.0,
-                        theme::with_a(theme::TINT_WHITE, alpha),
-                    );
-                }
-            }
+            // radius, which is the reference's `border: 4px solid var(--acc)`. Under the pointer
+            // it is the same single stroke at twice the width, grown half outward into the
+            // margin and half inward over nothing new: the art still starts at `CARD_INNER`.
+            let (ring, ring_rad, ring_w) = hero_ring(pointer);
+            p.rring(ring, ring_rad, ring_w, theme::with_a(theme::accent(), card_a));
         }
     }
 }
@@ -1336,7 +1347,8 @@ impl HomeScreen {
         let grid_focus = self.focused_grid(visible_focus);
         let p = f.painter.alpha(f.page_alpha);
         let slide = self.slide_offsets();
-        crate::ui::profile::phase("hm.backdrop", || self.backdrop.draw(p, &env, slide));
+        let on_card = focus == Some(Located::Hero(1)) && status_read(view).is_none();
+        crate::ui::profile::phase("hm.backdrop", || self.backdrop.draw(p, &env, slide, on_card));
         if env.hero_a > 0.01 {
             crate::ui::profile::phase("hm.hero", || {
                 self.draw_hero(
@@ -1463,11 +1475,6 @@ impl HomeScreen {
         } else {
             hero_content(hero.item, display_source(hero.source), p, 0.0, measure);
             self.draw_hero_actions(hero.item, env, p, 0.0, true, page_alpha, focus, measure, press_scale);
-        }
-        // The pointer on the card: the library cards' own outline, outside the plate.
-        if focus == Some(Located::Hero(1)) && status_read(view).is_none() {
-            let (gap, w) = (4.0, 4.0);
-            p.rring(landing_hero::CARD.inset(-gap - w), landing_hero::CARD_RAD + gap + w, w, theme::accent());
         }
         if view.hero_count() > 1 {
             // Inside the card's bottom-right corner, where the reference puts them: the row's
@@ -2755,8 +2762,22 @@ fn wash_corners(hero: Option<&CatalogMovie>, grid: [[f32; 4]; 4], snap: f32) -> 
     let grid = if grid == [theme::surface_app(); 4] { hero } else { grid };
     std::array::from_fn(|i| theme::mix(hero[i], grid[i], t))
 }
-fn wash_hidden(snap: f32, art: f32, outgoing: Option<f32>) -> bool {
-    snap <= 0.005 && art > 0.995 && outgoing.map(|a| a > 0.995).unwrap_or(true)
+/// Whether the page ground is worth a pass: a wash that matches the app surface exactly would
+/// only repaint it.
+fn ground_shown(wash: &AmbientWash) -> bool {
+    !wash.is_flat(theme::surface_app(), AmbientWash::FLAT_EPS)
+}
+/// The hero card's accent border: one trace, 4px at rest and 8px under the pointer.
+fn hero_ring(pointer: bool) -> (Rect, f32, f32) {
+    if pointer {
+        (
+            landing_hero::CARD.inset(-landing_hero::CARD_RING),
+            landing_hero::CARD_RAD + landing_hero::CARD_RING,
+            landing_hero::CARD_RING * 2.0,
+        )
+    } else {
+        (landing_hero::CARD, landing_hero::CARD_RAD, landing_hero::CARD_RING)
+    }
 }
 fn reveal(tex: u32, spring: &Spring) -> f32 {
     if tex == 0 {
@@ -2765,9 +2786,22 @@ fn reveal(tex: u32, spring: &Spring) -> f32 {
         spring.pos
     }
 }
-fn shelf_art_alpha(tex: u32, snap: f32, reveal: f32) -> f32 {
-    if tex == 0 || snap < HERO_ART_CULL { 0.0 } else { reveal * 0.16 }
+/// The hero photograph's weight as the page's background: the art revealed into the card,
+/// attenuated to one low share so the copy, the card and the shelves stay ahead of it. It no
+/// longer waits for the dive: Home carries the picture behind the card at rest too.
+fn shelf_art_alpha(tex: u32, _snap: f32, reveal: f32) -> f32 {
+    if tex == 0 {
+        0.0
+    } else {
+        reveal * PAGE_ART_A
+    }
 }
+/// The photograph's share as a page background — low enough that the wash still reads as the
+/// page's colour and the hero card stays the one full-weight copy of the film.
+const PAGE_ART_A: f32 = 0.2;
+/// The size the page's copy of the photograph is fetched at. Each of its pixels covers about sixty
+/// of the panel's, which is the whole blur: one small quad, and no shader pass.
+const BLUR_RES: (i32, i32) = (32, 18);
 fn hero_logo_rk(item: &CatalogMovie) -> &str {
     if item.kind == 3 && !item.show_rk.is_empty() {
         &item.show_rk
