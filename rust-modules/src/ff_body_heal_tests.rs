@@ -370,3 +370,62 @@ fn an_unsized_body_whose_cut_the_drain_saw_is_not_reopened() {
     });
     assert_eq!(srv.heads().len(), 1, "no reopen: {:?}", srv.heads());
 }
+
+/// A film over HTTPS outlives any number of cuts at different bytes: a proxy that drops an idle
+/// connection does it at every long pause. The allowance was four for the whole film.
+#[test]
+fn a_curl_body_cut_again_and_again_still_arrives_whole() {
+    let Some(_gate) = super::test_support::curl_gate() else { return };
+    let srv = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = srv.local_addr().unwrap().port();
+    // Each connection sends one byte of what is left and closes.
+    let server = std::thread::spawn(move || {
+        for at in 0..BODY.len() {
+            let (mut s, _) = srv.accept().expect("accept");
+            let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+            let mut raw = Vec::new();
+            let mut chunk = [0u8; 2048];
+            while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
+                match s.read(&mut chunk) {
+                    Ok(0) | Err(_) => return,
+                    Ok(n) => raw.extend_from_slice(&chunk[..n]),
+                }
+            }
+            let head = format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {at}-7/8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                BODY.len() - at
+            );
+            let _ = s.write_all(head.as_bytes());
+            let _ = s.write_all(&BODY[at..=at]);
+            // A cut in the same breath as the headers is a failed open, not a cut body.
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    });
+    let cs = crate::curlio::CurlSource::open(&format!("http://127.0.0.1:{port}/f.mkv"), 0)
+        .expect("fixture: open");
+    let mut aq = crate::aq::aq_new(1 << 20);
+    let mut state = AvioState {
+        src: Src::Curl(cs),
+        aq: &mut *aq,
+        off: 0,
+        size: BODY.len() as i64,
+        io_failed: false,
+        body_active_us: 0,
+        body_bytes: 0,
+        first_byte_at: None,
+        reserve_deadline: ReserveDeadlineState::new(None, false),
+        transport_watchdog: None,
+        acquisition: None,
+        bounce: Vec::new(),
+        bounce_pos: 0,
+        short_body_retries: 0,
+        heal: HealBudget::default(),
+    };
+    let (got, end) = read_to_end(&mut state as *mut AvioState as *mut c_void);
+    drop(state);
+    crate::aq::aq_destroy(&mut *aq);
+    // Let a server still waiting for a connection go.
+    let _ = std::net::TcpStream::connect(("127.0.0.1", port));
+    assert_eq!((got.as_slice(), end), (BODY, AVERROR_EOF));
+    server.join().unwrap();
+}
