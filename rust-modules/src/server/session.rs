@@ -596,6 +596,9 @@ pub struct Session {
     /// **Show the library's Colecciones tab** (owner, #545). Absence is on.
     #[serde(default = "default_true", deserialize_with = "de_soft_bool_on", skip_serializing_if = "is_true")]
     pub(crate) collections: bool,
+    /// Offer the next film of a collection at the credits (#787).
+    #[serde(default, deserialize_with = "de_soft_bool", skip_serializing_if = "is_false")]
+    pub(crate) next_film: bool,
     /// Hide the picture and the plot of episodes the viewer has not started (#786).
     #[serde(default, deserialize_with = "de_soft_bool", skip_serializing_if = "is_false")]
     pub(crate) hide_spoilers: bool,
@@ -720,6 +723,8 @@ struct CanonicalSessionPreferences {
     #[serde(default = "default_true", deserialize_with = "de_soft_bool_on", skip_serializing_if = "is_true")]
     collections: bool,
     #[serde(default, deserialize_with = "de_soft_bool", skip_serializing_if = "is_false")]
+    next_film: bool,
+    #[serde(default, deserialize_with = "de_soft_bool", skip_serializing_if = "is_false")]
     hide_spoilers: bool,
     #[serde(default, deserialize_with = "de_soft_subtitle_tone")]
     subtitle_tone: SubtitleTone,
@@ -768,6 +773,7 @@ impl Default for CanonicalSessionPreferences {
             backdrop_blur: true,
             show_clock: true,
             collections: true,
+            next_film: false,
             hide_spoilers: false,
             subtitle_tone: SubtitleTone::White,
             plaintext_consent: Vec::new(),
@@ -829,6 +835,7 @@ fn split_public(session: &Session) -> Result<crate::storage::state::PublicPayloa
         backdrop_blur: session.backdrop_blur,
         show_clock: session.show_clock,
         collections: session.collections,
+        next_film: session.next_film,
         hide_spoilers: session.hide_spoilers,
         subtitle_tone: session.subtitle_tone,
         plaintext_consent: session.plaintext_consent.clone(),
@@ -912,6 +919,7 @@ pub(crate) fn join_canonical(
         backdrop_blur: preferences.backdrop_blur,
         show_clock: preferences.show_clock,
         collections: preferences.collections,
+        next_film: preferences.next_film,
         hide_spoilers: preferences.hide_spoilers,
         subtitle_tone: preferences.subtitle_tone,
         plaintext_consent: preferences.plaintext_consent,
@@ -955,6 +963,7 @@ fn public_session(public: &crate::storage::state::PublicPayload) -> Session {
         backdrop_blur: preferences.backdrop_blur,
         show_clock: preferences.show_clock,
         collections: preferences.collections,
+        next_film: preferences.next_film,
         hide_spoilers: preferences.hide_spoilers,
         subtitle_tone: preferences.subtitle_tone,
         plaintext_consent: preferences.plaintext_consent,
@@ -2296,6 +2305,16 @@ impl Session {
     pub(crate) fn with_hide_spoilers(&self, on: bool) -> Self {
         let mut next = self.clone();
         next.hide_spoilers = on;
+        next
+    }
+
+    pub(crate) fn next_film(&self) -> bool {
+        self.next_film
+    }
+
+    pub(crate) fn with_next_film(&self, on: bool) -> Self {
+        let mut next = self.clone();
+        next.next_film = on;
         next
     }
 
@@ -5208,6 +5227,16 @@ mod up_next_preference_tests {
         assert!(serde_json::to_value(Session::default()).unwrap().get("hide_spoilers").is_none());
         let on = serde_json::to_value(Session::default().with_hide_spoilers(true)).unwrap();
         assert!(serde_json::from_value::<Session>(on).unwrap().hide_spoilers());
+    }
+
+    #[test]
+    fn next_film_is_off_by_default_and_round_trips() {
+        for value in [serde_json::json!({}), serde_json::json!({"next_film": 7})] {
+            assert!(!serde_json::from_value::<Session>(value).unwrap().next_film());
+        }
+        assert!(serde_json::to_value(Session::default()).unwrap().get("next_film").is_none());
+        let on = serde_json::to_value(Session::default().with_next_film(true)).unwrap();
+        assert!(serde_json::from_value::<Session>(on).unwrap().next_film());
     }
 
     #[test]

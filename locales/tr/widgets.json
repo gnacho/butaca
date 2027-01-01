@@ -80,6 +80,7 @@
   "widgets.next.still_watching": "İzliyor musunuz? · {episode}",
   "widgets.next.caption": "Sıradaki · {episode}",
   "widgets.next.episode": "Sonraki Bölüm",
+  "widgets.next.film": "Sonraki Film",
   "widgets.panel.audio_only": "sunucu yalnızca ses gönderdi: uygun bir video dönüştürme hedefi bulamadı",
   "widgets.panel.forced_playback": "Doğrudan Oynatmayı Zorla orijinal akışı kullanamadı, otomatik yedek kapalı",
   "widgets.panel.jail": "bu kurulumun korumalı alanı /dev/rtkmem erişimini engelliyor. Butaca, root'lu Homebrew Channel erişimiyle, onayınızı alarak onarım önerebilir",

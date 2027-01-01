@@ -59,6 +59,12 @@ pub(super) fn execute(command: PreferenceCmd) {
                 crate::ui::idle::invalidate();
             });
         }
+        PreferenceCmd::NextFilm { on, reply } => {
+            let _ = crate::storage_worker::submit_retained(move || {
+                let _ = reply.send(crate::route::set_next_film(on));
+                crate::ui::idle::invalidate();
+            });
+        }
         PreferenceCmd::HideSpoilers { on, reply } => {
             let _ = crate::storage_worker::submit_retained(move || {
                 let _ = reply.send(crate::route::set_hide_spoilers(on));

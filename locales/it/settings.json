@@ -242,6 +242,8 @@
   "settings.playback.still_watching.detail": "Chiede prima di continuare se nessuno usa il telecomando.",
   "settings.playback.up_next_window.detail": "Quanto prima appare la scheda.",
   "settings.playback.skip_markers.detail": "Intro e titoli di coda del server.",
+  "settings.playback.next_film": "Proponi il film successivo della raccolta",
+  "settings.playback.next_film.detail": "Ai titoli di coda propone il prossimo film non visto. Non parte mai da solo.",
   "settings.playback.hide_spoilers": "Nascondi spoiler degli episodi",
   "settings.playback.hide_spoilers.detail": "Sfoca l'immagine e nasconde la trama degli episodi non iniziati.",
   "settings.playback.subtitle_size.detail": "Dimensione del testo dei sottotitoli.",

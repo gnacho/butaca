@@ -153,6 +153,7 @@ enum Field {
     /// #637: how long automatic playback goes on with nobody at the remote.
     StillWatching,
     HideSpoilers,
+    NextFilm,
 }
 
 impl Field {
@@ -168,6 +169,7 @@ impl Field {
             Self::SubtitleBackground => crate::i18n::msg::settings_playback_subtitle_background(),
             Self::SkipMarkers => crate::i18n::msg::settings_playback_skip_markers(),
             Self::StillWatching => crate::i18n::msg::settings_playback_still_watching(),
+            Self::NextFilm => crate::i18n::msg::settings_playback_next_film(),
             Self::HideSpoilers => crate::i18n::msg::settings_playback_hide_spoilers(),
         }
     }
@@ -187,6 +189,7 @@ impl Field {
             }
             Self::SkipMarkers => crate::i18n::msg::settings_playback_skip_markers_detail(),
             Self::StillWatching => crate::i18n::msg::settings_playback_still_watching_detail(),
+            Self::NextFilm => crate::i18n::msg::settings_playback_next_film_detail(),
             Self::HideSpoilers => crate::i18n::msg::settings_playback_hide_spoilers_detail(),
         }
     }
@@ -204,6 +207,7 @@ enum Value {
     SubtitleBackground(u8),
     Markers(crate::server::session::MarkerPolicy),
     StillWatching(u8),
+    NextFilm(bool),
     HideSpoilers(bool),
 }
 
@@ -924,6 +928,7 @@ impl RootPage {
             Value::SubtitleBackground(step) => PreferenceCmd::SubtitleBackground { step, reply },
             Value::Markers(policy) => PreferenceCmd::MarkerPolicy { policy, reply },
             Value::StillWatching(episodes) => PreferenceCmd::StillWatching { episodes, reply },
+            Value::NextFilm(on) => PreferenceCmd::NextFilm { on, reply },
             Value::HideSpoilers(on) => PreferenceCmd::HideSpoilers { on, reply },
         };
         self.pending = Some(Pending::Local(rx));
@@ -946,6 +951,7 @@ impl RootPage {
             }
             Field::SkipMarkers => Value::Markers(crate::route::marker_policy()),
             Field::StillWatching => Value::StillWatching(crate::route::still_watching()),
+            Field::NextFilm => Value::NextFilm(crate::route::next_film()),
             Field::HideSpoilers => Value::HideSpoilers(crate::route::hide_spoilers()),
         }
     }
@@ -1026,6 +1032,10 @@ impl RootPage {
             Field::HideSpoilers => vec![
                 (crate::i18n::msg::widgets_toggle_off().into(), Value::HideSpoilers(false)),
                 (crate::i18n::msg::widgets_toggle_on().into(), Value::HideSpoilers(true)),
+            ],
+            Field::NextFilm => vec![
+                (crate::i18n::msg::widgets_toggle_off().into(), Value::NextFilm(false)),
+                (crate::i18n::msg::widgets_toggle_on().into(), Value::NextFilm(true)),
             ],
             Field::StillWatching => std::iter::once(0)
                 .chain(crate::server::session::STILL_WATCHING_STEPS)
@@ -1147,6 +1157,9 @@ impl RootPage {
         // Only a next episode that starts by itself has anything to ask about.
         if crate::route::up_next_auto_advances() {
             triples.push(self.field_row(Field::StillWatching));
+        }
+        if crate::route::up_next_offered() {
+            triples.push(self.field_row(Field::NextFilm));
         }
         triples.push(self.field_row(Field::SkipMarkers));
         let collections = self
@@ -1677,6 +1690,7 @@ impl RootPage {
             | Value::UpNext(_)
             | Value::Window(_)
             | Value::StillWatching(_)
+            | Value::NextFilm(_)
             | Value::HideSpoilers(_)
             | Value::SubtitleSize(_)
             | Value::SubtitlePosition(_)

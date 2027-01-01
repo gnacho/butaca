@@ -73,6 +73,7 @@ pub(crate) enum PreferenceCmd {
     UpNext { policy: crate::server::session::UpNextPolicy, reply: std::sync::mpsc::Sender<bool> },
     UpNextWindow { seconds: i64, reply: std::sync::mpsc::Sender<bool> },
     StillWatching { episodes: u8, reply: std::sync::mpsc::Sender<bool> },
+    NextFilm { on: bool, reply: std::sync::mpsc::Sender<bool> },
     HideSpoilers { on: bool, reply: std::sync::mpsc::Sender<bool> },
     /// What a server-marked intro or credits segment does when the playhead reaches it (#370).
     MarkerPolicy { policy: crate::server::session::MarkerPolicy, reply: std::sync::mpsc::Sender<bool> },

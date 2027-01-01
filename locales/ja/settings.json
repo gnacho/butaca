@@ -238,6 +238,8 @@
   "settings.playback.still_watching.detail": "リモコン操作がないと、続ける前に確認します。",
   "settings.playback.up_next_window.detail": "カードを何秒前に出すか。",
   "settings.playback.skip_markers.detail": "サーバーが示す区間をスキップ。",
+  "settings.playback.next_film": "コレクションの次の映画を提案",
+  "settings.playback.next_film.detail": "クレジットで未視聴の次の映画を提案します。自動では再生されません。",
   "settings.playback.hide_spoilers": "エピソードのネタバレを隠す",
   "settings.playback.hide_spoilers.detail": "未視聴のエピソードの画像をぼかし、あらすじを隠します。",
   "settings.playback.subtitle_size.detail": "字幕の文字の大きさ。",

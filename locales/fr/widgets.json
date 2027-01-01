@@ -80,6 +80,7 @@
   "widgets.next.still_watching": "Toujours là ? · {episode}",
   "widgets.next.caption": "À suivre · {episode}",
   "widgets.next.episode": "Épisode suivant",
+  "widgets.next.film": "Film suivant",
   "widgets.panel.audio_only": "le serveur n’a envoyé que l’audio : il n’a trouvé aucune cible de transcodage vidéo utilisable",
   "widgets.panel.forced_playback": "Forcer la lecture directe n’a pas pu utiliser le flux d’origine ; le repli automatique est désactivé",
   "widgets.panel.jail": "le bac à sable de cette installation bloque l’accès à /dev/rtkmem ; Butaca peut proposer une réparation, avec confirmation, via l’accès root de Homebrew Channel",

@@ -410,7 +410,10 @@ pub(crate) fn draw(
     // starts. Driven straight off the remaining MILLISECONDS and redrawn every frame, so the sweep
     // is continuous; the label carries no seconds, because the pill's width is derived from its
     // label and a ticking numeral would resize the button and slide its centred text every second.
-    let Ok(label) = CString::new(crate::i18n::msg::widgets_next_episode()) else {
+    //
+    // The film's label is drawn in the episode's width, which fits it in every language.
+    let text = if u.film { crate::i18n::msg::widgets_next_film() } else { crate::i18n::msg::widgets_next_episode() };
+    let Ok(label) = CString::new(text) else {
         return;
     };
     let mut b = Button::new(label.as_ptr(), theme::size::BODY, l.next)

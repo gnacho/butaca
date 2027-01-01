@@ -4745,6 +4745,8 @@ static SHOW_CLOCK: AtomicU8 = AtomicU8::new(1);
 /// library has always worn. A process copy beside the other preferences the bar reads while
 /// building its strip.
 static COLLECTIONS: AtomicU8 = AtomicU8::new(1);
+/// Offer the next film of a collection at the credits (#787).
+static NEXT_FILM: AtomicBool = AtomicBool::new(false);
 /// Hide the picture and the plot of episodes the viewer has not started (#786).
 static HIDE_SPOILERS: AtomicBool = AtomicBool::new(false);
 
@@ -4845,6 +4847,24 @@ pub(crate) fn set_hide_spoilers(on: bool) -> bool {
     saved
 }
 
+pub(crate) fn next_film() -> bool {
+    NEXT_FILM.load(Ordering::Relaxed)
+}
+
+pub(crate) fn restore_next_film(on: bool) {
+    #[cfg(test)]
+    crate::testlock::assert_held("the next_film preference (restore_next_film)");
+    NEXT_FILM.store(on, Ordering::Relaxed);
+}
+
+pub(crate) fn set_next_film(on: bool) -> bool {
+    let saved = crate::server::session::update_with_outcome(|s| Some(s.with_next_film(on)))
+        .is_some_and(|write| matches!(write.classify(),
+            crate::server::session::async_persistence::CompletionOutcome::Durable(_)));
+    if saved { restore_next_film(on); }
+    saved
+}
+
 pub(crate) fn collections() -> bool {
     COLLECTIONS.load(Ordering::Relaxed) != 0
 }
@@ -4933,11 +4953,13 @@ pub(crate) fn up_next_auto_advances() -> bool {
 /// Does the end of the item `ps` plays start the next one by itself? Never while the sleep timer is
 /// set to the end of the video.
 pub(crate) fn goes_on_by_itself(ps: &PlaybackSession) -> bool {
-    up_next_auto_advances() && ps.sleep.choice() != super::SleepChoice::EndOfVideo
+    up_next_auto_advances()
+        && ps.sleep.choice() != super::SleepChoice::EndOfVideo
+        && !up_next(ps).is_some_and(|u| u.film)
 }
 /// Would "End of current video" stop anything? Only where the end of this item starts another.
 pub(crate) fn sleep_at_end_offered(ps: &PlaybackSession) -> bool {
-    up_next(ps).is_some() && up_next_auto_advances()
+    up_next(ps).is_some_and(|u| !u.film) && up_next_auto_advances()
 }
 /// Whether the card is offered at all. Reads the policy once so the draw, the hit map and the
 /// countdown cannot disagree within a frame.
@@ -6085,7 +6107,11 @@ pub(crate) fn item_sid(sid: ServerId) -> ServerId {
 /// The HUD strings mirror the episode layout `draw_hud` uses once `now_playing` lands, so the
 /// pre-roll doesn't change shape underneath the user when it does.
 pub(crate) fn request_play_up_next(ps: &mut PlaybackSession, meta: &mut crate::stores::metadata::MetadataStore, u: UpNext) -> bool {
-    let ctx = crate::ui::fmt::episode_kicker(u.season, u.index, &u.ep_title);
+    let ctx = if u.film {
+        String::new()
+    } else {
+        crate::ui::fmt::episode_kicker(u.season, u.index, &u.ep_title)
+    };
     let title = if u.show_title.is_empty() {
         &u.ep_title
     } else {

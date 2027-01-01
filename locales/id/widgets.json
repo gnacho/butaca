@@ -80,6 +80,7 @@
   "widgets.next.still_watching": "Masih menonton? · {episode}",
   "widgets.next.caption": "Berikutnya · {episode}",
   "widgets.next.episode": "Episode Berikutnya",
+  "widgets.next.film": "Film Berikutnya",
   "widgets.panel.audio_only": "server hanya mengirim audio: tidak menemukan target transkode video yang bisa dipakai",
   "widgets.panel.forced_playback": "Paksa Putar Langsung tidak dapat memakai stream asli, peralihan otomatis nonaktif",
   "widgets.panel.jail": "sandbox instalasi ini memblokir akses ke /dev/rtkmem. Butaca dapat menawarkan perbaikan dengan konfirmasi melalui akses root Homebrew Channel",
