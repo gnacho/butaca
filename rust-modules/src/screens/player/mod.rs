@@ -326,8 +326,12 @@ impl PlayerScreen {
                 crate::screens::registry::HEADER_CRUMB,
                 crate::ui::player_hud::back_disc_rect(),
             );
-            if self.transport {
-                let rect = player_hud::title_hit_rect();
+            let title = self
+                .transport
+                .then(|| player_hud::TitleLines::now(H::session(f.cx), H::metadata(f.cx)))
+                .flatten();
+            if let Some(title) = title {
+                let rect = title.rect(f.cx.measure);
                 f.stop(
                     crate::ui::Painter::root(),
                     Stop {
@@ -669,7 +673,10 @@ impl<H: PlayerLike + crate::screens::registry::MetadataLike> Machine<H> for Play
                         // ignore hover (focus never parks on them), so this screen tracks which
                         // one the pointer is over from the hit map's own answer.
                         self.hud.pointed = (*hit)
-                            .filter(|e| (player_hud::ELEM_ROW_BASE..player_hud::ELEM_FAILURE_BASE).contains(e));
+                            .filter(|e| {
+                                *e == player_hud::ELEM_TITLE
+                                    || (player_hud::ELEM_ROW_BASE..player_hud::ELEM_FAILURE_BASE).contains(e)
+                            });
                         self.publish();
                         Handled::Yes
                     }
@@ -1833,6 +1840,7 @@ mod step_ladder_tests {
         assert_eq!(pointer_hit(&mut page, Some(player_hud::ELEM_ROW_BASE + 2)), Some(player_hud::ELEM_ROW_BASE + 2));
         assert_eq!(pointer_hit(&mut page, Some(player_hud::ELEM_ROW_BASE)), Some(player_hud::ELEM_ROW_BASE));
         assert_eq!(pointer_hit(&mut page, Some(player_hud::ELEM_TAB_BASE + 1)), Some(player_hud::ELEM_TAB_BASE + 1));
+        assert_eq!(pointer_hit(&mut page, Some(player_hud::ELEM_TITLE)), Some(player_hud::ELEM_TITLE));
         // the scrubber band, the picture itself: neither is one of these controls.
         assert_eq!(pointer_hit(&mut page, Some(player_hud::ELEM_SCRUB)), None);
         assert_eq!(pointer_hit(&mut page, Some(player_hud::ELEM_TAB_BASE)), Some(player_hud::ELEM_TAB_BASE));
