@@ -244,3 +244,11 @@ fn a_runt_packet_is_rejected_before_any_indexing() {
     assert!(!key);
     assert!(out.is_empty(), "size < nls + 1 must bail before the walk");
 }
+
+/// Subtitles are dimmed on this answer (#785). Transfers are FFmpeg's `AVCOL_TRC_*` values.
+#[test]
+fn a_picture_is_hdr_by_its_transfer_or_by_dolby_vision_profile_5() {
+    assert!(picture_is_hdr(16, None) && picture_is_hdr(18, None) && picture_is_hdr(16, Some(8)));
+    assert!(picture_is_hdr(2, Some(5)), "profile 5 names no transfer");
+    assert!(!picture_is_hdr(1, None) && !picture_is_hdr(2, None) && !picture_is_hdr(1, Some(8)));
+}

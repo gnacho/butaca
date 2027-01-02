@@ -243,6 +243,8 @@
   "settings.playback.subtitle_size.detail": "Altyazı metninin boyutu.",
   "settings.playback.subtitle_position.detail": "Altyazının yüksekliği.",
   "settings.playback.subtitle_background.detail": "Metnin arkasındaki kutu.",
+  "settings.playback.subtitle_hdr_brightness": "HDR'de altyazı parlaklığı",
+  "settings.playback.subtitle_hdr_brightness.detail": "Yalnızca HDR ve Dolby Vision videolarda.",
   "settings.servers.change": "Sunucu değiştir",
   "settings.servers.active_tag": "Etkin",
   "settings.servers.change.detail": "Ekranlar etkin sunucuyu gösterir. Her sunucu kendi oturumunu saklar.",

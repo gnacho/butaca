@@ -355,6 +355,7 @@ fn a_prefetched_segment_does_not_move_the_published_buffer() {
             total_us: 1,
             audio_expected: true,
         },
+        video_hdr: false,
         video_width: 1920,
         video_height: 1080,
         video_tail_ns: 2_000_000_000,
