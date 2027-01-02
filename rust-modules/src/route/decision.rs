@@ -104,6 +104,9 @@ pub(crate) struct PlaybackSession {
     /// Written synchronously by [`request_play`] rather than by [`apply_plan`], because the
     /// server can refuse before a playable plan exists.
     request: Option<PlaybackRequest>,
+    /// The retry context [`request`](Self::request) was resolved under; `None` for a first play.
+    /// Written with it, so that the same play can be asked for again ([`unanswered_play`]).
+    request_retry: Option<RetryContext>,
     /// Resume target which has not yet been proven by a presented frame.  It survives a refused
     /// retry plan so the next quality choice does not restart a two-hour film at zero; cleared by
     /// [`confirm_resume_presented`] once the replacement actually shows a frame.
@@ -392,6 +395,7 @@ impl PlaybackSession {
         jail_load_blocked: false,
         repair_status: crate::webos::jail_repair::State::Idle,
         request: None,
+        request_retry: None,
         requested_resume_ns: 0,
         url: String::new(),
         tsession: String::new(),
@@ -459,6 +463,7 @@ impl PlaybackSession {
             jail_load_blocked,
             repair_status,
             request,
+            request_retry,
             requested_resume_ns,
             url,
             tsession,
@@ -507,6 +512,7 @@ impl PlaybackSession {
             jail_load_blocked: *jail_load_blocked,
             repair_status: *repair_status,
             request: request.clone(),
+            request_retry: *request_retry,
             requested_resume_ns: *requested_resume_ns,
             url: url.clone(),
             tsession: tsession.clone(),
@@ -5855,6 +5861,7 @@ fn request_play_inner(
     // for itself while the next one resolves.
     { let s = &mut *ps; {
         s.request = Some(request.clone());
+        s.request_retry = retry;
         s.requested_resume_ns = if request.preview {
             0
         } else {
@@ -6164,6 +6171,43 @@ pub(crate) fn request_play_up_next(ps: &mut PlaybackSession, meta: &mut crate::s
     request_play(ps, meta, sid, &u.rk, &u.part, &u.vcodec, &u.acodec, title, &ctx)
 }
 
+/// A play whose server has not answered yet, as it was asked for. An app switch throws the answer
+/// away ([`cancel_play`]), so the parked session keeps this to ask again (issue #798).
+#[derive(Debug)]
+pub(crate) struct UnansweredPlay {
+    request: PlaybackRequest,
+    retry: Option<RetryContext>,
+    resume_ns: i64,
+}
+
+/// The play being resolved, if one is. MAIN THREAD, and before [`cancel_play`], which forgets its
+/// starting point.
+pub(crate) fn unanswered_play(ps: &PlaybackSession) -> Option<UnansweredPlay> {
+    if !play_pending() {
+        return None;
+    }
+    Some(UnansweredPlay {
+        request: ps.request.clone()?,
+        retry: ps.request_retry,
+        resume_ns: unpresented_resume_ns(ps),
+    })
+}
+
+/// Ask for `play` again: same item, version, tracks and starting point.
+pub(crate) fn ask_again(
+    ps: &mut PlaybackSession,
+    meta: &mut crate::stores::metadata::MetadataStore,
+    play: UnansweredPlay,
+) -> bool {
+    let UnansweredPlay { request, retry, resume_ns } = play;
+    let retry = retry.map(|retry| RetryContext { resume_ns, ..retry });
+    let asked = request_play_inner(ps, meta, request, None, retry, retry.is_some());
+    if asked {
+        arm_play_resume(ps, resume_ns);
+    }
+    asked
+}
+
 /// Supersede an in-flight resolve (BACK during a load). The landing is dropped by generation.
 pub(crate) fn cancel_play(ps: &mut PlaybackSession) {
     PLAY_GEN.fetch_add(1, Ordering::SeqCst);
@@ -6299,6 +6343,7 @@ fn apply_plan(ps: &mut PlaybackSession, meta: &mut crate::stores::metadata::Meta
         // Carry it across the plan's whole-session assignment exactly like the HUD strings; a
         // refusing plan needs it most, and has no URL from which it could be reconstructed.
         let request = std::mem::take(&mut s.request);
+        let request_retry = s.request_retry;
         let requested_resume_ns = s.requested_resume_ns;
         // "" = this plan fetched no id — either one was already known, or it never got as far as
         // asking — so leave the cache alone (`Plan::machine_id` says the same). What IS cached is
@@ -6336,6 +6381,7 @@ fn apply_plan(ps: &mut PlaybackSession, meta: &mut crate::stores::metadata::Meta
             jail_load_blocked: false,
             repair_status: crate::webos::jail_repair::State::Idle,
             request,
+            request_retry,
             requested_resume_ns,
             url: plan.url,
             tsession: plan.tsession,

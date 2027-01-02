@@ -779,14 +779,7 @@ unsafe fn ingest_sdl_event_with_window(app: &mut App, fr: &mut Frame,
                 || crate::route::has_url(&app.player.session))
             && !app.player.lifecycle.awaiting_load()
         {
-            // INTENDED, not published: this snapshot is the only thing the foreground
-            // restore has, and `suspend_bufferfeed` below drops the pending seek target
-            // with the session — so a background that lands while a seek is still
-            // resolving would otherwise save (and restore to) the spot the user just
-            // seeked AWAY from, with nothing left to correct it. See `intended_pos`.
-            let saved_ns = intended_pos(&mut app.player.session);
-            let clock = app.player.lifecycle.clock_for_suspend(paused());
-            app.player.lifecycle.suspend(saved_ns, clock);
+            super::lifecycle::park_playback(&mut app.player.lifecycle, &app.player.session);
             // The OS took the screen; whatever the pointer was doing, its button-up is never
             // going to arrive here.
             app.ptr.button_down = false;
@@ -800,7 +793,8 @@ unsafe fn ingest_sdl_event_with_window(app: &mut App, fr: &mut Frame,
             close_player_overlays(&mut app.pages);
             crate::player::suspend_bufferfeed(&mut app.player.session, &mut app.adapters.player);
             // Also retire the resolve generation: its worker may finish after backgrounding,
-            // including before the accepted start's Player page has ever mounted.
+            // including before the accepted start's Player page has ever mounted. What was asked
+            // is kept by `park_playback`, and asked again on the way back.
             crate::route::cancel_play(&mut app.player.session);
             // **The PAGE STACK is deliberately not touched**, which is the whole of what a park
             // is: the OS is taking the screen away, not the user navigating, and the foreground
@@ -835,9 +829,10 @@ unsafe fn ingest_sdl_event_with_window(app: &mut App, fr: &mut Frame,
             crate::ui::idle::invalidate();
             // Before the parked session reloads: a timer that ran out in standby must not restart it.
             sleep_timer_tick(app);
-            let activation = drive_foreground(
+            let activation = super::lifecycle::restore_playback(
                 &mut app.player.lifecycle,
                 &mut app.player.session,
+                app.bridge.metadata_mut(),
                 ForegroundInput::DidForeground,
                 &mut PlayerForegroundActuator {
                     pa: &mut app.adapters.player,

@@ -1177,9 +1177,10 @@ pub(crate) unsafe fn key_play(
     if was_off_player {
         foreground.discard_started_state();
     }
-    let activation = drive_foreground(
+    let activation = super::lifecycle::restore_playback(
         foreground,
         ps,
+        bridge.metadata_mut(),
         ForegroundInput::PlayKey,
         &mut PlayerForegroundActuator { pa, repause_at },
     );
