@@ -126,12 +126,16 @@ pub(crate) enum ForegroundState<Attempt = crate::route::RouteStartAttempt> {
 pub(crate) struct ForegroundLifecycle<Attempt = crate::route::RouteStartAttempt> {
     pub(crate) state: ForegroundState<Attempt>,
     pub(crate) next_id: u64,
+    /// Set while the parked session is a play its server had not answered: there is no route to
+    /// reload, so the way back asks for the play again.
+    unanswered: Option<crate::route::UnansweredPlay>,
 }
 
 impl<Attempt: Copy + PartialEq> ForegroundLifecycle<Attempt> {
     pub(crate) const IDLE: Self = Self {
         state: ForegroundState::Idle,
         next_id: 0,
+        unanswered: None,
     };
 
     pub(crate) fn suspend(&mut self, saved_ns: i64, clock: ForegroundClock) {
@@ -144,6 +148,7 @@ impl<Attempt: Copy + PartialEq> ForegroundLifecycle<Attempt> {
             saved_ns,
             clock,
         };
+        self.unanswered = None;
     }
 
     /// The physical clock can remain Paused after a refused foreground Play. Preserve the
@@ -178,8 +183,12 @@ impl<Attempt: Copy + PartialEq> ForegroundLifecycle<Attempt> {
         )
     }
 
-    /// Where a parked session stands; `None` when none is parked.
+    /// Where a parked session stands; `None` when none is parked, or when nothing of it has played
+    /// yet (the session still names the item before it).
     pub(crate) fn parked_at(&self) -> Option<i64> {
+        if self.unanswered.is_some() {
+            return None;
+        }
         match self.state {
             ForegroundState::Suspended { saved_ns, .. } => Some(saved_ns),
             ForegroundState::Prepared { resume_ns, .. } => Some(resume_ns),
@@ -210,6 +219,7 @@ impl<Attempt: Copy + PartialEq> ForegroundLifecycle<Attempt> {
             return false;
         }
         self.state = ForegroundState::Idle;
+        self.unanswered = None;
         true
     }
 
@@ -553,6 +563,50 @@ pub(crate) enum ForegroundPollOutcome {
     Pending,
     Started,
     Failed,
+}
+
+/// Park the playback for an app switch: take down what the way back needs. Before the engine
+/// teardown and `route::cancel_play`, which forget it.
+pub(crate) fn park_playback(
+    lifecycle: &mut ForegroundLifecycle,
+    ps: &crate::route::PlaybackSession,
+) {
+    // INTENDED, not published: this snapshot is the only thing the foreground restore has, and the
+    // teardown drops the pending seek target with the session, so a background that lands while a
+    // seek is still resolving would otherwise save (and restore to) the spot the user just seeked
+    // AWAY from, with nothing left to correct it. See `intended_pos`.
+    let saved_ns = intended_pos(ps);
+    let clock = lifecycle.clock_for_suspend(paused());
+    lifecycle.suspend(saved_ns, clock);
+    lifecycle.unanswered = crate::route::unanswered_play(ps);
+}
+
+/// The way back from [`park_playback`]: [`drive_foreground`] for a session with a route to reload,
+/// and the play asked for again for one whose server had not answered.
+pub(crate) fn restore_playback(
+    lifecycle: &mut ForegroundLifecycle,
+    ps: &mut crate::route::PlaybackSession,
+    meta: &mut crate::stores::metadata::MetadataStore,
+    input: ForegroundInput,
+    actuator: &mut PlayerForegroundActuator<'_>,
+) -> ForegroundActivation {
+    let Some(play) = lifecycle.unanswered.take() else {
+        return drive_foreground(lifecycle, ps, input, actuator);
+    };
+    // Nothing is left to reload: from here the resolve owns the playback, as on a first press.
+    lifecycle.replace_with_new_playback();
+    // A play asked for while the app was away replaces the parked one.
+    if crate::route::play_pending() {
+        return ForegroundActivation::Handled;
+    }
+    if matches!(input, ForegroundInput::PlayKey) {
+        set_paused(false);
+    }
+    if crate::route::ask_again(ps, meta, play) {
+        ForegroundActivation::Launched
+    } else {
+        ForegroundActivation::Handled
+    }
 }
 
 /// Claim first, then execute the claimed synchronous effects in order. Launching the native Load
@@ -1354,9 +1408,10 @@ mod foreground_resume_tests {
 #[cfg(all(test, feature = "hostsim"))]
 mod transport_pause_contract_tests {
     use super::{
-        drive_foreground, paused, poll_foreground_load, set_transport_paused, ForegroundActivation,
-        ForegroundActuator, ForegroundClock, ForegroundInput, ForegroundLifecycle,
+        drive_foreground, park_playback, paused, poll_foreground_load, restore_playback,
+        set_transport_paused, ForegroundActivation, ForegroundActuator, ForegroundClock, ForegroundInput, ForegroundLifecycle,
         ForegroundLoadStart, ForegroundLoadStatus, ForegroundPollOutcome, ForegroundState,
+        PlayerForegroundActuator,
     };
     use std::sync::atomic::Ordering;
 
@@ -1525,12 +1580,96 @@ mod transport_pause_contract_tests {
         assert_eq!(lifecycle.state, ForegroundState::Idle);
         assert!(!paused());
     }
-}
 
-// D8 (UI restructure phase 12): relocated verbatim from `app/mod.rs`'s `root_back_tests`. The
-// functions under test (`input::back_at_root`/`input::after_cancel`/`input::AfterCancel`) stay in
-// `app/input.rs` — only the TEST is moved, which D8 asks for by name; grouping it beside the
-// foreground/background lifecycle tests above is the judgment call `app::App` reaching "the
-// television took the screen back" (`back_at_root`) and "the app keeps running through this" are
-// both properties of the app's OWN outer lifecycle, in the sense this module's other half already
-// tests, even though today's `ForegroundLifecycle` type itself does not cover them.
+    /// The way out, as `app::run` handles the OS edge.
+    fn leave(
+        lifecycle: &mut ForegroundLifecycle,
+        ps: &mut crate::route::PlaybackSession,
+        pa: &mut crate::player::adapter::PlayerAdapter,
+    ) {
+        park_playback(lifecycle, ps);
+        crate::player::suspend_bufferfeed(ps, pa);
+        crate::route::cancel_play(ps);
+        assert!(!crate::route::play_pending(), "the answer must not land in the background");
+    }
+
+    /// Issue #798: the answer is thrown away when the app is left, so the play is asked for again.
+    /// Without that the player page came back with nothing behind it and the place was lost.
+    #[test]
+    fn a_play_left_before_the_server_answered_is_asked_for_again() {
+        const PLACE: i64 = 30_000_000_000;
+        for (place, input, leaves) in [
+            (0, ForegroundInput::DidForeground, 1),
+            (PLACE, ForegroundInput::DidForeground, 1),
+            (PLACE, ForegroundInput::PlayKey, 1),
+            (PLACE, ForegroundInput::DidForeground, 2),
+        ] {
+            let mut ps = crate::route::PlaybackSession::IDLE;
+            let _guard = crate::route::test_support::fresh_registry(&mut ps);
+            let mut pa = crate::player::adapter::PlayerAdapter::new(unsafe {
+                crate::task::MainThread::assume()
+            });
+            let mut meta = crate::stores::metadata::MetadataStore::default();
+            let mut lifecycle = ForegroundLifecycle::IDLE;
+            let sid = crate::route::test_support::unregistered_sid();
+            let tracks = crate::route::StartTracks { audio_sid: 3, sub_sid: 7 };
+            assert!(crate::route::request_play_with_tracks(
+                &mut ps, &mut meta, sid, "1", "part", "h264", "aac", "First", "", tracks,
+            ));
+            crate::route::arm_play_resume(&mut ps, place);
+            let asked = crate::route::unanswered_play(&ps).expect("premise: still resolving");
+
+            for _ in 0..leaves {
+                leave(&mut lifecycle, &mut ps, &mut pa);
+                assert!(lifecycle.awaiting_load());
+                assert_eq!(lifecycle.parked_at(), None, "nothing of it has played");
+                let activation = restore_playback(
+                    &mut lifecycle,
+                    &mut ps,
+                    &mut meta,
+                    input,
+                    &mut PlayerForegroundActuator { pa: &mut pa, repause_at: &mut -1 },
+                );
+                assert_eq!(activation, ForegroundActivation::Launched);
+                assert_eq!(lifecycle.state, ForegroundState::Idle);
+            }
+            assert_eq!(crate::player::state(&ps), crate::player::PlaybackState::Resolving);
+            let again = crate::route::unanswered_play(&ps).expect("nothing was asked of the server");
+            assert_eq!(format!("{again:?}"), format!("{asked:?}"), "asked differently");
+            crate::route::cancel_play(&mut ps);
+        }
+    }
+
+    /// A play asked for while the app was away is the one that stays.
+    #[test]
+    fn a_newer_play_replaces_the_one_left_unanswered() {
+        let mut ps = crate::route::PlaybackSession::IDLE;
+        let _guard = crate::route::test_support::fresh_registry(&mut ps);
+        let mut pa = crate::player::adapter::PlayerAdapter::new(unsafe {
+            crate::task::MainThread::assume()
+        });
+        let mut meta = crate::stores::metadata::MetadataStore::default();
+        let mut lifecycle = ForegroundLifecycle::IDLE;
+        let sid = crate::route::test_support::unregistered_sid();
+        for rk in ["1", "2"] {
+            assert!(crate::route::request_play(
+                &mut ps, &mut meta, sid, rk, "part", "h264", "aac", rk, "",
+            ));
+            if rk == "1" {
+                leave(&mut lifecycle, &mut ps, &mut pa);
+            }
+        }
+        let newer = format!("{:?}", crate::route::unanswered_play(&ps));
+        let activation = restore_playback(
+            &mut lifecycle,
+            &mut ps,
+            &mut meta,
+            ForegroundInput::DidForeground,
+            &mut PlayerForegroundActuator { pa: &mut pa, repause_at: &mut -1 },
+        );
+        assert_eq!(activation, ForegroundActivation::Handled);
+        assert_eq!(lifecycle.state, ForegroundState::Idle);
+        assert_eq!(format!("{:?}", crate::route::unanswered_play(&ps)), newer);
+        crate::route::cancel_play(&mut ps);
+    }
+}

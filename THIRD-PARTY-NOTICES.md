@@ -502,6 +502,9 @@ Licence: **GPL-3.0-or-later**, which these files keep (`licenses/GPL-3.0.txt`).
 - `rust-modules/src/jellyfin/trickplay.rs` (manifest selection and tile addressing) and
   `rust-modules/src/ui/trickplay_preview.rs` (the scrub preview worker), adapted from
   `jf/trickplay.rs`, `appkit/scrub_preview.rs` and `app/adapters/poster/trickplay.rs`.
+- Asking again for a play left unanswered (`UnansweredPlay` and `ask_again` in
+  `rust-modules/src/route/decision.rs`, with their use in `rust-modules/src/app/lifecycle.rs`),
+  adapted from pull request 219.
 - `rust-modules/src/ff_audio_convert.rs` and its tests, adapted from `ff_audio_convert.rs`.
 - `rust-modules/src/jellyfin/playlists.rs`, adapted from `jf/playlists.rs`.
 - `rust-modules/src/jellyfin/subtitles.rs` and `rust-modules/src/ui/subtitles_panel.rs`, adapted

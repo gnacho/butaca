@@ -193,7 +193,9 @@ something.
   a picture on the panel" wants `player::seen_frame()`, not `frames() > 0`.
 - **App-switch lifecycle** (handled in `app/run.rs`, the frame loop; details in the
   `docs/agent-reference.md` gotchas): OS
-  background suspends the buffer-feed preserving the session. Foreground tracks one exact Load
+  background suspends the buffer-feed preserving the session. A play the server had not answered
+  has no route to reload: its answer is thrown away, and the way back asks for it again
+  (`lifecycle::park_playback` / `restore_playback`). Foreground tracks one exact Load
   attempt at a time, follows reducer-approved superseding or rollback attempts, retries an exact
   failure without repeating route preparation, and applies the saved clock only after `Started`.
   Preserve the suspend/reload pairing if you touch playback.

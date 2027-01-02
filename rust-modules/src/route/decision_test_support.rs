@@ -73,7 +73,7 @@ pub(super) fn test_original_candidate(subtitle_ordinal: Option<i32>) -> AutoOrig
 /// names a slot the next test is about to re-fill with a different server, and `machine_id` is
 /// a cache keyed on exactly that id — which `the_machine_id_cache_is_scoped_to_the_server_that_taught_it`
 /// then reads. `reset_session` is the whole-session write, and this is what it is for.
-pub(super) fn fresh_registry(ps: &mut PlaybackSession) -> crate::testlock::Serial {
+pub(crate) fn fresh_registry(ps: &mut PlaybackSession) -> crate::testlock::Serial {
     let g = crate::testlock::serial();
     // These are process-global route transactions, not Session fields. A host test has no
     // Engine pump to spend them, so leaving either behind makes a later loopback server see a
@@ -98,7 +98,7 @@ pub(super) fn fresh_registry(ps: &mut PlaybackSession) -> crate::testlock::Seria
 /// A `ServerId` naming a slot nothing can ever be registered in — `build_stream` takes its
 /// no-client exit without opening a socket. The registry's client half is retired (#166), so
 /// every non-Jellyfin slot is permanently empty; the assertion below pins that.
-pub(super) fn unregistered_sid() -> ServerId {
+pub(crate) fn unregistered_sid() -> ServerId {
     let id = ServerId::from_raw((crate::registry::MAX_SERVERS - 1) as u16);
     assert!(
         id != crate::jellyfin::SERVER_ID,
