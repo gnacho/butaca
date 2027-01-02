@@ -978,7 +978,10 @@ impl RootPage {
             .collect(),
             Field::UpNextWindow => {
                 let (min, max) = crate::route::up_next_window_range_s();
-                let mut result = Vec::new();
+                let mut result = vec![(
+                    crate::i18n::msg::settings_playback_auto().into(),
+                    Value::Window(crate::server::session::UP_NEXT_WINDOW_AUTO),
+                )];
                 let mut s = min;
                 while s <= max {
                     result.push((format!("{s} s"), Value::Window(s)));

@@ -80,7 +80,7 @@ impl<'a> MetadataView<'a> {
         }
         let dur_ms = crate::player::duration_ns() / 1_000_000;
         let pos_ms = crate::player::playpos_ns() / 1_000_000;
-        tail_marker_with(pos_ms, dur_ms, crate::route::up_next_window_ms())
+        tail_marker_with(pos_ms, dur_ms, crate::route::up_next_window_ms(dur_ms))
     }
     pub(crate) fn alt_copies(&self, sid: crate::registry::ServerId, rk: &str) -> &'a [AltCopy] {
         alt_copies(self.state, sid, rk)
@@ -1247,9 +1247,7 @@ fn mark_skipped(state: &mut MetadataState, m: Marker) {
 /// when the item is long enough that its tail is clearly an ending (> 3x the window, so a short
 /// clip does not spend a third of its runtime offering the next one).
 /// The pure half of [`MetadataView::synthesized_tail_marker`] — the window geometry alone, host-testable.
-/// `window_ms` is the user's `Up Next` timing (`route::up_next_window_ms`), whose default is
-/// [`crate::server::session::UP_NEXT_WINDOW_DEFAULT_S`]. There is no second constant here on purpose:
-/// a default spelled in two places drifts. The guard scales with it, so a short episode
+/// `window_ms` is the user's `Up Next` timing (`route::up_next_window_ms`). The guard scales with it, so a short episode
 /// never spends a third of its running time offering a card, and a window of zero (the card at the
 /// very end) would leave nothing to show, hence `None`.
 pub(crate) fn tail_marker_with(pos_ms: i64, dur_ms: i64, window_ms: i64) -> Option<Marker> {
@@ -3790,13 +3788,15 @@ mod marker_tests {
     }
 
     /// The no-detection tail: a server without credits detection ships no markers, so the last
-    /// window of an episode (30s by default) stands in as the credits segment (final, ending at
+    /// window of an episode stands in as the credits segment (final, ending at
     /// the duration) — the geometry Up Next arms from. Short items never grow one: a 60s clip
     /// offering "next" for half its runtime is worse than no offer. The window is the user's, so
     /// the geometry is asserted against the configured value rather than a constant.
     #[test]
     fn the_tail_window_stands_in_for_undetected_credits() {
-        let w = crate::server::session::UP_NEXT_WINDOW_DEFAULT_S * 1_000;
+        let secs = |min: i64| crate::route::auto_up_next_window_ms(min * 60_000) / 1_000;
+        assert_eq!([7, 12, 22, 40, 50, 90].map(secs), [10, 10, 17, 32, 40, 40]);
+        let w = 10_000;
         let tail = |pos_ms, dur_ms| tail_marker_with(pos_ms, dur_ms, w);
         let dur = 22 * 60 * 1000; // a 22-minute episode
         assert!(tail(0, dur).is_none(), "the open");
