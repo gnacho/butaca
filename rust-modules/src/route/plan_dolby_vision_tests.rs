@@ -618,3 +618,46 @@ fn unknown_dimensions_fail_open_and_the_codec_half_still_gates() {
         "the pipeline cannot feed it at any size"
     );
 }
+
+/// #77: the gate's decision has to leave in the plan. Without it the payload said nothing and the
+/// television played every Dolby Vision file as HDR10.
+#[test]
+fn a_direct_played_profile_8_leaves_the_plan_declared() {
+    let _serial = crate::testlock::serial();
+    let server = crate::jellyfin::MockServer::start(vec![(
+        200,
+        r#"{"User":{"Id":"u-1","Name":"demo"},"AccessToken":"tok-1","ServerId":"srv-1","SessionInfo":null}"#,
+    )]);
+    let client = crate::jellyfin::JfClient::new(
+        crate::origin::Origin::http("127.0.0.1", server.port as i32),
+        "dev-77".into(),
+    );
+    client.authenticate_by_name("demo", "").expect("sign in");
+    crate::jellyfin::install(client);
+    crate::webos::caps::CAPABILITY_FOR_TEST.set(Some(crate::webos::caps::DvCapability::Supported));
+
+    let plan = |dovi| {
+        let mut item = crate::metadata::PlayingItem::with_subs(Vec::new());
+        item.rk = "movie".into();
+        item.container = "mkv".into();
+        (item.width, item.height) = (1920, 1080);
+        item.audio = vec![trk(1, "eac3", "spa", true)];
+        item.dovi = dovi;
+        let env = ResolveEnv {
+            sid: crate::jellyfin::SERVER_ID,
+            cached_item: Some(item),
+            preview: true,
+            ..Default::default()
+        };
+        build_stream("movie", "ms-1", "hevc", "eac3", &env)
+    };
+    let dolby = plan(p8());
+    let plain = plan(Dovi::NONE);
+
+    crate::webos::caps::CAPABILITY_FOR_TEST.set(None);
+    crate::jellyfin::uninstall();
+    server.finish();
+    assert!(!dolby.url.is_empty(), "the file itself plays");
+    assert_eq!(dolby.dv_decision.presentation.declared().map(|n| n.profile_id), Some(8));
+    assert_eq!(plain.dv_decision.presentation, DvPresentation::NotDv);
+}

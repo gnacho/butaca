@@ -1796,6 +1796,10 @@ fn build_stream_jellyfin(
         plan.vcodec = vcodec.clone();
         plan.acodec = audio_declaration(aidx, &achosen, &acodec);
         plan.dovi = dovi;
+        plan.dv_decision = crate::metadata::DvDecision {
+            capability: crate::webos::caps::capability(),
+            presentation: dv,
+        };
         plan.immersive = if aidx >= 0 {
             tracks.get(aidx as usize)
         } else {
