@@ -541,9 +541,28 @@ pub(crate) struct UpNext {
     pub(crate) thumb: String,
     pub(crate) dur_ms: i64,
     pub(crate) resume_ms: i64,
+    /// The next film of a collection, not an episode. It is offered and never starts by itself:
+    /// many sagas keep a scene for after the credits.
+    pub(crate) film: bool,
 }
 
-
+/// The card for the next film of a collection.
+fn up_next_film(it: &crate::jellyfin::BaseItemDto) -> Option<UpNext> {
+    let m = crate::jellyfin::movie_from_dto(it, crate::jellyfin::SERVER_ID, 0)?;
+    Some(UpNext {
+        rk: m.rk,
+        part: m.part,
+        vcodec: m.vcodec,
+        acodec: m.acodec,
+        ep_title: m.title,
+        // The card's frame is wide, a poster is not.
+        thumb: if m.art.is_empty() { m.thumb } else { m.art },
+        dur_ms: m.dur_ns / 1_000_000,
+        resume_ms: m.resume_ms,
+        film: true,
+        ..Default::default()
+    })
+}
 
 /// Build the Up Next descriptor from Jellyfin's `GET /Shows/NextUp` answer (issues #41/#42) —
 /// the episode the server says follows the one now playing, the shape the old lane got free
@@ -567,6 +586,7 @@ fn up_next_from_dto(it: &crate::jellyfin::BaseItemDto) -> Option<UpNext> {
         // UpNext speaks milliseconds; the converter's dur_ns is ticks x 100
         dur_ms: m.dur_ns / 1_000_000,
         resume_ms: m.resume_ms,
+        film: false,
     })
 }
 
@@ -1621,11 +1641,15 @@ fn build_stream_jellyfin(
     // episode resolve, skipped for movies (no show_rk) and previews. Everything downstream —
     // the HUD control and the auto-advance countdown — reads `plan.up_next`, backend-agnostic.
     if !env.preview {
-        plan.up_next = plan
-            .playing
-            .as_ref()
-            .filter(|p| !p.show_rk.is_empty())
-            .and_then(|p| jellyfin_up_next(c, &p.show_rk, &p.rk));
+        plan.up_next = plan.playing.as_ref().and_then(|p| {
+            if !p.show_rk.is_empty() {
+                jellyfin_up_next(c, &p.show_rk, &p.rk)
+            } else if crate::route::next_film() && crate::route::up_next_offered() {
+                crate::jellyfin::detail::next_film(c, &p.rk).as_ref().and_then(up_next_film)
+            } else {
+                None
+            }
+        });
     }
     // **Which version this play uses** (issue #453). An explicit pick travels as `part`; without
     // one, the first version this set can direct-play wins, so a 4K source the set cannot decode

@@ -341,6 +341,13 @@ impl Art<'_> {
 /// The size a landscape still is transcoded at — [`crate::ui::card_row::RowStyle::EPISODE`]'s tile,
 /// so the server scales once and the texture is 1:1 on the panel.
 const STILL_RES: (c_int, c_int) = (420, 236);
+
+/// The box an episode still is asked for. A hidden one comes as a handful of pixels, so what the
+/// tile stretches is colour and no picture. It is another request and not a veil over the real
+/// still, so marking the episode watched or flipping the setting simply asks for the other one.
+pub(crate) fn still_res(spoiler: bool, res: (c_int, c_int)) -> (c_int, c_int) {
+    if spoiler { (16, 9) } else { res }
+}
 /// The box a portrait poster card asks the transcoder for. The collection fan baker requests its
 /// members at this box too, so a member already fetched for a card is a disk hit, not a refetch.
 pub(crate) const POSTER_RES: (c_int, c_int) = (300, 450);
@@ -657,7 +664,10 @@ pub(crate) fn resolve_card_art(p: Painter, rect: Rect, art: &Art<'_>) -> (u32, f
         .map(|id| crate::ui::card_motion::Scope::card(id, p.to_screen(rect).0));
     let image = match art {
         Art::Poster(m) => m.map(|m| resolve_tex_wh_on(m.sid, &m.thumb, POSTER_RES.0, POSTER_RES.1, 0)).unwrap_or((0, 0.0, 0.0)),
-        Art::Still(m) => m.map(|m| resolve_tex_wh_on(m.sid, still_key(m), STILL_RES.0, STILL_RES.1, 0)).unwrap_or((0, 0.0, 0.0)),
+        Art::Still(m) => m.map(|m| {
+            let (w, h) = still_res(m.is_spoiler() && !m.still.is_empty(), STILL_RES);
+            resolve_tex_wh_on(m.sid, still_key(m), w, h, 0)
+        }).unwrap_or((0, 0.0, 0.0)),
         Art::Landscape(m) => m.map(|m| resolve_tex_wh_on(m.sid, backdrop_key(m), STILL_RES.0, STILL_RES.1, 0)).unwrap_or((0, 0.0, 0.0)),
         Art::Thumb { sid, key, res } | Art::Person { sid, key, res } => resolve_tex_wh_on(*sid, key, res.0, res.1, 0),
     };
@@ -7994,9 +8004,10 @@ impl Button {
     /// filled part as the FOCUSED face and the rest as the idle one, which collapsed the two: a
     /// focused counting button was pixel-identical to an unfocused idle one at t=0, and the label's
     /// ink flipped at the sweep line — bisecting a word with a hard edge, which from a couch reads
-    /// as a torn glyph atlas rather than a timer. Now the face is drawn once, at its true focus
-    /// state, and only the FILL BEHIND the label changes. The ink holds too, except over the light
-    /// accents (lime, amber), where white cannot be read: see [`Button::sweep`].
+    /// as a torn glyph atlas rather than a timer. Now the unspent face is one dark plate
+    /// ([`Button::counting_face`]) and only the FILL BEHIND the label changes. The ink holds too,
+    /// except over the light accents (lime, amber), where white cannot be read: see
+    /// [`Button::sweep`].
     pub fn progress(mut self, frac: f32) -> Self {
         self.progress = Some(frac);
         self
@@ -8005,6 +8016,14 @@ impl Button {
     /// The countdown sweep's `(fill, ink)`: the accent, and the ink that reads on it.
     fn sweep() -> ([f32; 4], [f32; 4]) {
         (theme::accent(), theme::ink_on_accent())
+    }
+
+    /// The face under a running sweep. A focused control is filled with the accent and so is the
+    /// sweep, so the one that counts stands on the dark plate instead: its focus still reads from
+    /// the accent ring, the pop and the cast.
+    fn counting_face(face: ControlFace) -> ControlFace {
+        let fill = theme::CONTROL_IDLE_FILL;
+        ControlFace { top: fill, body: fill, ink: theme::CONTROL_IDLE_INK, ..face }
     }
 
     /// The pill's filled background, including the countdown sweep when one is set. Takes the rect
@@ -8092,7 +8111,10 @@ pub(crate) fn draw_control_face(
 impl View for Button {
     fn draw(&self, _e: &Env, p: Painter) {
         let r = self.frame.scaled(self.scale);
-        let face = self.style.face(self.focused, self.ground, self.palette);
+        let mut face = self.style.face(self.focused, self.ground, self.palette);
+        if self.progress.is_some() {
+            face = Self::counting_face(face);
+        }
         let ink = face.ink;
         // **Nothing at REST, a lift on FOCUS** — `plate` draws [`control_cast`] under the face and
         // only when the remote is on it. A control face is held by its EDGE ([`control_rim`], the

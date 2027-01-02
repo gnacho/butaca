@@ -531,6 +531,9 @@ pub struct Session {
     /// Install-wide subtitle background step (none, box, heavier box), same scope.
     #[serde(default, deserialize_with = "de_soft_u8", skip_serializing_if = "is_zero_u8")]
     pub(crate) subtitle_background: u8,
+    /// How far subtitles are dimmed over an HDR picture, a rung of `theme::SUBTITLE_INKS`. 0 = not.
+    #[serde(default, deserialize_with = "de_soft_u8", skip_serializing_if = "is_zero_u8")]
+    pub(crate) subtitle_hdr_dim: u8,
     /// **The install's look**: which background theme and which accent, as indices into
     /// `ui::theme`'s tables. Both default to 0 — today's background and Jellyfin's violet — and are
     /// skipped on write while 0, so a session persisted before this field existed round-trips
@@ -596,6 +599,12 @@ pub struct Session {
     /// **Show the library's Colecciones tab** (owner, #545). Absence is on.
     #[serde(default = "default_true", deserialize_with = "de_soft_bool_on", skip_serializing_if = "is_true")]
     pub(crate) collections: bool,
+    /// Offer the next film of a collection at the credits (#787).
+    #[serde(default, deserialize_with = "de_soft_bool", skip_serializing_if = "is_false")]
+    pub(crate) next_film: bool,
+    /// Hide the picture and the plot of episodes the viewer has not started (#786).
+    #[serde(default, deserialize_with = "de_soft_bool", skip_serializing_if = "is_false")]
+    pub(crate) hide_spoilers: bool,
     /// **How bright the client-rendered subtitles are drawn** — white, or a rung of the grey
     /// ladder under it. Install-wide like [`Session::playback_quality`], because it answers a fact
     /// about the PANEL (an HDR picture maps graphics white to a searing level) rather than about
@@ -681,6 +690,8 @@ struct CanonicalSessionPreferences {
     #[serde(default, deserialize_with = "de_soft_u8", skip_serializing_if = "is_zero_u8")]
     subtitle_background: u8,
     #[serde(default, deserialize_with = "de_soft_u8", skip_serializing_if = "is_zero_u8")]
+    subtitle_hdr_dim: u8,
+    #[serde(default, deserialize_with = "de_soft_u8", skip_serializing_if = "is_zero_u8")]
     theme_index: u8,
     #[serde(default, deserialize_with = "de_soft_u8", skip_serializing_if = "is_zero_u8")]
     accent_index: u8,
@@ -716,6 +727,10 @@ struct CanonicalSessionPreferences {
     show_clock: bool,
     #[serde(default = "default_true", deserialize_with = "de_soft_bool_on", skip_serializing_if = "is_true")]
     collections: bool,
+    #[serde(default, deserialize_with = "de_soft_bool", skip_serializing_if = "is_false")]
+    next_film: bool,
+    #[serde(default, deserialize_with = "de_soft_bool", skip_serializing_if = "is_false")]
+    hide_spoilers: bool,
     #[serde(default, deserialize_with = "de_soft_subtitle_tone")]
     subtitle_tone: SubtitleTone,
     #[serde(default, deserialize_with = "de_soft_vec", skip_serializing_if = "Vec::is_empty")]
@@ -745,6 +760,7 @@ impl Default for CanonicalSessionPreferences {
             subtitle_scale: crate::route::SUBTITLE_SCALE_FACTORY,
             subtitle_position: 0,
             subtitle_background: 0,
+            subtitle_hdr_dim: 0,
             theme_index: 0,
             accent_index: 0,
             up_next_policy: UpNextPolicy::default(),
@@ -763,6 +779,8 @@ impl Default for CanonicalSessionPreferences {
             backdrop_blur: true,
             show_clock: true,
             collections: true,
+            next_film: false,
+            hide_spoilers: false,
             subtitle_tone: SubtitleTone::White,
             plaintext_consent: Vec::new(),
             audio_enhancements: crate::playback::AudioEnhancements::NONE,
@@ -805,6 +823,7 @@ fn split_public(session: &Session) -> Result<crate::storage::state::PublicPayloa
         subtitle_scale: session.subtitle_scale,
         subtitle_position: session.subtitle_position,
         subtitle_background: session.subtitle_background,
+        subtitle_hdr_dim: session.subtitle_hdr_dim,
         theme_index: session.theme_index,
         accent_index: session.accent_index,
         up_next_policy: session.up_next_policy,
@@ -823,6 +842,8 @@ fn split_public(session: &Session) -> Result<crate::storage::state::PublicPayloa
         backdrop_blur: session.backdrop_blur,
         show_clock: session.show_clock,
         collections: session.collections,
+        next_film: session.next_film,
+        hide_spoilers: session.hide_spoilers,
         subtitle_tone: session.subtitle_tone,
         plaintext_consent: session.plaintext_consent.clone(),
         audio_enhancements: session.audio_enhancements,
@@ -887,6 +908,7 @@ pub(crate) fn join_canonical(
         subtitle_scale: preferences.subtitle_scale,
         subtitle_position: preferences.subtitle_position,
         subtitle_background: preferences.subtitle_background,
+        subtitle_hdr_dim: preferences.subtitle_hdr_dim,
         theme_index: preferences.theme_index,
         accent_index: preferences.accent_index,
         up_next_policy: preferences.up_next_policy,
@@ -905,6 +927,8 @@ pub(crate) fn join_canonical(
         backdrop_blur: preferences.backdrop_blur,
         show_clock: preferences.show_clock,
         collections: preferences.collections,
+        next_film: preferences.next_film,
+        hide_spoilers: preferences.hide_spoilers,
         subtitle_tone: preferences.subtitle_tone,
         plaintext_consent: preferences.plaintext_consent,
         audio_enhancements: preferences.audio_enhancements,
@@ -929,6 +953,7 @@ fn public_session(public: &crate::storage::state::PublicPayload) -> Session {
         subtitle_scale: preferences.subtitle_scale,
         subtitle_position: preferences.subtitle_position,
         subtitle_background: preferences.subtitle_background,
+        subtitle_hdr_dim: preferences.subtitle_hdr_dim,
         theme_index: preferences.theme_index,
         accent_index: preferences.accent_index,
         up_next_policy: preferences.up_next_policy,
@@ -947,6 +972,8 @@ fn public_session(public: &crate::storage::state::PublicPayload) -> Session {
         backdrop_blur: preferences.backdrop_blur,
         show_clock: preferences.show_clock,
         collections: preferences.collections,
+        next_film: preferences.next_film,
+        hide_spoilers: preferences.hide_spoilers,
         subtitle_tone: preferences.subtitle_tone,
         plaintext_consent: preferences.plaintext_consent,
         audio_enhancements: preferences.audio_enhancements,
@@ -1116,11 +1143,9 @@ impl MarkerPolicy {
     }
 }
 
-/// Seconds before the end at which the Up Next card appears where the server marks no credits.
-/// A few seconds, not half a minute: on a short episode a wide window offers the next one for a
-/// tenth of the runtime (owner, 2026-12-14). Ten is also the auto-advance countdown itself, so
-/// the button's fill and the episode's end land together. The value the file omits is this one.
-pub(crate) const UP_NEXT_WINDOW_DEFAULT_S: i64 = 10;
+/// The Up Next window that follows the episode's length (`route::auto_up_next_window_ms`) instead
+/// of a fixed number of seconds. The default, and the value the file omits.
+pub(crate) const UP_NEXT_WINDOW_AUTO: i64 = 0;
 /// The steps of [`Session::still_watching`], in episodes: the ones the official clients offer.
 pub(crate) const STILL_WATCHING_STEPS: [u8; 4] = [2, 3, 5, 8];
 /// The clamp the picker and the writer both obey: below it the card is a flash, above it the card
@@ -1979,8 +2004,7 @@ where D: Deserializer<'de> {
 
 /// The lip-sync offset is a preference too: garbage degrades to 0 ms rather than failing the
 /// enclosing [`Session`].
-/// Absence, null or garbage all mean "not configured", which is the default window rather than
-/// zero seconds: a zero window would put the card up on the last frame and read as "never offered".
+/// Absence, null or garbage all mean "not configured", which is the automatic window.
 fn de_soft_up_next_window<'de, D>(d: D) -> Result<Option<i64>, D::Error>
 where
     D: Deserializer<'de>,
@@ -2011,6 +2035,10 @@ fn is_zero(v: &i64) -> bool {
 /// interpret degrades to the built-in look rather than making the enclosing [`Session`] disappear.
 fn is_true(value: &bool) -> bool {
     *value
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 fn de_soft_u8_opt<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u8>, D::Error> {
@@ -2155,6 +2183,10 @@ impl Session {
         self.subtitle_background
     }
 
+    pub(crate) fn subtitle_hdr_dim(&self) -> u8 {
+        self.subtitle_hdr_dim
+    }
+
     pub(crate) fn with_subtitle_scale(&self, step: u8) -> Self {
         let mut next = self.clone();
         next.subtitle_scale = step;
@@ -2170,6 +2202,12 @@ impl Session {
     pub(crate) fn with_subtitle_background(&self, step: u8) -> Self {
         let mut next = self.clone();
         next.subtitle_background = step;
+        next
+    }
+
+    pub(crate) fn with_subtitle_hdr_dim(&self, step: u8) -> Self {
+        let mut next = self.clone();
+        next.subtitle_hdr_dim = step;
         next
     }
 
@@ -2198,7 +2236,7 @@ impl Session {
     /// Seconds before the end at which the card appears where the server marks no credits.
     /// The configured window, or the default where none was written.
     pub(crate) fn up_next_window_s(&self) -> i64 {
-        self.up_next_window_s.unwrap_or(UP_NEXT_WINDOW_DEFAULT_S)
+        self.up_next_window_s.unwrap_or(UP_NEXT_WINDOW_AUTO)
     }
 
     /// The configured step, or `0` (never ask) for anything that is not one of them.
@@ -2213,10 +2251,10 @@ impl Session {
     }
 
     /// Writing the default clears the key instead of storing it, so "never configured" and
-    /// "configured back to 30" stay the same file.
+    /// "configured back to automatic" stay the same file.
     pub(crate) fn with_up_next_window_s(&self, seconds: i64) -> Self {
         let mut next = self.clone();
-        next.up_next_window_s = (seconds != UP_NEXT_WINDOW_DEFAULT_S).then_some(seconds);
+        next.up_next_window_s = (seconds != UP_NEXT_WINDOW_AUTO).then_some(seconds);
         next
     }
 
@@ -2273,6 +2311,26 @@ impl Session {
     pub(crate) fn with_show_clock(&self, on: bool) -> Self {
         let mut next = self.clone();
         next.show_clock = on;
+        next
+    }
+
+    pub(crate) fn hide_spoilers(&self) -> bool {
+        self.hide_spoilers
+    }
+
+    pub(crate) fn with_hide_spoilers(&self, on: bool) -> Self {
+        let mut next = self.clone();
+        next.hide_spoilers = on;
+        next
+    }
+
+    pub(crate) fn next_film(&self) -> bool {
+        self.next_film
+    }
+
+    pub(crate) fn with_next_film(&self, on: bool) -> Self {
+        let mut next = self.clone();
+        next.next_film = on;
         next
     }
 
@@ -5178,6 +5236,26 @@ mod up_next_preference_tests {
     }
 
     #[test]
+    fn hide_spoilers_is_off_by_default_and_round_trips() {
+        for value in [serde_json::json!({}), serde_json::json!({"hide_spoilers": 7})] {
+            assert!(!serde_json::from_value::<Session>(value).unwrap().hide_spoilers());
+        }
+        assert!(serde_json::to_value(Session::default()).unwrap().get("hide_spoilers").is_none());
+        let on = serde_json::to_value(Session::default().with_hide_spoilers(true)).unwrap();
+        assert!(serde_json::from_value::<Session>(on).unwrap().hide_spoilers());
+    }
+
+    #[test]
+    fn next_film_is_off_by_default_and_round_trips() {
+        for value in [serde_json::json!({}), serde_json::json!({"next_film": 7})] {
+            assert!(!serde_json::from_value::<Session>(value).unwrap().next_film());
+        }
+        assert!(serde_json::to_value(Session::default()).unwrap().get("next_film").is_none());
+        let on = serde_json::to_value(Session::default().with_next_film(true)).unwrap();
+        assert!(serde_json::from_value::<Session>(on).unwrap().next_film());
+    }
+
+    #[test]
     fn still_watching_is_off_by_default_and_round_trips() {
         for value in [serde_json::json!({}), serde_json::json!({"still_watching": "soon"}), serde_json::json!({"still_watching": 4})] {
             let session: Session = serde_json::from_value(value).unwrap();
@@ -5198,7 +5276,7 @@ mod up_next_preference_tests {
             serde_json::json!({"up_next_window_s": null}),
         ] {
             let session: Session = serde_json::from_value(value).unwrap();
-            assert_eq!(session.up_next_window_s(), UP_NEXT_WINDOW_DEFAULT_S);
+            assert_eq!(session.up_next_window_s(), UP_NEXT_WINDOW_AUTO);
         }
         let encoded = serde_json::to_value(Session::default()).unwrap();
         assert!(

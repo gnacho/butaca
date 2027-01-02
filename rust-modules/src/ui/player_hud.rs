@@ -201,10 +201,17 @@ pub(crate) fn capsule_bottom_y() -> f32 {
 }
 
 /// The ink both subtitle draws use this frame: the viewer's tone ([`crate::player::subtitle_tone`])
-/// resolved on [`theme::SUBTITLE_INKS`]. A rung the table does not have is white, never a
-/// neighbour.
+/// resolved on [`theme::SUBTITLE_INKS`], dimmed by the HDR setting while the picture is HDR. A rung
+/// the table does not have is white, never a neighbour.
 pub(crate) fn subtitle_ink() -> [f32; 4] {
-    subtitle_ink_for(crate::player::subtitle_tone())
+    let dim = if crate::player::picture_is_hdr() { crate::route::subtitle_hdr_dim_step() } else { 0 };
+    dimmed(subtitle_ink_for(crate::player::subtitle_tone()), dim)
+}
+
+/// PURE: `ink` with the light the dimming rung leaves it. Opacity is not touched.
+fn dimmed(ink: [f32; 4], rung: u8) -> [f32; 4] {
+    let by = theme::SUBTITLE_INKS.get(rung as usize).unwrap_or(&theme::SUBTITLE_INKS[0]);
+    [ink[0] * by[0], ink[1] * by[1], ink[2] * by[2], ink[3]]
 }
 
 fn subtitle_ink_for(tone: crate::server::session::SubtitleTone) -> [f32; 4] {
@@ -891,7 +898,15 @@ pub(crate) fn slot(ps: &crate::route::PlaybackSession, meta: crate::metadata::Me
     // Server marker first; the synthesized tail only exists where credits DETECTION does not
     // (a feature of the server's paid tier). See `metadata::synthesized_tail_marker`.
     let m = meta.active_marker(ps).or_else(|| meta.synthesized_tail_marker(ps, card));
-    slot_with(m, has_next, card, !meta.playing_chapters().is_empty())
+    // A film that goes on after its credits keeps Skip Credits: that is the way to the last scene.
+    let scene_after = crate::route::up_next(ps).is_some_and(|u| u.film)
+        && m.is_some_and(|m| scene_after_credits(m, crate::player::duration_ns() / 1_000_000));
+    slot_with(m, has_next, card && !scene_after, !meta.playing_chapters().is_empty())
+}
+
+/// Do the credits stop well short of the end of the file?
+fn scene_after_credits(m: crate::metadata::Marker, dur_ms: i64) -> bool {
+    m.kind == crate::metadata::MarkerKind::Credits && !m.final_seg && dur_ms - m.end_ms > 20_000
 }
 
 /// [`slot_for`] where the Up Next card may be held back (`card`) while there is a next episode: the
@@ -2806,6 +2821,16 @@ mod tests {
     /// table is indexed by position, so a rung added to `SubtitleTone::LADDER` without an ink
     /// here would silently draw white. Opaque and achromatic throughout: a tone gives up light,
     /// never coverage (the outline depends on it) and never hue (it tints image subtitles).
+    #[test]
+    fn hdr_dims_the_picked_tone_and_rung_zero_leaves_it_alone() {
+        for tone in theme::SUBTITLE_INKS {
+            assert_eq!(dimmed(tone, 0), tone);
+            let d = dimmed(tone, 2);
+            assert!(d[0] < tone[0] && d[3] == tone[3]);
+        }
+        assert_eq!(dimmed(theme::SUBTITLE_INKS[0], 3), theme::SUBTITLE_INKS[3]);
+    }
+
     #[test]
     fn the_subtitle_tones_are_a_strictly_darkening_opaque_grey_ladder_from_white() {
         use crate::server::session::SubtitleTone;

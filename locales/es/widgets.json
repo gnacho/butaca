@@ -80,6 +80,7 @@
   "widgets.next.still_watching": "¿Sigues viendo? · {episode}",
   "widgets.next.caption": "A continuación · {episode}",
   "widgets.next.episode": "Siguiente episodio",
+  "widgets.next.film": "Siguiente película",
   "widgets.panel.audio_only": "el servidor solo envió audio: no encontró un formato de vídeo compatible para convertirlo",
   "widgets.panel.forced_playback": "Forzar reproducción directa no pudo usar el flujo original; la alternativa automática está desactivada",
   "widgets.panel.jail": "el entorno aislado de esta instalación bloquea /dev/rtkmem; Butaca puede ofrecer una reparación con confirmación mediante el acceso root de Homebrew Channel",

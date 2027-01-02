@@ -352,6 +352,10 @@
     "value": "Next Episode",
     "description": "Up-next episode card over the player; keep the supplied episode title intact."
   },
+  "widgets.next.film": {
+    "value": "Next Film",
+    "description": "Button on the card that offers the next film of a collection at the credits. Keep it as short as widgets.next.episode: it is drawn in that width."
+  },
   "widgets.panel.audio_only": {
     "value": "server sent audio only — it found no usable video transcode target",
     "description": "Player diagnostic reason; preserve technical device paths and protocol endpoints."

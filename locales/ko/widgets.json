@@ -80,6 +80,7 @@
   "widgets.next.still_watching": "계속 보시나요? · {episode}",
   "widgets.next.caption": "다음 재생 · {episode}",
   "widgets.next.episode": "다음 에피소드",
+  "widgets.next.film": "다음 영화",
   "widgets.panel.audio_only": "서버가 오디오만 보냈습니다. 사용할 수 있는 비디오 변환 형식을 찾지 못했습니다",
   "widgets.panel.forced_playback": "직접 재생 강제 설정으로 원본 스트림을 사용하지 못했습니다. 자동 대체 재생은 꺼져 있습니다",
   "widgets.panel.jail": "설치된 앱의 샌드박스가 /dev/rtkmem 접근을 차단합니다. Butaca는 Homebrew Channel의 루트 권한을 통해 사용자 확인 후 복구할 수 있습니다",

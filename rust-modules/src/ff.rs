@@ -579,6 +579,17 @@ unsafe fn dovi_conf(cp: *const AVCodecParameters) -> Option<AVDOVIDecoderConfigu
     }
     None
 }
+/// Is this picture HDR as the television will show it? PQ and HLG say so in the transfer; Dolby
+/// Vision profile 5 names no transfer at all, so its own record answers for it.
+fn picture_is_hdr(transfer: c_int, dv_profile: Option<u8>) -> bool {
+    const SMPTE2084: c_int = 16;
+    const ARIB_STD_B67: c_int = 18;
+    matches!(transfer, SMPTE2084 | ARIB_STD_B67) || dv_profile == Some(5)
+}
+
+unsafe fn stream_is_hdr(cp: *const AVCodecParameters) -> bool {
+    picture_is_hdr((*cp).color_trc, dovi_conf(cp).map(|d| d.dv_profile))
+}
 /// The container's own name for this track — `title` (Matroska and most formats), else `name`
 /// (MP4's per-track `udta` name box, which is what FFmpeg's mov demuxer exposes it as).
 ///
@@ -4647,6 +4658,7 @@ fn resolve_audio_stamps(stamps: &mut [AudioStamp]) -> Result<usize, &'static str
 struct HlsSegmentOutput {
     aus: Vec<HlsAu>,
     transfer: SegmentTransfer,
+    video_hdr: bool,
     video_width: i32,
     video_height: i32,
     video_tail_ns: i64,
@@ -4835,6 +4847,7 @@ unsafe fn hls_demux_segment(
         None
     };
 
+    let video_hdr = stream_is_hdr(vcp);
     let video_width = (*vcp).width;
     let video_height = (*vcp).height;
     if video_width <= 0 || video_height <= 0 {
@@ -5033,6 +5046,7 @@ unsafe fn hls_demux_segment(
     Ok(HlsSegmentOutput {
         aus,
         transfer,
+        video_hdr,
         video_width,
         video_height,
         video_tail_ns,
@@ -5081,6 +5095,7 @@ fn hls_feed_segment(
         if au.es == 1 {
             if !raster_published {
                 SHARED.publish_video_raster(output.video_width, output.video_height);
+                SHARED.video_hdr.store(output.video_hdr, Ordering::Relaxed);
                 raster_published = true;
             }
             PUSHED_ANY.store(true, Ordering::Relaxed);
@@ -6517,6 +6532,7 @@ fn hls_stall_abort_outcome(
         HlsSegmentOutput {
             aus: Vec::new(),
             transfer,
+            video_hdr: false,
             video_width: 0,
             video_height: 0,
             video_tail_ns: -1,
@@ -8808,6 +8824,7 @@ pub(crate) fn demux(
                 // fed, and this is the only place that knows it for certain — a transcode's declared
                 // dimensions and its actual output need not agree.
                 SHARED.publish_video_raster((*vcp).width, (*vcp).height);
+                SHARED.video_hdr.store(stream_is_hdr(vcp), Ordering::Relaxed);
                 let cname =
                     std::ffi::CStr::from_ptr(avcodec_get_name((*vcp).codec_id)).to_string_lossy();
                 // WHAT THE STREAM ACTUALLY IS, not just what it is called. `codec=hevc` is the same

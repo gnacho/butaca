@@ -80,6 +80,7 @@
   "widgets.next.still_watching": "还在看吗？ · {episode}",
   "widgets.next.caption": "接下来 · {episode}",
   "widgets.next.episode": "下一集",
+  "widgets.next.film": "下一部电影",
   "widgets.panel.audio_only": "服务器只发送了音频：未找到可用的视频转码目标",
   "widgets.panel.forced_playback": "强制直接播放无法使用原始媒体流；自动回退已停用",
   "widgets.panel.jail": "此安装的沙盒阻止访问 /dev/rtkmem；Butaca 可通过 Homebrew Channel 的 root 权限进行修复，修复前会请你确认",

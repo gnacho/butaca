@@ -41,6 +41,12 @@ pub(super) fn execute(command: PreferenceCmd) {
                 crate::ui::idle::invalidate();
             });
         }
+        PreferenceCmd::SubtitleHdrDim { step, reply } => {
+            let _ = crate::storage_worker::submit_retained(move || {
+                let _ = reply.send(crate::route::set_subtitle_hdr_dim_step(step));
+                crate::ui::idle::invalidate();
+            });
+        }
         PreferenceCmd::UpNext { policy, reply } => {
             let _ = crate::storage_worker::submit_retained(move || {
                 let _ = reply.send(crate::route::set_up_next_policy(policy));
@@ -56,6 +62,18 @@ pub(super) fn execute(command: PreferenceCmd) {
         PreferenceCmd::StillWatching { episodes, reply } => {
             let _ = crate::storage_worker::submit_retained(move || {
                 let _ = reply.send(crate::route::set_still_watching(episodes));
+                crate::ui::idle::invalidate();
+            });
+        }
+        PreferenceCmd::NextFilm { on, reply } => {
+            let _ = crate::storage_worker::submit_retained(move || {
+                let _ = reply.send(crate::route::set_next_film(on));
+                crate::ui::idle::invalidate();
+            });
+        }
+        PreferenceCmd::HideSpoilers { on, reply } => {
+            let _ = crate::storage_worker::submit_retained(move || {
+                let _ = reply.send(crate::route::set_hide_spoilers(on));
                 crate::ui::idle::invalidate();
             });
         }

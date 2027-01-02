@@ -114,14 +114,58 @@ pub(crate) fn fetch_full(c: &JfClient, sid: ServerId, rk: &str) -> Option<Detail
 /// How many of a title's collections are read looking for one with another title in it.
 const COLLECTIONS_READ_MAX: usize = 3;
 
+/// The collections of a title worth reading, by name.
+fn title_collections(c: &JfClient, rk: &str) -> Option<Vec<super::dto::BaseItemDto>> {
+    let mut sets = c.item_collections(rk)?.items;
+    sets.retain(|s| s.kind == "BoxSet" && !s.id.is_empty());
+    sets.sort_by_cached_key(|s| s.name.to_lowercase());
+    sets.truncate(COLLECTIONS_READ_MAX);
+    Some(sets)
+}
+
+/// The film that follows `rk` in its collection. Of several collections the smallest that has one
+/// answers: a saga is smaller than "Best of the nineties".
+pub(crate) fn next_film(c: &JfClient, rk: &str) -> Option<super::dto::BaseItemDto> {
+    const FILMS_MAX: i64 = 100;
+    title_collections(c, rk)?
+        .iter()
+        .filter_map(|set| {
+            let films = c.collection_children(&set.id, 0, FILMS_MAX)?;
+            let total = films.total;
+            film_after(films.items, rk).map(|next| (total, next))
+        })
+        .min_by_key(|(total, _)| *total)
+        .map(|(_, next)| next)
+}
+
+/// The first film not yet seen that was released after `rk`. A film without a date has no place in
+/// the order, so it is neither offered nor followed.
+fn film_after(items: Vec<super::dto::BaseItemDto>, rk: &str) -> Option<super::dto::BaseItemDto> {
+    // Two films of one day keep the order of their names.
+    let released = |i: &super::dto::BaseItemDto| {
+        let date = match (&i.premiere_date, i.year) {
+            (Some(d), _) if d.len() >= 10 => d.chars().take(10).collect(),
+            (_, Some(year)) => format!("{year:04}"),
+            _ => return None,
+        };
+        Some((date, i.name.to_lowercase()))
+    };
+    let playing = items.iter().find(|i| i.id == rk && i.kind == "Movie").and_then(released)?;
+    items
+        .into_iter()
+        .filter(|i| i.kind == "Movie" && i.id != rk)
+        .filter(|i| !i.user_data.as_ref().is_some_and(|u| u.played))
+        .filter_map(|i| released(&i).map(|at| (at, i)))
+        .filter(|(at, _)| *at > playing)
+        .min_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, i)| i)
+}
+
 /// The collection shelf: the first of the title's collections, by name, that holds another title.
 /// A server older than Jellyfin 12 has no such route and a failed read is no shelf, never a failed
 /// page.
 fn collection_shelf(c: &JfClient, sid: ServerId, rk: &str) -> Option<crate::metadata::CollectionShelf> {
-    let mut sets = c.item_collections(rk)?.items;
-    sets.retain(|s| s.kind == "BoxSet" && !s.id.is_empty());
-    sets.sort_by_cached_key(|s| s.name.to_lowercase());
-    sets.iter().take(COLLECTIONS_READ_MAX).find_map(|set| {
+    title_collections(c, rk)?.iter().find_map(|set| {
         let max = crate::metadata::COLLECTION_MAX;
         let members: Vec<_> = c
             .collection_children(&set.id, 0, max as i64 + 1)?
@@ -965,6 +1009,35 @@ fn named_ratings(cached: &super::dto::MdbListCached) -> Vec<Rating> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Issue #787: by release date, past what was already seen, and nothing after the last.
+    #[test]
+    fn the_next_film_is_the_first_unseen_one_released_later() {
+        let film = |id: &str, kind: &str, date: &str, played: bool| {
+            serde_json::from_value::<super::super::dto::BaseItemDto>(serde_json::json!({
+                "Id": id, "Name": id, "Type": kind, "PremiereDate": date,
+                "UserData": {"Played": played, "PlayCount": 0, "PlaybackPositionTicks": 0},
+            }))
+            .unwrap()
+        };
+        let saga = || {
+            let mut undated = film("undated", "Movie", "", false);
+            undated.premiere_date = None;
+            vec![
+                film("c", "Movie", "2003-12-17T00:00:00Z", false),
+                film("a", "Movie", "2001-12-19T00:00:00Z", false),
+                film("show", "Series", "2001-12-20T00:00:00Z", false),
+                film("b", "Movie", "2002-12-18T00:00:00Z", true),
+                undated,
+            ]
+        };
+        let after = |rk: &str| film_after(saga(), rk).map(|i| i.id);
+        assert_eq!(after("a").as_deref(), Some("c"), "b was seen");
+        assert_eq!(after("b").as_deref(), Some("c"));
+        assert_eq!(after("c"), None, "the last one");
+        assert_eq!(after("undated"), None);
+        assert_eq!(after("elsewhere"), None);
+    }
 
     /// #794: the id and nothing else of the link leaves this module.
     #[test]

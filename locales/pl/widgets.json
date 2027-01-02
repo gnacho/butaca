@@ -80,6 +80,7 @@
   "widgets.next.still_watching": "Nadal oglądasz? · {episode}",
   "widgets.next.caption": "Następnie · {episode}",
   "widgets.next.episode": "Następny odcinek",
+  "widgets.next.film": "Następny film",
   "widgets.panel.audio_only": "serwer przesłał tylko dźwięk: nie znalazł obsługiwanego docelowego formatu transkodowania obrazu",
   "widgets.panel.forced_playback": "wymuszony Direct Play nie mógł użyć oryginalnego strumienia; automatyczne przełączanie jest wyłączone",
   "widgets.panel.jail": "sandbox tej instalacji blokuje dostęp do /dev/rtkmem; Butaca może zaproponować naprawę, po potwierdzeniu, przez dostęp root Homebrew Channel",

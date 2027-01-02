@@ -979,6 +979,22 @@
   "value": "Intros and credits the server marks.",
   "description": "Settings root: the skip-markers row's detail line."
  },
+ "settings.playback.next_film": {
+  "value": "Offer the next film in a collection",
+  "description": "Settings: title of the switch that offers the next film of a collection at the credits."
+ },
+ "settings.playback.next_film.detail": {
+  "value": "At the credits, offers the next film you have not seen. It never starts by itself.",
+  "description": "Settings: detail line of the next-film row. It never starts by itself."
+ },
+ "settings.playback.hide_spoilers": {
+  "value": "Hide episode spoilers",
+  "description": "Settings: title of the switch that hides what episodes not started yet would give away."
+ },
+ "settings.playback.hide_spoilers.detail": {
+  "value": "Blurs the picture and hides the plot of episodes you have not started.",
+  "description": "Settings: detail line of the hide-spoilers row."
+ },
  "settings.playback.subtitle_size.detail": {
   "value": "Size of the subtitle text.",
   "description": "Settings root: the subtitle-size row's detail line."
@@ -990,6 +1006,14 @@
  "settings.playback.subtitle_background.detail": {
   "value": "Box behind the text.",
   "description": "Settings root: the subtitle-background row's detail line."
+ },
+ "settings.playback.subtitle_hdr_brightness": {
+  "value": "Subtitle brightness in HDR",
+  "description": "Settings root: subtitle brightness that applies only while the picture is HDR."
+ },
+ "settings.playback.subtitle_hdr_brightness.detail": {
+  "value": "Only over HDR and Dolby Vision video.",
+  "description": "Settings root: the HDR subtitle brightness row's detail line."
  },
  "settings.servers.change": {
   "value": "Change server",

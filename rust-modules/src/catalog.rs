@@ -175,6 +175,17 @@ pub(crate) struct StreamCounts {
 }
 
 impl CatalogMovie {
+    /// An episode whose picture and plot the viewer asked not to see: not started, with the
+    /// setting on.
+    pub(crate) fn is_spoiler(&self) -> bool {
+        self.kind == 3 && self.unwatched && self.resume_ms == 0 && crate::route::hide_spoilers()
+    }
+
+    /// The synopsis a listing may show.
+    pub(crate) fn blurb(&self) -> &str {
+        if self.is_spoiler() { "" } else { &self.summary }
+    }
+
     /// Played fraction for the amber resume bar, or None when not in progress — THE one
     /// resume-bar rule, shared by the home shelves and the Library grid (it was copy-pasted
     /// into both screens before), and the definition of `PosterMark::InProgress`.

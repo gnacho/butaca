@@ -80,6 +80,7 @@
   "widgets.next.still_watching": "Kijk je nog? · {episode}",
   "widgets.next.caption": "Hierna · {episode}",
   "widgets.next.episode": "Volgende aflevering",
+  "widgets.next.film": "Volgende film",
   "widgets.panel.audio_only": "de server stuurde alleen audio: geen bruikbaar doel voor videotranscodering gevonden",
   "widgets.panel.forced_playback": "geforceerde Direct Play kon de originele stream niet gebruiken; automatisch terugvallen staat uit",
   "widgets.panel.jail": "de sandbox van deze installatie blokkeert de toegang tot /dev/rtkmem; Butaca kan na bevestiging een reparatie aanbieden via de roottoegang van Homebrew Channel",
