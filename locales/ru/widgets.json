@@ -80,6 +80,7 @@
   "widgets.next.still_watching": "Ещё смотрите? · {episode}",
   "widgets.next.caption": "Далее · {episode}",
   "widgets.next.episode": "Следующая серия",
+  "widgets.next.film": "Следующий фильм",
   "widgets.panel.audio_only": "сервер прислал только звук: он не нашёл подходящий формат для конвертирования видео",
   "widgets.panel.forced_playback": "«Всегда напрямую» не смогло использовать исходный поток; автоматический запасной вариант отключён",
   "widgets.panel.jail": "песочница этой установки блокирует доступ к /dev/rtkmem; Butaca может предложить исправление с подтверждением через root-доступ Homebrew Channel",

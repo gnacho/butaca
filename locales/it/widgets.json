@@ -80,6 +80,7 @@
   "widgets.next.still_watching": "Guardi ancora? · {episode}",
   "widgets.next.caption": "A seguire · {episode}",
   "widgets.next.episode": "Prossimo episodio",
+  "widgets.next.film": "Prossimo film",
   "widgets.panel.audio_only": "il server ha inviato solo l'audio: non ha trovato un formato video adatto alla conversione",
   "widgets.panel.forced_playback": "Direct Play forzato non ha potuto usare il flusso originale; il ripiego automatico è disattivato",
   "widgets.panel.jail": "la sandbox di questa installazione blocca l'accesso a /dev/rtkmem; Butaca può proporre una riparazione, con conferma, tramite l'accesso root di Homebrew Channel",

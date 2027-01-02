@@ -80,6 +80,7 @@
   "widgets.next.still_watching": "まだ見ていますか? · {episode}",
   "widgets.next.caption": "次のエピソード · {episode}",
   "widgets.next.episode": "次のエピソード",
+  "widgets.next.film": "次の映画",
   "widgets.panel.audio_only": "サーバーが音声のみを送信: 変換に使える映像形式が見つかりませんでした",
   "widgets.panel.forced_playback": "ダイレクト再生の強制ではオリジナルを使えませんでした。自動の代替再生は無効です",
   "widgets.panel.jail": "このインストールのサンドボックスが /dev/rtkmem へのアクセスをブロックしています。Butacaは、確認のうえHomebrew Channelのroot権限による修復を提案できます",

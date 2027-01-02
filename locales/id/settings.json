@@ -238,6 +238,8 @@
   "settings.playback.still_watching.detail": "Bertanya sebelum lanjut jika remote tidak disentuh.",
   "settings.playback.up_next_window.detail": "Seberapa awal kartu muncul.",
   "settings.playback.skip_markers.detail": "Intro dan kredit yang ditandai server.",
+  "settings.playback.next_film": "Tawarkan film berikutnya dalam koleksi",
+  "settings.playback.next_film.detail": "Saat kredit, menawarkan film berikutnya yang belum ditonton. Tidak pernah mulai sendiri.",
   "settings.playback.hide_spoilers": "Sembunyikan spoiler episode",
   "settings.playback.hide_spoilers.detail": "Mengaburkan gambar dan menyembunyikan sinopsis episode yang belum dimulai.",
   "settings.playback.subtitle_size.detail": "Ukuran teks subtitle.",

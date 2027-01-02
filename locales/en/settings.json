@@ -979,6 +979,14 @@
   "value": "Intros and credits the server marks.",
   "description": "Settings root: the skip-markers row's detail line."
  },
+ "settings.playback.next_film": {
+  "value": "Offer the next film in a collection",
+  "description": "Settings: title of the switch that offers the next film of a collection at the credits."
+ },
+ "settings.playback.next_film.detail": {
+  "value": "At the credits, offers the next film you have not seen. It never starts by itself.",
+  "description": "Settings: detail line of the next-film row. It never starts by itself."
+ },
  "settings.playback.hide_spoilers": {
   "value": "Hide episode spoilers",
   "description": "Settings: title of the switch that hides what episodes not started yet would give away."

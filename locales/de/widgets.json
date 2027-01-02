@@ -80,6 +80,7 @@
   "widgets.next.still_watching": "Schaust du noch? · {episode}",
   "widgets.next.caption": "Als Nächstes · {episode}",
   "widgets.next.episode": "Nächste Episode",
+  "widgets.next.film": "Nächster Film",
   "widgets.panel.audio_only": "Server sendete nur Audio: kein brauchbares Ziel für die Videotranskodierung gefunden",
   "widgets.panel.forced_playback": "erzwungene Direktwiedergabe konnte den Original-Stream nicht nutzen; automatischer Ausweichmodus ist aus",
   "widgets.panel.jail": "die Sandbox dieser Installation blockiert den Zugriff auf /dev/rtkmem; Butaca kann nach Bestätigung eine Reparatur über den Root-Zugriff des Homebrew Channel anbieten",

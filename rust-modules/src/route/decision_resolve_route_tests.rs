@@ -2005,6 +2005,9 @@ fn the_end_of_this_video_holds_the_next_episode_back() {
     assert!(!sleep_at_end_offered(&ps), "a film has nothing after it");
     ps.up_next = Some(UpNext::default());
     assert!(sleep_at_end_offered(&ps) && goes_on_by_itself(&ps));
+    ps.up_next = Some(UpNext { film: true, ..Default::default() });
+    assert!(!sleep_at_end_offered(&ps) && !goes_on_by_itself(&ps), "a film is offered, never started");
+    ps.up_next = Some(UpNext::default());
     ps.sleep = SleepTimer::start(SleepChoice::Minutes(15), 0);
     assert!(goes_on_by_itself(&ps));
     ps.sleep = SleepTimer::start(SleepChoice::EndOfVideo, 0);

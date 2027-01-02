@@ -244,6 +244,8 @@
   "settings.playback.still_watching.detail": "Pyta przed kontynuacją, gdy nikt nie używa pilota.",
   "settings.playback.up_next_window.detail": "Ile wcześniej pojawia się karta.",
   "settings.playback.skip_markers.detail": "Czołówki i napisy końcowe z serwera.",
+  "settings.playback.next_film": "Proponuj następny film z kolekcji",
+  "settings.playback.next_film.detail": "Przy napisach końcowych proponuje następny nieobejrzany film. Nigdy nie włącza się sam.",
   "settings.playback.hide_spoilers": "Ukryj spoilery odcinków",
   "settings.playback.hide_spoilers.detail": "Rozmywa obraz i ukrywa opis nierozpoczętych odcinków.",
   "settings.playback.subtitle_size.detail": "Rozmiar tekstu napisów.",

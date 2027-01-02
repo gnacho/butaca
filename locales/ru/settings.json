@@ -244,6 +244,8 @@
   "settings.playback.still_watching.detail": "Спрашивает, продолжать ли, если пульт не трогают.",
   "settings.playback.up_next_window.detail": "За сколько появляется карточка.",
   "settings.playback.skip_markers.detail": "Заставки и титры, отмеченные сервером.",
+  "settings.playback.next_film": "Предлагать следующий фильм коллекции",
+  "settings.playback.next_film.detail": "На титрах предлагает следующий непросмотренный фильм. Сам он не запускается.",
   "settings.playback.hide_spoilers": "Скрывать спойлеры эпизодов",
   "settings.playback.hide_spoilers.detail": "Размывает кадр и скрывает описание эпизодов, которые вы не начали.",
   "settings.playback.subtitle_size.detail": "Размер текста субтитров.",

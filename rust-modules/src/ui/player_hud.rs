@@ -898,7 +898,15 @@ pub(crate) fn slot(ps: &crate::route::PlaybackSession, meta: crate::metadata::Me
     // Server marker first; the synthesized tail only exists where credits DETECTION does not
     // (a feature of the server's paid tier). See `metadata::synthesized_tail_marker`.
     let m = meta.active_marker(ps).or_else(|| meta.synthesized_tail_marker(ps, card));
-    slot_with(m, has_next, card, !meta.playing_chapters().is_empty())
+    // A film that goes on after its credits keeps Skip Credits: that is the way to the last scene.
+    let scene_after = crate::route::up_next(ps).is_some_and(|u| u.film)
+        && m.is_some_and(|m| scene_after_credits(m, crate::player::duration_ns() / 1_000_000));
+    slot_with(m, has_next, card && !scene_after, !meta.playing_chapters().is_empty())
+}
+
+/// Do the credits stop well short of the end of the file?
+fn scene_after_credits(m: crate::metadata::Marker, dur_ms: i64) -> bool {
+    m.kind == crate::metadata::MarkerKind::Credits && !m.final_seg && dur_ms - m.end_ms > 20_000
 }
 
 /// [`slot_for`] where the Up Next card may be held back (`card`) while there is a next episode: the

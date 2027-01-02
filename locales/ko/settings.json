@@ -238,6 +238,8 @@
   "settings.playback.still_watching.detail": "리모컨 조작이 없으면 계속하기 전에 묻습니다.",
   "settings.playback.up_next_window.detail": "카드를 미리 표시할 시간입니다.",
   "settings.playback.skip_markers.detail": "서버가 표시한 오프닝과 크레딧.",
+  "settings.playback.next_film": "컬렉션의 다음 영화 제안",
+  "settings.playback.next_film.detail": "크레딧에서 아직 보지 않은 다음 영화를 제안합니다. 저절로 시작되지 않습니다.",
   "settings.playback.hide_spoilers": "에피소드 스포일러 숨기기",
   "settings.playback.hide_spoilers.detail": "시작하지 않은 에피소드의 이미지를 흐리게 하고 줄거리를 숨깁니다.",
   "settings.playback.subtitle_size.detail": "자막 글자의 크기입니다.",

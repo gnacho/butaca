@@ -80,6 +80,7 @@
   "widgets.next.still_watching": "Còn xem không? · {episode}",
   "widgets.next.caption": "Tiếp theo · {episode}",
   "widgets.next.episode": "Tập tiếp theo",
+  "widgets.next.film": "Phim tiếp theo",
   "widgets.panel.audio_only": "máy chủ chỉ gửi âm thanh: không tìm được định dạng video phù hợp để chuyển mã",
   "widgets.panel.forced_playback": "Bắt buộc Direct Play không dùng được luồng gốc; tự động chuyển sang dự phòng đang tắt",
   "widgets.panel.jail": "sandbox của bản cài đặt này chặn truy cập /dev/rtkmem; Butaca có thể đề nghị sửa chữa có xác nhận qua quyền root của Homebrew Channel",
