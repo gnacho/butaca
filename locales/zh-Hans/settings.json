@@ -238,6 +238,8 @@
   "settings.playback.still_watching.detail": "长时间未操作遥控器时，先询问再继续。",
   "settings.playback.up_next_window.detail": "提前多久显示卡片。",
   "settings.playback.skip_markers.detail": "服务器标记的片头和片尾。",
+  "settings.playback.hide_spoilers": "隐藏剧集剧透",
+  "settings.playback.hide_spoilers.detail": "模糊未开始观看的剧集图片并隐藏其简介。",
   "settings.playback.subtitle_size.detail": "字幕文字的大小。",
   "settings.playback.subtitle_position.detail": "字幕显示的高度。",
   "settings.playback.subtitle_background.detail": "文字后方的底框。",

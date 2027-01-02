@@ -385,7 +385,7 @@ impl LayoutStamp {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         for e in &d.episodes {
             e.title.hash(&mut hasher);
-            e.summary.hash(&mut hasher);
+            e.blurb().hash(&mut hasher);
             e.aired.hash(&mut hasher);
         }
         d.summary.hash(&mut hasher);
@@ -398,7 +398,7 @@ impl LayoutStamp {
         }
         if let Some(e) = hero {
             e.title.hash(&mut hasher);
-            e.summary.hash(&mut hasher);
+            e.blurb().hash(&mut hasher);
         }
         let content_hash = hasher.finish();
         #[cfg(test)]
@@ -2877,11 +2877,12 @@ impl DetailScreen {
         if let Some(d) = d {
             let path = if d.is_show {
                 hero::hero_episode(d)
+                    .filter(|ep| !ep.is_spoiler())
                     .map(|ep| ep.thumb.clone())
                     .filter(|path| !path.is_empty())
                     .unwrap_or_else(|| d.art.clone())
             } else if d.kind == "episode" {
-                if d.thumb.is_empty() {
+                if d.thumb.is_empty() || d.is_spoiler() {
                     d.art.clone()
                 } else {
                     d.thumb.clone()
@@ -3050,7 +3051,7 @@ impl DetailScreen {
                     crate::ui::widgets::Art::Thumb {
                         sid: d.sid,
                         key: &d.thumb,
-                        res: (440, 660),
+                        res: crate::ui::widgets::still_res(d.is_spoiler(), (440, 660)),
                     },
                     crate::ui::detail_layout::hero_art(3),
                     1.0,
@@ -3630,7 +3631,8 @@ fn hero_blurb<'a>(
 ) -> (String, String) {
     if let Some(d) = d {
         if d.is_show {
-            if let Some(ep) = hero::hero_episode(d) {
+            // A hidden plot leaves the show's own, which needs no episode in front of it.
+            if let Some(ep) = hero::hero_episode(d).filter(|ep| !ep.is_spoiler()) {
                 let ordinal = crate::ui::fmt::episode_ordinal(ep.season, ep.index);
                 let lead = if ep.title.is_empty() {
                     format!("{ordinal}: ")

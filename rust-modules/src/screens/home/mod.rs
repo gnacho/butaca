@@ -2919,8 +2919,8 @@ fn hero_text_metrics(hero: &CatalogMovie) -> (f32, f32, f32) {
     // **The blurb is measured at the page's measure, not at the title's column** (see
     // `landing_hero::SYN_W`): the width is what decides how many lines it takes, and with it where
     // the action row lands.
-    let synopsis_h = (!hero.summary.is_empty())
-        .then(|| theme::space::SM + crate::ui::hero_synopsis(&hero.summary, "").measure_h(HERO_SYN_W))
+    let synopsis_h = (!hero.blurb().is_empty())
+        .then(|| theme::space::SM + crate::ui::hero_synopsis(hero.blurb(), "").measure_h(HERO_SYN_W))
         .unwrap_or(0.0);
     (title_h, meta_h, synopsis_h)
 }
@@ -3089,7 +3089,7 @@ fn hero_content(hero: &CatalogMovie, source: &str, p: Painter, dx: f32, measure:
     } else {
         HeroMeta::band()
     };
-    let synopsis = (!hero.summary.is_empty()).then(|| crate::ui::hero_synopsis(&hero.summary, ""));
+    let synopsis = (!hero.blurb().is_empty()).then(|| crate::ui::hero_synopsis(hero.blurb(), ""));
     let mut y = HERO_TEXT_TOP;
     HeroLogo::new(hero.sid, hero_logo_rk(hero), title, HERO_TITLE_RUNG)
         .draw(p, Rect::new(HERO_COPY_X, y, HERO_COL_W, title_h), measure);

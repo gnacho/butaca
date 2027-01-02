@@ -242,6 +242,8 @@
   "settings.playback.still_watching.detail": "Demande avant de continuer sans action sur la télécommande.",
   "settings.playback.up_next_window.detail": "Délai avant l’arrivée de la carte.",
   "settings.playback.skip_markers.detail": "Intros et génériques du serveur.",
+  "settings.playback.hide_spoilers": "Masquer les spoilers des épisodes",
+  "settings.playback.hide_spoilers.detail": "Floute l'image et masque le résumé des épisodes non commencés.",
   "settings.playback.subtitle_size.detail": "Taille du texte des sous-titres.",
   "settings.playback.subtitle_position.detail": "Hauteur d’affichage.",
   "settings.playback.subtitle_background.detail": "Cadre derrière le texte.",

@@ -341,6 +341,13 @@ impl Art<'_> {
 /// The size a landscape still is transcoded at — [`crate::ui::card_row::RowStyle::EPISODE`]'s tile,
 /// so the server scales once and the texture is 1:1 on the panel.
 const STILL_RES: (c_int, c_int) = (420, 236);
+
+/// The box an episode still is asked for. A hidden one comes as a handful of pixels, so what the
+/// tile stretches is colour and no picture. It is another request and not a veil over the real
+/// still, so marking the episode watched or flipping the setting simply asks for the other one.
+pub(crate) fn still_res(spoiler: bool, res: (c_int, c_int)) -> (c_int, c_int) {
+    if spoiler { (16, 9) } else { res }
+}
 /// The box a portrait poster card asks the transcoder for. The collection fan baker requests its
 /// members at this box too, so a member already fetched for a card is a disk hit, not a refetch.
 pub(crate) const POSTER_RES: (c_int, c_int) = (300, 450);
@@ -657,7 +664,10 @@ pub(crate) fn resolve_card_art(p: Painter, rect: Rect, art: &Art<'_>) -> (u32, f
         .map(|id| crate::ui::card_motion::Scope::card(id, p.to_screen(rect).0));
     let image = match art {
         Art::Poster(m) => m.map(|m| resolve_tex_wh_on(m.sid, &m.thumb, POSTER_RES.0, POSTER_RES.1, 0)).unwrap_or((0, 0.0, 0.0)),
-        Art::Still(m) => m.map(|m| resolve_tex_wh_on(m.sid, still_key(m), STILL_RES.0, STILL_RES.1, 0)).unwrap_or((0, 0.0, 0.0)),
+        Art::Still(m) => m.map(|m| {
+            let (w, h) = still_res(m.is_spoiler() && !m.still.is_empty(), STILL_RES);
+            resolve_tex_wh_on(m.sid, still_key(m), w, h, 0)
+        }).unwrap_or((0, 0.0, 0.0)),
         Art::Landscape(m) => m.map(|m| resolve_tex_wh_on(m.sid, backdrop_key(m), STILL_RES.0, STILL_RES.1, 0)).unwrap_or((0, 0.0, 0.0)),
         Art::Thumb { sid, key, res } | Art::Person { sid, key, res } => resolve_tex_wh_on(*sid, key, res.0, res.1, 0),
     };

@@ -153,6 +153,7 @@ enum Field {
     SkipMarkers,
     /// #637: how long automatic playback goes on with nobody at the remote.
     StillWatching,
+    HideSpoilers,
 }
 
 impl Field {
@@ -169,6 +170,7 @@ impl Field {
             Self::SubtitleHdrDim => crate::i18n::msg::settings_playback_subtitle_hdr_brightness(),
             Self::SkipMarkers => crate::i18n::msg::settings_playback_skip_markers(),
             Self::StillWatching => crate::i18n::msg::settings_playback_still_watching(),
+            Self::HideSpoilers => crate::i18n::msg::settings_playback_hide_spoilers(),
         }
     }
 
@@ -190,6 +192,7 @@ impl Field {
             }
             Self::SkipMarkers => crate::i18n::msg::settings_playback_skip_markers_detail(),
             Self::StillWatching => crate::i18n::msg::settings_playback_still_watching_detail(),
+            Self::HideSpoilers => crate::i18n::msg::settings_playback_hide_spoilers_detail(),
         }
     }
 }
@@ -207,6 +210,7 @@ enum Value {
     SubtitleHdrDim(u8),
     Markers(crate::server::session::MarkerPolicy),
     StillWatching(u8),
+    HideSpoilers(bool),
 }
 
 #[derive(Clone)]
@@ -927,6 +931,7 @@ impl RootPage {
             Value::SubtitleHdrDim(step) => PreferenceCmd::SubtitleHdrDim { step, reply },
             Value::Markers(policy) => PreferenceCmd::MarkerPolicy { policy, reply },
             Value::StillWatching(episodes) => PreferenceCmd::StillWatching { episodes, reply },
+            Value::HideSpoilers(on) => PreferenceCmd::HideSpoilers { on, reply },
         };
         self.pending = Some(Pending::Local(rx));
         self.state.busy = true;
@@ -949,6 +954,7 @@ impl RootPage {
             }
             Field::SkipMarkers => Value::Markers(crate::route::marker_policy()),
             Field::StillWatching => Value::StillWatching(crate::route::still_watching()),
+            Field::HideSpoilers => Value::HideSpoilers(crate::route::hide_spoilers()),
         }
     }
 
@@ -1033,6 +1039,10 @@ impl RootPage {
             .enumerate()
             .map(|(i, label)| (label.into(), Value::SubtitleBackground(i as u8)))
             .collect(),
+            Field::HideSpoilers => vec![
+                (crate::i18n::msg::widgets_toggle_off().into(), Value::HideSpoilers(false)),
+                (crate::i18n::msg::widgets_toggle_on().into(), Value::HideSpoilers(true)),
+            ],
             Field::StillWatching => std::iter::once(0)
                 .chain(crate::server::session::STILL_WATCHING_STEPS)
                 .map(|n| (still_watching_label(n), Value::StillWatching(n)))
@@ -1172,6 +1182,7 @@ impl RootPage {
             }
             .into(),
         ));
+        triples.push(self.field_row(Field::HideSpoilers));
 
         // **Subtítulos**: the look of a track the app composes.
         triples.push(self.field_row(Field::SubtitleSize));
@@ -1683,6 +1694,7 @@ impl RootPage {
             | Value::UpNext(_)
             | Value::Window(_)
             | Value::StillWatching(_)
+            | Value::HideSpoilers(_)
             | Value::SubtitleSize(_)
             | Value::SubtitlePosition(_)
             | Value::SubtitleBackground(_)
@@ -1790,7 +1802,7 @@ fn group_of(action: &Action) -> Group {
         Action::Servers | Action::SignOut => Group::Account,
         // The reference's *Pantalla de inicio*: this switch decides what the Home screen leads
         // with, so it belongs beside Home and not among the transport knobs.
-        Action::ToggleCollections => Group::Home,
+        Action::ToggleCollections | Action::Open(Field::HideSpoilers) => Group::Home,
         Action::Open(field) if field.is_subtitle() => Group::Subtitles,
         _ => Group::Playback,
     }
@@ -2860,7 +2872,7 @@ mod tests {
         let counts = [
             (Group::Account, 2usize, "profile and server, disconnect"),
             (Group::Appearance, 0, "drawn by its own panel"),
-            (Group::Home, 1, "the Home screen's own switch"),
+            (Group::Home, 2, "the collections tab and the spoilers"),
             (Group::Playback, 0, "at least five knobs"),
             (Group::Subtitles, 4, "the four subtitle rows"),
         ];

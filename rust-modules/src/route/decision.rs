@@ -4771,6 +4771,8 @@ static SHOW_CLOCK: AtomicU8 = AtomicU8::new(1);
 /// library has always worn. A process copy beside the other preferences the bar reads while
 /// building its strip.
 static COLLECTIONS: AtomicU8 = AtomicU8::new(1);
+/// Hide the picture and the plot of episodes the viewer has not started (#786).
+static HIDE_SPOILERS: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn text_scale() -> u8 {
     TEXT_SCALE.load(Ordering::Relaxed)
@@ -4848,6 +4850,24 @@ pub(crate) fn set_show_clock(on: bool) -> bool {
         .is_some_and(|write| matches!(write.classify(),
             crate::server::session::async_persistence::CompletionOutcome::Durable(_)));
     if saved { restore_show_clock(on); }
+    saved
+}
+
+pub(crate) fn hide_spoilers() -> bool {
+    HIDE_SPOILERS.load(Ordering::Relaxed)
+}
+
+pub(crate) fn restore_hide_spoilers(on: bool) {
+    #[cfg(test)]
+    crate::testlock::assert_held("the hide_spoilers preference (restore_hide_spoilers)");
+    HIDE_SPOILERS.store(on, Ordering::Relaxed);
+}
+
+pub(crate) fn set_hide_spoilers(on: bool) -> bool {
+    let saved = crate::server::session::update_with_outcome(|s| Some(s.with_hide_spoilers(on)))
+        .is_some_and(|write| matches!(write.classify(),
+            crate::server::session::async_persistence::CompletionOutcome::Durable(_)));
+    if saved { restore_hide_spoilers(on); }
     saved
 }
 
