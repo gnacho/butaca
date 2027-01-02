@@ -3436,6 +3436,8 @@ fn hold_before_keyframe(wait: &mut Option<u32>, opens: bool) -> bool {
 /// random access points after its first frame are I-slices behind a recovery point (with the
 /// parameter sets repeated in band), and its Cues index them, so a seek lands on one and counting
 /// only IDR left the post-seek rebase waiting for a keyframe that never came.
+///
+/// The answer is the `key` the access unit is queued with (see `aq::AuNode`).
 unsafe fn packet_to_annexb(
     data: *const u8,
     size: usize,
@@ -3444,14 +3446,14 @@ unsafe fn packet_to_annexb(
     container_key: bool,
     param: &[u8],
     out: &mut Vec<u8>,
-) -> bool {
+) -> c_int {
     out.clear();
     if data.is_null() || size < nls + 1 {
-        return false;
+        return 0;
     }
     let d = std::slice::from_raw_parts(data, size);
     // pass 1: is this AU a keyframe?
-    let mut is_key = false;
+    let mut key_kind = 0;
     let mut in_band_sps = false;
     let mut i = 0usize;
     while i + nls <= size {
@@ -3464,22 +3466,27 @@ unsafe fn packet_to_annexb(
             break;
         }
         let b0 = d[i];
-        let key = if is_hevc {
-            (16..=23).contains(&((b0 >> 1) & 0x3f))
+        if is_hevc {
+            key_kind = match (b0 >> 1) & 0x3f {
+                19 | 20 => 1,
+                nal @ 16..=23 => c_int::from(nal),
+                _ => 0,
+            };
         } else {
             in_band_sps |= (b0 & 0x1f) == 7;
-            (b0 & 0x1f) == 5
-                || ((container_key || in_band_sps)
-                    && (b0 & 0x1f) == 1
-                    && h264_slice_is_intra(&d[i..i + nl]))
-        };
-        if key {
-            is_key = true;
+            key_kind = c_int::from(
+                (b0 & 0x1f) == 5
+                    || ((container_key || in_band_sps)
+                        && (b0 & 0x1f) == 1
+                        && h264_slice_is_intra(&d[i..i + nl])),
+            );
+        }
+        if key_kind != 0 {
             break;
         }
         i += nl;
     }
-    if is_key {
+    if key_kind != 0 {
         out.extend_from_slice(param);
     }
     // pass 2: emit each NAL as 00 00 00 01 + bytes, dropping per-frame HDR10+ SEI (HEVC)
@@ -3507,7 +3514,7 @@ unsafe fn packet_to_annexb(
         out.extend_from_slice(nal);
         i += nl;
     }
-    is_key
+    key_kind
 }
 
 static DIAG_FIRST: AtomicBool = AtomicBool::new(true);
@@ -9033,7 +9040,7 @@ pub(crate) fn demux(
                                 &mut param_blob,
                             );
                         }
-                        let is_key = packet_to_annexb(
+                        let key_kind = packet_to_annexb(
                             (*pkt).data,
                             (*pkt).size.max(0) as usize,
                             nal_len_size,
@@ -9042,7 +9049,7 @@ pub(crate) fn demux(
                             &param_blob,
                             &mut aubuf,
                         );
-                        let opens = is_key || (*pkt).flags & AV_PKT_FLAG_KEY != 0;
+                        let opens = key_kind != 0 || (*pkt).flags & AV_PKT_FLAG_KEY != 0;
                         if hold_before_keyframe(&mut keyframe_wait, opens) {
                             av_packet_unref(pkt);
                             continue;
@@ -9058,7 +9065,7 @@ pub(crate) fn demux(
                             crate::player::log(&format!(
                                 "ff: AU#0 size={} key={} head=[{}]",
                                 aubuf.len(),
-                                is_key,
+                                key_kind,
                                 head
                             ));
                         }
@@ -9067,7 +9074,7 @@ pub(crate) fn demux(
                             aubuf.as_ptr(),
                             aubuf.len() as c_int,
                             pts,
-                            if is_key { 1 } else { 0 },
+                            key_kind,
                             1,
                             || state.drain_wire(),
                         );

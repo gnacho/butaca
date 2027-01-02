@@ -112,7 +112,18 @@ pub(crate) fn probe() -> DvProbe {
     RESULT.get()
 }
 
+#[cfg(test)]
+thread_local! {
+    /// What this test's television answers.
+    pub(crate) static CAPABILITY_FOR_TEST: std::cell::Cell<Option<DvCapability>> =
+        const { std::cell::Cell::new(None) };
+}
+
 pub(crate) fn capability() -> DvCapability {
+    #[cfg(test)]
+    if let Some(answer) = CAPABILITY_FOR_TEST.get() {
+        return answer;
+    }
     probe().capability
 }
 

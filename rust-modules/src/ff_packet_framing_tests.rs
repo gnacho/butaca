@@ -252,3 +252,13 @@ fn a_picture_is_hdr_by_its_transfer_or_by_dolby_vision_profile_5() {
     assert!(picture_is_hdr(2, Some(5)), "profile 5 names no transfer");
     assert!(!picture_is_hdr(1, None) && !picture_is_hdr(2, None) && !picture_is_hdr(1, Some(8)));
 }
+
+/// A random access point that is not an IDR keeps its NAL type: the player has to know it apart (#77).
+#[test]
+fn an_hevc_keyframe_says_whether_it_is_an_idr() {
+    let kind = |nal: u8| {
+        let buf = avcc(&[&[nal << 1, 0x01, 0xaa]]);
+        unsafe { packet_to_annexb(buf.as_ptr(), buf.len(), 4, true, false, &[], &mut Vec::new()) }
+    };
+    assert_eq!([19, 20, 21, 16, 1].map(kind), [1, 1, 21, 16, 0]);
+}

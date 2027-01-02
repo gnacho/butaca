@@ -625,6 +625,23 @@ pub(crate) struct MediaStreamDto {
     /// `detail::dovi_from_range` (present + base-layer compat; bare `DOVI` reads as Profile 5).
     #[serde(rename = "VideoRangeType")]
     pub(crate) video_range_type: Option<String>,
+    /// The file's own Dolby Vision configuration record, field by field.
+    #[serde(rename = "DvProfile")]
+    pub(crate) dv_profile: Option<i64>,
+    #[serde(rename = "DvLevel")]
+    pub(crate) dv_level: Option<i64>,
+    #[serde(rename = "DvVersionMajor")]
+    pub(crate) dv_version_major: Option<i64>,
+    #[serde(rename = "DvVersionMinor")]
+    pub(crate) dv_version_minor: Option<i64>,
+    #[serde(rename = "DvBlSignalCompatibilityId")]
+    pub(crate) dv_bl_compat: Option<i64>,
+    #[serde(rename = "RpuPresentFlag")]
+    pub(crate) dv_rpu: Option<i64>,
+    #[serde(rename = "ElPresentFlag")]
+    pub(crate) dv_el: Option<i64>,
+    #[serde(rename = "BlPresentFlag")]
+    pub(crate) dv_bl: Option<i64>,
     #[serde(rename = "Width")]
     pub(crate) width: Option<i32>,
     #[serde(rename = "Height")]
