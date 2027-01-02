@@ -114,14 +114,58 @@ pub(crate) fn fetch_full(c: &JfClient, sid: ServerId, rk: &str) -> Option<Detail
 /// How many of a title's collections are read looking for one with another title in it.
 const COLLECTIONS_READ_MAX: usize = 3;
 
+/// The collections of a title worth reading, by name.
+fn title_collections(c: &JfClient, rk: &str) -> Option<Vec<super::dto::BaseItemDto>> {
+    let mut sets = c.item_collections(rk)?.items;
+    sets.retain(|s| s.kind == "BoxSet" && !s.id.is_empty());
+    sets.sort_by_cached_key(|s| s.name.to_lowercase());
+    sets.truncate(COLLECTIONS_READ_MAX);
+    Some(sets)
+}
+
+/// The film that follows `rk` in its collection. Of several collections the smallest that has one
+/// answers: a saga is smaller than "Best of the nineties".
+pub(crate) fn next_film(c: &JfClient, rk: &str) -> Option<super::dto::BaseItemDto> {
+    const FILMS_MAX: i64 = 100;
+    title_collections(c, rk)?
+        .iter()
+        .filter_map(|set| {
+            let films = c.collection_children(&set.id, 0, FILMS_MAX)?;
+            let total = films.total;
+            film_after(films.items, rk).map(|next| (total, next))
+        })
+        .min_by_key(|(total, _)| *total)
+        .map(|(_, next)| next)
+}
+
+/// The first film not yet seen that was released after `rk`. A film without a date has no place in
+/// the order, so it is neither offered nor followed.
+fn film_after(items: Vec<super::dto::BaseItemDto>, rk: &str) -> Option<super::dto::BaseItemDto> {
+    // Two films of one day keep the order of their names.
+    let released = |i: &super::dto::BaseItemDto| {
+        let date = match (&i.premiere_date, i.year) {
+            (Some(d), _) if d.len() >= 10 => d.chars().take(10).collect(),
+            (_, Some(year)) => format!("{year:04}"),
+            _ => return None,
+        };
+        Some((date, i.name.to_lowercase()))
+    };
+    let playing = items.iter().find(|i| i.id == rk && i.kind == "Movie").and_then(released)?;
+    items
+        .into_iter()
+        .filter(|i| i.kind == "Movie" && i.id != rk)
+        .filter(|i| !i.user_data.as_ref().is_some_and(|u| u.played))
+        .filter_map(|i| released(&i).map(|at| (at, i)))
+        .filter(|(at, _)| *at > playing)
+        .min_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, i)| i)
+}
+
 /// The collection shelf: the first of the title's collections, by name, that holds another title.
 /// A server older than Jellyfin 12 has no such route and a failed read is no shelf, never a failed
 /// page.
 fn collection_shelf(c: &JfClient, sid: ServerId, rk: &str) -> Option<crate::metadata::CollectionShelf> {
-    let mut sets = c.item_collections(rk)?.items;
-    sets.retain(|s| s.kind == "BoxSet" && !s.id.is_empty());
-    sets.sort_by_cached_key(|s| s.name.to_lowercase());
-    sets.iter().take(COLLECTIONS_READ_MAX).find_map(|set| {
+    title_collections(c, rk)?.iter().find_map(|set| {
         let max = crate::metadata::COLLECTION_MAX;
         let members: Vec<_> = c
             .collection_children(&set.id, 0, max as i64 + 1)?
@@ -226,22 +270,66 @@ pub(crate) fn playing_item_from_dto_source(
         // when the string names one, and bare `DOVI` read as Profile 5 (single-layer IPT-PQ).
         dovi: primary.dovi,
         markers,
-        chapters: chapters_from_dto(&it.chapters),
+        chapters: chapters_from_dto(&it.id, &it.chapters),
     })
 }
 
-/// `ChapterDto[]` → the strip's `Chapter[]` — 1-based index, ticks to ms. Jellyfin HAS chapter
-/// images, but the panel's thumbs are a later nicety and an empty path already draws nothing.
-fn chapters_from_dto(chs: &[super::dto::ChapterDto]) -> Vec<Chapter> {
+/// `ChapterDto[]` → the strip's `Chapter[]` — 1-based index, ticks to ms. The server addresses a
+/// chapter's still by its 0-based place in the list. A chapter with no `ImageTag` has none, and an
+/// empty path draws the placeholder without asking for a picture that would be a 404.
+fn chapters_from_dto(item_id: &str, chs: &[super::dto::ChapterDto]) -> Vec<Chapter> {
     chs.iter()
         .enumerate()
         .map(|(i, ch)| Chapter {
             index: (i + 1) as i64,
             start_ms: ch.start_position_ticks / 10_000,
-            title: ch.name.clone().unwrap_or_default(),
-            thumb: String::new(),
+            title: chapter_own_name(ch.name.as_deref().unwrap_or("")),
+            thumb: match ch.image_tag.as_deref() {
+                Some(tag) if !tag.is_empty() => {
+                    format!("/Items/{item_id}/Images/Chapter/{i}?tag={tag}")
+                }
+                _ => String::new(),
+            },
         })
         .collect()
+}
+
+/// What files call a chapter that has no name, lowercase. `capã\u{ad}tulo` is `capítulo` read in the
+/// wrong encoding with its soft hyphen dropped, as many files carry it.
+const CHAPTER_WORDS: [&str; 17] = [
+    "chapter", "capítulo", "capitulo", "capãtulo", "capitolo", "chapitre", "kapitel", "hoofdstuk",
+    "rozdział", "глава", "раздзел", "bölüm", "chương", "チャプター", "챕터", "scene", "escena",
+];
+
+/// A chapter's own name, or empty when the file only numbers it. The player already writes the
+/// localized `Chapter N`, so `Chapter 3` would say it twice; `Chapter 3 - Credits` and
+/// `3. Credits` leave `Credits`.
+fn chapter_own_name(raw: &str) -> String {
+    const SEPARATORS: [char; 8] = [' ', '\u{a0}', '.', ':', '-', '–', '·', '_'];
+    let clean: String = raw.chars().filter(|c| *c != '\u{ad}').collect();
+    let name = clean.trim();
+    let after_word = CHAPTER_WORDS.iter().find_map(|word| {
+        let end = name.char_indices().nth(word.chars().count()).map_or(name.len(), |(i, _)| i);
+        (name[..end].to_lowercase() == *word).then(|| &name[end..])
+    });
+    let numbered = after_word.unwrap_or(name).trim_start_matches(|c| SEPARATORS.contains(&c) || c == '#');
+    let rest = numbered.trim_start_matches(|c: char| c.is_ascii_digit());
+    let had_number = rest.len() < numbered.len();
+    let own = match after_word {
+        Some(_) if rest.is_empty() => "",
+        // `Scene of the Crime`, `Chapter 3rd`: words, not a number
+        Some(_) if !had_number || !rest.starts_with(SEPARATORS) => name,
+        Some(_) => rest.trim_start_matches(SEPARATORS),
+        None if had_number && rest.starts_with(". ") => rest.trim_start_matches(SEPARATORS),
+        None => name,
+    };
+    // only a number, a time code (`00:12:34`) or a length (`0 Hr 12 Min`)
+    let letters: String = own.chars().filter(|c| c.is_alphabetic()).flat_map(char::to_lowercase).collect();
+    if own.chars().any(char::is_alphanumeric) && !matches!(letters.as_str(), "" | "hrmin") {
+        own.to_string()
+    } else {
+        String::new()
+    }
 }
 
 /// Jellyfin kind → the internal spelling the UI reads. `None` (a kind the app has no page for) is
@@ -254,6 +342,25 @@ fn item_kind(kind: &str) -> Option<&'static str> {
         "Episode" => Some("episode"),
         _ => None,
     }
+}
+
+/// The video a YouTube address names. The links come from the metadata providers, so only the id
+/// survives, and only when it is one.
+fn youtube_id(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
+    let (host, path) = rest.split_once('/')?;
+    let host = host.to_ascii_lowercase();
+    let id = match host.trim_start_matches("www.").trim_start_matches("m.") {
+        "youtu.be" => path,
+        "youtube.com" | "youtube-nocookie.com" => match path.split_once('?') {
+            Some(("watch", query)) => query.split('&').find_map(|p| p.strip_prefix("v="))?,
+            _ => path.strip_prefix("embed/").or_else(|| path.strip_prefix("shorts/"))?,
+        },
+        _ => return None,
+    };
+    let id = id.split(['?', '&', '#', '/']).next()?;
+    let valid = id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    valid.then(|| id.to_string())
 }
 
 /// An item's extras as the extras shelf's rows. Jellyfin names the kind in `ExtraType`, and a
@@ -326,6 +433,12 @@ fn detail_from_dto(it: &BaseItemDto, sid: ServerId) -> Detail {
         is_favorite,
         extras: Vec::new(),
         trailer_rk: String::new(),
+        youtube_trailer: it
+            .remote_trailers
+            .iter()
+            .flatten()
+            .find_map(|t| youtube_id(t.url.as_deref()?))
+            .unwrap_or_default(),
         // One server on this backend: no attribution to draw, and no portable cross-server
         // identity exists on Jellyfin; the item id fills the field so the "Also available"
         // machinery has a well-formed non-answer and no other source to ask.
@@ -404,7 +517,7 @@ fn detail_from_dto(it: &BaseItemDto, sid: ServerId) -> Detail {
         cur_season: 0,
         related: Vec::new(),
         collection: None,
-        chapters: chapters_from_dto(&it.chapters),
+        chapters: chapters_from_dto(&it.id, &it.chapters),
         markers: Vec::new(), // the caller arms them per kind (see fetch_full)
         // Jellyfin does not name score sources, so the row can only ever hold the one community
         // score the server serves, under a caption that claims no provider (issue #317). No
@@ -479,18 +592,30 @@ fn source_version_from_dto(
     Some(v)
 }
 
+/// The source whose tracks describe the item: the first that names any.
+fn described_source(it: &BaseItemDto) -> Option<&super::dto::MediaSourceDto> {
+    let sources = it.media_sources.as_ref()?;
+    sources.iter().find(|s| !s.streams.is_empty()).or(sources.first())
+}
+
+/// What [`fill_streams`] will find in this item, counted for its card. `None` when the payload
+/// names no stream at all.
+pub(crate) fn stream_counts(it: &BaseItemDto) -> Option<crate::catalog::StreamCounts> {
+    let source = described_source(it).filter(|s| !s.streams.is_empty())?;
+    let count = |kind: &str| source.streams.iter().filter(|st| st.kind == kind).count() as u32;
+    Some(crate::catalog::StreamCounts {
+        audio: count("Audio"),
+        subtitles: count("Subtitle"),
+        versions: it.media_sources.iter().flatten().filter(|s| !s.streams.is_empty()).count() as u32,
+    })
+}
+
 /// The `Media[0].Part[0].Stream[]` block of [`Detail`], filled from the first MediaSource that
 /// carries streams. `part`/`vcodec`/`acodec` move ONLY here — for a leaf this is the item's own
 /// record, and a show deliberately never gets them (see [`fetch_full`]).
 fn fill_streams(it: &BaseItemDto, d: &mut Detail) {
     d.versions = versions_from_dto(it);
-    let Some(src) = it
-        .media_sources
-        .as_ref()
-        .and_then(|ss| ss.iter().find(|s| !s.streams.is_empty()).or(ss.first()))
-    else {
-        return;
-    };
+    let Some(src) = described_source(it) else { return };
     d.part = src.id.clone();
     d.container = src.container.clone().unwrap_or_default();
     d.file = src.path.clone().unwrap_or_default();
@@ -667,11 +792,12 @@ fn convert_stream(
         profile: st.profile.clone().unwrap_or_default(),
         bit_depth: st.bit_depth.unwrap_or(0) as i64,
         chroma: String::new(), // Jellyfin does not report chroma subsampling per stream
-        title: st.display_title.clone().unwrap_or_default(),
+        title: st.title.clone().unwrap_or_default(),
         sdh: st.is_sdh.unwrap_or(false),
         ad: false, // no standard field; a descriptive track reads as an ordinary one
         forced: st.is_forced,
         default: st.is_default,
+        original: st.is_original.unwrap_or(false),
         external: st.is_external,
         selected: st.index.is_some() && st.index == server_pick,
     }
@@ -907,6 +1033,62 @@ fn named_ratings(cached: &super::dto::MdbListCached) -> Vec<Rating> {
 mod tests {
     use super::*;
 
+    /// Issue #787: by release date, past what was already seen, and nothing after the last.
+    #[test]
+    fn the_next_film_is_the_first_unseen_one_released_later() {
+        let film = |id: &str, kind: &str, date: &str, played: bool| {
+            serde_json::from_value::<super::super::dto::BaseItemDto>(serde_json::json!({
+                "Id": id, "Name": id, "Type": kind, "PremiereDate": date,
+                "UserData": {"Played": played, "PlayCount": 0, "PlaybackPositionTicks": 0},
+            }))
+            .unwrap()
+        };
+        let saga = || {
+            let mut undated = film("undated", "Movie", "", false);
+            undated.premiere_date = None;
+            vec![
+                film("c", "Movie", "2003-12-17T00:00:00Z", false),
+                film("a", "Movie", "2001-12-19T00:00:00Z", false),
+                film("show", "Series", "2001-12-20T00:00:00Z", false),
+                film("b", "Movie", "2002-12-18T00:00:00Z", true),
+                undated,
+            ]
+        };
+        let after = |rk: &str| film_after(saga(), rk).map(|i| i.id);
+        assert_eq!(after("a").as_deref(), Some("c"), "b was seen");
+        assert_eq!(after("b").as_deref(), Some("c"));
+        assert_eq!(after("c"), None, "the last one");
+        assert_eq!(after("undated"), None);
+        assert_eq!(after("elsewhere"), None);
+    }
+
+    /// #794: the id and nothing else of the link leaves this module.
+    #[test]
+    fn a_youtube_link_gives_its_video_and_anything_else_gives_none() {
+        for url in [
+            "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+            "http://youtube.com/watch?feature=x&v=aqz-KE-bpKQ&t=3",
+            "https://youtu.be/aqz-KE-bpKQ?si=1",
+            "https://m.youtube.com/embed/aqz-KE-bpKQ",
+        ] {
+            assert_eq!(youtube_id(url).as_deref(), Some("aqz-KE-bpKQ"), "{url}");
+        }
+        for url in [
+            "",
+            "https://vimeo.com/123",
+            "https://example.com/watch?v=aqz-KE-bpKQ",
+            "https://www.youtube.com/watch?v=short",
+            "https://youtu.be/aqz\"KE-bpKQ",
+        ] {
+            assert_eq!(youtube_id(url), None, "{url}");
+        }
+        let it: BaseItemDto = serde_json::from_str(
+            r#"{"Id":"m","Name":"M","Type":"Movie","RemoteTrailers":[{"Url":"https://vimeo.com/1"},{"Url":"https://youtu.be/aqz-KE-bpKQ","Name":"T"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(detail_from_dto(&it, ServerId::UNSET).youtube_trailer, "aqz-KE-bpKQ");
+    }
+
     /// A leaf detail record as a 10.11 server sends it (shape verified live; values trimmed).
     const DETAIL_JSON: &str = r#"{
         "Id": "m1", "Name": "Big Buck Bunny", "Type": "Movie", "ProductionYear": 2008,
@@ -920,7 +1102,11 @@ mod tests {
             {"Name": "Sacha Goedegebure", "Id": "p1", "Type": "Director", "PrimaryImageTag": "dt"},
             {"Name": "Bunny", "Id": "p2", "Role": "Himself", "Type": "Actor", "PrimaryImageTag": "at"}
         ],
-        "Chapters": [{"Name": "Opening", "StartPositionTicks": 0}],
+        "Chapters": [
+            {"Name": "Opening", "StartPositionTicks": 0},
+            {"Name": "The rabbit", "StartPositionTicks": 600000000, "ImageTag": "ctag"},
+            {"Name": "Credits", "StartPositionTicks": 900000000, "ImageTag": null}
+        ],
         "MediaSources": [{
             "Id": "ms1", "Container": "mkv", "Path": "/media/bbb.mkv",
             "Size": 732042240, "Bitrate": 98280000,
@@ -951,6 +1137,30 @@ mod tests {
     /// Jellyfin numbers the files beside a film first, so the first external subtitle is stream 0
     /// (#646). It must be a track the player can hold, since id 0 is its "no track", while the file
     /// is still asked for by the server's own number.
+    #[test]
+    fn a_generic_chapter_title_is_no_title_and_a_real_one_stays() {
+        for generic in [
+            "Chapter 3", "Capítulo 12", " Capitulo 4", "Cap\u{c3}\u{ad}tulo 5", "Capí\u{ad}tulo 6",
+            "CHAPTER 07", "Chapter.8", "Chapter9", "Capitolo 1", "Chapitre 2", "Scene 3", "Escena 4",
+            "Chapter 3 - 0 Hr 12 Min", "(03)00:12:34:05", "00:12:34.500", "7", "Chapter", "", "  ",
+        ] {
+            assert_eq!(chapter_own_name(generic), "", "{generic:?}");
+        }
+        for (raw, own) in [
+            ("End Credits", "End Credits"),
+            ("Chapter 8 - Credits", "Credits"),
+            ("12. End Credits", "End Credits"),
+            ("Scene of the Crime", "Scene of the Crime"),
+            ("Chapters of Dune", "Chapters of Dune"),
+            ("Chapter 3rd", "Chapter 3rd"),
+            ("2 Fast", "2 Fast"),
+            ("Глава 3: Лес", "Лес"),
+            ("第一章", "第一章"),
+        ] {
+            assert_eq!(chapter_own_name(raw), own, "{raw:?}");
+        }
+    }
+
     #[test]
     fn an_external_subtitle_at_stream_zero_is_a_track_and_not_off() {
         let it: BaseItemDto = serde_json::from_str(
@@ -1153,7 +1363,10 @@ mod tests {
         assert_eq!(d.cast[0].thumb, "/Items/p2/Images/Primary?tag=at");
         assert_eq!(d.crew.len(), 1);
         assert_eq!(d.crew[0].role, "Director");
-        assert_eq!(d.chapters.len(), 1);
+        assert_eq!(d.chapters.len(), 3);
+        // Addressed by its 0-based place. One the server extracted nothing for asks for nothing.
+        assert_eq!(d.chapters[1].thumb, "/Items/m1/Images/Chapter/1?tag=ctag");
+        assert_eq!((d.chapters[0].thumb.as_str(), d.chapters[2].thumb.as_str()), ("", ""));
         assert_eq!(d.thumb, "/Items/m1/Images/Primary?tag=ptag");
         assert_eq!(d.art, "/Items/m1/Images/Backdrop/0");
 

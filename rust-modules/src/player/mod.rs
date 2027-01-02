@@ -250,7 +250,7 @@ static PTYPE: AtomicI32 = AtomicI32::new(10); // g_ptype (PLAYER_TYPE_MSE)
 // same way. See `engine.rs`'s `start_bufferfeed`/`start_bufferfeed_tracked` for the gate itself.
 pub(crate) use engine::{
     acb_init, resume_at, start_bufferfeed, start_bufferfeed_tracked, stop_bufferfeed,
-    suspend_bufferfeed, suspend_bufferfeed_if_attempt, BufferfeedStartOutcome, ResumeOutcome,
+    report_parked_stop, suspend_bufferfeed, suspend_bufferfeed_if_attempt, BufferfeedStartOutcome, ResumeOutcome,
 };
 
 pub(crate) use pump::{pump, recover_failed_foreground_original, ForegroundOriginalRecovery};
@@ -457,6 +457,12 @@ pub(crate) fn video_raster() -> (i32, i32) {
     SHARED.video_raster()
 }
 
+/// Is the stream being fed HDR? False once the server converts it to SDR: it is read from the stream
+/// that arrives, not from the file the library describes.
+pub(crate) fn picture_is_hdr() -> bool {
+    SHARED.video_hdr.load(Relaxed)
+}
+
 /// The picture inside the full-screen video window, including non-square pixels.
 pub(crate) fn video_viewport(width: i32, height: i32) -> video_geometry::Viewport {
     let (w, h) = SHARED.video_raster();
@@ -528,6 +534,11 @@ pub(crate) fn abandon_seek() {
     if TX.seek_preroll_active() {
         TX.finish_seek_preroll();
     }
+}
+/// The viewer is done with this item: call it just before the stop that ends the playback, whose
+/// report then says the end instead of the playhead. See `Shared::viewer_finished`.
+pub(crate) fn mark_viewer_finished() {
+    SHARED.viewer_finished.store(true, Relaxed);
 }
 /// true while a seek is resolving (request → reopen/reload → prime → Play): the HUD shows a
 /// spinner and freezes the playhead at `seek_display_ns` instead of wobbling through the reopen.
@@ -832,6 +843,29 @@ enum RuntimeFailure {
     /// Issue #74 D.1.4's `NATIVE_LOAD_BUDGET` fired — a hang, not a firmware refusal. See
     /// [`FailureKind::LoadTimeout`].
     LoadTimeout,
+}
+
+/// The file never showed a picture and nothing says the server or the link is at fault, so asking
+/// the server to convert it is worth one try before the failure read-out (#702). One try by
+/// construction: the retry is a transcode, and a transcode is never rescued.
+pub(crate) fn conversion_may_rescue(ps: &crate::route::PlaybackSession) -> bool {
+    use std::sync::atomic::Ordering::Acquire;
+    state(ps) == shared::PlaybackState::Error
+        && SHARED.frames.load(Relaxed) == 0
+        && !SHARED.demux_no_video.load(Relaxed)
+        && !crate::route::is_transcoding(ps)
+        && !crate::route::preview_request(ps)
+        && !crate::route::forced_direct_play(ps)
+        && crate::route::can_retry_current_play(ps)
+        && matches!(
+            runtime_failure(
+                SHARED.demux_failed.load(Acquire),
+                SHARED.demux_io_failed.load(Acquire),
+                SHARED.load_failed.load(Relaxed),
+                SHARED.load_timed_out.load(Relaxed),
+            ),
+            RuntimeFailure::TvPipeline | RuntimeFailure::MediaSource
+        )
 }
 
 /// PURE: turn the four terminal worker signals into one cause. More specific downstream evidence

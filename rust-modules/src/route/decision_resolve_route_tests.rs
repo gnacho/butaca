@@ -11,7 +11,9 @@ fn progressive_hold_eligibility_reads_the_live_route() {
     let _g = fresh_registry(&mut ps);
     assert!(progressive_original_hold_eligible(&ps));
 
+    // What a Jellyfin play at Auto looks like: the file itself, with no watchdog behind it.
     restore_quality(Quality::Auto);
+    assert!(progressive_original_hold_eligible(&ps));
     ps.cur_auto_original_watched = true;
     assert!(!progressive_original_hold_eligible(&ps));
 
@@ -1384,6 +1386,7 @@ fn a_retry_keeps_the_subtitle_offset_a_new_item_does_not() {
         sub_sid: 23,
         sub_offset_ms: crate::player::subtitle_offset_ms(),
         suppress_enhancement: false,
+        reencode: false,
     };
     reset_track_selection(Some(retry));
     assert_eq!(
@@ -1460,6 +1463,7 @@ fn a_refused_retry_keeps_its_position_and_full_request_for_the_next_quality() {
             sub_sid: 23,
             sub_offset_ms: 0,
             suppress_enhancement: false,
+            reencode: false,
         },
         "a rescue must not silently restore the server-default tracks",
     );
@@ -1879,6 +1883,57 @@ fn play_on_retry_source_invalidates_the_default_cached_item() {
     assert!(env.cached_item.is_none());
 }
 
+/// #702: the retry after a refused Load must not hand the television the same file, and the viewer's
+/// own "direct play: off" was ignored on this path.
+#[test]
+fn a_refused_file_and_a_disabled_preference_both_leave_direct_play() {
+    let env = |mode, reencode, preview| ResolveEnv {
+        direct_play_mode: mode,
+        reencode,
+        preview,
+        ..Default::default()
+    };
+    assert!(may_play_the_file(&env(DirectPlayMode::Auto, false, false)));
+    assert!(!may_play_the_file(&env(DirectPlayMode::Auto, true, false)));
+    assert!(!may_play_the_file(&env(DirectPlayMode::Disabled, false, false)));
+    assert!(may_play_the_file(&env(DirectPlayMode::Disabled, false, true)), "a hero preview has no other route");
+}
+
+/// #702: which failures earn the one automatic conversion.
+#[test]
+fn only_a_file_refused_before_its_first_picture_is_converted() {
+    let _serial = crate::testlock::serial();
+    let shared = &crate::player::SHARED;
+    shared.reset_session();
+    let mut ps = PlaybackSession::IDLE;
+    ps.request = Some(PlaybackRequest {
+        sid: ServerId::UNSET,
+        rk: "movie".into(),
+        part: "movie".into(),
+        vcodec: "hevc".into(),
+        acodec: "eac3".into(),
+        title: String::new(),
+        ctx: String::new(),
+        preview: false,
+        start_tracks: StartTracks::NONE,
+        media_source_id: None,
+    });
+    let rescues = |ps: &PlaybackSession| crate::player::conversion_may_rescue(ps);
+    shared.pb_state.store(crate::player::PlaybackState::Error as u8, Ordering::Relaxed);
+    assert!(!rescues(&ps), "nobody said the file was the problem");
+    shared.load_failed.store(true, Ordering::Release);
+    assert!(rescues(&ps));
+    shared.frames.store(1, Ordering::Relaxed);
+    assert!(!rescues(&ps), "a picture was shown, so the file plays");
+    shared.frames.store(0, Ordering::Relaxed);
+    shared.load_timed_out.store(true, Ordering::Release);
+    assert!(!rescues(&ps), "a hung Load says nothing about the file");
+    shared.load_timed_out.store(false, Ordering::Release);
+    ps.tsession = "conversion".into();
+    assert!(!rescues(&ps), "a conversion is never converted again");
+    shared.reset_session();
+}
+
 #[test]
 fn play_on_retry_preserves_audio_and_subtitle_choices() {
     let retry = RetryContext {
@@ -1888,6 +1943,7 @@ fn play_on_retry_preserves_audio_and_subtitle_choices() {
         sub_offset_ms: 0,
         direct_play_mode: DirectPlayMode::Auto,
         suppress_enhancement: false,
+        reencode: false,
     };
     assert_eq!(
         retry_start_tracks(&retry),
@@ -1919,4 +1975,44 @@ fn play_on_explicit_off_blocks_server_sidecar_restore() {
     ));
     assert!(should_restore_server_sidecar(None, false, false));
     assert!(!should_restore_server_sidecar(None, false, true));
+}
+
+/// The timer belongs to the sitting, not to the item: the next episode's plan keeps it, and the
+/// screens' copy of the session shows it.
+#[test]
+fn the_sleep_timer_outlives_the_item_it_was_set_on() {
+    use crate::route::{SleepChoice, SleepTimer};
+    let mut ps = crate::route::PlaybackSession::IDLE;
+    let _g = fresh_registry(&mut ps);
+    let timer = SleepTimer::start(SleepChoice::Minutes(30), 5_000);
+    ps.sleep = timer;
+    apply_plan(&mut ps, Plan { url: "http://fixture.invalid/next.mkv".into(), ..Default::default() }, "rk-next");
+    assert_eq!(ps.sleep, timer);
+    assert_eq!(ps.publication().sleep, timer);
+    reset_player_control_for_test(&ps);
+}
+
+/// "End of current video" keeps the next episode from starting, and is only worth offering where
+/// one would start.
+#[test]
+fn the_end_of_this_video_holds_the_next_episode_back() {
+    use crate::route::{SleepChoice, SleepTimer};
+    use crate::server::session::UpNextPolicy;
+    let mut ps = crate::route::PlaybackSession::IDLE;
+    let _g = fresh_registry(&mut ps);
+    let was = up_next_policy();
+    restore_up_next_policy(UpNextPolicy::Auto);
+    assert!(!sleep_at_end_offered(&ps), "a film has nothing after it");
+    ps.up_next = Some(UpNext::default());
+    assert!(sleep_at_end_offered(&ps) && goes_on_by_itself(&ps));
+    ps.up_next = Some(UpNext { film: true, ..Default::default() });
+    assert!(!sleep_at_end_offered(&ps) && !goes_on_by_itself(&ps), "a film is offered, never started");
+    ps.up_next = Some(UpNext::default());
+    ps.sleep = SleepTimer::start(SleepChoice::Minutes(15), 0);
+    assert!(goes_on_by_itself(&ps));
+    ps.sleep = SleepTimer::start(SleepChoice::EndOfVideo, 0);
+    assert!(!goes_on_by_itself(&ps));
+    restore_up_next_policy(UpNextPolicy::Ask);
+    assert!(!sleep_at_end_offered(&ps));
+    restore_up_next_policy(was);
 }

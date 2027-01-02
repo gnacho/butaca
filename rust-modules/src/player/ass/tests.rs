@@ -711,3 +711,61 @@ fn native_fragmented_script_stays_bounded_without_dropping_signs() {
         );
     }
 }
+
+/// A seek gives the track a new identity and shows the loading state on the way.
+#[test]
+fn a_seek_hides_the_old_picture_and_keeps_the_parsed_header_and_fonts() {
+    let old = source(vec![event(0, 0, 1000)]);
+    let mut seek = source(vec![event(1, 20_000, 1000)]);
+    seek.id = old.id + 1;
+    assert!(same_embedded_resources(&old, &seek));
+    if let Content::Embedded { header, .. } = &mut seek.content {
+        *header = b"different header".as_slice().into();
+    }
+    assert!(!same_embedded_resources(&old, &seek));
+
+    let runtime = Runtime::new();
+    let old = Arc::new(old);
+    let key = request_key(&old);
+    let frame = error_frame(key, Fault::RenderFailed);
+    let mut engine = Engine { source: Some(old.clone()), frame: Some(frame.clone()), ..Engine::default() };
+    runtime.source_id.store(old.id, Ordering::Release);
+    let mut mailbox = runtime.mailbox.lock().unwrap();
+    mailbox.published = Some((key.epoch, frame));
+    suspend_runtime(&runtime);
+    assert_ne!(runtime.epoch.load(Ordering::Acquire), key.epoch, "the old picture is refused");
+    assert!(retire_off(&runtime, &mut mailbox, &mut engine).is_none());
+    clear_runtime(&runtime);
+    assert!(retire_off(&runtime, &mut mailbox, &mut engine).is_some(), "Off still releases them");
+}
+
+#[test]
+#[ignore = "requires the pinned native host libass artifact and packaged fonts"]
+fn native_seek_reuses_the_renderer_and_names_the_new_source() {
+    let mut engine = Engine::default();
+    let make = || {
+        Arc::new(Source {
+            id: next_source_id(),
+            revision: 0,
+            content: Content::Embedded {
+                header: HEADER.as_bytes().into(),
+                fonts: Arc::from([]),
+                events: vec![Event {
+                    start_ms: 0,
+                    duration_ms: 4000,
+                    payload: b"0,0,Default,,0,0,0,,hello".as_slice().into(),
+                }]
+                .into(),
+            },
+        })
+    };
+    render(&mut engine, &make(), 100);
+    let native = engine.native.as_ref().unwrap().0;
+    for _ in 0..5 {
+        let next = make();
+        let frame = render(&mut engine, &next, 100);
+        assert_eq!(frame.source_id, next.id);
+        assert!(!frame.rects.is_empty());
+        assert_eq!(engine.native.as_ref().unwrap().0, native, "the renderer was opened again");
+    }
+}

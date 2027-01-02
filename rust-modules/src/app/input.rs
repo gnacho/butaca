@@ -126,6 +126,28 @@ pub(crate) struct MenuPlayAwait {
     /// shape and the same 12s ceiling `dev::scenarios::play_arm`'s own `play_await` uses for
     /// "this never got where it was going".
     deadline: u32,
+    /// Where the viewer stood at the press. The wait ends, playing nothing, once they move on (#768).
+    view: Viewpoint,
+}
+
+/// Where the viewer stands: the page on top and the surface over it.
+#[derive(Clone, Copy)]
+struct Viewpoint {
+    page: Option<crate::ui::machine::InstanceId>,
+    surface: Option<crate::ui::machine::InstanceId>,
+}
+
+impl Viewpoint {
+    fn of(pages: &crate::ui::dispatch::Dispatcher<super::bridge::AppHost>) -> Self {
+        Self { page: pages.top_page(), surface: pages.top_surface_instance() }
+    }
+
+    /// Has the viewer moved on from `self`? The surface the press came from (a card's menu) may
+    /// close; only one that was not there is somewhere new.
+    fn left_by(&self, now: &Self) -> bool {
+        (now.page.is_some() && now.page != self.page)
+            || (now.surface.is_some() && now.surface != self.surface)
+    }
 }
 
 /// **What a card ACTIVATION does, once its screen has decided whether the press means PLAY.**
@@ -191,6 +213,7 @@ pub(crate) unsafe fn activate_card(
                     season_index: (mm.kind == 2).then_some(mm.season_index as i64),
                     hud_ms,
                     deadline: now.wrapping_add(12_000),
+                    view: Viewpoint::of(pages),
                 });
             }
         }
@@ -233,9 +256,8 @@ fn collection_content_arg(mm: &crate::catalog::CatalogMovie) -> crate::screens::
 
 /// The landing half of `activate_card`'s show/season Play — see [`MenuPlayAwait`]. Called every
 /// frame, route-unconditional, from the same site `app/run.rs` already pumps the detail landing
-/// from (right beside `crate::stores::metadata::pump_detail()`): a landing must never depend on
-/// which screen is mounted, since the press that started the wait may have come from Home while a
-/// different page is up by the time it settles.
+/// from (right beside `crate::stores::metadata::pump_detail()`), so a wait whose viewer has moved to
+/// another page is ended there too.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn menu_play_tick(
     ps: &mut crate::route::PlaybackSession,
@@ -245,12 +267,20 @@ pub(crate) unsafe fn menu_play_tick(
     menu_play_await: &mut Option<MenuPlayAwait>,
     now: u32,
 ) {
-    let Some(MenuPlayAwait { sid, expect, season_index, hud_ms, deadline }) = menu_play_await.clone() else {
+    let Some(MenuPlayAwait { sid, expect, season_index, hud_ms, deadline, view }) = menu_play_await.clone() else {
         return;
     };
     // Something else already moved the app onto the player this frame (a different press, an
     // auto-advance) — the wait is moot and must not fire a second Play on top of it.
     if super::bridge::player(pages).is_some() {
+        *menu_play_await = None;
+        return;
+    }
+    // A move still fading out has not changed the page yet: hold until it commits or is withdrawn.
+    if pages.has_pending_navigation() || pages.nav.tabs.stack.is_pending() {
+        return;
+    }
+    if view.left_by(&Viewpoint::of(pages)) {
         *menu_play_await = None;
         return;
     }
@@ -388,6 +418,85 @@ mod activate_card_tests {
         assert!(menu_play_await.is_none(), "the ceiling must end the wait");
         assert!(pages.has_pending_navigation(),
             "…and land on the page rather than leaving the press with no effect at all");
+    }
+
+    /// A show's Play waits on its page load for up to 12 s (#768). `leave` is what the viewer does
+    /// after the press; `committed` says whether the frames that commit it run before the show lands.
+    /// Returns whether the wait was dropped with nothing asked of the page tree.
+    fn show_play_then(
+        leave: impl FnOnce(&mut crate::ui::dispatch::Dispatcher<super::super::bridge::AppHost>, &mut super::super::bridge::Bridge),
+        committed: bool,
+    ) -> bool {
+        use crate::app::bridge;
+        let _guard = crate::testlock::serial();
+        crate::registry::reset_for_test();
+        let sid = crate::registry::ServerId::from_raw(0);
+        let mut rig = bridge::Bridge::for_test(|| 0);
+        // A move in flight needs a transition that takes time.
+        let mut d = crate::ui::dispatch::Dispatcher::<bridge::AppHost>::with_transition(
+            Box::new(crate::ui::containers::transition::PageDip::new()));
+        let run = |d: &mut _, rig: &mut _, from: u32, to: u32| {
+            for ms in (from..=to).step_by(16) {
+                bridge::frame(d, rig, crate::ui::machine::Tick { ms, dt_us: 16_000 }, vec![]);
+            }
+        };
+        bridge::nav_root(&mut d, crate::screens::registry::AppArg::Home);
+        run(&mut d, &mut rig, 0, 320);
+        assert!(d.top_page().is_some(), "premise: Home is mounted");
+        let mut ps = crate::route::PlaybackSession::default();
+        let mt = unsafe { crate::task::MainThread::assume() };
+        let mut pa = crate::player::adapter::PlayerAdapter::new(mt);
+        let mut wait = None;
+        let show = crate::catalog::CatalogMovie { sid, rk: "show-7".into(), kind: 1, ..Default::default() };
+        unsafe { activate_card(&mut ps, &mut pa, &show, true, 1000, None, &mut d, &mut rig, &mut wait, 5); }
+        assert!(wait.is_some(), "premise: the press arms the wait");
+
+        leave(&mut d, &mut rig);
+        run(&mut d, &mut rig, 336, if committed { 1200 } else { 336 });
+        // Past the ceiling the wait acts at once, so what it does here is the whole decision.
+        unsafe { menu_play_tick(&mut ps, &mut pa, &mut d, &mut rig, &mut wait, 12_006); }
+        if !committed {
+            assert!(wait.is_some(), "a move in flight holds the wait");
+            run(&mut d, &mut rig, 352, 1200);
+            unsafe { menu_play_tick(&mut ps, &mut pa, &mut d, &mut rig, &mut wait, 12_022); }
+        }
+        assert!(wait.is_none(), "the wait is over either way");
+        let dropped = !d.has_pending_navigation() && !crate::route::play_pending();
+        rig.metadata_mut().run(crate::stores::metadata::MetadataCmd::Clear);
+        crate::registry::reset_for_test();
+        dropped
+    }
+
+    fn open_another(d: &mut crate::ui::dispatch::Dispatcher<super::super::bridge::AppHost>, rig: &mut super::super::bridge::Bridge) {
+        super::super::bridge::open_detail(d, rig, crate::registry::ServerId::from_raw(0), "other", None, None);
+    }
+
+    #[test]
+    fn a_show_play_still_acts_while_the_viewer_stays() {
+        assert!(!show_play_then(|_, _| {}, true));
+    }
+
+    #[test]
+    fn a_show_play_is_dropped_once_another_page_is_open() {
+        assert!(show_play_then(open_another, true));
+    }
+
+    #[test]
+    fn a_show_play_holds_while_the_page_move_is_in_flight() {
+        assert!(show_play_then(open_another, false));
+    }
+
+    #[test]
+    fn a_show_play_is_dropped_once_a_surface_opens_over_the_page() {
+        assert!(show_play_then(|d, _| super::super::bridge::open_settings(d), true));
+    }
+
+    #[test]
+    fn closing_the_menu_the_press_came_from_is_not_leaving() {
+        let id = |n| Some(crate::ui::machine::InstanceId(n));
+        let at = |page, surface| Viewpoint { page, surface };
+        assert!(!at(id(1), id(2)).left_by(&at(id(1), None)));
+        assert!(at(id(1), None).left_by(&at(id(1), id(3))));
     }
 
     /// **A film's poster arms the pre-playback window; a show's does not** (issue #355). The arm is

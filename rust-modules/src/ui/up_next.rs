@@ -40,9 +40,9 @@ use crate::ui::{Env, Painter, Rect, View};
 use std::ffi::CString;
 use std::os::raw::c_int;
 
-/// How long the tile holds before starting the next episode by itself. Long enough to read the
-/// title and reach for the remote, short enough that "always the next episode" stays automatic.
-pub(crate) const COUNTDOWN_MS: u32 = 10_000;
+/// How far the clock may drift from the playhead before it is set again. The player publishes its
+/// position a few times a second, so following every report would move the fill in steps.
+const DRIFT_MS: u32 = 500;
 
 /// The row's two items, in the order they are DRAWN — so `hud_nav.btn` and the arrow keys agree
 /// without a translation table (LEFT lands on 0 because 0 is the left one).
@@ -68,6 +68,10 @@ pub(crate) struct Countdown {
     /// ([`draw`]), so the deadline has to be readable, not merely scheduled. A timer beside it
     /// would be a second representation of one instant and a second thing to keep in step.
     deadline: u32,
+    /// What was left when it armed: the whole of the button's fill.
+    total: u32,
+    /// The last tick's clock, so a pause can push the deadline by the frames it lasted.
+    last: u32,
     /// The user cancelled the auto-advance for THIS segment (they took hold of the row). Latched,
     /// because `tick` runs every frame and would otherwise re-arm the countdown the very next one.
     /// Cleared when the segment ends, so the next episode's credits get their own chance.
@@ -135,13 +139,14 @@ impl Countdown {
 /// set to wait for a decision nothing arms, and the tile stays up as a plain "OK to play" target
 /// (the same shape [`cancel`] leaves behind) until the segment ends.
 ///
-/// `remaining_ms` is the playback's own time left, when the container reports it. The clock only
-/// arms inside the last [`COUNTDOWN_MS`] and never runs past the end of the episode: the card may
-/// appear earlier (the user's window, or a server credits marker that starts minutes before the
-/// end), but Auto must not cut the episode. `None` (no duration published) keeps the old
-/// behaviour of arming on appearance for one countdown.
+/// `left_ms` is the playback's own time left, when the container reports it. The clock only arms
+/// inside the last `lead_ms` and never runs past the end of the episode: a server credits marker may
+/// raise the card minutes before the end, but Auto must not cut the episode. From there it follows
+/// the PLAYHEAD: it holds while `paused`, and a seek or a stall sets it again. `None` (no duration
+/// published) counts `lead_ms` from the card's appearance.
 pub(crate) fn tick(&mut self, slot: crate::ui::player_hud::ControlSlot, now: u32, auto: bool,
-    remaining_ms: Option<i64>) {
+    left_ms: Option<i64>, lead_ms: u32, paused: bool) {
+    let frame = now.wrapping_sub(std::mem::replace(&mut self.last, now));
     if !is_shown(slot) {
         // segment over (or the queue emptied): drop the deadline AND the cancel latch, so the
         // next episode's credits arm normally instead of inheriting this one's refusal
@@ -149,13 +154,27 @@ pub(crate) fn tick(&mut self, slot: crate::ui::player_hud::ControlSlot, now: u32
         self.cancelled = false;
         return;
     }
-    if auto && !self.asking && self.deadline == 0 && !self.cancelled {
-        let wait = match remaining_ms {
-            Some(left) if left > COUNTDOWN_MS as i64 => return,
-            Some(left) => left.max(0) as u32,
-            None => COUNTDOWN_MS,
-        };
-        self.deadline = now.wrapping_add(wait).max(1);
+    let left = match left_ms {
+        Some(left) if left > lead_ms as i64 => {
+            // Not there yet, or the viewer went back: that is no refusal, so it may arm again.
+            self.deadline = 0;
+            return;
+        }
+        Some(left) => Some(left.max(0) as u32),
+        None => None,
+    };
+    if self.armed() {
+        if paused {
+            self.deadline = self.deadline.wrapping_add(frame).max(1);
+        }
+        if let Some(left) = left {
+            if self.clock_ms(now).abs_diff(left) > DRIFT_MS {
+                self.deadline = now.wrapping_add(left).max(1);
+            }
+        }
+    } else if auto && !self.asking && !self.cancelled {
+        self.total = left.unwrap_or(lead_ms);
+        self.deadline = now.wrapping_add(self.total).max(1);
         self.refused = false;
     }
 }
@@ -214,19 +233,28 @@ pub(crate) fn armed(&self) -> bool {
 /// fill then draws one fixed picture and it never runs out. Never in a build without
 /// `devtriggers`.
 fn remaining_ms(&self, now: u32) -> u32 {
-    let d = self.deadline;
-    if d == 0 {
+    if self.deadline == 0 {
         return 0;
     }
     if let Some(held) = crate::ui::motion::held_clock_ms() {
-        return COUNTDOWN_MS.saturating_sub(held).max(1);
+        return self.total.saturating_sub(held).max(1);
     }
-    let left = d.wrapping_sub(now);
+    self.clock_ms(now)
+}
+
+/// The deadline against the clock, whatever the screenshot pipeline holds.
+fn clock_ms(&self, now: u32) -> u32 {
+    let left = self.deadline.wrapping_sub(now);
     if left == 0 || left >= 0x8000_0000 {
         0
     } else {
         left
     }
+}
+
+/// How much of the button is filled, 0 to 1.
+fn spent(&self, now: u32) -> f32 {
+    1.0 - (self.remaining_ms(now) as f32 / self.total.max(1) as f32).clamp(0.0, 1.0)
 }
 
 /// True once the countdown has run out — `app.rs` polls this and starts the next episode.
@@ -358,6 +386,7 @@ pub(crate) fn draw(
     p: Painter,
     focused: bool,
     btn: c_int,
+    pointed: Option<u32>,
     now: u32,
     measure: &dyn crate::ui::machine::Measure,
 ) {
@@ -365,7 +394,8 @@ pub(crate) fn draw(
         return;
     };
     let l = layout(row, measure);
-    let (pop_credits, pop_next) = (row.scale(BTN_CREDITS), row.scale(BTN_NEXT));
+    let pop = |i| crate::ui::player_hud::pointed_scale(row.scale(i), focused && btn == i, pointed, i);
+    let (pop_credits, pop_next) = (pop(BTN_CREDITS), pop(BTN_NEXT));
     // NOT scaled: `CARD_FOCUS_SCALE` is the terminal value of a focus spring the shelves drive, and
     // passing it as a constant drew the still permanently 7% oversized — overhanging the column on
     // both sides. The still is decoration on a focusable row, not a focusable tile itself, so it
@@ -408,7 +438,10 @@ pub(crate) fn draw(
     // starts. Driven straight off the remaining MILLISECONDS and redrawn every frame, so the sweep
     // is continuous; the label carries no seconds, because the pill's width is derived from its
     // label and a ticking numeral would resize the button and slide its centred text every second.
-    let Ok(label) = CString::new(crate::i18n::msg::widgets_next_episode()) else {
+    //
+    // The film's label is drawn in the episode's width, which fits it in every language.
+    let text = if u.film { crate::i18n::msg::widgets_next_film() } else { crate::i18n::msg::widgets_next_episode() };
+    let Ok(label) = CString::new(text) else {
         return;
     };
     let mut b = Button::new(label.as_ptr(), theme::size::BODY, l.next)
@@ -424,7 +457,7 @@ pub(crate) fn draw(
         if !crate::ui::motion::phase_clocks_held() {
             crate::ui::idle::invalidate();
         }
-        b = b.progress(1.0 - (up.remaining_ms(now) as f32 / COUNTDOWN_MS as f32).clamp(0.0, 1.0));
+        b = b.progress(up.spent(now));
     }
     b.draw(&e, p);
 }
@@ -432,6 +465,17 @@ pub(crate) fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const LEAD: u32 = 10_000;
+
+    fn credits() -> crate::ui::player_hud::ControlSlot {
+        crate::ui::player_hud::ControlSlot::UpNext(crate::metadata::Marker {
+            kind: crate::metadata::MarkerKind::Credits,
+            start_ms: 0,
+            end_ms: 60_000,
+            final_seg: true,
+        })
+    }
 
     /// The one cancel rule, exhaustively. It is a STEADY STATE, so it has to answer for every
     /// (row focused × which button) pair rather than for a transition: the countdown survives only
@@ -467,11 +511,11 @@ mod tests {
         });
         let mut c = Countdown::default();
         for now in [16u32, 1_000, 60_000] {
-            c.tick(credits, now, false, None);
+            c.tick(credits, now, false, None, LEAD, false);
             assert!(!c.armed(), "waiting for a decision means no clock at {now} ms");
-            assert!(!c.expired(now + COUNTDOWN_MS + 1), "and it never expires");
+            assert!(!c.expired(now + LEAD + 1), "and it never expires");
         }
-        c.tick(credits, 70_000, true, None);
+        c.tick(credits, 70_000, true, None, LEAD, false);
         assert!(c.armed(), "the automatic policy is what arms it");
         assert!(c.expired(80_000));
     }
@@ -491,15 +535,15 @@ mod tests {
         assert!(up.continues_at_end(true), "a file too short for the card still goes on");
         assert!(!up.continues_at_end(false), "ask and off never start an episode by themselves");
 
-        up.tick(credits, 1_000, true, Some(5_000));
+        up.tick(credits, 1_000, true, Some(5_000), LEAD, false);
         assert!(up.armed() && up.continues_at_end(true));
         up.cancel();
         assert!(!up.continues_at_end(true));
         // the credits marker ends before the file does
-        up.tick(ControlSlot::Discs { next: true }, 2_000, true, Some(4_000));
+        up.tick(ControlSlot::Discs { next: true, chapters: true }, 2_000, true, Some(4_000), LEAD, false);
         assert!(!up.continues_at_end(true), "Cancel holds to the end of the file");
         // seeking back and letting a second countdown run is a new answer
-        up.tick(credits, 3_000, true, Some(5_000));
+        up.tick(credits, 3_000, true, Some(5_000), LEAD, false);
         assert!(up.armed() && up.continues_at_end(true));
 
         up.cancel();
@@ -542,10 +586,10 @@ mod tests {
             final_seg: true,
         });
         let mut up = Countdown { asking: true, ..Default::default() };
-        up.tick(credits, 1_000, true, Some(5_000));
+        up.tick(credits, 1_000, true, Some(5_000), LEAD, false);
         assert!(!up.armed() && !up.continues_at_end(true));
         up.asking = false;
-        up.tick(credits, 2_000, true, Some(4_000));
+        up.tick(credits, 2_000, true, Some(4_000), LEAD, false);
         assert!(up.armed() && up.continues_at_end(true));
     }
 
@@ -575,34 +619,57 @@ mod tests {
         assert!(countdown_may_run(true, true, PRIMARY_BTN));
     }
 
-    /// **Auto never cuts the episode** (owner, 2026-12-14): the card may appear at the user's
-    /// window (or a server credits marker that starts minutes before the end), but the countdown
-    /// only arms inside its last [`COUNTDOWN_MS`] and expires at the episode's end, not before.
-    /// With the old appearance-armed clock and a 30 s window the successor started 20 s early.
+    /// **Auto never cuts the episode** (owner, 2026-12-14): the card may appear minutes before the
+    /// end on a server credits marker, but the countdown only arms inside its last stretch and
+    /// expires at the episode's end, not before.
     #[test]
     fn the_auto_countdown_never_expires_before_the_episode_ends() {
-        let credits = crate::ui::player_hud::ControlSlot::UpNext(crate::metadata::Marker {
-            kind: crate::metadata::MarkerKind::Credits,
-            start_ms: 0,
-            end_ms: 60_000,
-            final_seg: true,
-        });
         let mut c = Countdown::default();
-        // The card is up with a full window left: the clock waits.
-        c.tick(credits, 1_000, true, Some(30_000));
+        c.tick(credits(), 1_000, true, Some(30_000), LEAD, false);
         assert!(!c.armed(), "the clock does not run while more than the countdown remains");
-        // The last ten seconds arm it, and it expires at the end, not before.
-        c.tick(credits, 50_000, true, Some(COUNTDOWN_MS as i64));
+        c.tick(credits(), 21_000, true, Some(LEAD as i64), LEAD, false);
         assert!(c.armed());
-        assert!(!c.expired(50_000 + COUNTDOWN_MS - 1), "one ms before the end it is still running");
-        assert!(c.expired(50_000 + COUNTDOWN_MS), "expires at the episode's end");
-        assert!(!c.expired(50_000), "and never a frame earlier than it was armed");
-        // Appearing inside the last ten seconds uses the time actually left, not a full countdown.
+        assert!(!c.expired(21_000 + LEAD - 1), "one ms before the end it is still running");
+        assert!(c.expired(21_000 + LEAD), "expires at the episode's end");
+        // Appearing late uses the time actually left, and the fill still starts empty.
         let mut late = Countdown::default();
-        late.tick(credits, 5_000, true, Some(3_000));
-        assert!(late.armed());
-        assert!(!late.expired(7_999));
-        assert!(late.expired(8_000));
+        late.tick(credits(), 5_000, true, Some(3_000), LEAD, false);
+        assert!(late.armed() && late.spent(5_000) == 0.0);
+        assert!(!late.expired(7_999) && late.expired(8_000));
+    }
+
+    /// Issue #784: with a countdown as long as 40 s a pause is likely, and a wall clock would start
+    /// the next episode behind it.
+    #[test]
+    fn a_pause_holds_the_countdown_and_its_fill() {
+        for left in [Some(6_000), None] {
+            let mut c = Countdown::default();
+            c.tick(credits(), 1_000, true, left.map(|l| l + 4_000), LEAD, false);
+            c.tick(credits(), 5_000, true, left, LEAD, false);
+            let fill = c.spent(5_000);
+            assert!((fill - 0.4).abs() < 0.01, "{fill}");
+            for now in (5_016..65_000).step_by(16) {
+                c.tick(credits(), now, true, left, LEAD, true);
+                assert!(!c.expired(now), "{left:?}: it ran out while paused");
+                assert!((c.spent(now) - fill).abs() < 0.01);
+            }
+        }
+    }
+
+    /// The fill follows the playhead: a position reported in steps does not make it jump, a stall
+    /// holds it, and going back before the stretch puts the clock away without refusing it.
+    #[test]
+    fn the_countdown_follows_the_playhead() {
+        let mut c = Countdown::default();
+        c.tick(credits(), 1_000, true, Some(10_000), LEAD, false);
+        c.tick(credits(), 1_190, true, Some(10_000), LEAD, false);
+        assert!((c.spent(1_190) - 0.019).abs() < 0.001, "a stale report does not move it back");
+        c.tick(credits(), 9_000, true, Some(8_000), LEAD, false);
+        assert!(c.expired(17_000) && !c.expired(16_999), "a stall sets it again");
+        c.tick(credits(), 9_100, true, Some(25_000), LEAD, false);
+        assert!(!c.armed() && c.continues_at_end(true));
+        c.tick(credits(), 24_100, true, Some(10_000), LEAD, false);
+        assert!(c.armed());
     }
 
     /// Geometry, from the design's own column: the two pills share a baseline and the control row's

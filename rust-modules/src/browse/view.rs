@@ -256,6 +256,12 @@ impl<'a> ListingView<'a> {
     pub(crate) fn item(self, index: usize) -> Option<&'a crate::catalog::CatalogMovie> {
         self.0.data.as_ref()?.items.get(index)
     }
+    /// The card for `(sid, rk)` among the loaded pages and the suggestions.
+    pub(crate) fn find(self, sid: ServerId, rk: &str) -> Option<&'a crate::catalog::CatalogMovie> {
+        let data = self.0.data.as_ref()?;
+        let loaded = data.items.pages.iter().flatten().flat_map(|page| page.iter().flatten());
+        crate::catalog::find_card(loaded.chain(data.suggestions.iter()), sid, rk)
+    }
     pub(crate) fn sorts(self) -> &'a [SortEntry] {
         self.0.data.as_ref().map_or(&[], |s| s.sorts.as_slice())
     }
@@ -885,7 +891,7 @@ mod tests {
             retained,
             &state.cur_state().unwrap().items.pages
         ));
-        state.set_watched_local(before.sid, &before.rk, false);
+        state.edit_local(before.sid, &before.rk, crate::catalog::LocalEdit::Watched(false));
         assert!(state.listing_snapshot().view().item(0).unwrap().unwatched);
         assert_eq!(first.view().item(0).unwrap().unwatched, before.unwatched);
         state.requery();

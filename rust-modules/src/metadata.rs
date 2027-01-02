@@ -28,6 +28,12 @@ impl<'a> MetadataView<'a> {
     pub(crate) fn current(&self) -> Option<&'a Detail> {
         self.state.current.as_ref()
     }
+    /// The card for `(sid, rk)` on the loaded page's own shelves.
+    pub(crate) fn card(&self, sid: crate::registry::ServerId, rk: &str) -> Option<&'a crate::catalog::CatalogMovie> {
+        let d = self.current()?;
+        let members = d.collection.iter().flat_map(|c| &c.members);
+        crate::catalog::find_card(d.related.iter().chain(members), sid, rk)
+    }
     pub(crate) fn now_playing(&self) -> Option<&'a NowPlaying> {
         self.state.now.as_ref()
     }
@@ -74,7 +80,7 @@ impl<'a> MetadataView<'a> {
         }
         let dur_ms = crate::player::duration_ns() / 1_000_000;
         let pos_ms = crate::player::playpos_ns() / 1_000_000;
-        tail_marker_with(pos_ms, dur_ms, crate::route::up_next_window_ms())
+        tail_marker_with(pos_ms, dur_ms, crate::route::up_next_window_ms(dur_ms))
     }
     pub(crate) fn alt_copies(&self, sid: crate::registry::ServerId, rk: &str) -> &'a [AltCopy] {
         alt_copies(self.state, sid, rk)
@@ -412,53 +418,6 @@ pub(crate) fn language_name(raw: &str) -> String {
         _ => return raw.trim().to_string(),
     };
     name.to_string()
-}
-
-/// **The country/region a BCP-47 language tag names**, or `None` when it names none. "es-419" is
-/// Latin America, "en-GB" the United Kingdom, "pt-BR" Brazil. The region is what a viewer choosing
-/// between two tracks in their own language is actually choosing between.
-pub(crate) fn region_name(tag: &str) -> Option<String> {
-    let region = tag.split(['-', '_']).nth(1)?.trim();
-    if region.is_empty() || region.len() > 3 {
-        return None;
-    }
-    let named = match region.to_ascii_uppercase().as_str() {
-        "419" => "Latinoamérica",
-        "US" => "Estados Unidos",
-        "GB" | "UK" => "Reino Unido",
-        "ES" => "España",
-        "MX" => "México",
-        "AR" => "Argentina",
-        "CO" => "Colombia",
-        "CL" => "Chile",
-        "PE" => "Perú",
-        "BR" => "Brasil",
-        "PT" => "Portugal",
-        "FR" => "Francia",
-        "DE" => "Alemania",
-        "IT" => "Italia",
-        "CA" => "Canadá",
-        "AU" => "Australia",
-        "JP" => "Japón",
-        "CN" => "China",
-        "KR" => "Corea",
-        other => return Some(other.to_string()),
-    };
-    Some(named.to_string())
-}
-
-#[cfg(test)]
-mod region_tests {
-    use super::region_name;
-
-    #[test]
-    fn a_bcp47_tag_names_its_region() {
-        assert_eq!(region_name("es-419").as_deref(), Some("Latinoamérica"));
-        assert_eq!(region_name("es-ES").as_deref(), Some("España"));
-        assert_eq!(region_name("en-GB").as_deref(), Some("Reino Unido"));
-        assert_eq!(region_name("es"), None, "no region, no word");
-        assert_eq!(region_name(""), None);
-    }
 }
 
 /// One credit on the Cast & Crew shelf. Server ships crew (`Director[]`/`Writer[]`) in the SAME shape
@@ -915,7 +874,10 @@ pub(crate) struct Stream {
     pub(crate) sdh: bool,
     pub(crate) ad: bool,
     pub(crate) forced: bool,
-    pub(crate) default: bool, // the file's default track (drives the "Original:" audio label)
+    pub(crate) default: bool, // the file's default track
+    /// The language the title was made in, by the server's own flag (drives the "Original:" label).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) original: bool,
     /// external/sidecar stream (downloaded .srt etc. — NOT inside the container). The DEMUXER
     /// cannot reach it; on direct play a TEXT sidecar is fetched and drawn by `player::sidecar`
     /// instead ([`Stream::sidecar_renderable`]), and a transcode burns it.
@@ -1285,9 +1247,7 @@ fn mark_skipped(state: &mut MetadataState, m: Marker) {
 /// when the item is long enough that its tail is clearly an ending (> 3x the window, so a short
 /// clip does not spend a third of its runtime offering the next one).
 /// The pure half of [`MetadataView::synthesized_tail_marker`] — the window geometry alone, host-testable.
-/// `window_ms` is the user's `Up Next` timing (`route::up_next_window_ms`), whose default is
-/// [`crate::server::session::UP_NEXT_WINDOW_DEFAULT_S`]. There is no second constant here on purpose:
-/// a default spelled in two places drifts. The guard scales with it, so a short episode
+/// `window_ms` is the user's `Up Next` timing (`route::up_next_window_ms`). The guard scales with it, so a short episode
 /// never spends a third of its running time offering a card, and a window of zero (the card at the
 /// very end) would leave nothing to show, hence `None`.
 pub(crate) fn tail_marker_with(pos_ms: i64, dur_ms: i64, window_ms: i64) -> Option<Marker> {
@@ -1702,9 +1662,30 @@ pub(crate) struct Detail {
     /// Rating key of the picker winner inside [`Self::extras`]. Empty when there is none.
     #[serde(default)]
     pub(crate) trailer_rk: String,
+    /// The YouTube video of a trailer the server only links to. Empty when there is none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) youtube_trailer: String,
+}
+
+impl Episode {
+    /// See [`crate::catalog::CatalogMovie::is_spoiler`].
+    pub(crate) fn is_spoiler(&self) -> bool {
+        !self.watched && self.resume_ms == 0 && crate::route::hide_spoilers()
+    }
+
+    /// The synopsis a listing may show. The episode's own page shows the whole of it: opening the
+    /// page is asking for it.
+    pub(crate) fn blurb(&self) -> &str {
+        if self.is_spoiler() { "" } else { &self.summary }
+    }
 }
 
 impl Detail {
+    /// An episode's own page, for an episode [`Episode::is_spoiler`] would hide.
+    pub(crate) fn is_spoiler(&self) -> bool {
+        self.kind == "episode" && !self.watched && self.resume_ms == 0 && crate::route::hide_spoilers()
+    }
+
     /// **Does this item have a FILE of its own?** — the rule behind the *Track information* sheet
     /// (`screens::tracks_panel`) and the Languages column's press gate on the detail page.
     ///
@@ -1740,6 +1721,13 @@ impl Detail {
             }
         }
         self.extras.iter().find(|e| e.playable() && e.is_trailer())
+    }
+
+    /// The YouTube video the Trailer disc opens: only with no trailer on the server, which plays
+    /// without leaving the app, and on a television that has the YouTube app.
+    pub(crate) fn youtube(&self) -> Option<&str> {
+        (!self.youtube_trailer.is_empty() && self.trailer().is_none() && crate::webos::has_youtube())
+            .then_some(self.youtube_trailer.as_str())
     }
 
     /// **WHOSE copy this is** — the credit for the server this item came from, or empty when there
@@ -1849,12 +1837,18 @@ pub(crate) fn install_for_test(state: &mut MetadataState, d: Option<Detail>) {
 /// episode keeping its old `viewOffset` would still draw its resume bar and no check.
 ///
 /// The landed refresh is the truth and silently corrects any of this; see [`crate::viewstate`].
-/// The heart toggle's optimistic half: only the loaded item's flag — the heart is not drawn on
-/// cards, so there is no shelf fan-out to walk.
+/// The heart toggle's optimistic half: the loaded item's flag, and the one its shelves' cards carry
+/// to the page they open.
 fn set_favorite_local(state: &mut MetadataState, sid: crate::registry::ServerId, rk: &str, on: bool) -> bool {
     let Some(d) = state.current.as_mut() else {
         return false;
     };
+    let members = d.collection.iter_mut().flat_map(|c| c.members.iter_mut());
+    for m in d.related.iter_mut().chain(members) {
+        if crate::registry::same_item((m.sid, &m.rk), (sid, rk)) {
+            m.favorite = on;
+        }
+    }
     if d.sid == sid && d.rk == rk && d.is_favorite != on {
         d.is_favorite = on;
         return true;
@@ -2857,7 +2851,7 @@ fn supersede_detail(adapter: &MetadataAdapter) -> u32 {
 /// keyed by the item it fetched. An older fetch landing late is refused by [`pump_detail`]'s
 /// generation check, so ordering in the queue is never what protects a newer result. Called from
 /// the worker (and from the tests, which is the point of it being a named function).
-fn land_detail(adapter: &MetadataAdapter, sid: crate::registry::ServerId, rk: &str, gen: u32, d: Option<Detail>) {
+pub(crate) fn land_detail(adapter: &MetadataAdapter, sid: crate::registry::ServerId, rk: &str, gen: u32, d: Option<Detail>) {
     let addr = detail_addr(gen);
     // Full has already queued one Dropped terminal. Unknown/duplicate results queue nothing;
     // cancelled worker completions acknowledge only their own retained reservation.
@@ -2890,6 +2884,12 @@ fn begin_detail_request(adapter: &MetadataAdapter, sid: crate::registry::ServerI
     (gen, addr, admission)
 }
 
+/// The client identity a recorded request names: Jellyfin's single client is instance 0; any other
+/// source has no registry slot behind it any more, which the recorder spells null.
+fn recorded_client(sid: crate::registry::ServerId) -> serde_json::Value {
+    if sid == crate::jellyfin::SERVER_ID { serde_json::json!(0) } else { serde_json::Value::Null }
+}
+
 /// MAIN THREAD, NON-BLOCKING. Supersedes any in-flight load and spawns the fetch; the result
 /// lands via [`pump_detail`]. The caller mounts the detail page this same frame.
 ///
@@ -2900,20 +2900,9 @@ fn request_detail(adapter: &std::sync::Arc<MetadataAdapter>, sid: crate::registr
     request_detail_with_spawn(adapter, sid, rk, |gen| {
         let rk = rk.to_string();
         let adapter = std::sync::Arc::clone(adapter);
-        // The recorded client identity mirrors the discovery/hubs vocabulary: the Jellyfin
-        // source's single client is instance 0 (it has no registry slot behind it), and every
-        // other source carries its registry instance as before. `null` would record a
-        // resource the replay validator can never match.
-        // The recorded client identity: Jellyfin's single client is instance 0; any other
-        // source has no registry slot behind it any more, which the recorder spells null.
-        let client = if sid == crate::jellyfin::SERVER_ID {
-            serde_json::json!(0)
-        } else {
-            serde_json::Value::Null
-        };
         crate::app::bootstrap::stores::admit(serde_json::json!({"store":"metadata",
             "sid":sid.raw(),"rk":rk,"gen":gen,
-            "client":client}), || {
+            "client":recorded_client(sid)}), || {
             // See `MetadataAdapter::run_held_detail_fetches_for_test`: a test runs the fetch
             // when it chooses, never on a thread racing its assertions.
             #[cfg(test)]
@@ -3577,12 +3566,15 @@ pub(crate) fn detail_loading(adapter: &MetadataAdapter) -> bool {
 // the detail page once a frame) applies the landed list on the main thread. The blocking
 // `/children` GET used to run on the main loop, freezing the UI for every rapid season hop.
 // Generations guard against out-of-order landings; results for a different item are discarded.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SeasonResult {
     gen: u32,
     /// the SERVER the show is on — the other half of `rk`. Without it, hopping from server A's show
     /// page to server B's page with the same rk while a `/children` fetch is in flight installs A's
     /// episode list onto B's page: the generation guard cannot see it (the hop bumped nothing that
     /// distinguishes them) and the rk test passes.
+    #[serde(with = "record::server_id")]
     sid: crate::registry::ServerId,
     rk: String,                // the show the fetch was for
     idx: usize,                // the season it was for
@@ -3635,6 +3627,30 @@ fn supersede_season(adapter: &MetadataAdapter) -> u32 {
 /// Switch the loaded show to season `idx` (the season tabs): `cur_season` flips immediately, the
 /// episodes arrive via [`pump_season`]. Main-thread only (touches `state.current`).
 fn load_season(state: &mut MetadataState, adapter: &std::sync::Arc<MetadataAdapter>, idx: usize) {
+    let adapter_worker = std::sync::Arc::clone(adapter);
+    load_season_with_spawn(state, adapter, idx, |SeasonJob { gen, sid, rk, season_rk, prev }| {
+        crate::task::spawn_small("season", move || {
+            // the mailbox is filled OUTSIDE the guard so a panicking fetch still lands — as a
+            // FAILURE (None), not as an empty season: a panic is not "this season has no episodes",
+            // and otherwise season_loading() would report an in-flight fetch forever
+            let eps = catch_unwind(|| fetch_episodes(sid, &rk, &season_rk)).unwrap_or(None);
+            land_season(&adapter_worker, gen, sid, rk, idx, prev, eps);
+        })
+    });
+}
+
+/// What a season worker is sent off with.
+struct SeasonJob {
+    gen: u32,
+    sid: crate::registry::ServerId,
+    rk: String,
+    season_rk: String,
+    prev: usize,
+}
+
+/// [`load_season`] up to the worker; tests inject a spawn outcome without starting one.
+fn load_season_with_spawn(state: &mut MetadataState, adapter: &MetadataAdapter, idx: usize,
+    spawn: impl FnOnce(SeasonJob) -> bool) {
     use std::sync::atomic::Ordering;
     // `prev` rides along so a FAILED fetch can put the tab back on the season whose episodes are
     // still listed (see `pump_season`) — the optimistic flip below is what has to be undone.
@@ -3653,14 +3669,10 @@ fn load_season(state: &mut MetadataState, adapter: &std::sync::Arc<MetadataAdapt
         d.cur_season = idx;
     }
     let gen = adapter.season_gen.fetch_add(1, Ordering::SeqCst) + 1;
-    let adapter_worker = std::sync::Arc::clone(adapter);
-    let spawned = crate::task::spawn_small("season", move || {
-        // the mailbox is filled OUTSIDE the guard so a panicking fetch still lands — as a
-        // FAILURE (None), not as an empty season: a panic is not "this season has no episodes",
-        // and otherwise season_loading() would report an in-flight fetch forever
-        let eps = catch_unwind(|| fetch_episodes(sid, &rk, &season_rk)).unwrap_or(None);
-        land_season(&adapter_worker, gen, sid, rk, idx, prev, eps);
-    });
+    let request = serde_json::json!({"store":"season","sid":sid.raw(),"rk":rk,"season":season_rk,
+        "idx":idx,"prev":prev,"gen":gen,"client":recorded_client(sid)});
+    let spawned = crate::app::bootstrap::stores::admit(request,
+        || spawn(SeasonJob { gen, sid, rk, season_rk, prev }));
     if !spawned {
         // no worker means nothing will ever land: catch DONE up or the episode row keeps its
         // loading dim + spinner for the rest of the session. `cur_season` already moved, so the
@@ -3706,13 +3718,17 @@ pub(crate) fn season_loading(adapter: &MetadataAdapter) -> bool {
 pub(crate) fn pump_season_with_gate(state: &mut MetadataState, adapter: &MetadataAdapter,
     gate: &crate::ui::landgate::Gate) -> bool {
     use std::sync::atomic::Ordering;
-    // the landing GATE (§3.3 step 3): a replay takes this on its recorded frame
-    let res = crate::stores::take_landing(gate, crate::stores::StoreId::Metadata, || {
-        adapter.season_result
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-    });
+    use crate::app::bootstrap::stores as tape;
+    let take = || adapter.season_result.lock().unwrap_or_else(|e| e.into_inner()).take();
+    // A controlled run answers from its tape; otherwise the landing GATE (§3.3 step 3) has a
+    // replay take this on its recorded frame.
+    let res = if tape::active() {
+        let reply = tape::poll("season", 0, take);
+        if reply.is_some() { gate.landed(crate::stores::StoreId::Metadata.ord()); }
+        reply
+    } else {
+        crate::stores::take_landing(gate, crate::stores::StoreId::Metadata, take)
+    };
     let Some(r) = res else { return false };
     if r.gen != adapter.season_gen.load(Ordering::SeqCst) {
         return false; // superseded — the newer fetch will land after this
@@ -3800,13 +3816,15 @@ mod marker_tests {
     }
 
     /// The no-detection tail: a server without credits detection ships no markers, so the last
-    /// window of an episode (30s by default) stands in as the credits segment (final, ending at
+    /// window of an episode stands in as the credits segment (final, ending at
     /// the duration) — the geometry Up Next arms from. Short items never grow one: a 60s clip
     /// offering "next" for half its runtime is worse than no offer. The window is the user's, so
     /// the geometry is asserted against the configured value rather than a constant.
     #[test]
     fn the_tail_window_stands_in_for_undetected_credits() {
-        let w = crate::server::session::UP_NEXT_WINDOW_DEFAULT_S * 1_000;
+        let secs = |min: i64| crate::route::auto_up_next_window_ms(min * 60_000) / 1_000;
+        assert_eq!([7, 12, 22, 40, 50, 90].map(secs), [10, 10, 17, 32, 40, 40]);
+        let w = 10_000;
         let tail = |pos_ms, dur_ms| tail_marker_with(pos_ms, dur_ms, w);
         let dur = 22 * 60 * 1000; // a 22-minute episode
         assert!(tail(0, dur).is_none(), "the open");

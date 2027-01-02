@@ -140,7 +140,10 @@ pub(crate) fn playback_info_body(
     serde_json::json!({
         "DeviceProfile": device_profile(ceiling),
         "StartTimeTicks": start_ticks,
-        "EnableDirectPlay": true,
+        // Asked only once the app has ruled direct play out, so that answer is a dead end: it
+        // carries no `TranscodingUrl`, and the server gives it for any file whose codecs the
+        // profile names, whatever made this television refuse it (#702).
+        "EnableDirectPlay": false,
         "EnableDirectStream": true,
         "EnableTranscoding": true,
         "AllowVideoStreamCopy": true,
@@ -161,8 +164,12 @@ pub(crate) fn playback_info_body_for(
     media_source_id: &str,
     audio_index: Option<i32>,
     subtitle_index: Option<i32>,
+    no_video_copy: bool,
 ) -> serde_json::Value {
     let mut body = playback_info_body(ceiling, start_ticks);
+    if no_video_copy {
+        body["AllowVideoStreamCopy"] = false.into();
+    }
     let obj = body.as_object_mut().expect("json! built an object");
     if !media_source_id.is_empty() {
         obj.insert("MediaSourceId".into(), media_source_id.into());
@@ -239,7 +246,7 @@ mod tests {
     #[test]
     fn the_track_selecting_body_names_the_source_and_the_streams() {
         let plain = playback_info_body(None, 0);
-        let chosen = playback_info_body_for(None, 12_000_000, "ms-1", Some(2), Some(5));
+        let chosen = playback_info_body_for(None, 12_000_000, "ms-1", Some(2), Some(5), false);
         assert_eq!(chosen["MediaSourceId"], "ms-1");
         assert_eq!(chosen["AudioStreamIndex"], 2);
         assert_eq!(chosen["SubtitleStreamIndex"], 5);
@@ -253,8 +260,14 @@ mod tests {
         ] {
             assert_eq!(chosen[key], plain[key], "{key} moved");
         }
+        // Never "play it yourself": that answer has no URL (#702).
+        assert_eq!(plain["EnableDirectPlay"], false);
+        assert_eq!(chosen["AllowVideoStreamCopy"], true);
+        // A picture the television refused must not come back copied into another container.
+        let refused = playback_info_body_for(None, 0, "ms-1", None, None, true);
+        assert_eq!(refused["AllowVideoStreamCopy"], false);
         // No source id → none of the three keys at all (the resolve path's shape).
-        let bare = playback_info_body_for(None, 0, "", None, None);
+        let bare = playback_info_body_for(None, 0, "", None, None, false);
         assert!(bare.get("MediaSourceId").is_none());
         assert!(bare.get("AudioStreamIndex").is_none());
         assert!(bare.get("SubtitleStreamIndex").is_none());

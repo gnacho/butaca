@@ -55,6 +55,8 @@ struct RetryContext {
     /// rescue ([`retry_current_play`]) of a playback that was enhanced: an enhanced `start.mkv`
     /// that failed to open is the one failure a plain retry would repeat verbatim.
     suppress_enhancement: bool,
+    /// The television refused the file: resolve it as a re-encode ([`ResolveEnv::reencode`]).
+    reencode: bool,
 }
 
 fn retry_start_tracks(retry: &RetryContext) -> StartTracks {
@@ -338,6 +340,8 @@ pub(crate) struct PlaybackSession {
     /// that failed). Installed by [`apply_plan`]; [`request_play`] retires it the moment a new item
     /// resolves. Read through [`up_next`], which lends a `&'static`.
     up_next: Option<UpNext>,
+    /// The viewer's sleep timer. It outlives the item: only leaving the player turns it off.
+    pub(crate) sleep: super::SleepTimer,
     /// **This frame's millisecond stamp, mirrored from [`crate::player::machine::Player::now_ms`]**
     /// (spec §4.1), whose `set_now` is its ONLY writer — the loop calls it once per iteration from
     /// the same `fr.now` every other phase of the frame reads.
@@ -426,6 +430,7 @@ impl PlaybackSession {
         title: [0; 128],
         ctxline: [0; 96],
         up_next: None,
+        sleep: super::SleepTimer::OFF,
         now_ms: 0,
         preview: false,
         resolved_as_preview: false,
@@ -492,6 +497,7 @@ impl PlaybackSession {
             title,
             ctxline,
             up_next,
+            sleep,
             now_ms,
             preview: _,
             resolved_as_preview,
@@ -539,6 +545,7 @@ impl PlaybackSession {
             title: *title,
             ctxline: *ctxline,
             up_next: up_next.clone(),
+            sleep: *sleep,
             now_ms: *now_ms,
             // A screen copy is not the live preview. The loop reads the real session.
             preview: false,
@@ -3562,7 +3569,6 @@ fn retire_hls_encoder_keep_source(_ps: &PlaybackSession, _encoder: String) {
 }
 pub(crate) fn progressive_original_hold_eligible(ps: &PlaybackSession) -> bool {
     crate::player::progressive_rebuffer::route_eligible(
-        quality(),
         is_transcoding(ps),
         preview_request(ps),
         ps.cur_auto_original_watched,
@@ -4367,6 +4373,7 @@ fn jellyfin_transcode_seek(
         &msid,
         chosen_audio_index(ps),
         None, // the client draws every subtitle itself (`player::sidecar`), so none is named
+        ps.cur_contract.no_video_copy,
     );
     let Ok(info) = c.playback_info(rk, &msid, &body) else {
         reject_preparation();
@@ -4628,6 +4635,9 @@ pub(crate) fn set_lip_sync_offset_ms(offset_ms: i64) -> bool {
 static SUBTITLE_SCALE_STEP: AtomicU8 = AtomicU8::new(0);
 static SUBTITLE_POSITION_STEP: AtomicU8 = AtomicU8::new(0);
 static SUBTITLE_BACKGROUND_STEP: AtomicU8 = AtomicU8::new(0);
+/// How far subtitles are dimmed while the picture is HDR, as a rung of `theme::SUBTITLE_INKS`.
+static SUBTITLE_HDR_DIM_STEP: AtomicU8 = AtomicU8::new(0);
+pub(crate) const SUBTITLE_HDR_DIM_STEPS: u8 = crate::ui::theme::SUBTITLE_INKS.len() as u8;
 
 /// What each picker offers, as the count of steps.
 pub(crate) const SUBTITLE_SCALE_STEPS: u8 = 5;
@@ -4655,6 +4665,10 @@ pub(crate) fn subtitle_background_step() -> u8 {
     SUBTITLE_BACKGROUND_STEP.load(Ordering::Relaxed)
 }
 
+pub(crate) fn subtitle_hdr_dim_step() -> u8 {
+    SUBTITLE_HDR_DIM_STEP.load(Ordering::Relaxed)
+}
+
 pub(crate) fn clamp_subtitle_scale_step(step: u8) -> u8 {
     step.min(SUBTITLE_SCALE_STEPS - 1)
 }
@@ -4665,6 +4679,10 @@ pub(crate) fn clamp_subtitle_position_step(step: u8) -> u8 {
 
 pub(crate) fn clamp_subtitle_background_step(step: u8) -> u8 {
     step.min(SUBTITLE_BACKGROUND_STEPS - 1)
+}
+
+pub(crate) fn clamp_subtitle_hdr_dim_step(step: u8) -> u8 {
+    step.min(SUBTITLE_HDR_DIM_STEPS - 1)
 }
 
 /// Restore a persisted step without writing it back, with the same `#[cfg(test)]` guard as
@@ -4685,6 +4703,12 @@ pub(crate) fn restore_subtitle_background_step(step: u8) {
     #[cfg(test)]
     crate::testlock::assert_held("the subtitle background (restore_subtitle_background_step)");
     SUBTITLE_BACKGROUND_STEP.store(clamp_subtitle_background_step(step), Ordering::Relaxed);
+}
+
+pub(crate) fn restore_subtitle_hdr_dim_step(step: u8) {
+    #[cfg(test)]
+    crate::testlock::assert_held("the HDR subtitle dimming (restore_subtitle_hdr_dim_step)");
+    SUBTITLE_HDR_DIM_STEP.store(clamp_subtitle_hdr_dim_step(step), Ordering::Relaxed);
 }
 
 /// Blocking persistence seams; Settings dispatches them on the storage worker, exactly as
@@ -4716,6 +4740,15 @@ pub(crate) fn set_subtitle_background_step(step: u8) -> bool {
     saved
 }
 
+pub(crate) fn set_subtitle_hdr_dim_step(step: u8) -> bool {
+    let step = clamp_subtitle_hdr_dim_step(step);
+    let saved = crate::server::session::update_with_outcome(|s| Some(s.with_subtitle_hdr_dim(step)))
+        .is_some_and(|write| matches!(write.classify(),
+            crate::server::session::async_persistence::CompletionOutcome::Durable(_)));
+    if saved { restore_subtitle_hdr_dim_step(step); crate::ui::idle::invalidate(); }
+    saved
+}
+
 /// The `ass_set_style_overrides` list the player hands libass for a text track it composed, as
 /// `Key=Value` lines. EMPTY when every step sits at its factory value: an untouched preference
 /// must draw exactly what shipped, and an empty list is how libass is told there is nothing to
@@ -4729,9 +4762,11 @@ pub(crate) fn subtitle_style_overrides() -> String {
     }
     let font_size = SUBTITLE_FONT_SIZES[usize::from(scale)];
     let margin_v = [0u32, 20, 45, 70, 90][usize::from(position)];
+    // BorderStyle 4 is the box libass fills with BackColour. Style 3 fills it with the OUTLINE
+    // colour, so both steps drew the same opaque box. An ASS alpha counts transparency: 00 is solid.
     let (border_style, back_colour) = match background {
-        1 => (3, "&H80000000"),
-        2 => (3, "&HC0000000"),
+        1 => (4, "&H80000000"),
+        2 => (4, "&H00000000"),
         _ => (1, "&H00000000"),
     };
     format!("FontSize={font_size}\nMarginV={margin_v}\nBorderStyle={border_style}\nBackColour={back_colour}")
@@ -4749,6 +4784,10 @@ static SHOW_CLOCK: AtomicU8 = AtomicU8::new(1);
 /// library has always worn. A process copy beside the other preferences the bar reads while
 /// building its strip.
 static COLLECTIONS: AtomicU8 = AtomicU8::new(1);
+/// Offer the next film of a collection at the credits (#787).
+static NEXT_FILM: AtomicBool = AtomicBool::new(false);
+/// Hide the picture and the plot of episodes the viewer has not started (#786).
+static HIDE_SPOILERS: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn text_scale() -> u8 {
     TEXT_SCALE.load(Ordering::Relaxed)
@@ -4829,6 +4868,42 @@ pub(crate) fn set_show_clock(on: bool) -> bool {
     saved
 }
 
+pub(crate) fn hide_spoilers() -> bool {
+    HIDE_SPOILERS.load(Ordering::Relaxed)
+}
+
+pub(crate) fn restore_hide_spoilers(on: bool) {
+    #[cfg(test)]
+    crate::testlock::assert_held("the hide_spoilers preference (restore_hide_spoilers)");
+    HIDE_SPOILERS.store(on, Ordering::Relaxed);
+}
+
+pub(crate) fn set_hide_spoilers(on: bool) -> bool {
+    let saved = crate::server::session::update_with_outcome(|s| Some(s.with_hide_spoilers(on)))
+        .is_some_and(|write| matches!(write.classify(),
+            crate::server::session::async_persistence::CompletionOutcome::Durable(_)));
+    if saved { restore_hide_spoilers(on); }
+    saved
+}
+
+pub(crate) fn next_film() -> bool {
+    NEXT_FILM.load(Ordering::Relaxed)
+}
+
+pub(crate) fn restore_next_film(on: bool) {
+    #[cfg(test)]
+    crate::testlock::assert_held("the next_film preference (restore_next_film)");
+    NEXT_FILM.store(on, Ordering::Relaxed);
+}
+
+pub(crate) fn set_next_film(on: bool) -> bool {
+    let saved = crate::server::session::update_with_outcome(|s| Some(s.with_next_film(on)))
+        .is_some_and(|write| matches!(write.classify(),
+            crate::server::session::async_persistence::CompletionOutcome::Durable(_)));
+    if saved { restore_next_film(on); }
+    saved
+}
+
 pub(crate) fn collections() -> bool {
     COLLECTIONS.load(Ordering::Relaxed) != 0
 }
@@ -4877,7 +4952,7 @@ static UP_NEXT_POLICY: AtomicU8 = AtomicU8::new(0);
 
 /// Seconds before the end at which the Up Next card appears where the server marks no credits.
 static UP_NEXT_WINDOW_S: AtomicI64 =
-    AtomicI64::new(crate::server::session::UP_NEXT_WINDOW_DEFAULT_S);
+    AtomicI64::new(crate::server::session::UP_NEXT_WINDOW_AUTO);
 
 /// Episodes that may start by themselves with nobody at the remote. 0 = never ask.
 static STILL_WATCHING: AtomicU8 = AtomicU8::new(0);
@@ -4913,6 +4988,17 @@ pub(crate) fn up_next_policy() -> crate::server::session::UpNextPolicy {
 /// Whether the countdown may arm: `Ask` leaves the card up and waits, `Off` never shows it.
 pub(crate) fn up_next_auto_advances() -> bool {
     matches!(up_next_policy(), crate::server::session::UpNextPolicy::Auto)
+}
+/// Does the end of the item `ps` plays start the next one by itself? Never while the sleep timer is
+/// set to the end of the video.
+pub(crate) fn goes_on_by_itself(ps: &PlaybackSession) -> bool {
+    up_next_auto_advances()
+        && ps.sleep.choice() != super::SleepChoice::EndOfVideo
+        && !up_next(ps).is_some_and(|u| u.film)
+}
+/// Would "End of current video" stop anything? Only where the end of this item starts another.
+pub(crate) fn sleep_at_end_offered(ps: &PlaybackSession) -> bool {
+    up_next(ps).is_some_and(|u| !u.film) && up_next_auto_advances()
 }
 /// Whether the card is offered at all. Reads the policy once so the draw, the hit map and the
 /// countdown cannot disagree within a frame.
@@ -4962,9 +5048,19 @@ pub(crate) fn up_next_window_s() -> i64 {
     UP_NEXT_WINDOW_S.load(Ordering::Relaxed)
 }
 
-/// The window in milliseconds, which is what the marker arithmetic speaks.
-pub(crate) fn up_next_window_ms() -> i64 {
-    up_next_window_s() * 1_000
+/// The window for an episode of `dur_ms`, in milliseconds: the viewer's seconds, or a share of the
+/// episode when the setting is automatic.
+pub(crate) fn up_next_window_ms(dur_ms: i64) -> i64 {
+    match up_next_window_s() {
+        crate::server::session::UP_NEXT_WINDOW_AUTO => auto_up_next_window_ms(dur_ms),
+        seconds => seconds * 1_000,
+    }
+}
+
+/// Jellyfin's own 40 seconds for a 50-minute episode, in proportion for a shorter one: its fixed
+/// 30 is a long time in a twelve-minute cartoon. Never under ten, so there is time to answer.
+pub(crate) fn auto_up_next_window_ms(dur_ms: i64) -> i64 {
+    (dur_ms / 75).clamp(10_000, 40_000)
 }
 
 pub(crate) fn up_next_window_range_s() -> (i64, i64) {
@@ -4976,7 +5072,7 @@ pub(crate) fn up_next_window_range_s() -> (i64, i64) {
 
 pub(crate) fn clamp_up_next_window_s(seconds: i64) -> i64 {
     let (min, max) = up_next_window_range_s();
-    seconds.clamp(min, max)
+    if seconds == crate::server::session::UP_NEXT_WINDOW_AUTO { seconds } else { seconds.clamp(min, max) }
 }
 
 /// Restore the persisted preference without writing it back, exactly as
@@ -5450,6 +5546,7 @@ impl ResolveEnv {
             media_source_id: None,
             quality: quality(),
             direct_play_mode: direct_play_mode(),
+            reencode: false,
             src_kbps: resolve_src_kbps(meta.current(), sid, rk),
             omit_queue_continuous: false,
             preview: false,
@@ -5830,6 +5927,7 @@ fn request_play_inner(
         // retry is the SAME item: override the fresh defaults with the selection captured before
         // that reset so a rescue does not silently turn subtitles/audio back to server default.
         env.direct_play_mode = retry.direct_play_mode;
+        env.reencode = retry.reencode;
         env.start_tracks = retry_start_tracks(&retry);
         env.audio_sid = retry.audio_sid;
         env.sub_sid = retry.sub_sid;
@@ -5933,6 +6031,7 @@ fn current_retry_context(ps: &PlaybackSession, resume_ns: i64) -> RetryContext {
         sub_offset_ms: crate::player::subtitle_offset_ms(),
         direct_play_mode: ps.direct_play_mode,
         suppress_enhancement: false,
+        reencode: false,
     }
 }
 
@@ -5971,6 +6070,19 @@ pub(crate) fn retry_current_play(
         quality(),
     ));
     request_play_inner(ps, meta, request, None, Some(retry_context_with(ps, resume_ns, direct_play)), true)
+}
+
+/// Resolve the current item again as a server re-encode, because the television refused the file.
+pub(crate) fn retry_as_conversion(
+    ps: &mut PlaybackSession,
+    meta: &mut crate::stores::metadata::MetadataStore,
+    resume_ns: i64,
+) -> bool {
+    let Some(request) = ps.request.clone() else {
+        return false;
+    };
+    let retry = RetryContext { reencode: true, ..rescue_retry_context(ps, resume_ns) };
+    request_play_inner(ps, meta, request, None, Some(retry), true)
 }
 
 /// [`rescue_retry_context`] with the failed attempt's Direct Play mode optionally replaced — the
@@ -6044,7 +6156,11 @@ pub(crate) fn item_sid(sid: ServerId) -> ServerId {
 /// The HUD strings mirror the episode layout `draw_hud` uses once `now_playing` lands, so the
 /// pre-roll doesn't change shape underneath the user when it does.
 pub(crate) fn request_play_up_next(ps: &mut PlaybackSession, meta: &mut crate::stores::metadata::MetadataStore, u: UpNext) -> bool {
-    let ctx = crate::ui::fmt::episode_kicker(u.season, u.index, &u.ep_title);
+    let ctx = if u.film {
+        String::new()
+    } else {
+        crate::ui::fmt::episode_kicker(u.season, u.index, &u.ep_title)
+    };
     let title = if u.show_title.is_empty() {
         &u.ep_title
     } else {
@@ -6226,6 +6342,7 @@ fn apply_plan(ps: &mut PlaybackSession, meta: &mut crate::stores::metadata::Meta
             (plan.vcodec, plan.acodec, plan.src_vcodec, plan.src_acodec)
         };
         let now_ms = s.now_ms;
+        let sleep = s.sleep;
         let preview = request.as_ref().is_some_and(|r| r.preview);
         *s = PlaybackSession {
             direct_play_mode: plan.direct_play_mode,
@@ -6287,6 +6404,7 @@ fn apply_plan(ps: &mut PlaybackSession, meta: &mut crate::stores::metadata::Meta
             title,
             ctxline,
             up_next: plan.up_next,
+            sleep,
             // The frame tick is the MACHINE's, not the plan's: a landing replaces the session's
             // contents and must not rewind the stamp `Player::set_now` wrote this iteration.
             now_ms,
@@ -6417,6 +6535,7 @@ fn jellyfin_retranscode_as(
         &msid,
         chosen_audio_index(ps),
         None, // the client draws every subtitle itself (`player::sidecar`), so none is named
+        ps.cur_contract.no_video_copy,
     );
     let info = c.playback_info(&rk, &msid, &body).ok()?;
     if let Some(code) = info.error_code.as_deref() {

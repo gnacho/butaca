@@ -108,20 +108,20 @@ fn mockup_grid() -> CardGrid {
         header_inset: 12.5,
         fill: theme::with_a(theme::CHROME_TEXT, 0.043),
         ring: theme::with_a(theme::CHROME_TEXT, 0.08),
-        focus_fill: theme::with_a(theme::CHROME_TEXT, 0.14),
-        focus_ring: theme::with_a(theme::CHROME_TEXT, 0.35),
+        focus_fill: theme::focus_plate(),
+        focus_ring: theme::focus_rim(),
         focus_scale: 1.012,
         dot_w: 9.0,
-        header_sz: 13,
+        header_sz: 15,
         header_ink: theme::accent_text(),
         // `.set-group` is **800** and `.set-row .sl span` is **500**: the app's ladder has neither.
         header_role: crate::text::FontRole::Avatar,
         detail_role: crate::text::FontRole::InterfaceSub,
-        title_sz: 17,
+        title_sz: 20,
         title_ink: theme::CHROME_INK,
-        detail_sz: 14,
+        detail_sz: 16,
         detail_ink: theme::CHROME_MUTED,
-        value_sz: 16,
+        value_sz: 19,
         value_ink: theme::CHROME_TEXT,
     }
 }
@@ -148,10 +148,13 @@ enum Field {
     SubtitleSize,
     SubtitlePosition,
     SubtitleBackground,
+    SubtitleHdrDim,
     /// #370: ask or auto-skip for server-marked intro/credits segments.
     SkipMarkers,
     /// #637: how long automatic playback goes on with nobody at the remote.
     StillWatching,
+    HideSpoilers,
+    NextFilm,
 }
 
 impl Field {
@@ -165,8 +168,11 @@ impl Field {
             Self::SubtitleSize => crate::i18n::msg::settings_playback_subtitle_size(),
             Self::SubtitlePosition => crate::i18n::msg::settings_playback_subtitle_position(),
             Self::SubtitleBackground => crate::i18n::msg::settings_playback_subtitle_background(),
+            Self::SubtitleHdrDim => crate::i18n::msg::settings_playback_subtitle_hdr_brightness(),
             Self::SkipMarkers => crate::i18n::msg::settings_playback_skip_markers(),
             Self::StillWatching => crate::i18n::msg::settings_playback_still_watching(),
+            Self::NextFilm => crate::i18n::msg::settings_playback_next_film(),
+            Self::HideSpoilers => crate::i18n::msg::settings_playback_hide_spoilers(),
         }
     }
 
@@ -180,11 +186,16 @@ impl Field {
             Self::UpNextWindow => crate::i18n::msg::settings_playback_up_next_window_detail(),
             Self::SubtitleSize => crate::i18n::msg::settings_playback_subtitle_size_detail(),
             Self::SubtitlePosition => crate::i18n::msg::settings_playback_subtitle_position_detail(),
+            Self::SubtitleHdrDim => {
+                crate::i18n::msg::settings_playback_subtitle_hdr_brightness_detail()
+            }
             Self::SubtitleBackground => {
                 crate::i18n::msg::settings_playback_subtitle_background_detail()
             }
             Self::SkipMarkers => crate::i18n::msg::settings_playback_skip_markers_detail(),
             Self::StillWatching => crate::i18n::msg::settings_playback_still_watching_detail(),
+            Self::NextFilm => crate::i18n::msg::settings_playback_next_film_detail(),
+            Self::HideSpoilers => crate::i18n::msg::settings_playback_hide_spoilers_detail(),
         }
     }
 }
@@ -199,8 +210,11 @@ enum Value {
     SubtitleSize(u8),
     SubtitlePosition(u8),
     SubtitleBackground(u8),
+    SubtitleHdrDim(u8),
     Markers(crate::server::session::MarkerPolicy),
     StillWatching(u8),
+    NextFilm(bool),
+    HideSpoilers(bool),
 }
 
 #[derive(Clone)]
@@ -681,15 +695,31 @@ impl RootPage {
         rail_elem(group.index())
     }
 
-    /// **The selector is a centered dialog** (2026-12-14, the "menú dinámico" canvas): its own
-    /// title and one line saying what the setting does over the dimmed page, then the options as
-    /// radio rows. Hanging it off the row put a 520px list wherever the row happened to be, often
-    /// pinned to the screen's foot.
+    /// **The selector hangs from the row that opened it** (owner, 2026-12-29: "las opciones de
+    /// ajustes aparecen centradas, deberían aparecer debajo de la opción donde se pincha"): its
+    /// own title and one line saying what the setting does over the dimmed page, then the options
+    /// as radio rows, its top edge sitting on the row's own foot. When a long list would run off
+    /// the screen's foot it flips above the row instead, and either way stays inside the panel.
     fn picker_dialog(&self) -> Rect {
         use crate::ui::consts::{SCR_H, SCR_W};
         let rows = self.picker_table.measured_height().min(PICKER_ROWS_MAX_H);
         let h = PICKER_HEAD_H + rows + PICKER_FOOT;
-        Rect::new(((SCR_W - PICKER_W) * 0.5).round(), ((SCR_H - h) * 0.5).round(), PICKER_W, h)
+        let anchor = (self.parent_row >= 0 && self.parent_row < self.table.n_rows())
+            .then(|| Self::row_rect(self.parent_row as usize));
+        let (x, y) = match anchor {
+            Some(a) => {
+                let x = a.x.clamp(0.0, (SCR_W - PICKER_W).max(0.0));
+                let below = a.y + a.h;
+                let y = if below + h <= SCR_H {
+                    below
+                } else {
+                    (a.y - h).clamp(0.0, (SCR_H - h).max(0.0))
+                };
+                (x, y)
+            }
+            None => ((SCR_W - PICKER_W) * 0.5, (SCR_H - h) * 0.5),
+        };
+        Rect::new(x.round(), y.round(), PICKER_W, h)
     }
 
     /// The options' own frame inside [`Self::picker_dialog`], under its title block.
@@ -902,8 +932,11 @@ impl RootPage {
             Value::SubtitleSize(step) => PreferenceCmd::SubtitleScale { step, reply },
             Value::SubtitlePosition(step) => PreferenceCmd::SubtitlePosition { step, reply },
             Value::SubtitleBackground(step) => PreferenceCmd::SubtitleBackground { step, reply },
+            Value::SubtitleHdrDim(step) => PreferenceCmd::SubtitleHdrDim { step, reply },
             Value::Markers(policy) => PreferenceCmd::MarkerPolicy { policy, reply },
             Value::StillWatching(episodes) => PreferenceCmd::StillWatching { episodes, reply },
+            Value::NextFilm(on) => PreferenceCmd::NextFilm { on, reply },
+            Value::HideSpoilers(on) => PreferenceCmd::HideSpoilers { on, reply },
         };
         self.pending = Some(Pending::Local(rx));
         self.state.busy = true;
@@ -920,11 +953,14 @@ impl RootPage {
             Field::UpNextWindow => Value::Window(crate::route::up_next_window_s()),
             Field::SubtitleSize => Value::SubtitleSize(crate::route::subtitle_scale_step()),
             Field::SubtitlePosition => Value::SubtitlePosition(crate::route::subtitle_position_step()),
+            Field::SubtitleHdrDim => Value::SubtitleHdrDim(crate::route::subtitle_hdr_dim_step()),
             Field::SubtitleBackground => {
                 Value::SubtitleBackground(crate::route::subtitle_background_step())
             }
             Field::SkipMarkers => Value::Markers(crate::route::marker_policy()),
             Field::StillWatching => Value::StillWatching(crate::route::still_watching()),
+            Field::NextFilm => Value::NextFilm(crate::route::next_film()),
+            Field::HideSpoilers => Value::HideSpoilers(crate::route::hide_spoilers()),
         }
     }
 
@@ -962,7 +998,10 @@ impl RootPage {
             .collect(),
             Field::UpNextWindow => {
                 let (min, max) = crate::route::up_next_window_range_s();
-                let mut result = Vec::new();
+                let mut result = vec![(
+                    crate::i18n::msg::settings_playback_auto().into(),
+                    Value::Window(crate::server::session::UP_NEXT_WINDOW_AUTO),
+                )];
                 let mut s = min;
                 while s <= max {
                     result.push((format!("{s} s"), Value::Window(s)));
@@ -992,6 +1031,11 @@ impl RootPage {
             .enumerate()
             .map(|(i, label)| (label.into(), Value::SubtitlePosition(i as u8)))
             .collect(),
+            Field::SubtitleHdrDim => crate::ui::theme::SUBTITLE_INKS
+                .iter()
+                .enumerate()
+                .map(|(i, ink)| (format!("{:.0} %", ink[0] * 100.0), Value::SubtitleHdrDim(i as u8)))
+                .collect(),
             Field::SubtitleBackground => [
                 crate::i18n::msg::settings_playback_subtitle_background_off(),
                 crate::i18n::msg::settings_playback_subtitle_background_half(),
@@ -1001,6 +1045,14 @@ impl RootPage {
             .enumerate()
             .map(|(i, label)| (label.into(), Value::SubtitleBackground(i as u8)))
             .collect(),
+            Field::HideSpoilers => vec![
+                (crate::i18n::msg::widgets_toggle_off().into(), Value::HideSpoilers(false)),
+                (crate::i18n::msg::widgets_toggle_on().into(), Value::HideSpoilers(true)),
+            ],
+            Field::NextFilm => vec![
+                (crate::i18n::msg::widgets_toggle_off().into(), Value::NextFilm(false)),
+                (crate::i18n::msg::widgets_toggle_on().into(), Value::NextFilm(true)),
+            ],
             Field::StillWatching => std::iter::once(0)
                 .chain(crate::server::session::STILL_WATCHING_STEPS)
                 .map(|n| (still_watching_label(n), Value::StillWatching(n)))
@@ -1122,6 +1174,9 @@ impl RootPage {
         if crate::route::up_next_auto_advances() {
             triples.push(self.field_row(Field::StillWatching));
         }
+        if crate::route::up_next_offered() {
+            triples.push(self.field_row(Field::NextFilm));
+        }
         triples.push(self.field_row(Field::SkipMarkers));
         let collections = self
             .pending_collections
@@ -1140,11 +1195,13 @@ impl RootPage {
             }
             .into(),
         ));
+        triples.push(self.field_row(Field::HideSpoilers));
 
         // **Subtítulos**: the look of a track the app composes.
         triples.push(self.field_row(Field::SubtitleSize));
         triples.push(self.field_row(Field::SubtitlePosition));
         triples.push(self.field_row(Field::SubtitleBackground));
+        triples.push(self.field_row(Field::SubtitleHdrDim));
 
         let mut buckets: [Vec<(Row, Action, String)>; Group::ALL.len()] = Default::default();
         for triple in triples {
@@ -1650,9 +1707,12 @@ impl RootPage {
             | Value::UpNext(_)
             | Value::Window(_)
             | Value::StillWatching(_)
+            | Value::NextFilm(_)
+            | Value::HideSpoilers(_)
             | Value::SubtitleSize(_)
             | Value::SubtitlePosition(_)
             | Value::SubtitleBackground(_)
+            | Value::SubtitleHdrDim(_)
             | Value::Markers(_) => self.save_local(value, fx),
         }
     }
@@ -1692,7 +1752,10 @@ impl Field {
     fn is_subtitle(self) -> bool {
         matches!(
             self,
-            Self::SubtitleSize | Self::SubtitlePosition | Self::SubtitleBackground
+            Self::SubtitleSize
+                | Self::SubtitlePosition
+                | Self::SubtitleBackground
+                | Self::SubtitleHdrDim
         )
     }
 }
@@ -1753,7 +1816,7 @@ fn group_of(action: &Action) -> Group {
         Action::Servers | Action::SignOut => Group::Account,
         // The reference's *Pantalla de inicio*: this switch decides what the Home screen leads
         // with, so it belongs beside Home and not among the transport knobs.
-        Action::ToggleCollections => Group::Home,
+        Action::ToggleCollections | Action::Open(Field::HideSpoilers) => Group::Home,
         Action::Open(field) if field.is_subtitle() => Group::Subtitles,
         _ => Group::Playback,
     }
@@ -2823,9 +2886,9 @@ mod tests {
         let counts = [
             (Group::Account, 2usize, "profile and server, disconnect"),
             (Group::Appearance, 0, "drawn by its own panel"),
-            (Group::Home, 1, "the Home screen's own switch"),
+            (Group::Home, 2, "the collections tab and the spoilers"),
             (Group::Playback, 0, "at least five knobs"),
-            (Group::Subtitles, 3, "the three subtitle rows"),
+            (Group::Subtitles, 4, "the four subtitle rows"),
         ];
         for (group, want, what) in counts {
             on_section(&mut page, group);
@@ -3083,11 +3146,15 @@ mod tests {
         let dialog = page.picker_dialog();
         let frame = page.picker_frame();
         assert_eq!(dialog.w, PICKER_W, "the canvas's selector width, at the 1920 screen");
-        // **Centered on the screen** (2026-12-14), whatever row opened it, with the options under
-        // the dialog's own title block.
-        let (cx, cy) = (dialog.x + dialog.w * 0.5, dialog.y + dialog.h * 0.5);
-        assert!((cx - crate::ui::consts::SCR_W * 0.5).abs() <= 0.5, "centered across: {dialog:?}");
-        assert!((cy - crate::ui::consts::SCR_H * 0.5).abs() <= 0.5, "centered down: {dialog:?}");
+        // **Anchored under the row that opened it**, its top edge on the row's own foot, flush
+        // with the row's left edge; never centred on the screen.
+        let anchor = RootPage::row_rect(quality as usize);
+        assert_eq!(dialog.x, anchor.x, "flush with the row that opened it");
+        assert_eq!(dialog.y, anchor.y + anchor.h, "hangs from the row's foot: {dialog:?} vs {anchor:?}");
+        assert!(
+            (dialog.x + dialog.w * 0.5 - crate::ui::consts::SCR_W * 0.5).abs() > 1.0,
+            "not centred across: {dialog:?}"
+        );
         assert_eq!(frame.y, dialog.y + PICKER_HEAD_H, "the options sit under the title block");
         assert!(frame.x > dialog.x && frame.x + frame.w < dialog.x + dialog.w);
         assert!(page.picker_table.is_radio(), "a one-of-many selector draws radio rows");

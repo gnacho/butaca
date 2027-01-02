@@ -40,7 +40,7 @@ use crate::ui::screen::{
 use crate::ui::text_view::TextView;
 use crate::ui::theme;
 use crate::ui::widgets::{
-    AmbientWash, Art, Button, CircleButton, ControlPalette, ControlStyle, CtlPop, PageDots,
+    AmbientWash, Art, Button, ControlPalette, ControlStyle, CtlPop, PageDots,
     PageGround, StatusKind, StatusOverlay,
 };
 use crate::ui::{hero_alpha, on_axis, Env, Painter, Rect, Spring, View};
@@ -77,7 +77,9 @@ fn library_overlay_label(card: &LibraryCard, drew_art: bool) -> Option<&str> {
 }
 const FIRST_HUB_GROUP: u32 = 0x100;
 const HERO_PLAY_ELEM: u32 = 0;
-const HERO_INFO_ELEM: u32 = 1;
+/// The whole hero card: the pointer's way to the film's page. The arrows never land on it; from
+/// Play they hold OK instead.
+const HERO_CARD_ELEM: u32 = 1;
 const FIRST_ITEM_ELEM: u32 = 0x1000;
 const HERO_NBTN: usize = 2;
 /// "Connect without encryption?" over the failure read-out (`screens::plaintext_question`): its
@@ -110,7 +112,6 @@ const SNAP_REST_POS: f32 = 0.002;
 /// critically damped tail the position test is blind to.
 const SNAP_REST_VEL: f32 = 0.01;
 const HERO_PREFETCH: usize = 1;
-const HERO_ART_CULL: f32 = 0.996;
 const HERO_WASH_W: [f32; 4] = [0.55, 0.55, 0.40, 0.40];
 
 /// **The air between the hero's text block and its action row** - the ladder's step from
@@ -120,7 +121,6 @@ const HERO_BLOCK_TO_ROW: f32 = theme::space::LG;
 /// **The reference's 64px control**: its primary button and its info disc are both 64, and the
 /// action row's height is their shared value — one control family, as everywhere else.
 const HERO_CTRL_D: f32 = 64.0;
-const HERO_CTRL_GAP: f32 = crate::ui::widgets::CTRL_GAP;
 /// The reference's `#hero .meta { gap: 14px }` between the identity row's runs and chips.
 const HERO_META_GAP: f32 = 14.0;
 
@@ -210,6 +210,8 @@ struct Backdrop {
     outgoing_art: Spring,
     tex: (u32, f32, f32),
     outgoing_tex: (u32, f32, f32),
+    /// The hero photograph at [`BLUR_RES`], stretched over the page: the magnification is the blur.
+    blur_tex: (u32, f32, f32),
     keyed: Option<(crate::registry::ServerId, String)>,
 }
 
@@ -222,6 +224,7 @@ impl Backdrop {
             outgoing_art: Spring::at(0.0),
             tex: (0, 0.0, 0.0),
             outgoing_tex: (0, 0.0, 0.0),
+            blur_tex: (0, 0.0, 0.0),
             keyed: None,
         }
     }
@@ -235,14 +238,15 @@ impl Backdrop {
         snap: f32,
         dt: f32,
     ) {
-        let resolve = |h: Option<HeroRef<'_>>| {
-            h.map(|h| crate::ui::widgets::resolve_tex_wh_on(h.item.sid, &h.item.art, 1280, 720, 0))
+        let resolve = |h: Option<HeroRef<'_>>, (w, hh): (i32, i32)| {
+            h.map(|h| crate::ui::widgets::resolve_tex_wh_on(h.item.sid, &h.item.art, w, hh, 0))
                 .unwrap_or((0, 0.0, 0.0))
         };
         // Keep the current hero texture after the dive: the shelves draw it attenuated instead of
         // dropping the backdrop on the floor. The outgoing hero is still only a transition layer.
-        self.tex = resolve(hero);
-        self.outgoing_tex = resolve(outgoing);
+        self.tex = resolve(hero, (1280, 720));
+        self.outgoing_tex = resolve(outgoing, (1280, 720));
+        self.blur_tex = resolve(hero, BLUR_RES);
 
         let changed = match (self.keyed.as_ref(), selected) {
             (Some((a, x)), Some((b, y))) => a != b || x != y,
@@ -283,11 +287,36 @@ impl Backdrop {
     /// full-bleed wash was the thing that made a photograph reach every edge. The wash still
     /// exists — for the DIVE, where the art hands the panel over to the shelves — so it is drawn
     /// only once the card has started to leave.
-    fn draw(&self, p: Painter, env: &Env, slide: Option<(f32, f32)>) {
+    /// `pointer`: the pointer (or a click) is on the card, so its ONE accent border is drawn
+    /// thicker — never a second ring outside it.
+    fn draw(&self, p: Painter, env: &Env, slide: Option<(f32, f32)>, pointer: bool) {
         let incoming_a = reveal(self.tex.0, &self.art);
         let outgoing_a = reveal(self.outgoing_tex.0, &self.outgoing_art);
         let card_a = (incoming_a * (1.0 - env.sp)).clamp(0.0, 1.0);
         p.rect(Rect::FULL, 0.0, theme::surface_app(), theme::surface_app(), 0.0);
+        // **The page's ground**: the ambient wash of the hero's own envelope (or the app's blue
+        // when the film carries none) under everything. The card is an inset plate, never the
+        // photograph at full bleed — but a flat #101010 around it read as a missing background
+        // (owner, 2026-12-28). The dive hands the wash to the focused shelf's envelope as before.
+        if ground_shown(&self.wash) {
+            self.wash.draw_ground(p, Rect::FULL, None, None);
+        }
+        // **The photograph behind everything** (owner, 2026-12-29: "la sección principal sigue
+        // sin imagen de fondo, aunque es verdad que hace un degradado agradable"): the hero's own
+        // art, cover-cropped to the panel and held to one low weight over the wash, so the page
+        // carries the film's picture at rest and through the dive alike. The card is still the
+        // only full-weight copy of it.
+        // It is drawn from a thumbnail, so what reaches the page is the picture's colour and light
+        // and never a second copy of the faces in the card (issue #779).
+        let back = shelf_art_alpha(self.blur_tex.0, env.sp, incoming_a);
+        if back > 0.01 {
+            p.tex(
+                self.blur_tex.0,
+                Rect::new(0.0, 0.0, SCR_W, SCR_H).cover(self.blur_tex.1, self.blur_tex.2),
+                0.0,
+                theme::with_a(theme::TINT_WHITE, back),
+            );
+        }
         if card_a > 0.01 {
             let (inner, radius) = (landing_hero::CARD_INNER, landing_hero::CARD_RAD);
             let art = |tex: (u32, f32, f32), a: f32| {
@@ -331,28 +360,11 @@ impl Backdrop {
                 0.0,
             );
             // The ring LAST, so it survives the two washes: a 4px accent stroke on the card's own
-            // radius, which is the reference's `border: 4px solid var(--acc)`.
-            p.rring(landing_hero::CARD, radius, landing_hero::CARD_RING,
-                theme::with_a(theme::accent(), card_a));
-        }
-        // The DIVE: the panel takes the wash over as the card leaves, and the shelves rise on it.
-        if env.sp > 0.001 {
-            let wash = !wash_hidden(env.sp, incoming_a, slide.map(|_| outgoing_a))
-                && !self.wash.is_flat(theme::surface_app(), AmbientWash::FLAT_EPS);
-            if wash {
-                self.wash.draw_ground(p, Rect::FULL, None, None);
-            }
-            if env.sp >= HERO_ART_CULL {
-                let alpha = shelf_art_alpha(self.tex.0, env.sp, incoming_a);
-                if alpha > 0.01 {
-                    p.tex(
-                        self.tex.0,
-                        Rect::new(0.0, 0.0, SCR_W, SCR_H).cover(self.tex.1, self.tex.2),
-                        0.0,
-                        theme::with_a(theme::TINT_WHITE, alpha),
-                    );
-                }
-            }
+            // radius, which is the reference's `border: 4px solid var(--acc)`. Under the pointer
+            // it is the same single stroke at twice the width, grown half outward into the
+            // margin and half inward over nothing new: the art still starts at `CARD_INNER`.
+            let (ring, ring_rad, ring_w) = hero_ring(pointer);
+            p.rring(ring, ring_rad, ring_w, theme::with_a(theme::accent(), card_a));
         }
     }
 }
@@ -733,7 +745,7 @@ impl HomeScreen {
     fn locate(&self, elem: u32) -> Option<Located> {
         match elem {
             HERO_PLAY_ELEM => return Some(Located::Hero(0)),
-            HERO_INFO_ELEM => return Some(Located::Hero(1)),
+            HERO_CARD_ELEM => return Some(Located::Hero(1)),
             _ => {}
         }
         if elem >= LIBRARY_ELEM && (elem as usize) < LIBRARY_ELEM as usize + self.libraries.len() {
@@ -1116,9 +1128,16 @@ impl HomeScreen {
         ));
     }
 
-    fn emit_item_menu<H: HomeLike>(&self, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> Handled {
+    fn emit_item_menu<H: HomeLike>(&mut self, cx: &Cx<'_, H>, fx: &mut Effects<'_, H>) -> Handled {
         if self.snap.pos < 0.5 {
-            return Handled::No;
+            // Holding OK on the hero opens the film's page, where the arrows have no other way to it.
+            let view = H::hubs(cx);
+            let on_hero = matches!(self.focused_loc(cx.focus.current), Some(Located::Hero(_)));
+            if !on_hero || status_read(view).is_some() || self.selected_hero(view).is_none() {
+                return Handled::No;
+            }
+            self.activate(HERO_CARD_ELEM, cx, fx);
+            return Handled::Yes;
         }
         let Some((row, col)) = self.focused_grid(cx.focus.current) else {
             return Handled::No;
@@ -1328,7 +1347,8 @@ impl HomeScreen {
         let grid_focus = self.focused_grid(visible_focus);
         let p = f.painter.alpha(f.page_alpha);
         let slide = self.slide_offsets();
-        crate::ui::profile::phase("hm.backdrop", || self.backdrop.draw(p, &env, slide));
+        let on_card = focus == Some(Located::Hero(1)) && status_read(view).is_none();
+        crate::ui::profile::phase("hm.backdrop", || self.backdrop.draw(p, &env, slide, on_card));
         if env.hero_a > 0.01 {
             crate::ui::profile::phase("hm.hero", || {
                 self.draw_hero(
@@ -1487,15 +1507,9 @@ impl HomeScreen {
             hero_pill_w(measure, label),
             HERO_CTRL_D,
         );
-        let info = Rect::new(
-            pill.x + pill.w + HERO_CTRL_GAP,
-            row_y,
-            HERO_CTRL_D,
-            HERO_CTRL_D,
-        );
         if !on_axis(
             HERO_COPY_X + dx,
-            info.x + info.w - MARGIN_X,
+            pill.x + pill.w - MARGIN_X,
             SCR_W,
             0.0,
         ) {
@@ -1503,7 +1517,7 @@ impl HomeScreen {
         }
         let may_read = live && dx.abs() < 0.5 && page_alpha >= 0.999;
         let palette = crate::gfx::sample_control_ground(
-            [pill.x + dx, pill.y, info.x + info.w - pill.x, pill.h],
+            [pill.x + dx, pill.y, pill.w, pill.h],
             may_read,
         )
         .map(ControlPalette::ambient)
@@ -1527,28 +1541,6 @@ impl HomeScreen {
             let out = theme::CONTROL_FOCUS_OFFSET + w * 0.5;
             let r = pill.scaled(primary_scale);
             let ring = r.inset(-out);
-            p.rring(ring, ring.h * 0.5, w, theme::accent());
-        }
-        // …and its info disc: a translucent white plate under a 2px white .25 ring — focus keeps
-        // the face, rides the pop, and wears the accent ring instead of a white highlight.
-        let info_focused = focus == Some(Located::Hero(1));
-        let (disc_fill, disc_ink) = (theme::with_a(theme::TEXT_PRIMARY, 0.12), theme::TEXT_PRIMARY);
-        let info_scale = pop(1);
-        CircleButton::new(c"".as_ptr())
-            .icon(Icon::Info)
-            .at(info.x, info.y)
-            .frame(info)
-            .style(ControlStyle::Custom { fill: disc_fill, ink: disc_ink })
-            .focused(false)
-            .palette(palette)
-            .scale(info_scale)
-            .draw(env, p);
-        let ir = info.scaled(info_scale);
-        p.rring(ir, ir.h * 0.5, 2.0, theme::with_a(theme::TEXT_PRIMARY, 0.25));
-        if info_focused {
-            let w = theme::DISC_FOCUS_W;
-            let out = theme::DISC_FOCUS_OFFSET + w * 0.5;
-            let ring = ir.inset(-out);
             p.rring(ring, ring.h * 0.5, w, theme::accent());
         }
     }
@@ -1697,12 +1689,17 @@ impl HomeScreen {
             HERO_NBTN
         };
         if self.snap.pos < 0.5 {
-            for i in 0..hero_len {
+            // The card first: Play sits on it, and the last stop under the pointer wins.
+            for i in (0..hero_len).rev() {
                 let elem = if i == 0 {
                     HERO_PLAY_ELEM
                 } else {
-                    HERO_INFO_ELEM
+                    HERO_CARD_ELEM
                 };
+                // Mid-slide two films share the card, so a click on it could open the wrong one.
+                if elem == HERO_CARD_ELEM && self.outgoing.is_some() && self.hero_slide.pos < 0.9 {
+                    continue;
+                }
                 let Some(placed) = Focusable::<H>::place(self, &elem, f.cx, At::Drawn) else {
                     continue;
                 };
@@ -1961,7 +1958,7 @@ impl<H: HomeLike> Focusable<H> for HomeScreen {
             .selected_hero(view)
             .map_or(HERO_TEXT_TOP, |hero| hero_row_y(hero.item));
         let hero_end = self
-            .hero_button_rect(view, hero_len.saturating_sub(1), cx.measure)
+            .hero_button_rect(view, 0, cx.measure)
             .unwrap_or(Rect::new(HERO_COPY_X, row_y, 0.0, HERO_CTRL_D));
         out.push(GroupSpec {
             id: HERO_GROUP,
@@ -1984,7 +1981,9 @@ impl<H: HomeLike> Focusable<H> for HomeScreen {
                 HERO_CTRL_D,
             ),
             len: hero_len,
-            elem: ElemKind::Control,
+            // A film's hero answers a HOLD (its page), so it arms the card's press. The failure
+            // read-out has nothing to hold for: a slow press on Retry must still retry.
+            elem: if status_read(view).is_some() { ElemKind::Control } else { ElemKind::Card },
         });
         // **"Mis medios" is a focus row of its own**, reached through links like the hero (its
         // cards are the user's libraries, not part of the billboard), and only while the page is
@@ -2052,15 +2051,13 @@ impl<H: HomeLike> Focusable<H> for HomeScreen {
         }
     }
 
-    fn neighbour(&self, key: FocusKey<u32>, dir: Dir, cx: &Cx<'_, H>) -> Step<u32> {
+    fn neighbour(&self, key: FocusKey<u32>, dir: Dir, _cx: &Cx<'_, H>) -> Step<u32> {
         if let Some(step) = self.plaintext_alert.neighbour(key, dir) {
             return step;
         }
-        let hero_len = hero_group_len(H::hubs(cx));
         let next = match self.locate(key.elem) {
             Some(Located::Hero(i)) => match dir {
                 Dir::Left if i > 0 => Some(HERO_PLAY_ELEM),
-                Dir::Right if i + 1 < hero_len => Some(HERO_INFO_ELEM),
                 _ => None,
             },
             Some(Located::Library(i)) => match dir {
@@ -2103,6 +2100,11 @@ impl<H: HomeLike> Focusable<H> for HomeScreen {
                 let mut base = self.hero_button_rect(view, index, cx.measure)?;
                 if status_read(view).is_some() {
                     // StatusOverlay's lone action has no focus pop or press scale by design.
+                    return Some(Placed { rect: base, rest_rect: base, clip: Rect::FULL,
+                        index: Some(index as u32) });
+                }
+                if index == 1 {
+                    // The card is the pointer's area: it neither pops nor slides with its film.
                     return Some(Placed { rect: base, rest_rect: base, clip: Rect::FULL,
                         index: Some(index as u32) });
                 }
@@ -2326,12 +2328,7 @@ impl HomeScreen {
         );
         match index {
             0 => Some(pill),
-            1 => Some(Rect::new(
-                pill.x + pill.w + HERO_CTRL_GAP,
-                row_y,
-                HERO_CTRL_D,
-                HERO_CTRL_D,
-            )),
+            1 => Some(landing_hero::CARD),
             _ => None,
         }
     }
@@ -2461,6 +2458,15 @@ impl<H: HomeLike> Machine<H> for HomeScreen {
             ScreenEvent::App(AppMsg::Home(command)) => {
                 self.sync_catalog(cx);
                 self.command(*command, cx, fx)
+            }
+            // A pointer moving over the hero restarts its dwell, so the film cannot change under a
+            // click that is about to land.
+            ScreenEvent::Input(InputEvent {
+                kind: InputKind::Pointer { hit: Some(HERO_PLAY_ELEM | HERO_CARD_ELEM), .. },
+                ..
+            }) => {
+                self.hero_auto = HERO_AUTO_S;
+                Handled::No
             }
             ScreenEvent::Input(InputEvent {
                 kind:
@@ -2756,8 +2762,22 @@ fn wash_corners(hero: Option<&CatalogMovie>, grid: [[f32; 4]; 4], snap: f32) -> 
     let grid = if grid == [theme::surface_app(); 4] { hero } else { grid };
     std::array::from_fn(|i| theme::mix(hero[i], grid[i], t))
 }
-fn wash_hidden(snap: f32, art: f32, outgoing: Option<f32>) -> bool {
-    snap <= 0.005 && art > 0.995 && outgoing.map(|a| a > 0.995).unwrap_or(true)
+/// Whether the page ground is worth a pass: a wash that matches the app surface exactly would
+/// only repaint it.
+fn ground_shown(wash: &AmbientWash) -> bool {
+    !wash.is_flat(theme::surface_app(), AmbientWash::FLAT_EPS)
+}
+/// The hero card's accent border: one trace, 4px at rest and 8px under the pointer.
+fn hero_ring(pointer: bool) -> (Rect, f32, f32) {
+    if pointer {
+        (
+            landing_hero::CARD.inset(-landing_hero::CARD_RING),
+            landing_hero::CARD_RAD + landing_hero::CARD_RING,
+            landing_hero::CARD_RING * 2.0,
+        )
+    } else {
+        (landing_hero::CARD, landing_hero::CARD_RAD, landing_hero::CARD_RING)
+    }
 }
 fn reveal(tex: u32, spring: &Spring) -> f32 {
     if tex == 0 {
@@ -2766,9 +2786,22 @@ fn reveal(tex: u32, spring: &Spring) -> f32 {
         spring.pos
     }
 }
-fn shelf_art_alpha(tex: u32, snap: f32, reveal: f32) -> f32 {
-    if tex == 0 || snap < HERO_ART_CULL { 0.0 } else { reveal * 0.16 }
+/// The hero photograph's weight as the page's background: the art revealed into the card,
+/// attenuated to one low share so the copy, the card and the shelves stay ahead of it. It no
+/// longer waits for the dive: Home carries the picture behind the card at rest too.
+fn shelf_art_alpha(tex: u32, _snap: f32, reveal: f32) -> f32 {
+    if tex == 0 {
+        0.0
+    } else {
+        reveal * PAGE_ART_A
+    }
 }
+/// The photograph's share as a page background — low enough that the wash still reads as the
+/// page's colour and the hero card stays the one full-weight copy of the film.
+const PAGE_ART_A: f32 = 0.2;
+/// The size the page's copy of the photograph is fetched at. Each of its pixels covers about sixty
+/// of the panel's, which is the whole blur: one small quad, and no shader pass.
+const BLUR_RES: (i32, i32) = (32, 18);
 fn hero_logo_rk(item: &CatalogMovie) -> &str {
     if item.kind == 3 && !item.show_rk.is_empty() {
         &item.show_rk
@@ -2886,8 +2919,8 @@ fn hero_text_metrics(hero: &CatalogMovie) -> (f32, f32, f32) {
     // **The blurb is measured at the page's measure, not at the title's column** (see
     // `landing_hero::SYN_W`): the width is what decides how many lines it takes, and with it where
     // the action row lands.
-    let synopsis_h = (!hero.summary.is_empty())
-        .then(|| theme::space::SM + crate::ui::hero_synopsis(&hero.summary, "").measure_h(HERO_SYN_W))
+    let synopsis_h = (!hero.blurb().is_empty())
+        .then(|| theme::space::SM + crate::ui::hero_synopsis(hero.blurb(), "").measure_h(HERO_SYN_W))
         .unwrap_or(0.0);
     (title_h, meta_h, synopsis_h)
 }
@@ -3056,7 +3089,7 @@ fn hero_content(hero: &CatalogMovie, source: &str, p: Painter, dx: f32, measure:
     } else {
         HeroMeta::band()
     };
-    let synopsis = (!hero.summary.is_empty()).then(|| crate::ui::hero_synopsis(&hero.summary, ""));
+    let synopsis = (!hero.blurb().is_empty()).then(|| crate::ui::hero_synopsis(hero.blurb(), ""));
     let mut y = HERO_TEXT_TOP;
     HeroLogo::new(hero.sid, hero_logo_rk(hero), title, HERO_TITLE_RUNG)
         .draw(p, Rect::new(HERO_COPY_X, y, HERO_COL_W, title_h), measure);
@@ -3090,7 +3123,7 @@ fn hero_content(hero: &CatalogMovie, source: &str, p: Painter, dx: f32, measure:
         // The copy's own edges: the band feathers OUTSIDE them, so no line of the blurb is ever
         // read through a ramp.
         crate::ui::widgets::hero_text_band(p, top, top + band_h, 1.0);
-        view.draw(p, Rect::new(MARGIN_X, top, HERO_SYN_W, 0.0));
+        view.draw(p, Rect::new(HERO_COPY_X, top, HERO_SYN_W, 0.0));
     }
 }
 

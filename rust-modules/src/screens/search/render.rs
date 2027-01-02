@@ -10,7 +10,16 @@ use std::os::raw::c_int;
 
 const CARET_W: f32 = 5.0;
 const CARET_GAP: f32 = 8.0;
+/// How far the caret's capsule reaches beyond the cap band, above and below.
+const CARET_OVER: f32 = 4.0;
 const FIELD_TEXT: i32 = theme::size::HEADLINE;
+/// The empty field's hint, a step below what is typed: in the query's own bold it was cut at the
+/// box's edge ("Buscar en tu bibliotec").
+const HINT_TEXT: i32 = theme::size::LABEL;
+/// The hint starts after the caret, which blinks at the field's start and covered its first letter.
+const HINT_DX: f32 = CARET_W + 2.0 * CARET_GAP;
+/// The room between the magnifier and the box's right padding.
+const FIELD_RUN_W: f32 = layout::FIELD.w - 2.0 * FIELD_PAD - FIELD_ICON - FIELD_ICON_GAP;
 const FIELD_PAD: f32 = 30.0;
 const FIELD_ICON: f32 = 32.0;
 const FIELD_ICON_GAP: f32 = 18.0;
@@ -57,7 +66,11 @@ impl Resources {
             };
             let (_, head) = run_and_head(q, caret);
             self.head = cstring(head);
-            self.run_w = cx.measure.width(&self.run, FIELD_TEXT, true);
+            self.run_w = if q.trim().is_empty() {
+                cx.measure.width(&self.run, HINT_TEXT, false)
+            } else {
+                cx.measure.width(&self.run, FIELD_TEXT, true)
+            };
             self.head_w = if q.trim().is_empty() {
                 0.0
             } else {
@@ -255,7 +268,7 @@ fn field<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '_, H>, p: 
     );
     crate::ui::icons::draw(p, crate::ui::icons::Icon::Search, icon, theme::TEXT_SECONDARY);
     let text_x = icon.x + FIELD_ICON + FIELD_ICON_GAP;
-    let text_w = rect.w - (text_x - rect.x) - FIELD_PAD;
+    let text_w = FIELD_RUN_W;
     let (run_dx, caret_dx) = run_layout(
         data.run_w,
         run_caret_w(blank, data.head_w),
@@ -271,22 +284,22 @@ fn field<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '_, H>, p: 
     );
     {
         let _clip = f.clip(p, Rect::new(text_x, rect.y, text_w, rect.h + pad));
-        Label::new(data.run.as_ptr(), FIELD_TEXT, ink)
-            .bold()
-            .draw(p, Rect::new(text_x + run_dx, rect.y, text_w, rect.h));
+        let label = if blank {
+            Label::new(data.run.as_ptr(), HINT_TEXT, ink)
+        } else {
+            Label::new(data.run.as_ptr(), FIELD_TEXT, ink).bold()
+        };
+        let hint_dx = if blank { HINT_DX } else { 0.0 };
+        label.draw(p, Rect::new(text_x + run_dx + hint_dx, rect.y, text_w, rect.h));
         let text_y = crate::text::text_vcenter_y(FIELD_TEXT, 1, centre);
         if caret_shown(screen.editing, screen.blink_us < super::BLINK_US) {
-            p.rect(
-                Rect::new(
-                    text_x + caret_dx,
-                    text_y + cap_top,
-                    CARET_W,
-                    cap_base - cap_top,
-                ),
-                0.0,
-                theme::TEXT_PRIMARY,
-                theme::TEXT_PRIMARY,
-                0.0,
+            // The accent's capsule, a little taller than the capitals: a white bar at cap height
+            // read as a blinking letter l from the sofa (owner, 2026-12-28).
+            p.rrect(
+                caret_rect(text_x + caret_dx, text_y, cap_top, cap_base),
+                CARET_W * 0.5,
+                CARET_W * 0.5,
+                theme::accent(),
             );
         }
         if ghost_shown(&data.query) {
@@ -341,7 +354,7 @@ fn recents<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '_, H>, p
                 ),
                 crate::ui::table::PILL_RAD,
                 crate::ui::table::PILL_RAD,
-                theme::FOCUS_PLATE,
+                theme::focus_plate(),
             );
         }
         let Some(run) = screen.render.recent_runs.get(index) else {
@@ -351,7 +364,7 @@ fn recents<H: SearchLike>(screen: &SearchScreen, f: &mut DrawFrame<'_, '_, H>, p
             run.as_ptr(),
             theme::size::HEADLINE,
             if focused {
-                theme::ACCENT_INK
+                theme::focus_ink()
             } else {
                 theme::TEXT_PRIMARY
             },
@@ -596,6 +609,17 @@ fn ghost_shown(q: &str) -> bool {
     n > 0 && n + 1 == crate::search::MIN_QUERY
 }
 
+/// Where the caret is painted: the accent's capsule, a little taller than the capitals and below
+/// the baseline.
+fn caret_rect(x: f32, text_y: f32, cap_top: f32, cap_base: f32) -> Rect {
+    Rect::new(
+        x,
+        text_y + cap_top - CARET_OVER,
+        CARET_W,
+        cap_base - cap_top + 2.0 * CARET_OVER,
+    )
+}
+
 fn caret_shown(editing: bool, phase_on: bool) -> bool {
     editing && phase_on
 }
@@ -710,7 +734,7 @@ mod tests {
         let es = LocaleContext::resolve(Preference::Es, None, None, None, None);
         assert_eq!(msg::browse_search_partial_in(&es, "Biblioteca A", "Servidor B"),
             "No se puede conectar con Servidor B · solo hay resultados de Biblioteca A");
-        assert_eq!(msg::browse_search_placeholder_c_in(&be).to_str().unwrap(), "Пошук у вашай бібліятэцы");
+        assert_eq!(msg::browse_search_placeholder_c_in(&be).to_str().unwrap(), "Пошук у бібліятэцы");
     }
 
     use crate::search::{Item, Kind, State, TagHit};
@@ -869,6 +893,22 @@ mod tests {
     }
 
     #[test]
+    fn the_empty_fields_hint_fits_the_box_in_every_language() {
+        use crate::fontcov::advances::{ShippedMeasure, HEADROOM};
+        use crate::ui::machine::Measure;
+        let mut out = Vec::new();
+        for &p in crate::i18n::Preference::ALL {
+            let cx = crate::i18n::LocaleContext::resolve(p, None, None, None, None);
+            let hint = crate::i18n::msg::browse_search_placeholder_c_in(&cx);
+            let w = ShippedMeasure.width(hint, HINT_TEXT, false);
+            if w > (FIELD_RUN_W - HINT_DX) * HEADROOM {
+                out.push(format!("{}: {hint:?} is {w}px of {FIELD_RUN_W}px", p.tag()));
+            }
+        }
+        assert!(out.is_empty(), "hints cut at the box's edge:\n  {}", out.join("\n  "));
+    }
+
+    #[test]
     fn a_blank_field_puts_the_caret_at_the_field_start_not_after_the_placeholder() {
         assert_eq!(run_caret_w(true, 999.0), 0.0);
         assert_eq!(run_caret_w(false, 42.0), 42.0);
@@ -992,6 +1032,16 @@ mod tests {
         assert!(shared[2].5 && shared[3].5);
         assert!(!shared[0].5 && !shared[1].5);
         assert_eq!(runs("Collections", "", "").len(), 1);
+    }
+
+    #[test]
+    fn the_caret_is_a_capsule_a_little_taller_than_the_capitals() {
+        let r = caret_rect(100.0, 40.0, 4.0, 24.0);
+        assert_eq!(r.x, 100.0);
+        assert_eq!(r.w, CARET_W);
+        assert_eq!(r.y, 40.0);
+        assert_eq!(r.h, 28.0, "the cap band plus the overhang above and below");
+        assert_eq!(r.y + r.h, 40.0 + 4.0 + 20.0 + CARET_OVER, "cap top - over + cap band + over");
     }
 
     #[test]

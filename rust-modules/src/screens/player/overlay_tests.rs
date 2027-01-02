@@ -767,6 +767,7 @@ fn every_panel_row_the_dpad_reaches_is_clickable_with_the_pointer() {
         OverlayKind::Chapters,
         OverlayKind::More { quality: false },
         OverlayKind::More { quality: true },
+        OverlayKind::Sleep,
     ] {
         let page = PlayerOverlayScreen::new(&ps, crate::stores::metadata::MetadataStore::default().view(), ENTRY, kind);
         let cx = cx();
@@ -788,7 +789,7 @@ fn every_panel_row_the_dpad_reaches_is_clickable_with_the_pointer() {
                 }
             }
         }
-        if matches!(kind, OverlayKind::Info | OverlayKind::More { .. }) {
+        if matches!(kind, OverlayKind::Info | OverlayKind::More { .. } | OverlayKind::Sleep) {
             assert!(!rows.is_empty(), "{kind:?} always has rows to press");
         }
         let gaps = pointer_gaps(&mut map, ENTRY, &rows);
@@ -808,7 +809,8 @@ fn every_kind_is_listed_once() {
         | OverlayKind::Chapters
         | OverlayKind::More { .. }
         | OverlayKind::Timing
-        | OverlayKind::Subtitles => OverlayKind::ALL.iter().any(|a| a.slot() == k.slot()),
+        | OverlayKind::Subtitles
+        | OverlayKind::Sleep => OverlayKind::ALL.iter().any(|a| a.slot() == k.slot()),
     };
     let mut slots: Vec<u8> = OverlayKind::ALL.iter().map(|k| k.slot()).collect();
     slots.sort_unstable();

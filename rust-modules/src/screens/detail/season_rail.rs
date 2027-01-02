@@ -125,7 +125,7 @@ pub(crate) fn draw(
                 .map(|ep| Art::Thumb {
                     sid: d.sid,
                     key: ep.thumb.as_str(),
-                    res: (640, 360),
+                    res: crate::ui::widgets::still_res(ep.is_spoiler(), (640, 360)),
                 })
                 .unwrap_or(Art::Thumb {
                     sid: d.sid,
@@ -174,7 +174,7 @@ pub(crate) fn draw_focused(
         Art::Thumb {
             sid: d.sid,
             key: ep.thumb.as_str(),
-            res: (640, 360),
+            res: crate::ui::widgets::still_res(ep.is_spoiler(), (640, 360)),
         },
         base.scaled(scale),
         scale,

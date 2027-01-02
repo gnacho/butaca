@@ -232,6 +232,29 @@ pub(crate) fn resolve_tex_wh_on(
     crate::ui::tex::resolve_wh_on(srv.raw(), path, w, h, png != 0)
 }
 
+/// A page's photo backdrop: the picked member's landscape art (or its poster when it carries no
+/// landscape), cover-cropped to the panel, under the shared scrim that keeps the head's copy
+/// legible. A page with no artwork simply keeps its wash: a missing texture draws nothing, the
+/// same absent-resource rule a card follows.
+pub(crate) fn page_backdrop(p: Painter, item: &crate::catalog::CatalogMovie) {
+    let path = if item.art.is_empty() { &item.thumb } else { &item.art };
+    if path.is_empty() {
+        return;
+    }
+    let (tex, tw, th) = resolve_tex_wh_on(item.sid, path, 1280, 720, 0);
+    if tex == 0 {
+        return;
+    }
+    p.tex(tex, Rect::FULL.cover(tw, th), 0.0, theme::with_a(theme::TINT_WHITE, 1.0));
+    p.rect(
+        Rect::FULL,
+        0.0,
+        theme::scrim(theme::underlay::PAGE_ART_TOP),
+        theme::scrim(theme::underlay::PAGE_ART_FOOT),
+        0.0,
+    );
+}
+
 /// The prefetch twin of [`resolve_tex_wh_on`]: the same key through `ui::tex::warm_on` — start the
 /// fetch, take no texture, take no LRU protection. Same arguments on purpose, so a screen warms EXACTLY the key it will later
 /// resolve; a warm at a different size — or on a different server — is a different slot and buys
@@ -318,6 +341,13 @@ impl Art<'_> {
 /// The size a landscape still is transcoded at — [`crate::ui::card_row::RowStyle::EPISODE`]'s tile,
 /// so the server scales once and the texture is 1:1 on the panel.
 const STILL_RES: (c_int, c_int) = (420, 236);
+
+/// The box an episode still is asked for. A hidden one comes as a handful of pixels, so what the
+/// tile stretches is colour and no picture. It is another request and not a veil over the real
+/// still, so marking the episode watched or flipping the setting simply asks for the other one.
+pub(crate) fn still_res(spoiler: bool, res: (c_int, c_int)) -> (c_int, c_int) {
+    if spoiler { (16, 9) } else { res }
+}
 /// The box a portrait poster card asks the transcoder for. The collection fan baker requests its
 /// members at this box too, so a member already fetched for a card is a disk hit, not a refetch.
 pub(crate) const POSTER_RES: (c_int, c_int) = (300, 450);
@@ -634,7 +664,10 @@ pub(crate) fn resolve_card_art(p: Painter, rect: Rect, art: &Art<'_>) -> (u32, f
         .map(|id| crate::ui::card_motion::Scope::card(id, p.to_screen(rect).0));
     let image = match art {
         Art::Poster(m) => m.map(|m| resolve_tex_wh_on(m.sid, &m.thumb, POSTER_RES.0, POSTER_RES.1, 0)).unwrap_or((0, 0.0, 0.0)),
-        Art::Still(m) => m.map(|m| resolve_tex_wh_on(m.sid, still_key(m), STILL_RES.0, STILL_RES.1, 0)).unwrap_or((0, 0.0, 0.0)),
+        Art::Still(m) => m.map(|m| {
+            let (w, h) = still_res(m.is_spoiler() && !m.still.is_empty(), STILL_RES);
+            resolve_tex_wh_on(m.sid, still_key(m), w, h, 0)
+        }).unwrap_or((0, 0.0, 0.0)),
         Art::Landscape(m) => m.map(|m| resolve_tex_wh_on(m.sid, backdrop_key(m), STILL_RES.0, STILL_RES.1, 0)).unwrap_or((0, 0.0, 0.0)),
         Art::Thumb { sid, key, res } | Art::Person { sid, key, res } => resolve_tex_wh_on(*sid, key, res.0, res.1, 0),
     };
@@ -709,7 +742,7 @@ pub(crate) fn card(p: Painter, frame: Rect, art: Art, rad: f32, focused: bool, s
             // of them).
             if let Some(m) = m {
                 if poster_mark(m) == PosterMark::Watched {
-                    watched_mark(p, r, rad);
+                    draw_watched_disc(p, r, if focused { scale } else { 1.0 });
                 }
             }
         }
@@ -925,95 +958,6 @@ pub(crate) fn mark_unwatched_verb() -> &'static str { crate::i18n::msg::widgets_
 /// what that surface has to tell apart.
 pub(crate) fn play_from_start_verb() -> &'static str { crate::i18n::msg::widgets_action_play_start() }
 pub(crate) fn play_trailer_verb() -> &'static str { crate::i18n::msg::widgets_action_play_trailer() }
-
-/// The **watched tick** on a poster, as fractions of the tile's DRAWN width: the tick's box, its
-/// corner inset, then the veil's box. Anchored on the design system's `ArtTile` — a 26px tick inset
-/// 12px under a 104px corner veil, on a 250-wide poster — and held as ratios rather than pixels so
-/// the whole mark rides the focus pop as one object (a fixed 26px tick inside a tile growing to 1.09
-/// visibly shrinks and drifts inward). The component's second rung (20px/76px on a tile under 200
-/// wide) has no poster in this product: every poster shelf, the Library grid and Related are all
-/// `consts::CARD_W` 250.
-const TICK_RATIO: f32 = 26.0 / 250.0;
-const TICK_INSET: f32 = 12.0 / 250.0;
-const VEIL_RATIO: f32 = 104.0 / 250.0;
-/// The tick's drop shadow, as fractions of the TICK's box (the design's `0 2px 7px`).
-const TICK_SHADOW_BLUR: f32 = 7.0 / 26.0;
-const TICK_SHADOW_DY: f32 = 2.0 / 26.0;
-/// Where the veil's falloff reaches zero, as a fraction of its box — CSS
-/// `radial-gradient(72% 72% at 100% 0%, veil, transparent 70%)` resolves to `.72 × .70`.
-const VEIL_EXTENT: f32 = 0.72 * 0.70;
-/// The veil texture's resolution. A power of two (NPOT sampling is a documented Mali trap) and far
-/// finer than the ~52px of falloff it is stretched across, so the ramp is smooth under GL_LINEAR.
-const VEIL_TEX_PX: usize = 64;
-/// A safe atomic rather than `static mut`: the texture NAME is a plain `u32` (GL's `c_uint`,
-/// identical on every platform this targets), written once on the 0→nonzero transition below and
-/// read everywhere else — the same shape the diagnostic counters already uses in this file.
-static VEIL_TEX: AtomicU32 = AtomicU32::new(0);
-
-/// The corner **veil** texture: white RGB with a radial alpha falloff peaking at the TOP-RIGHT
-/// corner, generated once and reused at every size. It is a texture rather than geometry because the
-/// renderer has no radial gradient, and the two alternatives both fail on this shape: a `grad4` quad
-/// is bilinear and, worse, square — it would spill past the tile's 14px corner ARC onto the shelf at
-/// full strength, exactly where the mark is strongest; and stepping it as N rounded-rect bands (the
-/// `art_scrim` fallback) is what `hero_scrim`'s doc already rejected for a field this wide, at a visible
-/// alpha staircase with `GL_DITHER` off. `Painter::tex` takes a corner radius, so ONE draw of this
-/// gets the tile's own silhouette for free — the veil's other three corners live in fully
-/// transparent territory, so rounding them changes nothing.
-fn veil_tex() -> std::os::raw::c_uint {
-    let cached = VEIL_TEX.load(Relaxed);
-    if cached != 0 {
-        return cached;
-    }
-    let n = VEIL_TEX_PX;
-    let mut px = vec![0u8; n * n * 4];
-    for y in 0..n {
-        for x in 0..n {
-            // distance from the top-right corner, in units of the box's width
-            let dx = (n - 1 - x) as f32 / (n - 1) as f32;
-            let dy = y as f32 / (n - 1) as f32;
-            let a = (1.0 - (dx * dx + dy * dy).sqrt() / VEIL_EXTENT).clamp(0.0, 1.0);
-            let i = (y * n + x) * 4;
-            px[i] = 255;
-            px[i + 1] = 255;
-            px[i + 2] = 255;
-            px[i + 3] = (a * 255.0).round() as u8;
-        }
-    }
-    let tex = crate::gfx::upload_rgba(0, n as std::os::raw::c_int, n as std::os::raw::c_int, px.as_ptr());
-    VEIL_TEX.store(tex, Relaxed);
-    tex
-}
-
-/// The **watched** mark on a poster: a corner veil, then a bare tick over it. `card` is the rect
-/// actually drawn (the SCALED one while the tile is popped) and `rad` its corner radius, which the
-/// veil is masked to so nothing lands outside the tile's own silhouette.
-///
-/// No disc and no plate — the artwork stays visible and only the falloff touches it. The white tick
-/// carries no contrast of its own, so legibility is the veil's job with the tick's own soft shadow
-/// inside it; between them the mark holds on a snowfield and on a black-and-white title card, which
-/// is the case that decided against a bare tick alone.
-pub(crate) fn watched_mark(p: Painter, card: Rect, rad: f32) {
-    let v = card.w * VEIL_RATIO;
-    p.tex(
-        veil_tex(),
-        Rect::new(card.x + card.w - v, card.y, v, v),
-        rad,
-        theme::TILE_MARK_VEIL,
-    );
-    // Quantized to 4px so the focus pop reuses a handful of cached masks instead of rasterizing +
-    // uploading one per rounded pixel, and proportional to the DRAWN tile so the mark rides the pop.
-    let d = ((card.w * TICK_RATIO) / 4.0).round() * 4.0; // 24px on a 250 card (26 → nearest rung)
-    let ins = card.w * TICK_INSET;
-    let tick = Rect::new(card.x + card.w - ins - d, card.y + ins, d, d);
-    p.shadow(
-        tick,
-        d * 0.5,
-        d * TICK_SHADOW_BLUR,
-        d * TICK_SHADOW_DY,
-        theme::TILE_MARK_SHADOW,
-    );
-    crate::ui::icons::draw(p, crate::ui::icons::Icon::Check, tick, theme::TILE_MARK_INK);
-}
 
 /// Person-glyph box as a fraction of a headshot tile — the [`Art::Person`] fallback's one ratio.
 /// Deliberately TIGHTER than [`DISC_ICON_RATIO`] (0.54, the ratio every disc *control* glyph uses,
@@ -2931,20 +2875,14 @@ impl View for CircleButton {
             plate.h * 0.5,
             face.top,
             face.body,
-            plate_focused,
+            self.focused,
             self.ground,
         );
-        // Focus is a ring in the accent: clear of the disc on a page, on its edge over video.
+        // Focus REPLACES the disc's white edge with a thicker accent one (issue #780): a ring clear
+        // of the disc left the white edge standing inside it and read as two circles.
         if self.focused {
-            let (w, off) = if self.ground == ControlGround::Unkeyed {
-                (theme::DISC_FOCUS_W, 0.0)
-            } else {
-                (theme::DISC_FOCUS_W, theme::DISC_FOCUS_OFFSET)
-            };
-            let col = theme::control_focus_ring();
-            let out = off + w * 0.5;
-            let ring = plate.inset(-out);
-            p.rring(ring, ring.h * 0.5, w, col);
+            let ring = disc_focus_ring(plate);
+            p.rring(ring, ring.h * 0.5, theme::DISC_RING_W, theme::control_focus_ring());
         }
         if let Some(icon) = self.icon {
             // vector glyph at the shared DISC_ICON_RATIO box, centred on the DISC: one ratio for
@@ -2963,6 +2901,12 @@ impl View for CircleButton {
                 .draw(p, Rect::new(r.x, r.y, d, d));
         }
     }
+}
+
+/// The box of a focused disc's accent ring. The stroke runs inward from it, so the ring covers the
+/// disc's own edge and leaves no gap a second circle could show through.
+fn disc_focus_ring(plate: Rect) -> Rect {
+    plate.inset(-theme::DISC_RING_OUT)
 }
 
 /// The shared top-left Back control for a non-root page or a visible playback HUD.
@@ -3056,8 +3000,8 @@ where
 /// 2px inset keeps the row's own hairline edge visible instead of covering it.
 pub(crate) fn focus_plate(p: Painter, rect: Rect, radius: f32) {
     let r = rect.inset(2.0);
-    p.rect(r, radius, theme::FOCUS_PLATE_TOP, theme::FOCUS_PLATE, 0.0);
-    p.rring(r, radius, theme::FOCUS_RIM_W, theme::FOCUS_RIM);
+    p.rect(r, radius, theme::focus_plate_top(), theme::focus_plate(), 0.0);
+    p.rring(r, radius, theme::FOCUS_RIM_W, theme::focus_rim());
 }
 
 /// **The accent ring a rounded control wears** when the cursor is on it (a theme card, an
@@ -4927,6 +4871,8 @@ pub struct TabPill {
     pub focused: bool,
     /// A standalone tab can name the open panel while that panel owns actionable focus.
     selected: bool,
+    /// The pointer is over it while focus is elsewhere — see [`TransportButton::pointed`].
+    pointed: bool,
     style: TabStyle,
     note: TabNote,
     /// see [`TabPill::plated`]
@@ -4960,6 +4906,7 @@ impl TabPill {
             sz,
             focused: false,
             selected: false,
+            pointed: false,
             style: TabStyle::Button,
             note: TabNote::None,
             plated: false,
@@ -4978,6 +4925,11 @@ impl TabPill {
     }
     pub fn focused(mut self, f: bool) -> Self {
         self.focused = f;
+        self
+    }
+    /// Mark a standalone pill as pointed at, with no focus change.
+    pub(crate) fn pointed(mut self, on: bool) -> Self {
+        self.pointed = on;
         self
     }
     /// Keep the active standalone tab visible without borrowing its input-focus treatment.
@@ -5127,8 +5079,8 @@ impl TabPill {
             None => match self.style {
                 // Focus is the accent ring [`control_rim`] draws; the face stays at rest (#629), so
                 // an ON toggle still says so while the remote is on it.
-                TabStyle::Button if self.focused && !self.selected => {
-                    (Some(self.ground.idle_fill()), theme::TEXT_PRIMARY, 1.0)
+                TabStyle::Button if self.focused => {
+                    (Some(theme::focus_plate()), theme::focus_ink(), 1.0)
                 }
                 TabStyle::Button if self.selected && self.ground == ControlGround::Unkeyed => {
                     // Over video the selected tab keeps the quiet plated tint: accent ink on a
@@ -5146,7 +5098,7 @@ impl TabPill {
                 // [`ControlGround`], and the rim it is drawn with below.
                 TabStyle::Button => (Some(self.ground.idle_fill()), theme::CONTROL_IDLE_INK, 1.0),
                 TabStyle::Segment { .. } if self.focused => {
-                    (Some(theme::FOCUS_PLATE), theme::TEXT_PRIMARY, 1.0)
+                    (Some(theme::focus_plate()), theme::focus_ink(), 1.0)
                 }
                 TabStyle::Segment { selected: true } if self.plated => {
                     (Some(theme::TAB_PLATE_SELECTED), theme::TEXT_PRIMARY, 1.0)
@@ -5209,7 +5161,8 @@ impl TabPill {
 }
 impl View for TabPill {
     fn draw(&self, _e: &Env, p: Painter) {
-        let r = self.frame;
+        let pointed = self.pointed && !self.focused;
+        let r = if pointed { self.frame.scaled(theme::DISC_FOCUS_SCALE) } else { self.frame };
         let (fill, ink, bold_mix) = self.face();
         if let Some(bg) = fill {
             let rad = r.h * 0.5;
@@ -5224,7 +5177,7 @@ impl View for TabPill {
                 // rather than a bare fill. That is not cosmetic on the unkeyed ground: the idle face
                 // there is a 10% film, and the rim is the only thing separating it from what it
                 // stands on. A SEGMENT keeps the bare fill: its edge is its strip's business.
-                control_rim(p, r, rad, bg, bg, self.focused, self.ground);
+                control_rim(p, r, rad, bg, bg, self.focused || pointed, self.ground);
             } else {
                 p.rrect(r, rad, rad, bg);
             }
@@ -5779,7 +5732,7 @@ impl TabStrip {
         // and it had the identical defect for the identical reason, so `cast: true` below.
         match ground {
             TabGround::Plated { pop } => {
-                cap(&self.foc, theme::FOCUS_PLATE, Some(theme::FOCUS_RIM), pop, true)
+                cap(&self.foc, theme::focus_plate(), Some(theme::focus_rim()), pop, true)
             }
             // **The second comp's focused tab is the ACCENT**, not a white wash: `#mainnav
             // button.is-focused { background: var(--accent); color:#fff; transform:scale(1.07);
@@ -5798,10 +5751,10 @@ impl TabStrip {
                         TAB_PILL_RAD,
                         TAB_FOCUS_GLOW_BLUR,
                         TAB_FOCUS_GLOW_DY,
-                        theme::with_a(theme::TAB_FOCUS_FILL, TAB_FOCUS_GLOW_A),
+                        theme::with_a(theme::accent(), TAB_FOCUS_GLOW_A),
                     );
                 }
-                cap(&self.foc, theme::FOCUS_PLATE, Some(theme::FOCUS_RIM), TAB_FOCUS_SCALE, false)
+                cap(&self.foc, theme::focus_plate(), Some(theme::focus_rim()), TAB_FOCUS_SCALE, false)
             }
         }
     }
@@ -7541,8 +7494,8 @@ impl ControlPalette {
         // owner rejected on sight ("no me gusta el blanco de fondo"). The ambient key still tints
         // the IDLE face, so a row at rest keeps belonging to its artwork; focus is one fixed,
         // quieter colour the eye learns once.
-        let focus_top = theme::FOCUS_PLATE_TOP;
-        let focus_body = theme::FOCUS_PLATE;
+        let focus_top = theme::focus_plate_top();
+        let focus_body = theme::focus_plate();
         let idle = keyed(
             theme::CONTROL_IDLE_FACE_L,
             theme::CONTROL_IDLE_AMBIENT_C,
@@ -7801,8 +7754,8 @@ impl ControlStyle {
             // accent ring: the mockup's hover effect is the small scale, not a white face
             // (owner, 2026-12-16).
             ControlStyle::Accent if ground == ControlGround::Unkeyed && focused => flat(
-                theme::CONTROL_IDLE_FILL_UNKEYED,
-                theme::CONTROL_IDLE_INK,
+                theme::focus_plate(),
+                theme::focus_ink(),
                 theme::CONTROL_SPENT_FILL,
             ),
             ControlStyle::Accent if ground == ControlGround::Unkeyed => flat(
@@ -7815,19 +7768,15 @@ impl ControlStyle {
             // **`.btn` focus is a small zoom, not a white repaint** (owner, 2026-12-16: "el hover
             // de color blanco ... debería ser un pequeño zoom, no un cambio de color tan radical").
             // The face stays the palette's idle one; the pop and the control edge say "here".
+            ControlStyle::Accent if focused => flat(palette.focus_top, theme::focus_ink(), palette.spent),
             ControlStyle::Accent => flat(palette.idle, theme::CONTROL_IDLE_INK, palette.spent),
             ControlStyle::Custom { fill, ink } => flat(fill, ink, theme::CONTROL_SPENT_FILL),
             // **`.pill`: the border goes white and nothing else moves.** The pill's own fill is
             // its resting one, which is why both grounds answer the idle face here; the white
             // edge is drawn by `control_rim` from `focused`.
-            ControlStyle::Keyline if focused && ground == ControlGround::Keyed => flat(
-                theme::PILL_KEYLINE_BG,
-                theme::TEXT_HEADING,
-                theme::CONTROL_SPENT_FILL,
-            ),
             ControlStyle::Keyline if focused => flat(
-                theme::PILL_KEYLINE_BG,
-                theme::TEXT_HEADING,
+                theme::focus_plate(),
+                theme::focus_ink(),
                 theme::CONTROL_SPENT_FILL,
             ),
             ControlStyle::Keyline => flat(
@@ -8055,9 +8004,10 @@ impl Button {
     /// filled part as the FOCUSED face and the rest as the idle one, which collapsed the two: a
     /// focused counting button was pixel-identical to an unfocused idle one at t=0, and the label's
     /// ink flipped at the sweep line — bisecting a word with a hard edge, which from a couch reads
-    /// as a torn glyph atlas rather than a timer. Now the face is drawn once, at its true focus
-    /// state, and only the FILL BEHIND the label changes. The ink holds too, except over the light
-    /// accents (lime, amber), where white cannot be read: see [`Button::sweep`].
+    /// as a torn glyph atlas rather than a timer. Now the unspent face is one dark plate
+    /// ([`Button::counting_face`]) and only the FILL BEHIND the label changes. The ink holds too,
+    /// except over the light accents (lime, amber), where white cannot be read: see
+    /// [`Button::sweep`].
     pub fn progress(mut self, frac: f32) -> Self {
         self.progress = Some(frac);
         self
@@ -8066,6 +8016,14 @@ impl Button {
     /// The countdown sweep's `(fill, ink)`: the accent, and the ink that reads on it.
     fn sweep() -> ([f32; 4], [f32; 4]) {
         (theme::accent(), theme::ink_on_accent())
+    }
+
+    /// The face under a running sweep. A focused control is filled with the accent and so is the
+    /// sweep, so the one that counts stands on the dark plate instead: its focus still reads from
+    /// the accent ring, the pop and the cast.
+    fn counting_face(face: ControlFace) -> ControlFace {
+        let fill = theme::CONTROL_IDLE_FILL;
+        ControlFace { top: fill, body: fill, ink: theme::CONTROL_IDLE_INK, ..face }
     }
 
     /// The pill's filled background, including the countdown sweep when one is set. Takes the rect
@@ -8153,7 +8111,10 @@ pub(crate) fn draw_control_face(
 impl View for Button {
     fn draw(&self, _e: &Env, p: Painter) {
         let r = self.frame.scaled(self.scale);
-        let face = self.style.face(self.focused, self.ground, self.palette);
+        let mut face = self.style.face(self.focused, self.ground, self.palette);
+        if self.progress.is_some() {
+            face = Self::counting_face(face);
+        }
         let ink = face.ink;
         // **Nothing at REST, a lift on FOCUS** — `plate` draws [`control_cast`] under the face and
         // only when the remote is on it. A control face is held by its EDGE ([`control_rim`], the

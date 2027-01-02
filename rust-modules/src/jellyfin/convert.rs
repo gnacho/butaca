@@ -141,6 +141,8 @@ pub(crate) fn movie_from_dto_source(
         child_count: 0,
         unwatched,
         watched,
+        favorite: it.user_data.as_ref().is_some_and(|ud| ud.is_favorite),
+        streams: super::detail::stream_counts(it),
     })
 }
 

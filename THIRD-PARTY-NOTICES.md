@@ -154,6 +154,11 @@ Copyright Google LLC. Licence: **Apache License 2.0** (`licenses/Apache-2.0.txt`
 *Modified*: the transparent bounding-box path was removed and an explicit white fill added.
 The upstream repository contains no `NOTICE` file, so no NOTICE content is propagated.
 
+**Remix Icon** — the `seek-back` and `seek-forward` icons (`assets/icons/seek-back.svg`, `assets/icons/seek-forward.svg`)
+Copyright Remix Design. Licence: **Apache License 2.0** (`licenses/Apache-2.0.txt`).
+The path data is Remix Icon's `replay-10-line` and `forward-10-line`. *Modified*: viewBox set to
+24×24 and fill set to white.
+
 **Feather Icons** — the `delete` icon (`assets/icons/backspace.svg`)
 Copyright (c) 2013-2023 Cole Bemis. Licence: **MIT** (`licenses/MIT.txt`).
 *Modified*: stroke width 2 → 2.2, stroke colour set to white.
@@ -499,6 +504,14 @@ Licence: **GPL-3.0-or-later**, the same as Butaca.
 
 The AC-3 conversion idea itself is **SchulzCode/WebOS-Jellyfin-Native**'s, released under 0BSD,
 as Native Jelly's own header records. No code from that project is included.
+
+### 2.8 Translations adapted from Fin Native and Native Jelly
+
+Part of the French, German, Italian, Portuguese (Brazil), Dutch, Polish, Russian, Chinese
+(Simplified) and Korean catalogs in `locales/` comes from **Fin Native**
+(https://github.com/tiper/fin-native) and **Native Jelly**, corrected and completed here. The
+line-breaking rules for Chinese and Japanese in `rust-modules/src/ui/text_view.rs` are adapted from
+Native Jelly's file of the same name. Licence of both: **GPL-3.0-or-later**.
 
 ---
 

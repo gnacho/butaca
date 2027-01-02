@@ -659,6 +659,7 @@ pub(crate) fn restore_subtitle_appearance(session: &crate::server::session::Sess
     crate::route::restore_subtitle_scale_step(session.subtitle_scale());
     crate::route::restore_subtitle_position_step(session.subtitle_position());
     crate::route::restore_subtitle_background_step(session.subtitle_background());
+    crate::route::restore_subtitle_hdr_dim_step(session.subtitle_hdr_dim());
 }
 
 pub(crate) unsafe fn boot(
@@ -824,6 +825,7 @@ pub(crate) unsafe fn construct(
     // turned off for as long as this app is up. Best effort: a firmware that refuses the setting
     // changes nothing else (issue #413).
     crate::webos::suppress_platform_screensaver();
+    crate::webos::probe_youtube();
     // vsync on → the frame rate locks to the panel refresh. `/tmp/butaca-novsync` uncaps it so
     // `fps=` reports the true GPU render rate. WSLg's X11/GLX swap accepts interval 1 without
     // blocking, so the software budget in `run` follows the same switch.
@@ -979,6 +981,8 @@ pub(crate) unsafe fn construct(
     crate::route::restore_backdrop_blur(session.backdrop_blur());
     crate::route::restore_show_clock(session.show_clock());
     crate::route::restore_collections(session.collections());
+    crate::route::restore_next_film(session.next_film());
+    crate::route::restore_hide_spoilers(session.hide_spoilers());
     crate::route::restore_series_tracks(session.series_tracks.as_slice());
     crate::route::restore_library_view_modes(session.library_view_modes.as_slice());
     restore_subtitle_appearance(&session);

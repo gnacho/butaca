@@ -4,11 +4,11 @@ use super::*;
 #[allow(unused_imports)]
 use super::test_support::*;
 
-/// **Focus is one fixed lavender plate on every keyed page** (2026-12-14): blue artwork and amber
-/// artwork produce the SAME focused face, a lit top one step over its body. The page key still
-/// tints the IDLE face, which is what keeps a row at rest belonging to its artwork.
+/// **Focus is the chosen accent on every keyed page** (2026-12-28): blue artwork and amber
+/// artwork produce the SAME focused face, flat. The page key still tints the IDLE face, which is
+/// what keeps a row at rest belonging to its artwork.
 #[test]
-fn the_focused_face_is_the_lavender_plate_on_any_key() {
+fn the_focused_face_is_the_accent_on_any_key() {
     let blue = ControlPalette::ambient([
         0x0a as f32 / 255.0,
         0x63 as f32 / 255.0,
@@ -19,10 +19,10 @@ fn the_focused_face_is_the_lavender_plate_on_any_key() {
         0x72 as f32 / 255.0,
         0x1c as f32 / 255.0,
     ]);
-    assert_eq!(blue.focus_face(), (theme::FOCUS_PLATE_TOP, theme::FOCUS_PLATE));
+    assert_eq!(blue.focus_face(), (theme::focus_plate_top(), theme::focus_plate()));
     assert_eq!(amber.focus_face(), blue.focus_face());
     let (top, body) = blue.focus_face();
-    assert!(srgb_to_oklab(top)[0] > srgb_to_oklab(body)[0], "a lit top over a shaded body");
+    assert_eq!((top, body), (theme::accent(), theme::accent()));
     assert_ne!(blue.idle, amber.idle, "the page key still tints the resting face");
 }
 
@@ -33,13 +33,12 @@ fn an_unkeyed_control_never_samples_the_ambient_palette() {
     let palette = ControlPalette::ambient([0.04, 0.39, 0.71]);
     let focus = ControlStyle::Accent.face(true, ControlGround::Unkeyed, palette);
     let idle = ControlStyle::Accent.face(false, ControlGround::Unkeyed, palette);
-    // **Focus over video keeps the idle light film** (owner, 2026-12-16: the hover is a small
-    // zoom, not a white repaint); the pop and the accent ring say "here".
+    // **Focus over video is the chosen accent too** (owner, 2026-12-28): the whole face fills.
     assert_eq!(
         (focus.top, focus.body),
-        (theme::CONTROL_IDLE_FILL_UNKEYED, theme::CONTROL_IDLE_FILL_UNKEYED)
+        (theme::focus_plate(), theme::focus_plate())
     );
-    assert_eq!(focus.ink, theme::CONTROL_IDLE_INK);
+    assert_eq!(focus.ink, theme::focus_ink());
     // The idle face over video is the light film again (2026-12-14), not the violet tint.
     assert_eq!((idle.top, idle.body), (theme::CONTROL_IDLE_FILL_UNKEYED, theme::CONTROL_IDLE_FILL_UNKEYED));
     assert!(idle.top[3] > 0.0 && idle.top[3] < 1.0, "a film, not a solid");
@@ -332,17 +331,16 @@ fn the_unkeyed_ground_drops_the_ambient_contract_whole() {
 
     let keyed_focus = ControlStyle::Accent.face(true, ControlGround::Keyed, palette);
     let video_focus = ControlStyle::Accent.face(true, ControlGround::Unkeyed, palette);
-    // **Focus is a small zoom, not a repaint** (owner, 2026-12-16): the focused face is the very
-    // same idle one on both grounds; the pop and the edge carry the state.
-    assert_eq!((keyed_focus.top, keyed_focus.body), (palette.idle, palette.idle));
+    // **Focus fills the face with the accent on both grounds** (owner, 2026-12-28).
+    assert_eq!((keyed_focus.top, keyed_focus.body), (theme::focus_plate(), theme::focus_plate()));
     assert_eq!(
         (video_focus.top, video_focus.body),
-        (theme::CONTROL_IDLE_FILL_UNKEYED, theme::CONTROL_IDLE_FILL_UNKEYED)
+        (theme::focus_plate(), theme::focus_plate())
     );
-    assert_eq!(keyed_focus.ink, theme::CONTROL_IDLE_INK);
-    assert_eq!(video_focus.ink, theme::CONTROL_IDLE_INK);
+    assert_eq!(keyed_focus.ink, theme::focus_ink());
+    assert_eq!(video_focus.ink, theme::focus_ink());
     assert!(contrast(keyed_focus.top, keyed_focus.ink) >= 3.0,
-        "the keyed idle face keeps a readable ink: {:?}", keyed_focus.ink);
+        "the focused face keeps a readable ink: {:?}", keyed_focus.ink);
     let lit = ControlStyle::Accent.face(true, ControlGround::Keyed, ControlPalette::lit());
     assert_eq!(lit.ink, theme::CONTROL_IDLE_INK, "one focus face, one ink");
     assert!(contrast(lit.top, lit.ink) >= 3.0, "the focused face keeps a readable ink");
@@ -472,7 +470,7 @@ fn the_ground_reaches_the_standalone_pill_and_stops_at_a_segment() {
         Some(theme::CONTROL_IDLE_FILL_UNKEYED)
     );
     for ground in [ControlGround::Keyed, ControlGround::Unkeyed] {
-        assert_eq!(pill(ground, true).0, pill(ground, false).0, "focus is the ring, not the face (#629)");
+        assert_eq!(pill(ground, true).0, Some(theme::focus_plate()), "focus fills the face with the accent");
     }
 
     let seg = |g: ControlGround, selected: bool| {
@@ -563,14 +561,13 @@ fn the_focus_cast_is_a_contact_and_a_pool_at_twice_the_css_blur() {
 }
 
 #[test]
-fn a_selected_player_tab_keeps_its_quiet_face_under_focus() {
+fn a_selected_player_tab_fills_with_the_accent_under_focus() {
     let pill = || TabPill::new(c"Chapters".as_ptr(), theme::size::BODY, Rect::new(0.0, 0.0, 200.0, 64.0))
         .ground(ControlGround::Unkeyed).selected(true);
     let selected = pill().face();
     assert_eq!(selected, (Some(theme::TAB_PLATE_SELECTED), theme::TEXT_PRIMARY, 1.0));
-    assert_ne!(selected.0, Some(crate::ui::ACCENT));
     let focused = pill().focused(true).face();
-    assert_eq!(focused, selected, "the ring says focus, the face still says selected");
+    assert_eq!(focused, (Some(theme::focus_plate()), theme::focus_ink(), 1.0));
 }
 
 /// The countdown fills with whichever accent was picked, and the label can be read over it.
@@ -584,6 +581,24 @@ fn the_countdown_sweep_is_the_picked_accent_with_an_ink_that_reads_on_it() {
         assert_eq!(fill, *accent, "accent {i}");
         // White on Jellyfin's blue is 2.86, the app-wide `ink_on_accent` pairing.
         assert!(contrast(fill, ink) >= 2.8, "accent {i}: {}", contrast(fill, ink));
+        // The focused button is the one that counts, and its own face is the accent too.
+        let focused = ControlStyle::Accent.face(true, ControlGround::Unkeyed, ControlPalette::default());
+        let rest = Button::counting_face(focused);
+        assert!(contrast(fill, rest.top) >= 1.8, "accent {i} hides its sweep: {}", contrast(fill, rest.top));
+        assert!(contrast(rest.ink, rest.top) >= 4.5, "the label before the sweep reaches it");
     }
     theme::set_accent_index(was);
+}
+
+/// Issue #780: the accent takes the place of a disc's white edge. Its stroke starts past the disc
+/// and ends inside the white edge, and it is heavier than any other control's ring.
+#[test]
+fn a_focused_discs_accent_ring_covers_its_white_edge() {
+    let plate = Rect::new(100.0, 40.0, 60.0, 60.0);
+    let ring = disc_focus_ring(plate);
+    let inner = ring.inset(theme::DISC_RING_W);
+    assert!(ring.x < plate.x, "the ring reaches past the disc");
+    assert!(inner.x >= plate.x + theme::CARD_SHEEN_W, "and runs over the whole white edge");
+    assert!(theme::DISC_RING_W > theme::CONTROL_FOCUS_W);
+    assert_eq!(control_rim_spec(true, ControlGround::Keyed).0, theme::control_focus_ring());
 }

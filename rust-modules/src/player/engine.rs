@@ -185,6 +185,9 @@ pub(crate) struct Engine {
     /// The post-seek keyframe has installed its segment but has not yet been accepted by
     /// Starfish. Native presentation callbacks remain fenced until that exact AU returns `O`.
     pub presentation_rearm_pending: bool,
+    /// Fed pts of this engine's first picture: the base of the video feed window while the clock is
+    /// still at zero, so a file whose first keyframe is late can fill a decode window (#769).
+    pub opening_video_pts: Option<i64>,
     pub max_fed_video_pts: i64, // high-water fed pts, VIDEO lane (g_max_fed_pts)
     pub max_fed_audio_pts: i64, // high-water fed pts, AUDIO lane (two-lane feed)
     /// **Audio AUs the stale-ahead guard dropped since this open or seek** — the count that turns a
@@ -1416,6 +1419,7 @@ fn start_bufferfeed_inner(
         seek_retries: 0,
         flushed: false,
         presentation_rearm_pending: false,
+        opening_video_pts: None,
         max_fed_video_pts: 0,
         max_fed_audio_pts: 0,
         audio_stale_dropped: 0,
@@ -1691,6 +1695,16 @@ pub(crate) fn stop_bufferfeed(ps: &mut crate::route::PlaybackSession, pa: &mut s
     teardown(ps, pa, false);
 }
 
+/// Report the end of a playback an app switch parked: its engine is gone, and the item's duration
+/// outlives it (`Shared::reset_session_for_reload`). A zero position is not one to save.
+pub(crate) fn report_parked_stop(ps: &mut crate::route::PlaybackSession, pos_ns: i64) {
+    let rk = crate::route::cur_rk(ps);
+    let dur = SHARED.duration_ns.load(Ordering::Relaxed);
+    if !rk.is_empty() && dur > 0 && pos_ns > 0 {
+        crate::route::scrobble_stop(ps, Some((rk, pos_ns / 1_000_000, dur / 1_000_000)), None);
+    }
+}
+
 /// Suspend for an app-switch: tear the pipeline down (webOS reclaims the video plane while we're
 /// backgrounded) but PRESERVE the playback session — keep the URL + transcode session, and
 /// don't scrobble "stopped". This makes the foreground restore a clean same-item reload
@@ -1714,6 +1728,13 @@ pub(crate) fn suspend_bufferfeed_if_attempt(
         teardown(ps, pa, true);
     }
     owns_attempt
+}
+
+/// The position the closing report carries. Jellyfin marks an item played on stop only past its own
+/// threshold (90 % by default), and credits often start before it: a viewer who says "next episode"
+/// or skips the final credits is done, so that report says the end (issue #705).
+fn final_position_ns(pos: i64, dur: i64, viewer_finished: bool) -> i64 {
+    if viewer_finished { dur } else { pos }
 }
 
 /// The teardown body. `for_reload` = this is a direct-play seek reload (reload_at), NOT a real
@@ -1774,11 +1795,9 @@ fn teardown(ps: &mut crate::route::PlaybackSession, pa: &mut super::adapter::Pla
         let rk = crate::route::cur_rk(ps);
         let dur = SHARED.duration_ns.load(Ordering::Relaxed);
         if !rk.is_empty() && dur > 0 {
-            Some((
-                rk,
-                SHARED.playpos_ns.load(Ordering::Relaxed) / 1_000_000,
-                dur / 1_000_000,
-            ))
+            let finished = SHARED.viewer_finished.load(Ordering::Relaxed);
+            let pos = SHARED.playpos_ns.load(Ordering::Relaxed);
+            Some((rk, final_position_ns(pos, dur, finished) / 1_000_000, dur / 1_000_000))
         } else {
             None
         }
@@ -2271,10 +2290,13 @@ pub(crate) fn try_prime(mt: &MainThread, eng: &mut Engine) {
     } else {
         playable_vbuf >= observed_runway_ns
     };
-    let progressive_reason = if prime_kind == HlsPrimeKind::ProgressiveRebuffer {
-        progressive_resume_reason(eng)
-    } else {
+    // A continuation hold is over once the queues can take no more: an HLS segment larger than the
+    // video queue parks its producer before the recovery epoch counts it, and only Play drains the
+    // queue (#327). A fresh Load or seek keeps its accepted-only rule.
+    let queue_reason = if prime_kind == HlsPrimeKind::Fresh {
         None
+    } else {
+        progressive_resume_reason(eng)
     };
     let boundary_ready = match prime_kind {
         HlsPrimeKind::Rebuffer => {
@@ -2283,10 +2305,11 @@ pub(crate) fn try_prime(mt: &MainThread, eng: &mut Engine) {
             } else {
                 playable_vbuf
             };
-            recovery.ready(playable)
+            recovery.ready(playable) || queue_reason.is_some()
         }
-        HlsPrimeKind::ProgressiveRebuffer => progressive_reason.is_some(),
-        HlsPrimeKind::Fresh | HlsPrimeKind::Resume => balanced_runway_ready,
+        HlsPrimeKind::ProgressiveRebuffer => queue_reason.is_some(),
+        HlsPrimeKind::Resume => balanced_runway_ready || queue_reason.is_some(),
+        HlsPrimeKind::Fresh => balanced_runway_ready,
     };
     if decoder_ready && boundary_ready && TX.feed_allowed() {
         let Some((play_token, recovery)) =
@@ -2305,18 +2328,19 @@ pub(crate) fn try_prime(mt: &MainThread, eng: &mut Engine) {
                 if prime_kind == HlsPrimeKind::ProgressiveRebuffer {
                     log(&format!(
                         "feed: progressive rebuffer resume reason={} v={}ms a={}ms",
-                        progressive_reason.map_or("reserve", |reason| reason.word()),
+                        queue_reason.map_or("reserve", |reason| reason.word()),
                         playable_vbuf / 1_000_000,
                         playable_abuf / 1_000_000,
                     ));
                 } else if prime_kind == HlsPrimeKind::Rebuffer {
                     log(&format!(
-                        "primed: v={}ms a={}ms recovery_n={} debt={}ms runway={}ms -> Play",
+                        "primed: v={}ms a={}ms recovery_n={} debt={}ms runway={}ms queue={} -> Play",
                         playable_vbuf / 1_000_000,
                         playable_abuf / 1_000_000,
                         recovery.completed,
                         recovery.debt_us / 1_000,
                         recovery.runway_us / 1_000,
+                        queue_reason.map_or("open", |reason| reason.word()),
                     ));
                 } else {
                     log(&format!(
@@ -2497,6 +2521,45 @@ thread_local! {
     static STALL: std::cell::RefCell<StallWatch> = const { std::cell::RefCell::new(StallWatch::new()) };
 }
 
+/// What a picture that ran out of media before its declared end amounts to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RanOut {
+    /// Practically over: a declared duration a little longer than the streams.
+    Finished,
+    /// Too early to be the end.
+    Cut,
+}
+
+/// Called on a picture that has stood still for the stall window. `None` unless EOS was pushed and
+/// everything fed has been presented: with media still ahead it is the pipeline that stands still,
+/// not the source that ran out.
+///
+/// The line is 90 % because that is where Jellyfin, by default, calls an item watched.
+fn ran_out(eos: bool, fed: i64, presented: i64, pos_ns: i64, dur_ns: i64) -> Option<RanOut> {
+    const PLAYED_OUT_NS: i64 = 1_000_000_000;
+    if !eos || presented == PRES_NONE || fed - presented > PLAYED_OUT_NS {
+        return None;
+    }
+    Some(if pos_ns >= dur_ns / 10 * 9 { RanOut::Finished } else { RanOut::Cut })
+}
+
+/// The way out of a picture whose media ran out short of `pump`'s end-of-stream line, which would
+/// otherwise hold the last frame until the viewer left (#683). A cut takes the source-failure
+/// path, so it gets the same recovery and the same read-out as a transfer that died.
+fn settle_ran_out(eng: &Engine, pos_ns: i64) {
+    if eng.rebase_pending || SHARED.seeking.load(Ordering::Relaxed) {
+        return;
+    }
+    let presented = SHARED.pres_fed.load(Ordering::Relaxed);
+    let dur_ns = SHARED.duration_ns.load(Ordering::Relaxed);
+    let Some(verdict) = ran_out(eng.eos_pushed, eng.max_fed_video_pts, presented, pos_ns, dur_ns) else { return };
+    log(&format!("media ran out at {}ms of {}ms: {verdict:?}", pos_ns / 1_000_000, dur_ns / 1_000_000));
+    match verdict {
+        RanOut::Finished => SHARED.ended.store(true, Ordering::Relaxed),
+        RanOut::Cut => SHARED.demux_io_failed.store(true, Ordering::Release),
+    }
+}
+
 pub(crate) fn feed_both_lanes(mt: &MainThread, eng: &mut Engine) {
     let now_ms = crate::diag::heartbeat::now_us() / 1_000;
     let pos_ns = SHARED.playpos_ns.load(std::sync::atomic::Ordering::Relaxed);
@@ -2519,6 +2582,7 @@ pub(crate) fn feed_both_lanes(mt: &MainThread, eng: &mut Engine) {
             // report exists to settle. Its target says which reload it was.
             super::readout::PendingStart::now(),
         ));
+        settle_ran_out(eng, pos_ns);
     }
     feed_stream(mt, eng);
     feed_audio_lane(mt, eng);
@@ -2676,8 +2740,12 @@ fn feed_stream(mt: &MainThread, eng: &mut Engine) {
         // of the presented position — keep it pending and retry once the pipeline presents more.
         // Skipped while priming (feed freely to reach PRIME_NS before Play). Each lane's queue is
         // pts-ordered, so if the head is over budget everything behind it is too; breaking is right.
+        let opening = if es == 1 { *eng.opening_video_pts.get_or_insert(fp) } else { 0 };
         if !eng.prime_play {
-            let pres = SHARED.pres_fed.load(Ordering::Relaxed);
+            let mut pres = SHARED.pres_fed.load(Ordering::Relaxed);
+            if pres == 0 {
+                pres = opening;
+            }
             let budget = if es == 1 {
                 MAX_FEED_AHEAD_NS
             } else {
@@ -2953,6 +3021,25 @@ mod native_lifecycle_host_seam_tests {
             "quarantine must remain a process-long refusal",
         );
         assert!(SHARED.retire_native_session(refused));
+    }
+}
+
+#[cfg(test)]
+mod viewer_finished_tests {
+    use super::*;
+
+    /// Issue #705: "next episode" at 85 % of the runtime, with credits rolling.
+    #[test]
+    fn a_viewer_who_finished_in_the_credits_reports_the_end() {
+        let _guard = crate::testlock::serial();
+        let (pos, dur) = (2_550_000_000_000, 3_000_000_000_000);
+        SHARED.reset_session();
+        let report = || final_position_ns(pos, dur, SHARED.viewer_finished.load(Ordering::Relaxed));
+        assert_eq!(report(), pos, "a plain stop keeps the resume point");
+        crate::player::mark_viewer_finished();
+        assert_eq!(report(), dur);
+        SHARED.reset_session();
+        assert_eq!(report(), pos, "the next item must not inherit it");
     }
 }
 
@@ -3351,6 +3438,7 @@ pub(super) mod prime_livelock_tests {
             seek_retries: 0,
             flushed: false,
             presentation_rearm_pending: false,
+            opening_video_pts: None,
             max_fed_video_pts: 0,
             max_fed_audio_pts: 0,
             audio_stale_dropped: 0,
@@ -3407,6 +3495,46 @@ pub(super) mod prime_livelock_tests {
         }
     }
 
+    /// #683: media that runs out short of its declared duration used to hold the last frame.
+    #[test]
+    fn media_that_runs_out_early_ends_or_fails_instead_of_freezing() {
+        let _serial = crate::testlock::serial();
+        const S: i64 = 1_000_000_000;
+        struct Restore([i64; 2], [bool; 3]);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                SHARED.pres_fed.store(self.0[0], Ordering::Relaxed);
+                SHARED.duration_ns.store(self.0[1], Ordering::Relaxed);
+                SHARED.ended.store(self.1[0], Ordering::Relaxed);
+                SHARED.demux_io_failed.store(self.1[1], Ordering::Relaxed);
+                SHARED.seeking.store(self.1[2], Ordering::Relaxed);
+            }
+        }
+        let _restore = Restore(
+            [SHARED.pres_fed.load(Ordering::Relaxed), SHARED.duration_ns.swap(100 * S, Ordering::Relaxed)],
+            [SHARED.ended.load(Ordering::Relaxed), SHARED.demux_io_failed.load(Ordering::Relaxed),
+                SHARED.seeking.load(Ordering::Relaxed)],
+        );
+        let mut eng = engine_after_reload();
+        // (ended, failed) for a picture standing still at `pos` with media fed up to `fed`.
+        let mut settle = |eos: bool, seeking: bool, fed: i64, pos: i64| {
+            SHARED.ended.store(false, Ordering::Relaxed);
+            SHARED.demux_io_failed.store(false, Ordering::Relaxed);
+            SHARED.seeking.store(seeking, Ordering::Relaxed);
+            SHARED.pres_fed.store(pos, Ordering::Relaxed);
+            eng.eos_pushed = eos;
+            eng.max_fed_video_pts = fed;
+            settle_ran_out(&eng, pos);
+            (SHARED.ended.load(Ordering::Relaxed), SHARED.demux_io_failed.load(Ordering::Relaxed))
+        };
+        assert_eq!(settle(true, false, 95 * S, 95 * S), (true, false), "practically over: it ends");
+        assert_eq!(settle(true, false, 11 * S, 11 * S), (false, true), "eleven seconds in: it fails");
+        assert_eq!(settle(false, false, 11 * S, 11 * S), (false, false), "no EOS: the source may still deliver");
+        assert_eq!(settle(true, false, 20 * S, 11 * S), (false, false), "media still ahead: not run out");
+        assert_eq!(settle(true, true, 11 * S, 11 * S), (false, false), "a seek is in flight");
+        assert_eq!(ran_out(true, 0, PRES_NONE, 0, 100 * S), None, "nothing presented yet");
+    }
+
     /// One pump tick — the real one. [`super::pump::pump`] calls exactly this.
     ///
     /// **This comment used to claim the test therefore "cannot drift from the shipped ordering",
@@ -3456,6 +3584,97 @@ pub(super) mod prime_livelock_tests {
 
         assert!(!eng.prime_play, "a full application queue must release the progressive hold");
         assert!(!SHARED.hls_rebuffering.load(Ordering::Acquire));
+    }
+
+    /// #327: a segment larger than the video queue parks its producer before the recovery epoch can
+    /// count it, and only Play drains the queue. Below the cap the hold still waits for a segment.
+    #[test]
+    fn a_rebuffer_held_behind_a_full_video_queue_resumes() {
+        let _serial = crate::testlock::serial();
+        SHARED.reset_session();
+        SHARED.reset_hls_clock_for_test();
+        TX.reset();
+        struct Cleanup;
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                ffi::force_play_result_for_test(None);
+                SHARED.reset_session();
+                SHARED.reset_hls_clock_for_test();
+                TX.reset();
+            }
+        }
+        let _cleanup = Cleanup;
+        ffi::force_play_result_for_test(Some(1));
+        let pause = SHARED.prepare_hls_rebuffer_pause().unwrap();
+        assert_eq!(
+            SHARED.complete_hls_rebuffer_pause(pause, true),
+            super::super::shared::HlsPauseCompletion::Accepted
+        );
+        let mt = unsafe { crate::task::MainThread::assume() };
+        let mut eng = engine_after_reload();
+        eng.stage = Stage::Playing;
+        eng.max_fed_video_pts = PRIME_NS;
+        eng.max_fed_audio_pts = PRIME_AUDIO_NS;
+        SHARED.hls_audio_expected.store(true, Ordering::Relaxed);
+        let half = vec![0u8; AQ_VIDEO_BYTES as usize / 2];
+        let qv = &mut **eng.aq_video.as_mut().unwrap() as *mut crate::aq::AuQueue;
+        let push = |pts| crate::aq::aq_push(qv, half.as_ptr(), half.len() as c_int, pts, 1, 1);
+
+        assert_eq!(push(PRIME_NS), 0);
+        try_prime(&mt, &mut eng);
+        assert!(eng.prime_play, "a queue with room can still receive the segment it waits for");
+
+        assert_eq!(push(2 * PRIME_NS), 0);
+        assert_eq!(SHARED.hls_recovery().completed, 0, "premise: no segment was counted");
+        try_prime(&mt, &mut eng);
+        assert!(!eng.prime_play, "a full queue can gain nothing more by holding the clock");
+        assert!(!SHARED.hls_rebuffering.load(Ordering::Acquire));
+
+        // The viewer's Resume waits for a measured runway, which the same full queue can make
+        // unreachable.
+        SHARED.hls_prime_runway_ms.store(60_000, Ordering::Relaxed);
+        let Some(super::super::shared::HlsUserPause::Issue(token)) = SHARED.prepare_hls_user_pause()
+        else {
+            panic!("premise: a running clock takes a viewer Pause");
+        };
+        SHARED.complete_hls_user_pause(token, true);
+        assert_eq!(
+            SHARED.prepare_hls_user_resume(true),
+            Some(super::super::shared::HlsUserResume::Prime)
+        );
+        eng.prime_play = true;
+        try_prime(&mt, &mut eng);
+        assert!(!eng.prime_play, "Resume must not wait for a runway the queue cannot hold");
+    }
+
+    #[test]
+    fn a_late_first_keyframe_gets_one_feed_window_while_the_clock_is_at_zero() {
+        let _serial = crate::testlock::serial();
+        struct Restore;
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                ffi::force_clocksink_for_test(false);
+                SHARED.pres_fed.store(PRES_NONE, Ordering::Relaxed);
+            }
+        }
+        let _restore = Restore;
+        ffi::force_clocksink_for_test(true);
+        let mt = unsafe { crate::task::MainThread::assume() };
+        SHARED.seek_to_ns.store(-1, Ordering::Relaxed);
+        SHARED.pres_fed.store(0, Ordering::Relaxed);
+        let mut eng = engine_after_reload();
+        eng.prime_play = false; // Play ran before the demuxer found the first keyframe.
+        let first = 10_385_000_000;
+        push_segment_at(&mut eng, first);
+        let first = first + pts_nudge_ns();
+
+        feed_stream(&mt, &mut eng);
+        assert_eq!(eng.max_fed_video_pts, first + MAX_FEED_AHEAD_NS / V_STEP_NS * V_STEP_NS);
+        assert!(eng.pending_video.is_some(), "pictures beyond the window must wait");
+
+        SHARED.pres_fed.store(first + 500_000_000, Ordering::Relaxed);
+        feed_stream(&mt, &mut eng);
+        assert_eq!(eng.max_fed_video_pts, first + (VIDEO_AUS - 1) * V_STEP_NS);
     }
 
     /// #77: a CRA landing under a Dolby Vision declaration is held for a reload; an IDR is fed.

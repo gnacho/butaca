@@ -713,12 +713,12 @@ fn set_query_with_directory(
 /// itself.
 ///
 /// Returns whether anything matched. **MAIN THREAD.**
-fn set_watched_local(state: &mut SearchState, sid: ServerId, rk: &str, on: bool) -> bool {
+fn edit_local(state: &mut SearchState, sid: ServerId, rk: &str, edit: crate::catalog::LocalEdit) -> bool {
     let mut hit = false;
     let mut flip = |it: &mut Item| {
         if let Item::Media(m) = it {
             if crate::registry::same_item((m.sid, &m.rk), (sid, rk)) {
-                crate::catalog::set_watched(m, on);
+                edit.apply(m);
                 hit = true;
             }
         }
@@ -1237,7 +1237,7 @@ fn run_with_optional_directory(
             reset(state, adapter);
             true
         }
-        SearchCmd::SetWatchedLocal { sid, rk, on } => set_watched_local(state, sid, &rk, on),
+        SearchCmd::EditLocal { sid, rk, edit } => edit_local(state, sid, &rk, edit),
     }
 }
 
@@ -1253,7 +1253,7 @@ pub(crate) fn set_watched_local_for_test(
     rk: &str,
     on: bool,
 ) -> bool {
-    set_watched_local(state, sid, rk, on)
+    edit_local(state, sid, rk, crate::catalog::LocalEdit::Watched(on))
 }
 
 #[cfg(test)]

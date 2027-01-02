@@ -147,17 +147,7 @@ impl RailPart {
             let q = p.alpha(alpha);
             let slot = self.slot(index, At::Drawn);
             let focused = f.focus.current == Some(FocusKey { entry: self.entry, elem: self.elems[index] });
-            let ink = if focused {
-                // The focus disc follows the slot: at the rail's 30px pitch a 38px disc would
-                // spill over its neighbours.
-                let r = (RAIL_PITCH - 2.0) * 0.5;
-                let disc = Rect::new(slot.cx() - r, slot.cy() - r, r * 2.0, r * 2.0);
-                q.rect(disc, r, theme::FOCUS_PLATE, theme::FOCUS_PLATE, 0.0);
-                q.rring(disc, r, theme::FOCUS_RIM_W, theme::FOCUS_RIM);
-                theme::TEXT_PRIMARY
-            } else if current == Some(index) { theme::TEXT_PRIMARY } else { theme::TEXT_SECONDARY };
-            crate::ui::label::Label::new(label.as_ptr(), theme::size::CAPTION, ink).bold()
-                .h(crate::ui::label::HAlign::Center).draw(q, slot);
+            crate::ui::letter_rail::draw_letter(q, slot, label, focused, current == Some(index));
         }
         self.record_stops(f);
     }

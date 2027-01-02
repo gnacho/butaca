@@ -130,6 +130,23 @@ pub(crate) enum FontRole {
     /// so drawing it at 15 renders 14.5px — the reference's subtitle exactly — and at 14 renders
     /// 13.53, its 13.5px card line. One file, two exact sizes.
     InterfaceSubTight = 7,
+    /// Plain subtitle text: the television's own LG Smart UI Regular, the face its web apps (and
+    /// Litefin) draw captions in. It is LG's and cannot be shipped, so a set without it, and every
+    /// host build, draws Poppins 400. Always the regular cut.
+    Caption = 8,
+}
+
+/// The television's interface face, borrowed for [`FontRole::Caption`].
+const LG_SMART_UI: &str = "/usr/share/fonts/LG_Smart_UI-Regular.ttf";
+
+/// The caption face this machine has. Asked once: a font file does not come and go mid-session.
+fn caption_file() -> &'static str {
+    static FILE: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    FILE.get_or_init(|| caption_file_from(std::path::Path::new(LG_SMART_UI).is_file()))
+}
+
+fn caption_file_from(has_lg_face: bool) -> &'static str {
+    if has_lg_face { LG_SMART_UI } else { "appfont-poppins-400.ttf" }
 }
 
 impl FontRole {
@@ -150,7 +167,16 @@ impl FontRole {
             FontRole::InterfaceSubTight => {
                 ("appfont-manrope-500-sub.ttf", "appfont-manrope-500-sub.ttf")
             }
+            // An absolute path when it is the set's own: `paths::in_app_dir` joins, and joining an
+            // absolute path yields that path.
+            FontRole::Caption => (caption_file(), caption_file()),
         }
+    }
+
+    /// Whether Inter stands in for this role with its bold cut. A role whose regular file is
+    /// already a 600 is heavy without asking for bold, and drew thin titles in Russian.
+    fn inter_bold(self, bold: bool) -> bool {
+        bold || self.files().0.ends_with("-600.ttf")
     }
 }
 
@@ -327,7 +353,7 @@ static mut FONTS_B: [[*mut TtfFont; FONT_SLOTS]; FONT_ROLES] =
 /// How many [`FontRole`] variants exist — the arrays above index by discriminant, so this is the
 /// one place the count is written and `font_at`'s bound is a debug assertion rather than a panic on
 /// the set (it was a hard index when a fourth role arrived, 2026-11-25).
-const FONT_ROLES: usize = 8;
+const FONT_ROLES: usize = 9;
 /// The retained Inter fallback face, one per pixel size, per weight. Shared by both roles behind
 /// their own primary face, so a role never opens it until a codepoint actually needs it.
 static mut FONTS_INTER: [*mut TtfFont; FONT_SLOTS] = [std::ptr::null_mut(); FONT_SLOTS];
@@ -890,9 +916,11 @@ unsafe fn inter_font_at(sz: c_int, bold: c_int) -> *mut TtfFont {
         arr[sz] = TTF_OpenFont(inter_font(bold != 0).as_ptr(), face_pt(sz));
         if arr[sz].is_null() {
             arr[sz] = TTF_OpenFont(inter_font(false).as_ptr(), face_pt(sz));
-        }
-        if !arr[sz].is_null() && bold != 0 {
-            TTF_SetFontStyle(arr[sz], TTF_STYLE_BOLD);
+            // Only the regular cut standing in for a missing bold one is emboldened: applied to
+            // the real bold cut it fattened every Cyrillic heading into a block.
+            if !arr[sz].is_null() && bold != 0 {
+                TTF_SetFontStyle(arr[sz], TTF_STYLE_BOLD);
+            }
         }
         if !arr[sz].is_null() {
             TTF_SetFontHinting(arr[sz], TTF_HINTING_LIGHT);
@@ -1032,7 +1060,7 @@ unsafe fn link_font(role: FontRole, link: Link, sz: c_int, bold: c_int) -> *mut 
     flush_stale_faces();
     match link {
         Link::Base => font_at(role, sz, bold),
-        Link::Inter => inter_font_at(sz, bold),
+        Link::Inter => inter_font_at(sz, role.inter_bold(bold != 0) as c_int),
         Link::Cjk | Link::Sys => {
             let sz = sz.clamp(8, FONT_SLOTS as c_int - 1) as usize;
             let arr = match link {
@@ -1162,6 +1190,14 @@ fn split_runs_with(s: &str, covers: impl Fn(Link, u32) -> bool) -> Option<Runs> 
         at: [(Link::Base, 0, 0); MAX_RUNS],
     };
     let mut mixed = false;
+    // **A string whose LETTERS need Inter is set in Inter throughout.** The primary face has no
+    // Cyrillic and none of Vietnamese's stacked vowels, but it does have the space and the plain
+    // letters around them, so letter-by-letter resolution set one Vietnamese word in two typefaces
+    // and spent two runs per Russian word, until `MAX_RUNS` drew the rest of the line as boxes.
+    // A symbol the primary face lacks (`→`, `♪`) does not restyle the words beside it.
+    let in_inter = s.chars().any(|c| {
+        c.is_alphabetic() && !covers(Link::Base, c as u32) && covers(Link::Inter, c as u32)
+    });
     for (off, ch) in s.char_indices() {
         let cp = ch as u32;
         // First covering link wins, ALWAYS — never "stay in the current face because it happens
@@ -1174,12 +1210,20 @@ fn split_runs_with(s: &str, covers: impl Fn(Link, u32) -> bool) -> Option<Runs> 
         let link = CHAIN
             .iter()
             .copied()
+            .filter(|&l| !(in_inter && l == Link::Base))
             .find(|&l| covers(l, cp))
             .unwrap_or(Link::Base);
         if link != Link::Base {
             mixed = true;
         }
         let end = off + ch.len_utf8();
+        // A space between two runs of one face joins them: Korean separates its words, and would
+        // otherwise spend two runs on each.
+        if let [.., before, (Link::Base, a, b)] = &runs.at[..runs.n] {
+            if before.0 == link && &s[*a..*b] == " " && covers(link, ' ' as u32) {
+                runs.n -= 1;
+            }
+        }
         match runs.at.get_mut(..runs.n).and_then(|r| r.last_mut()) {
             Some(last) if last.0 == link => last.2 = end,
             _ if runs.n < MAX_RUNS => {
@@ -2426,6 +2470,66 @@ mod tests {
         })
     }
 
+    #[test]
+    fn a_heavy_role_stays_heavy_in_inter() {
+        assert!(FontRole::Avatar.inter_bold(false) && FontRole::InterfaceMedium.inter_bold(false));
+        assert!(!FontRole::Interface.inter_bold(false) && FontRole::Interface.inter_bold(true));
+        assert!(!FontRole::InterfaceSub.inter_bold(false));
+    }
+
+    /// Runs over the faces the interface is really set in.
+    fn interface_runs(s: &str) -> Vec<(Link, &str)> {
+        let base = fontcov::shipped("appfont-poppins-400.ttf").as_ref().unwrap();
+        let inter = fontcov::shipped("appfont.ttf").as_ref().unwrap();
+        let cjk = fontcov::shipped("appfont-cjk.ttf").as_ref().unwrap();
+        let runs = split_runs_with(s, |link, cp| match link {
+            Link::Base => base.contains(cp),
+            Link::Inter => inter.contains(cp),
+            Link::Cjk => cjk.contains(cp),
+            Link::Sys => false,
+        });
+        runs.map_or_else(|| vec![(Link::Base, s)], |r| {
+            r.at[..r.n].iter().map(|&(l, a, b)| (l, &s[a..b])).collect()
+        })
+    }
+
+    #[test]
+    fn a_text_whose_letters_need_inter_is_one_run_of_inter() {
+        for s in ["Bạn vẫn đang xem?", "Введите текст для поиска по всем библиотекам Jellyfin"] {
+            assert_eq!(interface_runs(s), [(Link::Inter, s)]);
+        }
+        // a symbol alone does not restyle the words, and Chinese keeps its own face
+        assert_eq!(interface_runs("a → b"), [(Link::Base, "a "), (Link::Inter, "→"), (Link::Base, " b")]);
+        assert_eq!(interface_runs("电影 HDR"), [(Link::Cjk, "电影"), (Link::Base, " HDR")]);
+    }
+
+    /// Past `MAX_RUNS` the rest of a line is drawn in whichever face came last, as boxes.
+    #[test]
+    fn no_shipped_text_runs_out_of_runs() {
+        for &p in crate::i18n::Preference::ALL {
+            let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../locales")).join(p.tag());
+            for file in std::fs::read_dir(dir).unwrap() {
+                let text = std::fs::read_to_string(file.unwrap().path()).unwrap();
+                let catalog: serde_json::Value = serde_json::from_str(&text).unwrap();
+                for (key, value) in catalog.as_object().unwrap() {
+                    let value = value.get("value").unwrap_or(value);
+                    let forms: Vec<_> = match value.as_object() {
+                        Some(o) => o.values().filter_map(|v| v.as_str()).collect(),
+                        None => value.as_str().into_iter().collect(),
+                    };
+                    // no line on the television holds more than this many characters
+                    let lines = forms.iter().flat_map(|s| {
+                        let chars: Vec<char> = s.chars().collect();
+                        chars.chunks(80).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>()
+                    });
+                    for s in lines {
+                        assert!(interface_runs(&s).len() < MAX_RUNS, "{} {key}: {s}", p.tag());
+                    }
+                }
+            }
+        }
+    }
+
     /// Every run, as (face, the text it draws).
     fn runs_of(s: &str) -> Vec<(Link, &str)> {
         match split(s) {
@@ -2462,6 +2566,16 @@ mod tests {
     /// single-render path byte for byte. This is the performance contract of the whole feature:
     /// an English or Russian library pays nothing, and never even opens a fallback cmap.
     #[test]
+    fn captions_use_the_sets_own_regular_face_and_fall_back_to_a_shipped_regular() {
+        use super::*;
+        assert_eq!(caption_file_from(true), LG_SMART_UI);
+        assert_eq!(crate::paths::in_app_dir(LG_SMART_UI), std::path::PathBuf::from(LG_SMART_UI));
+        assert_eq!(caption_file_from(false), "appfont-poppins-400.ttf");
+        let (regular, heavy) = FontRole::Caption.files();
+        assert_eq!(regular, heavy, "a caption is never drawn bold");
+    }
+
+    #[test]
     fn strings_the_base_face_covers_take_the_untouched_fast_path() {
         for s in [
             "Breaking Bad",     // pure ASCII — decided before any cmap is read
@@ -2497,9 +2611,7 @@ mod tests {
         assert_eq!(
             runs_of("오징어 게임 (2021)"),
             vec![
-                (Link::Cjk, "오징어"),
-                (Link::Base, " "),
-                (Link::Cjk, "게임"),
+                (Link::Cjk, "오징어 게임"),
                 (Link::Base, " (2021)")
             ],
         );

@@ -259,6 +259,7 @@ fn store(command: &crate::stores::StoreCmd) -> Result<Value, &'static str> {
             json!({"metadata":match cmd {
                 MetadataCmd::RequestDetail { sid, rk } => json!({"request_detail":[sid.raw(),rk]}),
                 MetadataCmd::Clear => json!("clear"),
+                MetadataCmd::LoadSeason(index) => json!({"load_season":index}),
                 _ => return Err("unsupported controlled metadata command"),
             }})
         }
@@ -277,7 +278,7 @@ fn store(command: &crate::stores::StoreCmd) -> Result<Value, &'static str> {
                 CollectionCmd::Open { target } => json!({"open":[target.id.sid.raw(),target.id.rk,target.id.sec,target.id.tag,target.id.name,target.want]}),
                 CollectionCmd::Close => json!("close"),
                 CollectionCmd::Reset => json!("reset"),
-                CollectionCmd::SetWatchedLocal { .. } => return Err("unsupported controlled collection command"),
+                CollectionCmd::EditLocal { .. } => return Err("unsupported controlled collection command"),
             }})
         }
         _ => return Err("unsupported Home store command"),

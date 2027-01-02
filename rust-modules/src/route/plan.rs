@@ -478,6 +478,8 @@ pub(crate) enum PlayVerdict {
     Server(String),
     /// Direct Play is Disabled, and this stream can only be played as the original.
     DirectPlayDisabled,
+    /// The TV cannot play this video and the Jellyfin user may not have it converted (#775).
+    VideoTranscodingOff,
     /// Force Direct Play is on, and this is why the original cannot play.
     Forced(ForcedFailure),
 }
@@ -497,6 +499,7 @@ impl PlayVerdict {
         match self {
             Self::Server(sentence) => sentence,
             Self::DirectPlayDisabled => msg::widgets_verdict_direct_play_disabled(),
+            Self::VideoTranscodingOff => msg::browse_jellyfin_verdict_video_transcoding_off(),
             Self::Forced(why) => match why {
                 ForcedFailure::Video => msg::widgets_verdict_forced_video(),
                 ForcedFailure::AudioNeedsConversion => msg::widgets_verdict_forced_audio_conversion(),
@@ -538,9 +541,28 @@ pub(crate) struct UpNext {
     pub(crate) thumb: String,
     pub(crate) dur_ms: i64,
     pub(crate) resume_ms: i64,
+    /// The next film of a collection, not an episode. It is offered and never starts by itself:
+    /// many sagas keep a scene for after the credits.
+    pub(crate) film: bool,
 }
 
-
+/// The card for the next film of a collection.
+fn up_next_film(it: &crate::jellyfin::BaseItemDto) -> Option<UpNext> {
+    let m = crate::jellyfin::movie_from_dto(it, crate::jellyfin::SERVER_ID, 0)?;
+    Some(UpNext {
+        rk: m.rk,
+        part: m.part,
+        vcodec: m.vcodec,
+        acodec: m.acodec,
+        ep_title: m.title,
+        // The card's frame is wide, a poster is not.
+        thumb: if m.art.is_empty() { m.thumb } else { m.art },
+        dur_ms: m.dur_ns / 1_000_000,
+        resume_ms: m.resume_ms,
+        film: true,
+        ..Default::default()
+    })
+}
 
 /// Build the Up Next descriptor from Jellyfin's `GET /Shows/NextUp` answer (issues #41/#42) —
 /// the episode the server says follows the one now playing, the shape the old lane got free
@@ -564,6 +586,7 @@ fn up_next_from_dto(it: &crate::jellyfin::BaseItemDto) -> Option<UpNext> {
         // UpNext speaks milliseconds; the converter's dur_ns is ticks x 100
         dur_ms: m.dur_ns / 1_000_000,
         resume_ms: m.resume_ms,
+        film: false,
     })
 }
 
@@ -685,6 +708,8 @@ pub(crate) struct ResolveEnv {
     pub quality: Quality,
     /// Captured with the quality preference; never re-read by a worker.
     pub direct_play_mode: DirectPlayMode,
+    /// The television refused this file, so the server has to re-encode the picture (#702).
+    pub reencode: bool,
     /// The SOURCE's whole-stream bitrate in **kbps**, or `0` when nobody has measured it — the
     /// other half of what [`quality_policy`] needs, beside the frame size the playing-item store
     /// already carries.
@@ -1503,6 +1528,48 @@ pub(crate) fn media_source_id_for<'a>(rk: &'a str, part: &'a str) -> &'a str {
     }
 }
 
+/// **The audio track a transcode request names**: the viewer's pick, else the one the server marks
+/// as current, else the file's default, else the first. `None` only when no track is known.
+///
+/// Always naming one is what makes the server look at it. For a file whose tracks carry no default
+/// flag, a request without an index is answered "direct play", with no `TranscodingUrl`, even when
+/// the profile claims none of its codecs, and the film never started (#700).
+pub(crate) fn transcode_audio(tracks: &[crate::metadata::Stream], pick: Option<i64>) -> Option<i64> {
+    pick.or_else(|| {
+        tracks
+            .iter()
+            .find(|t| t.selected)
+            .or_else(|| tracks.iter().find(|t| t.default))
+            .or_else(|| tracks.first())
+            .map(|t| t.id)
+    })
+}
+
+/// The transcode request itself, with the source and the audio track always named together: the
+/// server ignores the index without the id (#469).
+pub(crate) fn transcode_request(
+    ceiling: Option<crate::playback::Ceiling>,
+    media_source_id: &str,
+    audio: Option<i64>,
+    subtitle_index: Option<i32>,
+    no_video_copy: bool,
+) -> serde_json::Value {
+    crate::jellyfin::profile::playback_info_body_for(
+        ceiling,
+        0,
+        media_source_id,
+        audio.and_then(crate::metadata::stream_index_of),
+        subtitle_index,
+        no_video_copy,
+    )
+}
+
+/// Whether this resolve may hand the file itself to the television: not when it has just refused it
+/// (#702), nor when the viewer turned direct play off. A hero preview has no other route.
+pub(super) fn may_play_the_file(env: &ResolveEnv) -> bool {
+    !env.reencode && (env.preview || env.direct_play_mode != DirectPlayMode::Disabled)
+}
+
 pub(crate) fn pick_version<'a>(
     versions: &'a [crate::metadata::SourceVersion],
     part: &str,
@@ -1574,11 +1641,15 @@ fn build_stream_jellyfin(
     // episode resolve, skipped for movies (no show_rk) and previews. Everything downstream —
     // the HUD control and the auto-advance countdown — reads `plan.up_next`, backend-agnostic.
     if !env.preview {
-        plan.up_next = plan
-            .playing
-            .as_ref()
-            .filter(|p| !p.show_rk.is_empty())
-            .and_then(|p| jellyfin_up_next(c, &p.show_rk, &p.rk));
+        plan.up_next = plan.playing.as_ref().and_then(|p| {
+            if !p.show_rk.is_empty() {
+                jellyfin_up_next(c, &p.show_rk, &p.rk)
+            } else if crate::route::next_film() && crate::route::up_next_offered() {
+                crate::jellyfin::detail::next_film(c, &p.rk).as_ref().and_then(up_next_film)
+            } else {
+                None
+            }
+        });
     }
     // **Which version this play uses** (issue #453). An explicit pick travels as `part`; without
     // one, the first version this set can direct-play wins, so a 4K source the set cannot decode
@@ -1646,6 +1717,7 @@ fn build_stream_jellyfin(
         .filter(|&v| v > 0)
         .unwrap_or(src_kbps);
     plan.contract.ceiling = env.quality.ceiling();
+    plan.contract.no_video_copy = env.reencode;
     let dovi = chosen
         .as_ref()
         .map(|v| v.dovi)
@@ -1703,7 +1775,7 @@ fn build_stream_jellyfin(
     // is an ask, and the only way to honour it is the branch where the server applies the bound.
     let quality = quality_policy(env.quality, true, src_kbps, src_w, src_h);
     let subtitle_transcode = requested_subtitle_requires_transcode(subs, env.start_tracks);
-    let directplay = quality.direct_play && video_dp && streamable && audio_sel.is_some()
+    let directplay = may_play_the_file(env) && quality.direct_play && video_dp && streamable && audio_sel.is_some()
         && !subtitle_transcode;
     crate::player::log(&format!(
         "route(jellyfin): {vcodec}/{acodec} {src_w}x{src_h} {container} — video_dp={video_dp} audio_dp={} streamable={streamable} quality_dp={} → {}",
@@ -1775,26 +1847,26 @@ fn build_stream_jellyfin(
         }
         return plan;
     }
+    if let Some(refused) = video_conversion_refusal(c, &vcodec, video_dp) {
+        plan.verdict = Some(refused);
+        return plan;
+    }
     // ---- transcode: ask the server to decide with this set's profile -------------------------
-    let msid = if part == rk { "" } else { part.as_str() };
+    let msid = media_source_id_for(rk, &part);
     // the client fills UserId itself — it owns the token state
     //
-    // **A pre-playback pick is named in the BODY** (#367), the same `MediaSourceId` +
-    // `AudioStreamIndex`/`SubtitleStreamIndex` contract a mid-playback switch uses
-    // (`playback_info_body_for`): without the source id the server answers with the DEFAULTS and
-    // silently ignores the indices. No pick sends exactly the object the resolve path always has.
+    // **The source and the audio track are always named in the BODY** (#367, #700), the same
+    // `MediaSourceId` + `AudioStreamIndex`/`SubtitleStreamIndex` contract a mid-playback switch
+    // uses. The subtitle index stays out unless the viewer answered for it.
     let pick = env.start_tracks;
-    let subtitle_index = playback_info_subtitle_index(pick);
-    let body = match (pick.audio(), pick.subtitle()) {
-        (None, None) => crate::jellyfin::profile::playback_info_body(plan.contract.ceiling, 0),
-        (audio, _) => crate::jellyfin::profile::playback_info_body_for(
-            plan.contract.ceiling,
-            0,
-            msid,
-            audio.and_then(crate::metadata::stream_index_of),
-            subtitle_index,
-        ),
-    };
+    let audio = transcode_audio(tracks, pick.audio());
+    let body = transcode_request(
+        plan.contract.ceiling,
+        msid,
+        audio,
+        playback_info_subtitle_index(pick),
+        plan.contract.no_video_copy,
+    );
     let info = match c.playback_info(rk, msid, &body) {
         Ok(info) => info,
         Err(e) => {
@@ -1830,7 +1902,7 @@ fn build_stream_jellyfin(
             // **What the server was told to cut** (#367). `apply_plan` installs `sub_sid` as the
             // live selection, so the track menu's checkmark and a later re-transcode both keep the
             // viewer's pick instead of reading 0 as "nothing was chosen".
-            if let Some(sid) = pick.audio() {
+            if let Some(sid) = audio {
                 plan.audio = Some(crate::route::CarriedAudio::named(sid, -1));
             }
             if let Some(sid) = pick.subtitle().filter(|sid| *sid > 0) {
@@ -1845,10 +1917,26 @@ fn build_stream_jellyfin(
                 );
             }
             // else: the server said transcoding is possible but offered no URL — the url-less
-            // plan fails on the shared resolve_failed path, and the log above names the gate.
+            // plan fails on the shared resolve_failed path.
+            crate::player::log(&format!(
+                "route(jellyfin): server offered no TranscodingUrl (audio={audio:?} transcoding={})",
+                source.supports_transcoding,
+            ));
         }
     }
     plan
+}
+
+/// Jellyfin never refuses a user who may not have video converted: it copies the original into the
+/// stream, which this TV has just been found unable to play (#775). Asked only for such a video, so
+/// any other play costs no request. An unnamed codec is left to the server.
+fn video_conversion_refusal(
+    c: &crate::jellyfin::client::JfClient,
+    vcodec: &str,
+    video_dp: bool,
+) -> Option<PlayVerdict> {
+    (!video_dp && !vcodec.is_empty() && !c.may_transcode_video())
+        .then_some(PlayVerdict::VideoTranscodingOff)
 }
 
 pub(super) fn part_is_streamable(part_key: &str) -> bool {
@@ -1928,3 +2016,7 @@ mod media_source_id_tests;
 #[cfg(test)]
 #[path = "plan_version_tests.rs"]
 mod version_tests;
+
+#[cfg(test)]
+#[path = "plan_transcode_permission_tests.rs"]
+mod transcode_permission_tests;
