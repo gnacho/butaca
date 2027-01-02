@@ -251,6 +251,8 @@
  "settings.playback.subtitle_size.detail": "Памер тэксту субцітраў.",
  "settings.playback.subtitle_position.detail": "Вышыня, на якой яны з’яўляюцца.",
  "settings.playback.subtitle_background.detail": "Плашка за тэкстам.",
+ "settings.playback.subtitle_hdr_brightness": "Яркасць субцітраў у HDR",
+ "settings.playback.subtitle_hdr_brightness.detail": "Толькі для відэа HDR і Dolby Vision.",
  "settings.servers.change": "Змяніць сервер",
  "settings.servers.active_tag": "Актыўны",
  "settings.servers.change.detail": "Экраны паказваюць актыўны сервер. Кожны захоўвае ўласны ўваход.",

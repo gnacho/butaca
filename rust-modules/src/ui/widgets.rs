@@ -8004,9 +8004,10 @@ impl Button {
     /// filled part as the FOCUSED face and the rest as the idle one, which collapsed the two: a
     /// focused counting button was pixel-identical to an unfocused idle one at t=0, and the label's
     /// ink flipped at the sweep line — bisecting a word with a hard edge, which from a couch reads
-    /// as a torn glyph atlas rather than a timer. Now the face is drawn once, at its true focus
-    /// state, and only the FILL BEHIND the label changes. The ink holds too, except over the light
-    /// accents (lime, amber), where white cannot be read: see [`Button::sweep`].
+    /// as a torn glyph atlas rather than a timer. Now the unspent face is one dark plate
+    /// ([`Button::counting_face`]) and only the FILL BEHIND the label changes. The ink holds too,
+    /// except over the light accents (lime, amber), where white cannot be read: see
+    /// [`Button::sweep`].
     pub fn progress(mut self, frac: f32) -> Self {
         self.progress = Some(frac);
         self
@@ -8015,6 +8016,14 @@ impl Button {
     /// The countdown sweep's `(fill, ink)`: the accent, and the ink that reads on it.
     fn sweep() -> ([f32; 4], [f32; 4]) {
         (theme::accent(), theme::ink_on_accent())
+    }
+
+    /// The face under a running sweep. A focused control is filled with the accent and so is the
+    /// sweep, so the one that counts stands on the dark plate instead: its focus still reads from
+    /// the accent ring, the pop and the cast.
+    fn counting_face(face: ControlFace) -> ControlFace {
+        let fill = theme::CONTROL_IDLE_FILL;
+        ControlFace { top: fill, body: fill, ink: theme::CONTROL_IDLE_INK, ..face }
     }
 
     /// The pill's filled background, including the countdown sweep when one is set. Takes the rect
@@ -8102,7 +8111,10 @@ pub(crate) fn draw_control_face(
 impl View for Button {
     fn draw(&self, _e: &Env, p: Painter) {
         let r = self.frame.scaled(self.scale);
-        let face = self.style.face(self.focused, self.ground, self.palette);
+        let mut face = self.style.face(self.focused, self.ground, self.palette);
+        if self.progress.is_some() {
+            face = Self::counting_face(face);
+        }
         let ink = face.ink;
         // **Nothing at REST, a lift on FOCUS** — `plate` draws [`control_cast`] under the face and
         // only when the remote is on it. A control face is held by its EDGE ([`control_rim`], the

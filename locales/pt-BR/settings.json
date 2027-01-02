@@ -247,6 +247,8 @@
   "settings.playback.subtitle_size.detail": "Tamanho do texto das legendas.",
   "settings.playback.subtitle_position.detail": "Altura em que aparecem.",
   "settings.playback.subtitle_background.detail": "Caixa atrás do texto.",
+  "settings.playback.subtitle_hdr_brightness": "Brilho das legendas em HDR",
+  "settings.playback.subtitle_hdr_brightness.detail": "Somente em vídeos HDR e Dolby Vision.",
   "settings.servers.change": "Trocar servidor",
   "settings.servers.active_tag": "Ativo",
   "settings.servers.change.detail": "As telas mostram o servidor ativo. Cada um mantém seu próprio acesso.",

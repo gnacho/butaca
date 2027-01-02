@@ -4622,6 +4622,9 @@ pub(crate) fn set_lip_sync_offset_ms(offset_ms: i64) -> bool {
 static SUBTITLE_SCALE_STEP: AtomicU8 = AtomicU8::new(0);
 static SUBTITLE_POSITION_STEP: AtomicU8 = AtomicU8::new(0);
 static SUBTITLE_BACKGROUND_STEP: AtomicU8 = AtomicU8::new(0);
+/// How far subtitles are dimmed while the picture is HDR, as a rung of `theme::SUBTITLE_INKS`.
+static SUBTITLE_HDR_DIM_STEP: AtomicU8 = AtomicU8::new(0);
+pub(crate) const SUBTITLE_HDR_DIM_STEPS: u8 = crate::ui::theme::SUBTITLE_INKS.len() as u8;
 
 /// What each picker offers, as the count of steps.
 pub(crate) const SUBTITLE_SCALE_STEPS: u8 = 5;
@@ -4649,6 +4652,10 @@ pub(crate) fn subtitle_background_step() -> u8 {
     SUBTITLE_BACKGROUND_STEP.load(Ordering::Relaxed)
 }
 
+pub(crate) fn subtitle_hdr_dim_step() -> u8 {
+    SUBTITLE_HDR_DIM_STEP.load(Ordering::Relaxed)
+}
+
 pub(crate) fn clamp_subtitle_scale_step(step: u8) -> u8 {
     step.min(SUBTITLE_SCALE_STEPS - 1)
 }
@@ -4659,6 +4666,10 @@ pub(crate) fn clamp_subtitle_position_step(step: u8) -> u8 {
 
 pub(crate) fn clamp_subtitle_background_step(step: u8) -> u8 {
     step.min(SUBTITLE_BACKGROUND_STEPS - 1)
+}
+
+pub(crate) fn clamp_subtitle_hdr_dim_step(step: u8) -> u8 {
+    step.min(SUBTITLE_HDR_DIM_STEPS - 1)
 }
 
 /// Restore a persisted step without writing it back, with the same `#[cfg(test)]` guard as
@@ -4679,6 +4690,12 @@ pub(crate) fn restore_subtitle_background_step(step: u8) {
     #[cfg(test)]
     crate::testlock::assert_held("the subtitle background (restore_subtitle_background_step)");
     SUBTITLE_BACKGROUND_STEP.store(clamp_subtitle_background_step(step), Ordering::Relaxed);
+}
+
+pub(crate) fn restore_subtitle_hdr_dim_step(step: u8) {
+    #[cfg(test)]
+    crate::testlock::assert_held("the HDR subtitle dimming (restore_subtitle_hdr_dim_step)");
+    SUBTITLE_HDR_DIM_STEP.store(clamp_subtitle_hdr_dim_step(step), Ordering::Relaxed);
 }
 
 /// Blocking persistence seams; Settings dispatches them on the storage worker, exactly as
@@ -4707,6 +4724,15 @@ pub(crate) fn set_subtitle_background_step(step: u8) -> bool {
         .is_some_and(|write| matches!(write.classify(),
             crate::server::session::async_persistence::CompletionOutcome::Durable(_)));
     if saved { restore_subtitle_background_step(step); crate::ui::idle::invalidate(); }
+    saved
+}
+
+pub(crate) fn set_subtitle_hdr_dim_step(step: u8) -> bool {
+    let step = clamp_subtitle_hdr_dim_step(step);
+    let saved = crate::server::session::update_with_outcome(|s| Some(s.with_subtitle_hdr_dim(step)))
+        .is_some_and(|write| matches!(write.classify(),
+            crate::server::session::async_persistence::CompletionOutcome::Durable(_)));
+    if saved { restore_subtitle_hdr_dim_step(step); crate::ui::idle::invalidate(); }
     saved
 }
 
@@ -4893,7 +4919,7 @@ static UP_NEXT_POLICY: AtomicU8 = AtomicU8::new(0);
 
 /// Seconds before the end at which the Up Next card appears where the server marks no credits.
 static UP_NEXT_WINDOW_S: AtomicI64 =
-    AtomicI64::new(crate::server::session::UP_NEXT_WINDOW_DEFAULT_S);
+    AtomicI64::new(crate::server::session::UP_NEXT_WINDOW_AUTO);
 
 /// Episodes that may start by themselves with nobody at the remote. 0 = never ask.
 static STILL_WATCHING: AtomicU8 = AtomicU8::new(0);
@@ -4987,9 +5013,19 @@ pub(crate) fn up_next_window_s() -> i64 {
     UP_NEXT_WINDOW_S.load(Ordering::Relaxed)
 }
 
-/// The window in milliseconds, which is what the marker arithmetic speaks.
-pub(crate) fn up_next_window_ms() -> i64 {
-    up_next_window_s() * 1_000
+/// The window for an episode of `dur_ms`, in milliseconds: the viewer's seconds, or a share of the
+/// episode when the setting is automatic.
+pub(crate) fn up_next_window_ms(dur_ms: i64) -> i64 {
+    match up_next_window_s() {
+        crate::server::session::UP_NEXT_WINDOW_AUTO => auto_up_next_window_ms(dur_ms),
+        seconds => seconds * 1_000,
+    }
+}
+
+/// Jellyfin's own 40 seconds for a 50-minute episode, in proportion for a shorter one: its fixed
+/// 30 is a long time in a twelve-minute cartoon. Never under ten, so there is time to answer.
+pub(crate) fn auto_up_next_window_ms(dur_ms: i64) -> i64 {
+    (dur_ms / 75).clamp(10_000, 40_000)
 }
 
 pub(crate) fn up_next_window_range_s() -> (i64, i64) {
@@ -5001,7 +5037,7 @@ pub(crate) fn up_next_window_range_s() -> (i64, i64) {
 
 pub(crate) fn clamp_up_next_window_s(seconds: i64) -> i64 {
     let (min, max) = up_next_window_range_s();
-    seconds.clamp(min, max)
+    if seconds == crate::server::session::UP_NEXT_WINDOW_AUTO { seconds } else { seconds.clamp(min, max) }
 }
 
 /// Restore the persisted preference without writing it back, exactly as

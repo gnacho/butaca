@@ -243,6 +243,8 @@
   "settings.playback.subtitle_size.detail": "字幕文字的大小。",
   "settings.playback.subtitle_position.detail": "字幕显示的高度。",
   "settings.playback.subtitle_background.detail": "文字后方的底框。",
+  "settings.playback.subtitle_hdr_brightness": "HDR 字幕亮度",
+  "settings.playback.subtitle_hdr_brightness.detail": "仅适用于 HDR 和杜比视界视频。",
   "settings.servers.change": "更换服务器",
   "settings.servers.active_tag": "使用中",
   "settings.servers.change.detail": "屏幕显示当前使用的服务器的内容。每台服务器各自保留登录信息。",

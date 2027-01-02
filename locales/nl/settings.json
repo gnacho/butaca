@@ -245,6 +245,8 @@
   "settings.playback.subtitle_size.detail": "Grootte van de ondertiteltekst.",
   "settings.playback.subtitle_position.detail": "Hoe hoog ze verschijnen.",
   "settings.playback.subtitle_background.detail": "Vak achter de tekst.",
+  "settings.playback.subtitle_hdr_brightness": "Helderheid ondertitels bij HDR",
+  "settings.playback.subtitle_hdr_brightness.detail": "Alleen bij HDR- en Dolby Vision-video.",
   "settings.servers.change": "Server wisselen",
   "settings.servers.active_tag": "Actief",
   "settings.servers.change.detail": "Je ziet de actieve server. Elke server bewaart zijn eigen inloggegevens.",

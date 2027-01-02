@@ -999,6 +999,14 @@
   "value": "Box behind the text.",
   "description": "Settings root: the subtitle-background row's detail line."
  },
+ "settings.playback.subtitle_hdr_brightness": {
+  "value": "Subtitle brightness in HDR",
+  "description": "Settings root: subtitle brightness that applies only while the picture is HDR."
+ },
+ "settings.playback.subtitle_hdr_brightness.detail": {
+  "value": "Only over HDR and Dolby Vision video.",
+  "description": "Settings root: the HDR subtitle brightness row's detail line."
+ },
  "settings.servers.change": {
   "value": "Change server",
   "description": "Settings: the account dialog's title, the design mockup's own words."

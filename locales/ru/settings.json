@@ -249,6 +249,8 @@
   "settings.playback.subtitle_size.detail": "Размер текста субтитров.",
   "settings.playback.subtitle_position.detail": "На какой высоте они видны.",
   "settings.playback.subtitle_background.detail": "Подложка под текстом.",
+  "settings.playback.subtitle_hdr_brightness": "Яркость субтитров в HDR",
+  "settings.playback.subtitle_hdr_brightness.detail": "Только для видео HDR и Dolby Vision.",
   "settings.servers.change": "Сменить сервер",
   "settings.servers.active_tag": "Активен",
   "settings.servers.change.detail": "На экранах показан активный сервер. У каждого сервера свой вход.",

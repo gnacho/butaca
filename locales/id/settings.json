@@ -243,6 +243,8 @@
   "settings.playback.subtitle_size.detail": "Ukuran teks subtitle.",
   "settings.playback.subtitle_position.detail": "Seberapa tinggi posisinya.",
   "settings.playback.subtitle_background.detail": "Kotak di belakang teks.",
+  "settings.playback.subtitle_hdr_brightness": "Kecerahan subtitel di HDR",
+  "settings.playback.subtitle_hdr_brightness.detail": "Hanya untuk video HDR dan Dolby Vision.",
   "settings.servers.change": "Ganti server",
   "settings.servers.active_tag": "Aktif",
   "settings.servers.change.detail": "Layar menampilkan server aktif. Tiap server menyimpan info masuknya sendiri.",

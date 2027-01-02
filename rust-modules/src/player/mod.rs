@@ -457,6 +457,12 @@ pub(crate) fn video_raster() -> (i32, i32) {
     SHARED.video_raster()
 }
 
+/// Is the stream being fed HDR? False once the server converts it to SDR: it is read from the stream
+/// that arrives, not from the file the library describes.
+pub(crate) fn picture_is_hdr() -> bool {
+    SHARED.video_hdr.load(Relaxed)
+}
+
 /// The picture inside the full-screen video window, including non-square pixels.
 pub(crate) fn video_viewport(width: i32, height: i32) -> video_geometry::Viewport {
     let (w, h) = SHARED.video_raster();

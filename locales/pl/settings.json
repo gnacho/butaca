@@ -249,6 +249,8 @@
   "settings.playback.subtitle_size.detail": "Rozmiar tekstu napisów.",
   "settings.playback.subtitle_position.detail": "Jak wysoko się pojawiają.",
   "settings.playback.subtitle_background.detail": "Tło za tekstem.",
+  "settings.playback.subtitle_hdr_brightness": "Jasność napisów w HDR",
+  "settings.playback.subtitle_hdr_brightness.detail": "Tylko dla filmów HDR i Dolby Vision.",
   "settings.servers.change": "Zmień serwer",
   "settings.servers.active_tag": "Aktywny",
   "settings.servers.change.detail": "Ekrany pokazują aktywny serwer. Każdy serwer ma własne logowanie.",

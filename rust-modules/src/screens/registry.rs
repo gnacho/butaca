@@ -70,6 +70,7 @@ pub(crate) enum PreferenceCmd {
     SubtitleScale { step: u8, reply: std::sync::mpsc::Sender<bool> },
     SubtitlePosition { step: u8, reply: std::sync::mpsc::Sender<bool> },
     SubtitleBackground { step: u8, reply: std::sync::mpsc::Sender<bool> },
+    SubtitleHdrDim { step: u8, reply: std::sync::mpsc::Sender<bool> },
     UpNext { policy: crate::server::session::UpNextPolicy, reply: std::sync::mpsc::Sender<bool> },
     UpNextWindow { seconds: i64, reply: std::sync::mpsc::Sender<bool> },
     StillWatching { episodes: u8, reply: std::sync::mpsc::Sender<bool> },
