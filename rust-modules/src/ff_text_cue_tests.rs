@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! When a text subtitle packet's cue ends, with and without a length on the packet.
 use super::{text_cue_end, SubKind};
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! **The local intro**, the clip the Local Intros plugin plays before a film (issue #370).
 //!
 //! `GET /Items/{itemId}/Intros` is the `IIntroProvider` seam the plugin plugs into. It is a CORE

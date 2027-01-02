@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Build one coherent playback request from a remote PlayNow and its Jellyfin item DTO.
 
 use super::protocol::PlayRequest;

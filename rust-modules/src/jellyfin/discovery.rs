@@ -1,8 +1,11 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Finding a Jellyfin server on the LAN, so the address field can fill itself.
 //!
 //! Jellyfin answers a UDP broadcast of `Who is JellyfinServer?` on port 7359 with one JSON object
 //! per server: `{"Address":"http://192.168.1.20:8096","Id":"...","Name":"Home",...}`. The question
 //! is sent a few times because a broadcast can be dropped, and an answer is kept once per `Id`.
+//!
+//! Adapted from `tiper/fin-native` (`jellyfin/discovery.rs`, GPL-3.0-or-later).
 //!
 //! The screen never waits on this: [`start`] runs the question on a worker and parks what answered
 //! in [`take`]. A failure is the ordinary case (the server may be remote, the network may filter

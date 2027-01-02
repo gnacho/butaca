@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Seek-preview thumbnails over the playhead: one Jellyfin trickplay tile, fetched and decoded on
 //! a worker, uploaded on the main thread and drawn by the player HUD while a scrub is in flight.
 //!

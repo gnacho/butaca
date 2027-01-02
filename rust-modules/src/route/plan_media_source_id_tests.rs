@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! **The `MediaSourceId` contract** — issue #469.
 //!
 //! Jellyfin ignores `AudioStreamIndex` and `SubtitleStreamIndex` when a `PlaybackInfo` request

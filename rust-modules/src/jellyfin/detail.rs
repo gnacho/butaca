@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! detail — the Jellyfin fetch behind the detail page: one item's full record, its
 //! seasons/episodes, its OnDeck, its Related shelf, its intro/credits segments — projected into
 //! the ONE `metadata::Detail` the page has always drawn.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Jellyfin trickplay addressing and bounded sheet selection. No image, network or GPU work:
 //! this module only answers "which sheet, which tile" for a playhead position.
 //!

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Main-thread execution of validated Jellyfin Play On commands.
 
 use super::App;

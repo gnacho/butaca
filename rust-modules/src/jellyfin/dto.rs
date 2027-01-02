@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! dto — serde shapes of the Jellyfin REST payloads this app reads.
 //!
 //! Field-for-field mirrors of the JSON as Jellyfin 10.9+ sends it (verified against a live

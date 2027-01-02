@@ -1458,11 +1458,70 @@ fn tab_row_y() -> f32 {
     SB_Y + 32.0
 }
 
-/// The title block's pointer target: the heading and its kicker, to the right of the back disc.
-pub(crate) fn title_hit_rect() -> Rect {
-    let x = TITLE_X - 8.0;
-    let top = back_disc_rect().y - 12.0;
-    Rect::new(x, top, (SCR_W - crate::ui::consts::MARGIN_X - x).max(0.0), kicker_y() + 26.0 - top)
+/// What the title block says: an episode's own name over its show, or `Name (year)` over the
+/// route's context line.
+pub(crate) struct TitleLines {
+    title: CString,
+    kicker: CString,
+    episode: bool,
+}
+
+impl TitleLines {
+    /// `None` when there is nothing to draw, so nothing to click either.
+    pub(crate) fn now(ps: &crate::route::PlaybackSession, meta: crate::metadata::MetadataView<'_>) -> Option<Self> {
+        let owned = |text: *const std::os::raw::c_char| {
+            // SAFETY: both are the session's own NUL-terminated buffers, alive as long as `ps`.
+            unsafe { std::ffi::CStr::from_ptr(text) }.to_owned()
+        };
+        let lines = match meta.now_playing() {
+            // `is_real_episode`, not `is_episode`: a show's trailer has no S#/E# address to show.
+            Some(n) if n.is_real_episode => Self {
+                title: CString::new(n.title.as_str()).ok()?,
+                kicker: CString::new(crate::ui::fmt::episode_kicker(n.season, n.index, &n.ep_title))
+                    .unwrap_or_default(),
+                episode: true,
+            },
+            Some(n) => Self {
+                title: CString::new(if n.year > 0 {
+                    format!("{} ({})", n.title, n.year)
+                } else {
+                    n.title.to_string()
+                })
+                .ok()?,
+                kicker: owned(crate::route::ctxline_cptr(ps)),
+                episode: false,
+            },
+            None => Self {
+                title: owned(crate::route::title_cptr(ps)),
+                kicker: owned(crate::route::ctxline_cptr(ps)),
+                episode: false,
+            },
+        };
+        (!lines.title.is_empty() || !lines.kicker.is_empty()).then_some(lines)
+    }
+
+    /// The block's pointer target and its pointed plate: the text plus even air, and no further.
+    pub(crate) fn rect(&self, measure: &dyn crate::ui::machine::Measure) -> Rect {
+        const PAD: f32 = 18.0;
+        let w = measure
+            .width(&self.title, HUD_TITLE_SZ, true)
+            .max(measure.width(&self.kicker, theme::size::CAPTION, self.episode));
+        let x = TITLE_X - PAD;
+        let title_y = top_line_y(HUD_TITLE_SZ, 1);
+        let (cap, base) = crate::text::text_cap_band(HUD_TITLE_SZ, 1);
+        let bottom = if self.kicker.is_empty() {
+            title_y + base
+        } else {
+            kicker_y() + crate::text::text_cap_band(theme::size::CAPTION, i32::from(self.episode)).1
+        };
+        let top = title_y + cap - PAD;
+        Rect::new(x, top, (w + 2.0 * PAD).min(SCR_W - crate::ui::consts::MARGIN_X - x), bottom + PAD - top)
+    }
+
+    fn kicker(&self) -> Kicker {
+        let text = self.kicker.as_ptr();
+        if self.episode { Kicker::Episode(text) } else { Kicker::Context(text) }
+    }
 }
 
 /// One bottom tab's rect, matching the left-to-right layout [`draw_hud`] lays the pills out with.
@@ -2185,50 +2244,11 @@ pub(crate) fn draw_hud(
     draw_scrim(p, back_focused);
 
     if transport {
-        // title block under the playbar: for an episode, "S1, E1 · Episode Name" (white) sits above the
-        // SHOW title; for a movie (or any extra, trailers included), the route ctxline over the movie
-        // title. (Apple-TV layout.) Gated on `is_real_episode`, not `is_episode` — a show's trailer
-        // has `is_episode == true` (it still labels "Go to Show" elsewhere) but no real S#/E# address,
-        // so it takes this same "Trailer" ctxline + title treatment a movie trailer already gets,
-        // instead of a fabricated `S0 · E0` kicker.
-        if let Some(n) = meta.now_playing().filter(|n| n.is_real_episode) {
-            // `fmt::episode_kicker` outright — this line was a byte-identical hand-spelling of it, which
-            // is the drift that formatter exists to prevent (the pre-roll ctx line and the Up Next
-            // caption already read it, and the whole point is that all three say the same thing).
-            let kicker = CString::new(crate::ui::fmt::episode_kicker(
-                n.season,
-                n.index,
-                &n.ep_title,
-            ))
-            .unwrap_or_default();
-            // `if let Ok`, not `.unwrap_or_default()`: before this function was factored out, an
-            // interior-NUL title (the one CString::new can fail on) simply drew nothing — the
-            // refactor was supposed to be visual-no-op, and an `unwrap_or_default()` here draws an
-            // EMPTY title line instead of skipping it, which is a real (if rare) behavior change.
-            if let Ok(title) = CString::new(n.title.clone()) {
-                draw_title(p, Kicker::Episode(kicker.as_ptr()), title.as_ptr());
+        if let Some(lines) = TitleLines::now(ps, meta) {
+            if pointed == Some(ELEM_TITLE) {
+                crate::ui::widgets::draw_pointed_plate(p, lines.rect(measure));
             }
-        } else if let Some(n) = meta.now_playing() {
-            // **`Name (year)`**, the reference's own top line. The year is the server's; when it
-            // is missing the title is drawn as it came rather than as a dangling `()`.
-            let title = if n.year > 0 {
-                format!("{} ({})", n.title, n.year)
-            } else {
-                n.title.clone()
-            };
-            if let Ok(title) = CString::new(title) {
-                draw_title(
-                    p,
-                    Kicker::Context(crate::route::ctxline_cptr(ps)),
-                    title.as_ptr(),
-                );
-            }
-        } else {
-            draw_title(
-                p,
-                Kicker::Context(crate::route::ctxline_cptr(ps)),
-                crate::route::title_cptr(ps),
-            );
+            draw_title(p, lines.kicker(), lines.title.as_ptr());
         }
 
         // The right control row, from the slot the CALLER resolved — so what is drawn and what a
@@ -2406,6 +2426,26 @@ mod tests {
         assert!(matches!(slot_with(Some(credits), true, false, true), ControlSlot::Skip(_)));
         assert!(slot_with(None, true, false, true) == ControlSlot::Discs { next: true, chapters: true });
         assert!(slot_with(None, false, false, true) == ControlSlot::Discs { next: false, chapters: true });
+    }
+
+    /// #800: the title's target is its text, so it lights only where there is something to click.
+    #[test]
+    fn the_title_target_fits_its_text_and_clears_the_back_disc() {
+        let m = &crate::ui::fixture::FixtureMeasure;
+        let lines = |title: &str, kicker: &str| super::TitleLines {
+            title: std::ffi::CString::new(title).unwrap(),
+            kicker: std::ffi::CString::new(kicker).unwrap(),
+            episode: false,
+        };
+        let short = lines("Up", "").rect(m);
+        let long = lines("Up, the long way round", "").rect(m);
+        let under = lines("Up", "A much longer line under the title").rect(m);
+        assert!(short.w < long.w && short.w < under.w);
+        assert!(under.h > short.h, "the second line is part of the target");
+        assert!(long.x + long.w < crate::ui::consts::SCR_W * 0.5, "not the empty picture");
+        assert!(short.x > back_disc_rect().x + back_disc_rect().w);
+        let huge = lines(&"W".repeat(400), "").rect(m);
+        assert!(huge.x + huge.w <= crate::ui::consts::SCR_W - crate::ui::consts::MARGIN_X + 0.5);
     }
 
     /// The back disc, the title and the clock share one centre line, and the kicker clears the title.

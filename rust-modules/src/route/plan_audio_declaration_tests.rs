@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! **The Load declares the codec of the bytes the demuxer feeds** (upstream plx-native
 //! `62354d903`, whose report is a stalled picture rather than a cosmetic mislabel: a server
 //! reporting `eac3` over a file whose bytes are AAC configured the wrong decoder, and with

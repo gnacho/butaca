@@ -7599,6 +7599,12 @@ struct ControlFace {
     spent: [f32; 4],
 }
 
+/// The pointed face for a control that is bare text at rest: the player's title.
+pub(crate) fn draw_pointed_plate(p: Painter, r: Rect) {
+    let fill = theme::CONTROL_POINTED_FILL_UNKEYED;
+    control_rim(p, face_box(r), 20.0, fill, fill, true, ControlGround::Unkeyed);
+}
+
 /// A control's EDGE — the 1px perimeter the design system has always asked every control to wear
 /// and which none of them wore.
 ///

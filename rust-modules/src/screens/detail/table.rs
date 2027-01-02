@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! **The detail page's linked facts**: who made the title, what it is and who produced it, as rows of
 //! chips, plus the full-width row of tags.
 //!

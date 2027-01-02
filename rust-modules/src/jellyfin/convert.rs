@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! convert — Jellyfin `BaseItemDto` → the app's catalog row (`catalog::CatalogMovie`).
 //!
 //! This is the whole "impedance match" between the two backends, and it is small precisely

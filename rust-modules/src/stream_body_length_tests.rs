@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! **A body that owes exactly 4 GiB is not a finished body** — the 32-bit narrowing that stopped a
 //! film at 48%.
 //!

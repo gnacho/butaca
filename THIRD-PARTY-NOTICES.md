@@ -1,8 +1,10 @@
 # Third-party notices
 
 This file accompanies the **Butaca** application package (`com.butaca`), an unofficial
-native Jellyfin client for LG webOS 4.x televisions. Butaca itself is Copyright (c) 2026 Gleb
-Linnik and is distributed under GPL-3.0-or-later (see `LICENSE`; the brand reservation and the
+native Jellyfin client for LG webOS 4.x televisions. Butaca's own code is Copyright (c)
+2026 gnacho and Butaca contributors, under AGPL-3.0-or-later (see `LICENSE`). It is built on the
+engine of Płyń, Copyright (c) 2026 Gleb Linnik and contributors, under GPL-3.0-or-later (see
+section 2.9 and `LICENSING.md`; the brand reservation and the
 non-affiliation statements are in `TRADEMARKS.md`, alongside it in both the repository and this
 package).
 
@@ -493,25 +495,51 @@ the package.
 
 ### 2.7 Code adapted from Native Jelly
 
-Two units are adapted, not copied verbatim, from **Native Jelly**
+These files are adapted, not copied verbatim, from **Native Jelly**
 (https://github.com/sostk/native-jelly), a Jellyfin client for LG webOS built on PlxNative.
-Licence: **GPL-3.0-or-later**, the same as Butaca.
+Licence: **GPL-3.0-or-later**, which these files keep (`licenses/GPL-3.0.txt`).
 
 - `rust-modules/src/jellyfin/trickplay.rs` (manifest selection and tile addressing) and
   `rust-modules/src/ui/trickplay_preview.rs` (the scrub preview worker), adapted from
   `jf/trickplay.rs`, `appkit/scrub_preview.rs` and `app/adapters/poster/trickplay.rs`.
 - `rust-modules/src/ff_audio_convert.rs` and its tests, adapted from `ff_audio_convert.rs`.
+- `rust-modules/src/jellyfin/playlists.rs`, adapted from `jf/playlists.rs`.
+- `rust-modules/src/jellyfin/subtitles.rs` and `rust-modules/src/ui/subtitles_panel.rs`, adapted
+  from `jf/subtitles.rs` and `screens/track_choice/downloads.rs`.
+- `rust-modules/src/route/sleep_timer.rs`, adapted from the file of the same name.
+- The fix in `rust-modules/src/img.rs` for JPEG files with one scan per component.
 
 The AC-3 conversion idea itself is **SchulzCode/WebOS-Jellyfin-Native**'s, released under 0BSD,
 as Native Jelly's own header records. No code from that project is included.
 
-### 2.8 Translations adapted from Fin Native and Native Jelly
+### 2.8 Code and translations adapted from Fin Native and Native Jelly
+
+`rust-modules/src/jellyfin/discovery.rs` (finding servers on the local network) is adapted from
+**Fin Native**'s `jellyfin/discovery.rs`. `rust-modules/src/jellyfin/blurhash.rs` is adapted from
+Fin Native's file of the same name, which adapted it from **Native Jelly**.
 
 Part of the French, German, Italian, Portuguese (Brazil), Dutch, Polish, Russian, Chinese
 (Simplified) and Korean catalogs in `locales/` comes from **Fin Native**
 (https://github.com/tiper/fin-native) and **Native Jelly**, corrected and completed here. The
 line-breaking rules for Chinese and Japanese in `rust-modules/src/ui/text_view.rs` are adapted from
-Native Jelly's file of the same name. Licence of both: **GPL-3.0-or-later**.
+Native Jelly's file of the same name. Licence of both: **GPL-3.0-or-later**
+(`licenses/GPL-3.0.txt`).
+
+### 2.9 The engine, from Płyń (formerly plx-native)
+
+Butaca is a fork of **Płyń** (https://github.com/plyn-tv/plyn, formerly
+https://github.com/GLinnik21/plx-native), a native Plex client for LG webOS.
+Copyright (c) 2026 Gleb Linnik and contributors. Licence: **GPL-3.0-or-later**
+(`licenses/GPL-3.0.txt`).
+
+Most of Butaca's source comes from it: playback (`rust-modules/src/player/`, `ff*.rs`, `stream.rs`,
+`src/`), drawing and focus (`rust-modules/src/ui/`, `gfx.rs`, `text.rs`), most screens, and the build
+and test tools. Butaca has changed many of these files since, and they keep their licence. The git
+history keeps the author of each change. The last common commit is
+`735cde457942b96f230e716db43e6e5f04f4bd7d`, and later fixes were brought over one by one.
+
+Files without an `AGPL-3.0-or-later` header belong to this group unless another entry here says
+otherwise.
 
 ---
 
@@ -577,6 +605,7 @@ runtime notices listed below:
 
 | File | Required by |
 |---|---|
+| `licenses/GPL-3.0.txt` | The engine from Płyń, and the code and translations adapted from Native Jelly and Fin Native (§2.7, §2.8, §2.9) |
 | `licenses/LGPL-2.1.txt` | FFmpeg, FriBidi, GLib, GNU C Library (§1) — GNU Lesser General Public License, version 2.1 |
 | `licenses/MIT.txt` | Feather Icons, Heroicons, the MIT-elected Rust packages, Sentry Native and libunwind (§2.2, §2.4, §2.6). One copy of the MIT text; the copyright holders it refers to are the ones named in this file |
 | `licenses/lucide.txt` | Lucide icons: settings, sort, list, grid (§2.2) |
@@ -597,8 +626,8 @@ already ships at the root of this package. Keep it there; do not add a second co
 and what differs between them (the copyright statement and the Reserved Font Name) is reproduced in
 §2.3 and carried inside each font's own name table.
 
-No BSD-3-Clause text is required because Apache-2.0 is elected for `moxcms` and `pxfm`. The full GPLv3 text is supplied at the package root as `LICENSE`; `LICENSING.md` states
-the GPL-3.0-or-later election. Also retain `licenses/GCC-exception-3.1.txt` and
+No BSD-3-Clause text is required because Apache-2.0 is elected for `moxcms` and `pxfm`. The full AGPLv3 text, for Butaca's own code,
+is supplied as `LICENSE`; `LICENSING.md` states which license each file has. Also retain `licenses/GCC-exception-3.1.txt` and
 `licenses/Butaca-historical-MIT.txt`.
 
 ---

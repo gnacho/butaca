@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! **The player's read-out** — the small, read-only view of the pipeline that the chrome, the
 //! reporter and the event log ask their questions of.
 //!

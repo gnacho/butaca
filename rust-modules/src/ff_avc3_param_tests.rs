@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The `avc3` H.264 sample entry (ISO 14496-15): SPS/PPS live in the samples, not in an `avcC`
 //! box, so the demuxer must harvest them in-band and prepend them at keyframes instead of handing
 //! the decoder an empty parameter-set blob (`param_sets=0` → `non-existing PPS 0 referenced`).

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! **A seek that reached the clock but never the picture** — upstream plx-native `9be7a43f6`'s
 //! case, in this tree's terms.
 //!

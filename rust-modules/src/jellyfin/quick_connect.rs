@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Quick Connect: the passwordless sign-in flow (flavor `jellyfin` only, with no counterpart on
 //! the retired wire).
 //!

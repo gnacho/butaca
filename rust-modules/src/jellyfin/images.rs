@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! **Edit images**, choosing one of the pictures the server's metadata providers already hold for
 //! an item and telling the server to use it (issue #369).
 //!

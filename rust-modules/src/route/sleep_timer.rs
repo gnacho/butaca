@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! **The sleep timer**: stop playback after a chosen time, or when the video playing ends.
 //!
 //! The player's quality menu opens its panel ([`crate::ui::more_menu`]) and the loop acts on it
@@ -5,6 +6,8 @@
 //! session, so the next episode inherits it; leaving the player forgets it, and it is never saved.
 //! Time runs on `app::clock::uptime_ms` whatever the transport does: a paused film, an app switch
 //! and a television in standby all count.
+//!
+//! Adapted from `sostk/native-jelly` (`route/sleep_timer.rs`, GPL-3.0-or-later).
 
 /// What the viewer picked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
