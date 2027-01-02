@@ -1125,11 +1125,9 @@ impl MarkerPolicy {
     }
 }
 
-/// Seconds before the end at which the Up Next card appears where the server marks no credits.
-/// A few seconds, not half a minute: on a short episode a wide window offers the next one for a
-/// tenth of the runtime (owner, 2026-12-14). Ten is also the auto-advance countdown itself, so
-/// the button's fill and the episode's end land together. The value the file omits is this one.
-pub(crate) const UP_NEXT_WINDOW_DEFAULT_S: i64 = 10;
+/// The Up Next window that follows the episode's length (`route::auto_up_next_window_ms`) instead
+/// of a fixed number of seconds. The default, and the value the file omits.
+pub(crate) const UP_NEXT_WINDOW_AUTO: i64 = 0;
 /// The steps of [`Session::still_watching`], in episodes: the ones the official clients offer.
 pub(crate) const STILL_WATCHING_STEPS: [u8; 4] = [2, 3, 5, 8];
 /// The clamp the picker and the writer both obey: below it the card is a flash, above it the card
@@ -1988,8 +1986,7 @@ where D: Deserializer<'de> {
 
 /// The lip-sync offset is a preference too: garbage degrades to 0 ms rather than failing the
 /// enclosing [`Session`].
-/// Absence, null or garbage all mean "not configured", which is the default window rather than
-/// zero seconds: a zero window would put the card up on the last frame and read as "never offered".
+/// Absence, null or garbage all mean "not configured", which is the automatic window.
 fn de_soft_up_next_window<'de, D>(d: D) -> Result<Option<i64>, D::Error>
 where
     D: Deserializer<'de>,
@@ -2217,7 +2214,7 @@ impl Session {
     /// Seconds before the end at which the card appears where the server marks no credits.
     /// The configured window, or the default where none was written.
     pub(crate) fn up_next_window_s(&self) -> i64 {
-        self.up_next_window_s.unwrap_or(UP_NEXT_WINDOW_DEFAULT_S)
+        self.up_next_window_s.unwrap_or(UP_NEXT_WINDOW_AUTO)
     }
 
     /// The configured step, or `0` (never ask) for anything that is not one of them.
@@ -2232,10 +2229,10 @@ impl Session {
     }
 
     /// Writing the default clears the key instead of storing it, so "never configured" and
-    /// "configured back to 30" stay the same file.
+    /// "configured back to automatic" stay the same file.
     pub(crate) fn with_up_next_window_s(&self, seconds: i64) -> Self {
         let mut next = self.clone();
-        next.up_next_window_s = (seconds != UP_NEXT_WINDOW_DEFAULT_S).then_some(seconds);
+        next.up_next_window_s = (seconds != UP_NEXT_WINDOW_AUTO).then_some(seconds);
         next
     }
 
@@ -5217,7 +5214,7 @@ mod up_next_preference_tests {
             serde_json::json!({"up_next_window_s": null}),
         ] {
             let session: Session = serde_json::from_value(value).unwrap();
-            assert_eq!(session.up_next_window_s(), UP_NEXT_WINDOW_DEFAULT_S);
+            assert_eq!(session.up_next_window_s(), UP_NEXT_WINDOW_AUTO);
         }
         let encoded = serde_json::to_value(Session::default()).unwrap();
         assert!(
