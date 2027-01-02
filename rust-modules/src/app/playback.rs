@@ -339,7 +339,7 @@ impl PlaybackResources for LivePlaybackResources {
         // A resolve in flight means the route statics are NOT installed yet. Applying the
         // resume now would read a stale/empty TSESSION, so `resume_at` would take its
         // DIRECT-PLAY branch and arm_seek() a transcode — and pump.rs's feed gate requires
-        // `seek_to_ns < 0`, so that stray armed seek blocks feeding forever: no frames, no
+        // no seek armed, so that stray armed seek blocks feeding forever: no frames, no
         // ACB bind, timeline frozen at the resume point. (Exactly what broke
         // transcode_av1_no_dp_audio. Direct-play never noticed because arm_seek is what the
         // correct branch does anyway.) Defer it to `pump_play`, after apply_plan.

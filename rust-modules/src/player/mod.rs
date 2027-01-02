@@ -49,6 +49,7 @@ pub(crate) mod video_geometry;
 
 use crate::task::MainThread;
 pub(crate) use shared::HlsAutomaticTransition;
+pub(crate) use shared::DemuxSeek;
 pub(crate) use shared::HlsClockFenceError;
 /// one rect of an image-subtitle display set — the demuxer builds them, the HUD draws them
 pub(crate) use shared::SubRect;

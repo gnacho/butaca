@@ -27,6 +27,7 @@ fn a_seek_after_teardown_fails_instead_of_opening_a_second_connection() {
             "fixture: exactly one connection so far"
         );
         let mut st = AvioState {
+            reposition_refused: false,
             src: Src::Socket {
                 hs: &mut *hs,
                 host: ip,
@@ -84,6 +85,7 @@ fn an_aborted_read_and_seek_cannot_ping_pong_into_new_connections() {
     with_counting_listener(|port, accepts, _| {
         let (mut hs, mut aq, ip, path) = opened_stream_with_aborted_lane(port);
         let mut st = AvioState {
+            reposition_refused: false,
             src: Src::Socket {
                 hs: &mut *hs,
                 host: ip,
@@ -136,6 +138,7 @@ fn an_aborted_read_and_seek_cannot_ping_pong_into_new_connections() {
 fn an_expired_candidate_deadline_stops_before_touching_its_transport() {
     let mut aq = crate::aq::aq_new(1 << 20);
     let mut st = AvioState {
+        reposition_refused: false,
         // A null stream would crash if dispatch were reached; the deadline must settle first.
         src: Src::Socket {
             hs: std::ptr::null_mut(),
@@ -218,6 +221,7 @@ fn a_stalled_candidate_body_ends_at_transport_liveness_not_recursive_reserve_ret
     let old_paused = crate::player::TX.paused.swap(false, Ordering::AcqRel);
     let mut aq = crate::aq::aq_new(1 << 20);
     let mut state = AvioState {
+        reposition_refused: false,
         src: Src::Socket {
             hs: &mut *hs,
             host,
@@ -431,6 +435,7 @@ fn io_failed_after_drain_surfaces_once_bounce_is_empty() {
 
     let mut aq = crate::aq::aq_new(1 << 20);
     let mut st = AvioState {
+        reposition_refused: false,
         src: Src::Idle,
         aq: &mut *aq,
         off: 0,
@@ -475,6 +480,7 @@ fn take_curl_leaves_idle_and_seek_on_idle_does_not_open() {
 
     let mut aq = crate::aq::aq_new(1 << 20);
     let mut st = AvioState {
+        reposition_refused: false,
         src: Src::Idle,
         aq: &mut *aq,
         off: 0,
@@ -536,6 +542,7 @@ fn a_curl_seek_after_teardown_fails_instead_of_opening_a_second_connection() {
             "fixture: and exactly one request"
         );
         let mut st = AvioState {
+            reposition_refused: false,
             src: Src::Curl(cs),
             aq: &mut *aq,
             off: 0,
@@ -586,6 +593,7 @@ fn an_aborted_curl_read_and_seek_cannot_ping_pong_into_new_connections() {
     with_counting_listener(|port, accepts, requests| {
         let (cs, mut aq) = opened_curl_with_aborted_lane(port);
         let mut st = AvioState {
+            reposition_refused: false,
             src: Src::Curl(cs),
             aq: &mut *aq,
             off: 0,
@@ -655,6 +663,7 @@ fn a_curl_transport_failure_crosses_avio_as_io_error_not_eof() {
         cs.fail_multi_for_test();
         let mut aq = crate::aq::aq_new(1 << 20);
         let mut st = AvioState {
+            reposition_refused: false,
             src: Src::Curl(cs),
             aq: &mut *aq,
             off: 0,
@@ -780,6 +789,7 @@ fn an_aborted_read_says_which_branch_ended_the_stream() {
     with_counting_listener(|port, _accepts, _| {
         let (mut hs, mut aq, ip, path) = opened_stream_with_aborted_lane(port);
         let mut st = AvioState {
+            reposition_refused: false,
             src: Src::Socket {
                 hs: &mut *hs,
                 host: ip,

@@ -2,7 +2,7 @@
 //! butaca_run: the pending-seek handler, the ACB-bind state machine (Stage), and the
 //! feed dispatch. All ACB/Starfish control calls happen here on the main thread.
 use super::engine::{
-    arm_live_clock_prime, drain_aq, feed_both_lanes, feed_sample, Engine, Source,
+    arm_live_clock_prime, feed_both_lanes, feed_sample, repeat_demuxer_seek, seek_demuxer, Engine, Source,
 };
 use super::shared::{HlsPauseCompletion, HlsPrimeKind, HlsSeekPause, Stage};
 use super::{ffi, ACB_OK, SHARED, TX};
@@ -1294,8 +1294,11 @@ pub(crate) fn pump(ps: &mut crate::route::PlaybackSession, pa: &mut super::adapt
         }
         if eng.seek_retries < 2 {
             eng.seek_retries += 1;
-            SHARED.seek_to_ns.store(tgt, Release); // re-publish; the demux thread seeks on it
-            SHARED.seek_target_ns.store(tgt, Relaxed); // rebase guard keys on the retried target
+            if pending >= 0 {
+                seek_demuxer(eng, tgt); // another place: the first seek's landing is not this one's
+            } else {
+                repeat_demuxer_seek(eng);
+            }
             eng.seek_armed_at = now;
             super::log(&format!(
                 "seek: in-place stuck → retry reopen at {}s (#{}) coalesced={}",
@@ -1434,7 +1437,6 @@ pub(crate) fn pump(ps: &mut crate::route::PlaybackSession, pa: &mut super::adapt
         unsafe {
             ffi::sf_flush(mt); // drop decoded/queued frames only after the clock is really held
         }
-        drain_aq(eng);
         // in-place direct-play seek: publish the target and let the DEMUX THREAD av_seek_frame
         // between two reads (ff.rs's inner loop). Nothing here interrupts the socket: the pump
         // used to shutdown(2) it to break the read so the outer loop would reopen+seek, but our
@@ -1442,10 +1444,10 @@ pub(crate) fn pump(ps: &mut crate::route::PlaybackSession, pa: &mut super::adapt
         // on — no reopen, no seek, and every direct-play seek escalated to a reload. See ff.rs.
         // eng.flushed → feed_stream fires setTimeToDecode+sendSegmentEvent on the first post-seek
         // keyframe. disp_base=0 (rebase to the landed keyframe).
+        // What this thread still pushes before it gets there, the lanes refuse.
+        seek_demuxer(eng, t);
         eng.flushed = true;
         eng.presentation_rearm_pending = false;
-        SHARED.seek_to_ns.store(t, Release); // the demux thread's av_seek target
-        SHARED.seek_target_ns.store(t, Relaxed); // rebase guard: reject stale drifted keyframes
         SHARED.disp_base.store(0, Relaxed);
         super::log(&format!(
             "seek(in-place): av_seek t={t} coalesced={coalesced}"
@@ -1453,19 +1455,10 @@ pub(crate) fn pump(ps: &mut crate::route::PlaybackSession, pa: &mut super::adapt
         // zero-base the fed timeline on the first post-seek keyframe (feed_stream), so it
         // presents against the flush-reset clock immediately — no catch-up freeze
         eng.rebase_pending = true;
-        eng.rebase_drops = 0;
         eng.seek_armed_at = now; // stuck-watchdog start (see the coalesce/escape above)
         eng.seek_retries = 0;
         eng.max_fed_video_pts = 0;
         eng.max_fed_audio_pts = 0;
-        eng.audio_stale_dropped = 0;
-        // Drop any AU held from BEFORE the seek (the per-lane BufferFull retry). drain_aq cleared the
-        // QUEUES but not these pending AUs; feeding a stale pre-seek AU after the seek re-bases it to
-        // the NEW pts_shift → a big A/V desync — the stale audio pts advances max_fed_audio_pts, then
-        // the STALE_BACKJUMP guard drops the fresh post-seek audio as "too far back" → no sound. The
-        // reopened stream supplies fresh post-seek AUs.
-        eng.pending_video = None;
-        eng.pending_audio = None;
         eng.prime_play = true; // paused above; Play once PRIME_NS is buffered (no fast-forward)
                                // "no post-seek frame presented yet" — the feed-ahead throttle feeds freely until the first
                                // real presented pts lands, instead of comparing the new fed pts against the STALE pre-seek
@@ -2251,3 +2244,7 @@ mod seek_mode_tests {
         }
     }
 }
+
+#[cfg(all(test, feature = "hostsim"))]
+#[path = "seek_epoch_tests.rs"]
+mod seek_epoch_tests;
