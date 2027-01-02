@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Jellyfin's remote subtitle providers, as the player's subtitle panel reaches them: the languages
 //! a search can be run in, the candidates one search offers, and the download of one candidate.
 //!

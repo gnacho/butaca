@@ -27,6 +27,9 @@ the desktop simulator are valuable, but they cannot prove every device behavior.
 
 ## Working rules
 
+- **Licences.** A new source file starts with `SPDX-License-Identifier: AGPL-3.0-or-later`. A file that
+  came from Płyń, Native Jelly or Fin Native stays GPL-3.0-or-later. When you bring code over, name its
+  source in the file and in `THIRD-PARTY-NOTICES.md`; see `LICENSING.md`.
 - **Trunk-based development, and `main` takes SQUASH merges only.** Work happens on short-lived
   branches or worktrees cut from `main`; when a piece of work is verified it lands on `main` as ONE
   commit (`git merge --squash <branch>` on `main`, then a single commit whose message is the

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! **The pair kerning the font carries, applied to LAYOUT rather than to the rasterizer.**
 //!
 //! SDL_ttf 2.0.x shapes through FreeType's legacy kerning path, and the FreeType this build links

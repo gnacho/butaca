@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The Jellyfin Home projection's shelf set (issue #44): the Next Up shelf — the next unseen
 //! episode of every started series — leads the shelves, ahead of the per-view Recently Added
 //! rows, and a failed NextUp must not take the source down with it.

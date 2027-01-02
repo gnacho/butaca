@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The action row on the page's FIRST frame (issue #714): drawn whole, from the card that was
 //! pressed, before the item's own record has answered.
 

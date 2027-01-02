@@ -1,5 +1,5 @@
 > Historical distribution research below is retained as dated analysis. The current license
-> is GPL-3.0-or-later; see `../LICENSING.md` and `../THIRD-PARTY-NOTICES.md`. Earlier MIT
+> is AGPL-3.0-or-later, with a GPL-3.0-or-later engine; see `../LICENSING.md` and `../THIRD-PARTY-NOTICES.md`. Earlier MIT
 > recommendations below do not describe the current tree.
 
 # Distribution: what it takes to ship this publicly

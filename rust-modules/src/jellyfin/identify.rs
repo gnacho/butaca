@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! **Identify**, replacing an item's metadata match with another the providers offered (#369).
 //!
 //! Two server calls and one model:

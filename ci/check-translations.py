@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Fail when an English message changed after it was translated.
 
 The catalog compiler already refuses a missing or unknown key. What it cannot see is a changed

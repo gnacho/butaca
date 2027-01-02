@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Regression tests for the plan tracking gate's rules and for what it refuses to guess at.
 
 The suppression rules matter as much as the accusations here. A gate that calls honest prose a

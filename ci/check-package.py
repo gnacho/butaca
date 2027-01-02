@@ -1418,7 +1418,7 @@ check("Homepage" in control, "control declares a Homepage")
 # dishonest way to silence a warning. See mkipk.py's header for why we do not use ares-package.
 for field in ("webOS-Package-Format-Version", "webOS-Packager-Version"):
     check(field in control, f"control declares {field}")
-check(control.get("License") == "GPL-3.0-or-later", f'control License == GPL-3.0-or-later (saw {control.get("License")!r})')
+check(control.get("License") == "AGPL-3.0-or-later AND GPL-3.0-or-later", f'control License == AGPL-3.0-or-later AND GPL-3.0-or-later (saw {control.get("License")!r})')
 check(lg_maintainer_address(control["Maintainer"]),
       f'control Maintainer has an LG-compatible email address ({control["Maintainer"]})')
 check("@users.noreply.github.com" in control["Maintainer"] or "@gmail.com" not in control["Maintainer"],
@@ -1505,15 +1505,18 @@ print("== compliance artifacts ==")
 # received only the .ipk. release.yml's legal-gate refuses to publish without the first two.
 for f in ("LICENSE", "TRADEMARKS.md", "THIRD-PARTY-NOTICES.md"):
     check((ROOT / f).exists(), f"{f} present")
-# Pin the complete, unmodified GPL text; application metadata elects or-later.
+# Pin the complete, unmodified texts: AGPL for Butaca's own code, GPL for the engine it is built on.
 import hashlib
 _lic = (ROOT / "LICENSE").read_bytes()
-check(hashlib.sha256(_lic).hexdigest() == "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-      "LICENSE is the complete verified GPLv3 text")
-check('license = "GPL-3.0-or-later"' in (ROOT / "rust-modules/Cargo.toml").read_text(),
-      "Cargo elects GPL-3.0-or-later")
+check(hashlib.sha256(_lic).hexdigest() == "d8a6cc31abc16b6748c7a21f21611f5a1ec33f67d22ca23d7da1c19b95496bee",
+      "LICENSE is the complete verified AGPLv3 text")
+check(hashlib.sha256((ROOT / "licenses/GPL-3.0.txt").read_bytes()).hexdigest() == "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
+      "licenses/GPL-3.0.txt is the complete verified GPLv3 text")
+check('license = "AGPL-3.0-or-later AND GPL-3.0-or-later"' in (ROOT / "rust-modules/Cargo.toml").read_text(),
+      "Cargo states AGPL-3.0-or-later AND GPL-3.0-or-later")
 check((ROOT / "LICENSING.md").exists(), "LICENSING.md present")
 NEEDED_LICENCES = {
+    "GPL-3.0.txt": "the engine from Płyń and the code adapted from Native Jelly and Fin Native",
     "LGPL-2.1.txt": "FFmpeg, GLib, glibc — dynamically linked, §6 notice duty",
     "MIT.txt": "Feather/Heroicons and the MIT-elected Rust crates",
     "Apache-2.0.txt": "Material Icons, moxcms, pxfm, compiler_builtins",

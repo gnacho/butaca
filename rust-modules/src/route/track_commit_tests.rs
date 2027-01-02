@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Frame-thread regression tests for the series track memory.
 //!
 //! A track pick is handled while the page is stepping, inside [`crate::task::FrameScope`]. The

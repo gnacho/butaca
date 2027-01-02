@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Persistent raw connections over the process libcurl easy handle.
 //!
 //! Connect-only performs TCP and optional TLS, then leaves the byte protocol to the caller.

@@ -1,11 +1,11 @@
 # Trademarks, brand assets, and non-affiliation
 
-The [GPL-3.0-or-later grant](LICENSE) covers this project's own source code. This file covers the things a
+The licences described in [`LICENSING.md`](LICENSING.md) cover this project's source code. This file covers the things a
 licence grant does not: the marks that identify the project, and whose software this interoperates
 with.
 
-`LICENSE` contains the unmodified GPLv3 text. The choice of version 3 or any later version
-is stated in `LICENSING.md`; this trademark guidance remains separate.
+`LICENSE` contains the unmodified AGPLv3 text, and `licenses/GPL-3.0.txt` the GPLv3 text that
+applies to the engine. This trademark guidance remains separate.
 
 ## Trademarks and brand assets
 
@@ -14,7 +14,7 @@ The name **Butaca** and the Butaca logo and splash artwork — `assets/logo-mast
 from them — identify this project. They are **not** licensed for use as the identity of a derived
 or redistributed work.
 
-You may fork and redistribute this software under the GPL-3.0-or-later terms; please do so under your own name
+You may fork and redistribute this software under those terms; please do so under your own name
 and mark, so that users can tell the two apart. This is the usual reservation made by projects that
 ship an identity along with their code, and it restricts nothing else.
 

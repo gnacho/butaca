@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Audio the television cannot decode - TrueHD, FLAC, ALAC, Vorbis, LPCM - decoded here with the
 //! bundled libavcodec and re-encoded to AC-3, which every webOS decoder plays. A track in one of
 //! those formats (`devcaps::CONVERTED_AUDIO_CODECS`) then direct-plays: the server sends the file's

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Progressive Original starvation detection and recovery contracts.
 //!
 //! The detector follows plx-native `9f5ff482`: a Page CUSUM of wall time minus native position,

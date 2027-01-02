@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Reject planning files that contradict the tree they track.
 
 Every other invariant in this repo has a gate and the plans had none, which is how

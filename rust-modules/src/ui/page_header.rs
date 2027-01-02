@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Pieces shared by Settings pages that keep the app's existing top bar: the Back disc the
 //! shared bar borrows its free top-left corner for, and the content title/subtitle line.
 

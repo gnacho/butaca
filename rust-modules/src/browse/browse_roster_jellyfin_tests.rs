@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The Jellyfin source's place in the roster sync: it is not in the roster's `live` list (that
 //! list is EMPTY in this flavour), so the retire predicate must keep it for exactly as long
 //! as its client is installed. A bare `!live.contains(sid)` test retires it on the sync right

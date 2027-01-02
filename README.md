@@ -22,7 +22,7 @@ Get started with the [installation guide](docs/install-and-verify.md).
 
 **No telemetry, and you can check it.** There is no account service, no analytics and no crash-reporting endpoint compiled into the package. `strings` on the shipped binary settles it, and every release audit records what that scan found. Local logs stay on the television and are scrubbed before they are written — the details are in [PRIVACY.md](PRIVACY.md).
 
-**One engine, rewritten for Jellyfin.** The playback engine comes from the earlier native plx-native client (GPL-3.0) and this project continues it; everything above it — the server layer, every screen, the input model — is Jellyfin's. What remains of the retired wire is the defensive half: strings that keep a legacy `X-Plex-Token` out of logs, cache keys, redirects and the plaintext-transport check, plus the names an install upgraded from 0.7.x still carries — the old session field, its consent key, and the parameter the HLS capture looks for. That is compatibility, not a client.
+**One engine, rewritten for Jellyfin.** The playback engine comes from [Płyń](https://github.com/plyn-tv/plyn) (formerly plx-native, GPL-3.0-or-later) and this project continues it; everything above it — the server layer, every screen, the input model — is Jellyfin's. What remains of the retired wire is the defensive half: strings that keep a legacy `X-Plex-Token` out of logs, cache keys, redirects and the plaintext-transport check, plus the names an install upgraded from 0.7.x still carries — the old session field, its consent key, and the parameter the HLS capture looks for. That is compatibility, not a client.
 
 ## Why native
 
@@ -184,7 +184,14 @@ test loop, and says which hardware is most useful to hear about. Security issues
 
 ## Licence and credits
 
-[GPL-3.0-or-later](LICENSE), © 2026 Gleb Linnik and contributors.
+Butaca is free software under the [AGPL-3.0-or-later](LICENSE), © 2026 gnacho and Butaca
+contributors.
+
+It is a fork of [Płyń](https://github.com/plyn-tv/plyn) (formerly plx-native), © 2026 Gleb Linnik and
+contributors. The code that comes from it stays under the [GPL-3.0-or-later](licenses/GPL-3.0.txt),
+as does the code adapted from [Native Jelly](https://github.com/sostk/native-jelly) and
+[Fin Native](https://github.com/tiper/fin-native). [`LICENSING.md`](LICENSING.md) explains which
+license each file has.
 
 The playback engine underneath comes from the earlier native webOS client for the retired wire,
 written by Gleb Linnik, and this project continues that code; everything above the engine, from
@@ -195,7 +202,7 @@ holders are kept as the licence requires. The retired account flows are gone, an
 `jellyfin` cargo feature to toggle any more: the Jellyfin wiring is what every package published
 from this repository is built from.
 
-The Butaca name and its brand artwork are not covered by that licence, see
+The Butaca name and its brand artwork are not covered by those licences, see
 [`TRADEMARKS.md`](TRADEMARKS.md), which also carries the non-affiliation statements for Jellyfin,
 Plex and LG. Third-party components and their licences are in
 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) and `licenses/`; the app ships its own LGPL
