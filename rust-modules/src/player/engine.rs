@@ -2386,6 +2386,10 @@ pub(crate) fn try_prime(mt: &MainThread, eng: &mut Engine) {
 /// noticed.
 const STALL_REPORT_MS: u64 = 8_000;
 
+/// The watch is called on every frame that feeds. A longer gap means feeding was held, by a pause
+/// or an armed seek, and none of that time is a stall.
+const STALL_GAP_MS: u64 = 1_000;
+
 /// **A picture that stops advancing is the one fault this transport cannot report.** There is no
 /// error, no closed socket and no refused buffer: the presented position simply stops, the queues
 /// stay empty and the HUD sits on a frame. #74 and #87 found the play rate decaying to zero with
@@ -2394,11 +2398,12 @@ const STALL_REPORT_MS: u64 = 8_000;
 /// nothing in the log says which.
 ///
 /// One line, **once per stall**, carrying the three numbers the issue asks for: the forward
-/// buffers, the runway, and whether the producer already pushed EOS. `paused` resets the watch, so
-/// a viewer who pauses does not produce a stall report.
+/// buffers, the runway, and whether the producer already pushed EOS. `paused` and a gap between
+/// calls both restart the clock, so a viewer who pauses does not produce a stall report.
 pub(crate) struct StallWatch {
     at_ns: i64,
-    since_ms: Option<u64>,
+    since_ms: u64,
+    seen_ms: u64,
     reported: bool,
 }
 
@@ -2495,19 +2500,20 @@ pub(crate) fn classify_stall(eos: bool, fed_ahead_ms: i64, runway_ms: i64) -> St
 
 impl StallWatch {
     pub(crate) const fn new() -> Self {
-        Self { at_ns: i64::MIN, since_ms: None, reported: false }
+        Self { at_ns: i64::MIN, since_ms: 0, seen_ms: 0, reported: false }
     }
 
     /// One call per frame. Returns `true` exactly once per stall.
     pub(crate) fn observe(&mut self, now_ms: u64, pos_ns: i64, paused: bool) -> bool {
-        if paused || pos_ns != self.at_ns {
+        let held = now_ms.saturating_sub(self.seen_ms) > STALL_GAP_MS;
+        self.seen_ms = now_ms;
+        if paused || held || pos_ns != self.at_ns {
             self.at_ns = pos_ns;
-            self.since_ms = if paused { None } else { Some(now_ms) };
+            self.since_ms = now_ms;
             self.reported = false;
             return false;
         }
-        let Some(since) = self.since_ms else { return false };
-        if self.reported || now_ms.saturating_sub(since) < STALL_REPORT_MS {
+        if self.reported || now_ms.saturating_sub(self.since_ms) < STALL_REPORT_MS {
             return false;
         }
         self.reported = true;
@@ -5312,6 +5318,11 @@ mod audio_stale_ahead_tests {
 mod stall_watch_tests {
     use super::{StallWatch, STALL_REPORT_MS};
 
+    /// Frames from `from` to `to`, both included. How many of them reported a stall.
+    fn frames(w: &mut StallWatch, from: u64, to: u64, pos: i64) -> usize {
+        (from..=to).step_by(10).filter(|&ms| w.observe(ms, pos, false)).count()
+    }
+
     #[test]
     fn a_moving_picture_never_reports() {
         let mut w = StallWatch::new();
@@ -5323,19 +5334,17 @@ mod stall_watch_tests {
     #[test]
     fn a_still_picture_reports_once_per_stall() {
         let mut w = StallWatch::new();
-        assert!(!w.observe(0, 5_000_000_000, false));
-        assert!(!w.observe(STALL_REPORT_MS - 1, 5_000_000_000, false), "not yet");
+        assert_eq!(frames(&mut w, 0, STALL_REPORT_MS - 10, 5_000_000_000), 0, "not yet");
         assert!(w.observe(STALL_REPORT_MS, 5_000_000_000, false), "the stall is reported");
-        assert!(!w.observe(STALL_REPORT_MS + 5_000, 5_000_000_000, false), "and only once");
+        assert_eq!(frames(&mut w, STALL_REPORT_MS + 10, STALL_REPORT_MS * 3, 5_000_000_000), 0, "and only once");
     }
 
     #[test]
     fn a_picture_that_moves_again_rearms_the_watch() {
         let mut w = StallWatch::new();
-        assert!(!w.observe(0, 1, false));
-        assert!(w.observe(STALL_REPORT_MS, 1, false));
-        assert!(!w.observe(STALL_REPORT_MS + 1, 2, false), "movement clears the report");
-        assert!(w.observe(STALL_REPORT_MS * 2 + 1, 2, false), "a new stall reports again");
+        assert_eq!(frames(&mut w, 0, STALL_REPORT_MS, 1), 1);
+        assert!(!w.observe(STALL_REPORT_MS + 10, 2, false), "movement clears the report");
+        assert_eq!(frames(&mut w, STALL_REPORT_MS + 20, STALL_REPORT_MS * 2 + 10, 2), 1, "a new stall reports again");
     }
 
     /// **The four classes, each from the evidence that names it** (#327's acceptance asks for the
@@ -5427,5 +5436,21 @@ mod stall_watch_tests {
             assert!(!w.observe(ms * 1_000, 7, true), "paused is not stalled");
         }
         assert!(!w.observe(60_000, 7, false), "the clock restarts on resume");
+    }
+
+    /// The pump does not feed while paused, so the watch sees the pause only as a gap (#805).
+    #[test]
+    fn a_pause_the_watch_never_saw_is_not_a_stall() {
+        let mut w = StallWatch::new();
+        assert_eq!(frames(&mut w, 0, 1_000, 7), 0);
+        assert_eq!(frames(&mut w, 82_000, 82_000 + STALL_REPORT_MS - 10, 7), 0, "the pause does not count");
+        assert!(w.observe(82_000 + STALL_REPORT_MS, 7, false), "a stall after resuming still does");
+    }
+
+    #[test]
+    fn a_stall_right_after_a_pause_is_reported() {
+        let mut w = StallWatch::new();
+        assert!(!w.observe(0, 7, true));
+        assert_eq!(frames(&mut w, 10, STALL_REPORT_MS, 7), 1);
     }
 }
