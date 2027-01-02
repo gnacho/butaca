@@ -1037,20 +1037,20 @@ mod tests {
         assert_eq!(text, MARKER, "a capped snapshot contains no partial record");
     }
 
+    /// The umask belongs to the whole process, and every file another test created meanwhile came out
+    /// with no permissions (#796). The thread leaves the shared one first, which only Linux offers.
+    #[cfg(target_os = "linux")]
     #[test]
     fn publication_is_0640_even_under_a_restrictive_umask() {
         let _serial = crate::testlock::serial();
-        struct Mask(libc::mode_t);
-        impl Drop for Mask {
-            fn drop(&mut self) {
-                unsafe {
-                    libc::umask(self.0);
-                }
-            }
-        }
         let root = Root::new();
-        let _mask = Mask(unsafe { libc::umask(0o777) });
-        publish(&root.0, b"schema=1\n").unwrap();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                assert_eq!(unsafe { libc::unshare(libc::CLONE_FS) }, 0, "{}", io::Error::last_os_error());
+                unsafe { libc::umask(0o777) };
+                publish(&root.0, b"schema=1\n").unwrap();
+            });
+        });
         let meta = std::fs::metadata(root.0.join(NAME)).unwrap();
         assert_eq!(meta.mode() & 0o7777, 0o640);
         assert_eq!(meta.gid(), unsafe { libc::getegid() });
