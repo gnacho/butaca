@@ -605,16 +605,15 @@ impl<H: PlayerLike + crate::screens::registry::MetadataLike> Machine<H> for Play
                 // segment. Stepped for the whole route, not per-overlay: the countdown must keep
                 // running whichever panel is up (`up_next::tick`).
                 let was_armed = self.up_next.armed();
-                let remaining_ms = {
-                    let dur = crate::player::duration_ns();
-                    (dur > 0).then(|| (dur - crate::player::playpos_ns()).max(0) / 1_000_000)
-                };
+                let dur = crate::player::duration_ns();
+                let left_ms = (dur > 0).then(|| (dur - crate::player::playpos_ns()).max(0) / 1_000_000);
+                let lead_ms = crate::route::up_next_window_ms(dur / 1_000_000) as u32;
                 // A countdown already running is left to finish: the question comes with the next card.
                 self.up_next.asking = !self.up_next.armed()
                     && crate::route::goes_on_by_itself(H::session(cx))
                     && self.unattended.due(crate::route::still_watching());
                 self.up_next.tick(self.slot, tick.ms, crate::route::goes_on_by_itself(H::session(cx)),
-                    remaining_ms);
+                    left_ms, lead_ms, crate::player::TX.paused.load(std::sync::atomic::Ordering::Relaxed));
                 if !was_armed && self.up_next.armed() {
                     // The card went up when the credits began, and the HUD has hidden since if they
                     // run longer than its linger. An unseen countdown is refused by the cancel rule

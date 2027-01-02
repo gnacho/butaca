@@ -245,6 +245,8 @@
   "settings.playback.subtitle_size.detail": "자막 글자의 크기입니다.",
   "settings.playback.subtitle_position.detail": "자막이 표시되는 높이.",
   "settings.playback.subtitle_background.detail": "글자 뒤의 상자입니다.",
+  "settings.playback.subtitle_hdr_brightness": "HDR 자막 밝기",
+  "settings.playback.subtitle_hdr_brightness.detail": "HDR 및 Dolby Vision 영상에만 적용됩니다.",
   "settings.servers.change": "서버 변경",
   "settings.servers.active_tag": "활성",
   "settings.servers.change.detail": "화면에는 활성 서버가 표시됩니다. 로그인 정보는 서버마다 따로 저장됩니다.",

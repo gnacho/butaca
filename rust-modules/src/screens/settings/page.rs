@@ -148,6 +148,7 @@ enum Field {
     SubtitleSize,
     SubtitlePosition,
     SubtitleBackground,
+    SubtitleHdrDim,
     /// #370: ask or auto-skip for server-marked intro/credits segments.
     SkipMarkers,
     /// #637: how long automatic playback goes on with nobody at the remote.
@@ -167,6 +168,7 @@ impl Field {
             Self::SubtitleSize => crate::i18n::msg::settings_playback_subtitle_size(),
             Self::SubtitlePosition => crate::i18n::msg::settings_playback_subtitle_position(),
             Self::SubtitleBackground => crate::i18n::msg::settings_playback_subtitle_background(),
+            Self::SubtitleHdrDim => crate::i18n::msg::settings_playback_subtitle_hdr_brightness(),
             Self::SkipMarkers => crate::i18n::msg::settings_playback_skip_markers(),
             Self::StillWatching => crate::i18n::msg::settings_playback_still_watching(),
             Self::NextFilm => crate::i18n::msg::settings_playback_next_film(),
@@ -184,6 +186,9 @@ impl Field {
             Self::UpNextWindow => crate::i18n::msg::settings_playback_up_next_window_detail(),
             Self::SubtitleSize => crate::i18n::msg::settings_playback_subtitle_size_detail(),
             Self::SubtitlePosition => crate::i18n::msg::settings_playback_subtitle_position_detail(),
+            Self::SubtitleHdrDim => {
+                crate::i18n::msg::settings_playback_subtitle_hdr_brightness_detail()
+            }
             Self::SubtitleBackground => {
                 crate::i18n::msg::settings_playback_subtitle_background_detail()
             }
@@ -205,6 +210,7 @@ enum Value {
     SubtitleSize(u8),
     SubtitlePosition(u8),
     SubtitleBackground(u8),
+    SubtitleHdrDim(u8),
     Markers(crate::server::session::MarkerPolicy),
     StillWatching(u8),
     NextFilm(bool),
@@ -926,6 +932,7 @@ impl RootPage {
             Value::SubtitleSize(step) => PreferenceCmd::SubtitleScale { step, reply },
             Value::SubtitlePosition(step) => PreferenceCmd::SubtitlePosition { step, reply },
             Value::SubtitleBackground(step) => PreferenceCmd::SubtitleBackground { step, reply },
+            Value::SubtitleHdrDim(step) => PreferenceCmd::SubtitleHdrDim { step, reply },
             Value::Markers(policy) => PreferenceCmd::MarkerPolicy { policy, reply },
             Value::StillWatching(episodes) => PreferenceCmd::StillWatching { episodes, reply },
             Value::NextFilm(on) => PreferenceCmd::NextFilm { on, reply },
@@ -946,6 +953,7 @@ impl RootPage {
             Field::UpNextWindow => Value::Window(crate::route::up_next_window_s()),
             Field::SubtitleSize => Value::SubtitleSize(crate::route::subtitle_scale_step()),
             Field::SubtitlePosition => Value::SubtitlePosition(crate::route::subtitle_position_step()),
+            Field::SubtitleHdrDim => Value::SubtitleHdrDim(crate::route::subtitle_hdr_dim_step()),
             Field::SubtitleBackground => {
                 Value::SubtitleBackground(crate::route::subtitle_background_step())
             }
@@ -990,7 +998,10 @@ impl RootPage {
             .collect(),
             Field::UpNextWindow => {
                 let (min, max) = crate::route::up_next_window_range_s();
-                let mut result = Vec::new();
+                let mut result = vec![(
+                    crate::i18n::msg::settings_playback_auto().into(),
+                    Value::Window(crate::server::session::UP_NEXT_WINDOW_AUTO),
+                )];
                 let mut s = min;
                 while s <= max {
                     result.push((format!("{s} s"), Value::Window(s)));
@@ -1020,6 +1031,11 @@ impl RootPage {
             .enumerate()
             .map(|(i, label)| (label.into(), Value::SubtitlePosition(i as u8)))
             .collect(),
+            Field::SubtitleHdrDim => crate::ui::theme::SUBTITLE_INKS
+                .iter()
+                .enumerate()
+                .map(|(i, ink)| (format!("{:.0} %", ink[0] * 100.0), Value::SubtitleHdrDim(i as u8)))
+                .collect(),
             Field::SubtitleBackground => [
                 crate::i18n::msg::settings_playback_subtitle_background_off(),
                 crate::i18n::msg::settings_playback_subtitle_background_half(),
@@ -1185,6 +1201,7 @@ impl RootPage {
         triples.push(self.field_row(Field::SubtitleSize));
         triples.push(self.field_row(Field::SubtitlePosition));
         triples.push(self.field_row(Field::SubtitleBackground));
+        triples.push(self.field_row(Field::SubtitleHdrDim));
 
         let mut buckets: [Vec<(Row, Action, String)>; Group::ALL.len()] = Default::default();
         for triple in triples {
@@ -1695,6 +1712,7 @@ impl RootPage {
             | Value::SubtitleSize(_)
             | Value::SubtitlePosition(_)
             | Value::SubtitleBackground(_)
+            | Value::SubtitleHdrDim(_)
             | Value::Markers(_) => self.save_local(value, fx),
         }
     }
@@ -1734,7 +1752,10 @@ impl Field {
     fn is_subtitle(self) -> bool {
         matches!(
             self,
-            Self::SubtitleSize | Self::SubtitlePosition | Self::SubtitleBackground
+            Self::SubtitleSize
+                | Self::SubtitlePosition
+                | Self::SubtitleBackground
+                | Self::SubtitleHdrDim
         )
     }
 }
@@ -2867,7 +2888,7 @@ mod tests {
             (Group::Appearance, 0, "drawn by its own panel"),
             (Group::Home, 2, "the collections tab and the spoilers"),
             (Group::Playback, 0, "at least five knobs"),
-            (Group::Subtitles, 3, "the three subtitle rows"),
+            (Group::Subtitles, 4, "the four subtitle rows"),
         ];
         for (group, want, what) in counts {
             on_section(&mut page, group);

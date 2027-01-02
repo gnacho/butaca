@@ -687,6 +687,8 @@ pub(crate) struct Shared {
     ///
     /// 0 until the demuxer has opened the stream; readers must treat 0 as "not known yet".
     pub video_w: AtomicI32,
+    /// The stream being fed is HDR (PQ, HLG or Dolby Vision), published beside its raster.
+    pub video_hdr: AtomicBool,
     pub video_h: AtomicI32,
     /// Coherent `{w,h}` publication for actuator consumers. The individual fields above remain
     /// diagnostic mirrors; reading them independently can manufacture a raster no stream owned.
@@ -993,6 +995,7 @@ impl Shared {
             sub_bitmaps: Mutex::new(Vec::new()),
             file_size: AtomicI64::new(0),
             video_w: AtomicI32::new(0),
+            video_hdr: AtomicBool::new(false),
             video_h: AtomicI32::new(0),
             video_raster: AtomicU64::new(0),
             video_aspect: AtomicU64::new(0),
@@ -1608,6 +1611,7 @@ impl Shared {
         *self.track_names.lock().unwrap() = TrackNames::new();
         self.file_size.store(0, Ordering::Relaxed);
         self.video_w.store(0, Ordering::Relaxed);
+        self.video_hdr.store(false, Ordering::Relaxed);
         self.video_h.store(0, Ordering::Relaxed);
         self.video_raster.store(0, Ordering::Release);
         self.video_aspect.store(0, Ordering::Release);

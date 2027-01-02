@@ -58,7 +58,7 @@ fn the_root_is_the_mockups_seven_sections_one_at_a_time() {
         (Group::Appearance, 0),
         (Group::Home, 2),      // show collections, hide spoilers
         (Group::Playback, 7),  // quality, direct play, audio sync, next episode, window, next film, skip
-        (Group::Subtitles, 3),
+        (Group::Subtitles, 4),
     ];
     for (group, n) in want {
         root.show_section(group);

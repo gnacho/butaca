@@ -245,6 +245,8 @@
   "settings.playback.subtitle_size.detail": "Cỡ chữ của phụ đề.",
   "settings.playback.subtitle_position.detail": "Độ cao hiển thị phụ đề.",
   "settings.playback.subtitle_background.detail": "Khung phía sau chữ.",
+  "settings.playback.subtitle_hdr_brightness": "Độ sáng phụ đề khi xem HDR",
+  "settings.playback.subtitle_hdr_brightness.detail": "Chỉ áp dụng cho video HDR và Dolby Vision.",
   "settings.servers.change": "Đổi máy chủ",
   "settings.servers.active_tag": "Đang dùng",
   "settings.servers.change.detail": "Màn hình hiển thị máy chủ đang dùng. Mỗi máy chủ giữ thông tin đăng nhập riêng.",
