@@ -383,7 +383,10 @@ fn release_native_object(mt: &MainThread, epoch: u32) -> super::release::Release
     // **The evidence, in the order the contract requires** (`player::release`): unload, gate, epoch.
     let release;
     if unsafe { ffi::sf_ready(mt) } != 0 {
+        // The interface stands still for this long (#722).
+        let started = std::time::Instant::now();
         unsafe { ffi::sf_unload(mt) };
+        log(&format!("native lifecycle: Unload epoch={epoch} took {}ms", started.elapsed().as_millis()));
         let callback_gate_proven = unsafe { ffi::sf_callback_gate_retire(mt) } != 0;
         let callback_intercepts = unsafe { ffi::sf_callback_intercepts(mt) };
         let unload_completed = SHARED.native_unload_completed(epoch);
