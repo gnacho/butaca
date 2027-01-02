@@ -583,7 +583,8 @@ pub(crate) fn hero_set(d: &Detail) -> HeroSet {
         // `a_movie_trailer_disc_plays_the_extra_from_the_start` et al., which explicitly assert
         // `!hero_set().trailer` and then drive `ELEM_TRAILER` directly to prove `activate_hero`'s
         // handling stays correct even though the disc itself is never shown.)
-        trailer: false,
+        // A trailer that is only a YouTube link has neither preview nor menu row, so it has the disc.
+        trailer: d.youtube().is_some(),
         alt: false,
         mark: hero_mark(d),
         favorite: Some(d.is_favorite),
@@ -1666,6 +1667,16 @@ mod tests {
             bitrate: 2_500,
             thumb: String::new(),
         }
+    }
+
+    /// #794: a link is the fallback, never the rival of a trailer on the server.
+    #[test]
+    fn the_trailer_disc_is_for_a_trailer_that_is_only_a_link() {
+        let mut d = Detail { youtube_trailer: "aqz-KE-bpKQ".into(), ..Default::default() };
+        assert!(hero_set(&d).trailer && d.youtube() == Some("aqz-KE-bpKQ"));
+        d.extras = vec![Extra { rk: "x".into(), part: "/p".into(), subtype: "trailer".into(), ..Default::default() }];
+        assert!(d.trailer().is_some() && !hero_set(&d).trailer && d.youtube().is_none());
+        assert!(!hero_set(&Detail::default()).trailer);
     }
 
     #[test]

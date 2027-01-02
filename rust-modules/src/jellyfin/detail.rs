@@ -344,6 +344,25 @@ fn item_kind(kind: &str) -> Option<&'static str> {
     }
 }
 
+/// The video a YouTube address names. The links come from the metadata providers, so only the id
+/// survives, and only when it is one.
+fn youtube_id(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
+    let (host, path) = rest.split_once('/')?;
+    let host = host.to_ascii_lowercase();
+    let id = match host.trim_start_matches("www.").trim_start_matches("m.") {
+        "youtu.be" => path,
+        "youtube.com" | "youtube-nocookie.com" => match path.split_once('?') {
+            Some(("watch", query)) => query.split('&').find_map(|p| p.strip_prefix("v="))?,
+            _ => path.strip_prefix("embed/").or_else(|| path.strip_prefix("shorts/"))?,
+        },
+        _ => return None,
+    };
+    let id = id.split(['?', '&', '#', '/']).next()?;
+    let valid = id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    valid.then(|| id.to_string())
+}
+
 /// An item's extras as the extras shelf's rows. Jellyfin names the kind in `ExtraType`, and a
 /// trailer is also its own item kind, so both spellings are read.
 fn extras_from_dto(items: Vec<BaseItemDto>) -> Vec<Extra> {
@@ -414,6 +433,12 @@ fn detail_from_dto(it: &BaseItemDto, sid: ServerId) -> Detail {
         is_favorite,
         extras: Vec::new(),
         trailer_rk: String::new(),
+        youtube_trailer: it
+            .remote_trailers
+            .iter()
+            .flatten()
+            .find_map(|t| youtube_id(t.url.as_deref()?))
+            .unwrap_or_default(),
         // One server on this backend: no attribution to draw, and no portable cross-server
         // identity exists on Jellyfin; the item id fills the field so the "Also available"
         // machinery has a well-formed non-answer and no other source to ask.
@@ -1012,6 +1037,33 @@ mod tests {
         assert_eq!(after("c"), None, "the last one");
         assert_eq!(after("undated"), None);
         assert_eq!(after("elsewhere"), None);
+    }
+
+    /// #794: the id and nothing else of the link leaves this module.
+    #[test]
+    fn a_youtube_link_gives_its_video_and_anything_else_gives_none() {
+        for url in [
+            "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+            "http://youtube.com/watch?feature=x&v=aqz-KE-bpKQ&t=3",
+            "https://youtu.be/aqz-KE-bpKQ?si=1",
+            "https://m.youtube.com/embed/aqz-KE-bpKQ",
+        ] {
+            assert_eq!(youtube_id(url).as_deref(), Some("aqz-KE-bpKQ"), "{url}");
+        }
+        for url in [
+            "",
+            "https://vimeo.com/123",
+            "https://example.com/watch?v=aqz-KE-bpKQ",
+            "https://www.youtube.com/watch?v=short",
+            "https://youtu.be/aqz\"KE-bpKQ",
+        ] {
+            assert_eq!(youtube_id(url), None, "{url}");
+        }
+        let it: BaseItemDto = serde_json::from_str(
+            r#"{"Id":"m","Name":"M","Type":"Movie","RemoteTrailers":[{"Url":"https://vimeo.com/1"},{"Url":"https://youtu.be/aqz-KE-bpKQ","Name":"T"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(detail_from_dto(&it, ServerId::UNSET).youtube_trailer, "aqz-KE-bpKQ");
     }
 
     /// A leaf detail record as a 10.11 server sends it (shape verified live; values trimmed).

@@ -4619,6 +4619,10 @@ impl DetailScreen {
                 // leftover episode descriptor. The Play drain installs the trailer card after
                 // the session is accepted.
                 let Some(d) = self.detail(meta) else { return };
+                if let Some(video) = d.youtube() {
+                    crate::webos::open_youtube(video);
+                    return;
+                }
                 let Some((extra, title)) = hero::trailer_play(d) else { return };
                 let play = PlayIntent::Item {
                     sid: crate::route::item_sid(d.sid),
