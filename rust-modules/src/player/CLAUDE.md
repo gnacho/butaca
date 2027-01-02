@@ -38,7 +38,7 @@ and seeks by time via `av_seek_frame` (libavformat's own Cues index).
   which owns its own GMainContext) and **`timeline_thread`** (the ~10 s `/:/timeline` progress
   reporter). The **demux thread body is `ff::demux`** (spawned by `engine::start_bufferfeed`): open
   the part URL, read+convert packets, push AUs to the two lanes; **and service seeks** — it
-  `av_seek_frame`s on `seek_to_ns` between two `av_read_frame` calls, which is the whole seek
+  `av_seek_frame`s on `SHARED.demux_seek` between two `av_read_frame` calls, which is the whole seek
   mechanism (nothing interrupts it; see the seek gotcha below).
 - `shared.rs` — the engine's cross-thread transport, callback and clock state (each field replaces a
   C `volatile` global — `g_*`). Route ownership and route-changing intents are the separate
@@ -168,7 +168,7 @@ something.
   demuxer never sees it, so it is fetched whole from the server, parsed, and looked up by time from its OWN
   store — not `SHARED.sub_cues`, which is a window the demuxer refills and a backward seek would
   empty. It is silent while transcoding (the server burns the selection instead).
-- **A seek NEVER interrupts the demuxer.** The pump publishes the target in `seek_to_ns` and the
+- **A seek NEVER interrupts the demuxer.** The pump publishes the target in `SHARED.demux_seek` and the
   demux thread — the only thread that touches the `AVFormatContext` — `av_seek_frame`s on it
   between two reads. Do not reintroduce an interrupt: the pump used to `shutdown(2)` the socket to
   break the read so the outer loop would reopen and seek, and it could not work, because our AVIO
@@ -179,6 +179,12 @@ something.
   survived a long time because the test suite's cases inherited a server-side `viewOffset`, so the
   seek under test usually had nowhere to go (fixed 2026-07-28; see the
   `docs/agent-reference.md` testing note).
+- **What was read before a seek is told apart by number, never by timestamp.** Each in-place seek has a
+  generation (`engine::seek_demuxer`); the lanes refuse every AU read under another one
+  (`aq::aq_take_only`, `aq::aq_reads_under`), the unit the demuxer was parked on included. Distance
+  windows around the target were the old rule, and a ten-second skip fell inside them (#797). A retry
+  of the same target keeps its number (`repeat_demuxer_seek`), so a slow landing still counts. A
+  failed seek leaves the demuxer waiting for the next request or for the teardown.
 - **Seeks are in-place** (Kodi-style): flush + `av_seek_frame` to the target,
   then on the first post-seek keyframe `feed_stream` re-anchors the GStreamer segment
   (`setTimeToDecode` + `sendSegmentEvent`) — no reload/decoder re-init. A transcode seek instead

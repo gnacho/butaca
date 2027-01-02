@@ -1578,11 +1578,12 @@ ffmpeg-host: $(FFMPEG_HOST_STAGED)
 # FFmpeg to call, so a property of `ci/build-ffmpeg.sh`'s COMPONENT LIST (which demuxers, which
 # decoders) is invisible to it. These tests load the host build of that same list and are
 # `#[ignore]`d in the plain suite; the first is the zlib-compressed PGS track that no configure
-# flag change may silently drop again (`ff_image_subtitle_tests.rs`). Simulator CI runs this gate.
+# flag change may silently drop again (`ff_image_subtitle_tests.rs`), the second the demuxer's own
+# half of an in-place seek (`ff_seek_epoch_tests.rs`). Simulator CI runs this gate.
 .PHONY: check-ffmpeg
 check-ffmpeg: $(FFMPEG_HOST_STAGED)
 	cd rust-modules && CARGO_INCREMENTAL=0 BUTACA_FFMPEG_DIR="$(CURDIR)/pkg/host-ffmpeg" \
-	  PATH="$$HOME/.cargo/bin:$$PATH" cargo +$(RUST_NIGHTLY) test --lib ff::image_subtitle_tests -- --ignored
+	  PATH="$$HOME/.cargo/bin:$$PATH" cargo +$(RUST_NIGHTLY) test --lib -- --ignored ff::image_subtitle_tests ff::seek_epoch_tests
 
 # `sim` is the Linux simulator. The macOS simulator was retired with its support; the same
 # spelling now names the Linux one, which is what CI and the replay gate build.

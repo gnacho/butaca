@@ -1970,6 +1970,7 @@ fn avio_state_for(
     let (reserve_deadline, mut runtime) = acquisition.begin(aq);
     runtime.enter(Phase::Body);
     AvioState {
+        reposition_refused: false,
         src,
         aq,
         off: 0,

@@ -508,6 +508,9 @@ Licence: **GPL-3.0-or-later**, which these files keep (`licenses/GPL-3.0.txt`).
   from `jf/subtitles.rs` and `screens/track_choice/downloads.rs`.
 - `rust-modules/src/route/sleep_timer.rs`, adapted from the file of the same name.
 - The fix in `rust-modules/src/img.rs` for JPEG files with one scan per component.
+- The seek generations in `rust-modules/src/aq.rs`, `rust-modules/src/player/engine.rs` and
+  `rust-modules/src/ff.rs`, and `rust-modules/src/player/seek_epoch_tests.rs`, adapted from pull
+  request 226.
 
 The AC-3 conversion idea itself is **SchulzCode/WebOS-Jellyfin-Native**'s, released under 0BSD,
 as Native Jelly's own header records. No code from that project is included.

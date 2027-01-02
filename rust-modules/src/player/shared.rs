@@ -529,6 +529,15 @@ impl PlaybackState {
     }
 }
 
+/// One request to the demux thread to `av_seek_frame`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DemuxSeek {
+    pub target_ns: i64,
+    /// Which seek it is. The demuxer puts this number on the lanes once it has carried the seek out
+    /// (`aq::aq_reads_under`); 0 is a fresh Load's own.
+    pub generation: u32,
+}
+
 pub(crate) struct Shared {
     /// Synchronized lifecycle/provenance for callbacks from the current native `Load`.
     native_session: Mutex<NativeSessionState>,
@@ -567,14 +576,14 @@ pub(crate) struct Shared {
     pub hls_start_ns: AtomicI64,
 
     // main/pump (M) -> demux (D)
-    // The demux seek target in content-ns (-1 = none). The pump publishes it and the demux
-    // thread consumes it with an av_seek_frame between two reads — it is the ENTIRE direct-play
-    // seek mechanism, and also carries the resume offset armed before the first read. Nothing
+    // The demuxer's seek request. The pump publishes it and the demux thread takes it with an
+    // av_seek_frame between two reads — it is the ENTIRE direct-play seek mechanism, and also
+    // carries the resume offset armed before the first read. Nothing
     // interrupts the demuxer to make this happen; a `seek_byte` reopen trigger and a `next_url`
     // used to sit alongside it for that, and neither could ever fire (see ff.rs).
-    pub seek_to_ns: AtomicI64,
-    // the in-place seek's target content-ns, for the feed's rebase guard (drop stale drifted
-    // keyframes). Distinct from seek_to_ns, which the demuxer consumes as it seeks. -1 = none.
+    pub demux_seek: Mutex<Option<DemuxSeek>>,
+    // the in-place seek's target content-ns, for its retries and the landing watch. Distinct from
+    // demux_seek, which the demuxer takes as it seeks. -1 = none.
     pub seek_target_ns: AtomicI64,
     // UI loading state: true from a seek request until playback resumes at the new position (prime→
     // Play). The HUD shows a spinner + freezes the playhead at `seek_display_ns` so it doesn't
@@ -970,7 +979,7 @@ impl Shared {
             pts_shift: AtomicI64::new(0),
             disp_base: AtomicI64::new(0),
             hls_start_ns: AtomicI64::new(-1),
-            seek_to_ns: AtomicI64::new(-1),
+            demux_seek: Mutex::new(None),
             seek_target_ns: AtomicI64::new(-1),
             seeking: AtomicBool::new(false),
             seek_display_ns: AtomicI64::new(-1),
@@ -1570,7 +1579,7 @@ impl Shared {
         self.pts_shift.store(0, Ordering::Relaxed);
         self.disp_base.store(0, Ordering::Relaxed);
         self.hls_start_ns.store(-1, Ordering::Relaxed);
-        self.seek_to_ns.store(-1, Ordering::Relaxed);
+        *self.demux_seek.lock().unwrap() = None;
         self.seek_target_ns.store(-1, Ordering::Relaxed);
         self.seeking.store(false, Ordering::Relaxed);
         self.seek_display_ns.store(-1, Ordering::Relaxed);
