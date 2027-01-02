@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Re-record a committed replay fixture against today's mock Jellyfin server.
 
 **Why this exists.** A recording is pinned to the build lineage that took it, and the gate that

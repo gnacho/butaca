@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Version selection (issue #453): an explicit pick wins, and without one the first version the
 //! set can direct-play is chosen. Pure, so the whole rule is graded without a server or an engine.
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! **The event log's history, across a reboot** (issue #331).
 //!
 //! The event log itself lives under the runtime root, which on a television is `/tmp`: `main.c`

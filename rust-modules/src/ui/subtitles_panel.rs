@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The player's **online subtitle search**: the languages a Jellyfin server's subtitle providers
 //! can be searched in, the candidates one search returns, and the download of the chosen one.
 //!

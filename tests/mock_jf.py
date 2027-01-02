@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A SYNTHETIC Jellyfin server — enough of the Jellyfin REST surface for the app to boot to Home
 (flavor `jellyfin`), browse a library, open a detail page, a season, a person, search, and speak
 the playback/user-data writes — with NOT ONE household byte anywhere in it.

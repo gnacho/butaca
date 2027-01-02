@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The server's half of signing out: ask it to revoke the token this television is about to forget.
 //!
 //! Erasing a token here does not end it. The server keeps honouring it until somebody revokes the

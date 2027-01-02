@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-from source_bundle import (SCHEMA, allowed, canonical, digest, fail, read_regular,
+from source_bundle import (LICENSE_EXPRESSION, SCHEMA, allowed, canonical, digest, fail, read_regular,
                            safe_name, snapshot, tracked_sources, validate, write_archive)
 
 
@@ -58,7 +58,7 @@ def main():
         dep['sources'] = sources
         deps.append(dep)
     files = {name: {'sha256': digest(data), 'mode': mode} for name, (data, mode) in contents.items()}
-    manifest = {'schema': SCHEMA, 'license': 'GPL-3.0-or-later',
+    manifest = {'schema': SCHEMA, 'license': LICENSE_EXPRESSION,
                 'git_commit': git(root, 'rev-parse', 'HEAD').decode().strip(),
                 'snapshot_sha256': snapshot(files), 'files': files, 'dependencies': deps,
                 'build_environment': spec['build_environment'],

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! **The server picker's switch, moved off the frame thread.**
 //!
 //! Pressing OK on a row of `screens::servers` asks the loop to make that entry active, and the

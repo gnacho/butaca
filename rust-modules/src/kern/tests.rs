@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! What the shipped faces actually carry, and what the bar measures with it.
 //!
 //! Until 2026-12-06 these tests asserted Manrope's and Fraunces' own GPOS pairs, baked into their

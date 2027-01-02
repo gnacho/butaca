@@ -12,8 +12,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from source_bundle import (PRIVATE_KEY_PATTERN, SENTRY_DSN_PATTERN, canonical, digest, read_regular,
+from source_bundle import (LICENSE_EXPRESSION, PRIVATE_KEY_PATTERN, SENTRY_DSN_PATTERN, canonical, digest, read_regular,
                            snapshot, validate, write_archive)
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class BundleTests(unittest.TestCase):
@@ -22,12 +24,13 @@ class BundleTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.path = self.root / 'candidate.tar.gz'
         self.contents = {
-            'LICENSE': (Path(os.environ.get('BUTACA_TEST_GPL_TEXT', Path(__file__).resolve().parents[1] / 'LICENSE')).read_bytes(), 0o644),
-            'LICENSING.md': (b'GPL-3.0-or-later', 0o644),
+            'LICENSE': ((ROOT / 'LICENSE').read_bytes(), 0o644),
+            'licenses/GPL-3.0.txt': ((ROOT / 'licenses/GPL-3.0.txt').read_bytes(), 0o644),
+            'LICENSING.md': (LICENSE_EXPRESSION.encode(), 0o644),
             'THIRD-PARTY-NOTICES.md': (b'third party', 0o644),
-            'ipkroot/ctl/control': (b'License: GPL-3.0-or-later\n', 0o644),
+            'ipkroot/ctl/control': (f'License: {LICENSE_EXPRESSION}\n'.encode(), 0o644),
             'Makefile': (b'all:\n\ttrue\n', 0o644),
-            'rust-modules/Cargo.toml': (b'[package]\nlicense = "GPL-3.0-or-later"\n', 0o644),
+            'rust-modules/Cargo.toml': (f'[package]\nlicense = "{LICENSE_EXPRESSION}"\n'.encode(), 0o644),
             'rust-modules/Cargo.lock': (b'version = 4\n', 0o644),
             'pkg/appinfo.json': (b'{"id":"com.example.test"}', 0o644),
             'vendor/nanosvg/nanosvg.h': (b'nanosvg source', 0o644),
@@ -41,7 +44,7 @@ class BundleTests(unittest.TestCase):
             deps.append({'id': name, 'version': 'pinned-test', 'license': 'MIT',
                          'sources': [{'path': path, 'sha256': digest(data)}], 'recipes': ['Makefile'],
                          'patches': ['vendor/nanosvg/upstream.patch'] if name == 'cargo-vendor' else []})
-        self.manifest = {'schema': 1, 'license': 'GPL-3.0-or-later', 'dependencies': deps,
+        self.manifest = {'schema': 1, 'license': LICENSE_EXPRESSION, 'dependencies': deps,
                          'build_environment': {'compiler': 'fixture'}, 'git_commit': 'a' * 40}
         self.refresh()
 
@@ -67,17 +70,18 @@ class BundleTests(unittest.TestCase):
         self.write()
         self.assertEqual(first, self.path.read_bytes())
 
-    def test_missing_gpl(self):
-        del self.contents['LICENSE']
-        self.refresh()
-        with self.assertRaisesRegex(ValueError, 'missing required source'):
-            self.check()
-
-    def test_truncated_gpl(self):
-        self.contents['LICENSE'] = b'GNU GENERAL PUBLIC LICENSE', 0o644
-        self.refresh()
-        with self.assertRaisesRegex(ValueError, 'complete GPL'):
-            self.check()
+    def test_missing_or_truncated_license_text(self):
+        for name, error in [('LICENSE', 'complete AGPL'), ('licenses/GPL-3.0.txt', 'complete GPL')]:
+            with self.subTest(name=name):
+                old = self.contents.pop(name)
+                self.refresh()
+                with self.assertRaisesRegex(ValueError, 'missing required source'):
+                    self.check()
+                self.contents[name] = b'GNU GENERAL PUBLIC LICENSE', 0o644
+                self.refresh()
+                with self.assertRaisesRegex(ValueError, error):
+                    self.check()
+                self.contents[name] = old
 
     def test_metadata_mit(self):
         for name, data in [('rust-modules/Cargo.toml', b'license = "MIT"'),

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! **What a Load refusal NAMES** — the prerequisite the corrective dual-axis reload of upstream
 //! plx-native `62354d903` needs, and nothing more than that.
 //!

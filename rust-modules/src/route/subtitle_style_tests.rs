@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Subtitle appearance: the `ass_set_style_overrides` list the player hands libass for a text
 //! track the app composed (#86). AUTHORED ASS/SSA tracks never reach this seam: their own style
 //! is the author's, so nothing here can override it.

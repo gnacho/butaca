@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Jellyfin Play On receiver: authenticated session capabilities, WebSocket commands,
 //! and main-thread playback intents.
 

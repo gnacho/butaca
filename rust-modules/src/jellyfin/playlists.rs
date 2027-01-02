@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Jellyfin's **video playlists**: what playlists the account has, what one of them holds, and the
 //! two edits the entries page offers — removing an occurrence and moving it up or down. Creating,
 //! renaming and adding are deliberately absent still: those are later pieces of the editor, and

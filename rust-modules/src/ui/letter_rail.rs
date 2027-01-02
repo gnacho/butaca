@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! **The A-Z rail's shared face**: its geometry, its letters and the way one is drawn. The Library
 //! grid's rail ([`crate::screens::library`]) scrolls and reads the server's letter table; the
 //! listing pages (Suggestions, Favorites, a genre, the genre shelves) place a [`LetterRail`], which

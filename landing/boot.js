@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 /* Butaca - aplica el tema antes del primer pintado (anti-FOUC) */
 (function(){try{
   var m=localStorage.getItem('butaca-theme')||'auto';

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! #319: the subtitle appearance is written by Settings and has to come back at boot. The three
 //! steps are process globals whose only boot-time reader is `restore_subtitle_appearance`, so the
 //! thing worth grading is the wiring: a file with the picks, loaded, and read back through the

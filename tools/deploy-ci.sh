@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Deploy the package CI built for a commit, on a host that cannot cross-build one.
 #
 # The webOS NDK ships for darwin-arm64, darwin-x86_64 and linux-aarch64 only (see the Makefile's

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! **What one native release proved** — the typed handoff the seam family is missing.
 //!
 //! Upstream plx-native spells this `ReleaseEvent` (`UnloadHandedOff` and its siblings). This tree

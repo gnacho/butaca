@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Playlist-page data model: read-only, one physically owned state machine, one generation-stamped
 //! mailbox and one small worker at a time. The two pages — the account's playlists, and one
 //! playlist's entries — are two jobs. All network work runs off the frame thread; landings are

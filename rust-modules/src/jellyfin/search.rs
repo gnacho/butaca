@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! search — the Search screen's wire side: one `/Items?searchTerm=` page plus a people lookup,
 //! projected into the screen's fixed shelves.
 //!

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Install the package a GIVEN run produced, by run id.
 #
 # `tools/deploy-ci.sh` finds the run itself, but only among `ci.yml` ones, and that workflow

@@ -14,7 +14,9 @@ import zlib
 from pathlib import Path, PurePosixPath
 
 SCHEMA = 1
-# SPDX GPL-3.0-or-later plain text, retained verbatim as the project LICENSE.
+# Butaca's own code is AGPL; the engine and the adapted code stay GPL. Both texts travel verbatim.
+LICENSE_EXPRESSION = "AGPL-3.0-or-later AND GPL-3.0-or-later"
+AGPL_SHA256 = "d8a6cc31abc16b6748c7a21f21611f5a1ec33f67d22ca23d7da1c19b95496bee"
 GPL_SHA256 = "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0"
 ROOT_FILES = {'Makefile', 'LICENSE', 'LICENSING.md', 'THIRD-PARTY-NOTICES.md',
               'README.md', 'CONTRIBUTING.md', 'DCO', 'PRIVACY.md', 'SECURITY.md',
@@ -268,7 +270,7 @@ def validate(path, expected_snapshot=None, private_values=()):
     for name, data in contents.items():
         scan(data, name, private_values, budget=scan_budget)
     manifest = json.loads(contents.pop('SOURCE-MANIFEST.json'))
-    if manifest.get('schema') != SCHEMA or manifest.get('license') != 'GPL-3.0-or-later':
+    if manifest.get('schema') != SCHEMA or manifest.get('license') != LICENSE_EXPRESSION:
         fail('source manifest schema/license mismatch')
     actual = {name: {'sha256': digest(data), 'mode': modes[name]} for name, data in contents.items()}
     if actual != manifest['files']:
@@ -277,24 +279,25 @@ def validate(path, expected_snapshot=None, private_values=()):
         fail('source snapshot mismatch')
     if expected_snapshot and expected_snapshot != manifest['snapshot_sha256']:
         fail('source snapshot differs from expected candidate')
-    for required in ['LICENSE', 'LICENSING.md', 'THIRD-PARTY-NOTICES.md', 'Makefile',
+    for required in ['LICENSE', 'licenses/GPL-3.0.txt', 'LICENSING.md', 'THIRD-PARTY-NOTICES.md', 'Makefile',
                      'rust-modules/Cargo.toml', 'rust-modules/Cargo.lock', 'ipkroot/ctl/control']:
         if required not in contents:
             fail('missing required source: ' + required)
-    license_text = contents['LICENSE']
-    if digest(license_text) != GPL_SHA256:
+    if digest(contents['LICENSE']) != AGPL_SHA256:
+        fail('missing complete AGPLv3 text')
+    if digest(contents['licenses/GPL-3.0.txt']) != GPL_SHA256:
         fail('missing complete GPLv3 text')
     # Check actual metadata, not only the generated manifest claim.
     cargo = contents['rust-modules/Cargo.toml'].decode()
-    if not re.search(r'^license\s*=\s*"GPL-3\.0-or-later"\s*$', cargo, re.M):
-        fail('Cargo metadata must be GPL-3.0-or-later')
+    if not re.search(r'^license\s*=\s*"' + re.escape(LICENSE_EXPRESSION) + r'"\s*$', cargo, re.M):
+        fail('Cargo metadata must be ' + LICENSE_EXPRESSION)
     if 'pkg/appinfo.json' in contents:
         # webOS appinfo has no required license field. Control/Cargo carry the election.
-        if json.loads(contents['pkg/appinfo.json']).get('license', 'GPL-3.0-or-later') != 'GPL-3.0-or-later':
-            fail('package metadata must be GPL-3.0-or-later')
+        if json.loads(contents['pkg/appinfo.json']).get('license', LICENSE_EXPRESSION) != LICENSE_EXPRESSION:
+            fail('package metadata must be ' + LICENSE_EXPRESSION)
     control = contents['ipkroot/ctl/control'].decode()
-    if not re.search(r'^License:\s*GPL-3\.0-or-later\s*$', control, re.M):
-        fail('control metadata must be GPL-3.0-or-later')
+    if not re.search(r'^License:\s*' + re.escape(LICENSE_EXPRESSION) + r'\s*$', control, re.M):
+        fail('control metadata must be ' + LICENSE_EXPRESSION)
     dependencies = manifest['dependencies']
     ids = [dep['id'] for dep in dependencies]
     if len(ids) != len(set(ids)):

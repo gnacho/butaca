@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! profile — the DeviceProfile this television hands to Jellyfin's Media Decision Engine
 //! (`POST /Items/{id}/PlaybackInfo`), the Jellyfin counterpart of the profile the retired
 //! wire's transcoder built.

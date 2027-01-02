@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! BlurHash into the four corner colours the ambient ground paints behind a page.
 //!
 //! Jellyfin sends no `UltraBlurColors`; every item carries `ImageBlurHashes` instead, a few DCT

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! browse — the Library screen's wire side: views as sections, one paged query, the menus.
 //!
 //! Everything here is the Jellyfin half of a `browse.rs` idiom, shaped so the store side stays

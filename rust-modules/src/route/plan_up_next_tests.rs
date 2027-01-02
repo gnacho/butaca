@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The Jellyfin lane's Up Next descriptor (issues #41/#42): one projection of the show's
 //! `GET /Shows/NextUp` answer into the `UpNext` shape the HUD control and the auto-advance
 //! countdown already read.
